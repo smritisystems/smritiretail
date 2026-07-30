@@ -1,23 +1,23 @@
 # SMRITI Development Status Dashboard
 
-*Generated: 26-Jul-26*
-*Branch: smritiNX | Last Commit: 693a779*
+*Generated: Thu 07/30/2026*
+*Branch: chore/regen-lock-node20 | Last Commit: 53339ff*
 
 ## SMRITI Development Health Index (DHI)
 ```
-DHI:      ██████████ 100% (Grade A+)
-Release:  ██████████ 100%
-Security: ██████████ 100%
+DHI:      ███████░░░ 79% (Grade C)
+Release:  ██████░░░░ 67%
+Security: ████████░░ 85%
 ```
 
 ## Discovered Modules Index
 
 | Module | Category | Frontend | Backend | Database | API | Tests | Docs | Overall |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Executive Hub | Operations | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 100% |
-| Item Master | Inventory & Sourcing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 100% |
-| Purchase Studio | Inventory & Sourcing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 100% |
-| Sales Studio | Sales & POS | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 100% |
-| Billing Desk | Sales & POS | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 100% |
-| CRM & Loyalty | Sales & POS | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 100% |
-| About SMRITI | System | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 100% |
+| Executive Hub | Operations | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | 64% |
+| Item Master | Inventory & Sourcing | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | 64% |
+| Purchase Studio | Inventory & Sourcing | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | 64% |
+| Sales Studio | Sales & POS | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | 76% |
+| Billing Desk | Sales & POS | ✅ | ⚠️ | ✅ | ❌ | ❌ | ✅ | 44% |
+| CRM & Loyalty | Sales & POS | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | 44% |
+| About SMRITI | System | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 84% |
