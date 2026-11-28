@@ -48,6 +48,22 @@ def session_factory():
 
 
 async def _bootstrap_p03_fixtures(session):
+    for statement in (
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS religion VARCHAR(50)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS ethnicity VARCHAR(50)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS age_group VARCHAR(30)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS profession VARCHAR(100)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS customer_type VARCHAR(30)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS profile_notes TEXT",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS company_code VARCHAR(50)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS environment VARCHAR(30)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS flat_file_format VARCHAR(50)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS delimiter VARCHAR(10)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS buying_factor NUMERIC(10,4)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS selling_factor NUMERIC(10,4)",
+    ):
+        await session.execute(text(statement))
+    await session.flush()
     s = uuid.uuid4().hex[:8]
     company_id = f"CMP-{s}"
     branch_id = f"BR-{s}"

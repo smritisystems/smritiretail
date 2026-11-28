@@ -423,6 +423,11 @@ def disposable_company_database(session_template_database):
     try:
         with admin.cursor() as cursor:
             cursor.execute(f'CREATE DATABASE "{test_db}" WITH TEMPLATE "{session_template_database}"')
+        clone_conn = psycopg2.connect(dbname=test_db, **parts)
+        clone_conn.autocommit = True
+        with clone_conn.cursor() as cur:
+            _ensure_schema_compatibility_sync(cur)
+        clone_conn.close()
         url = (
             f"postgresql+asyncpg://{parts['user']}:{parts['password']}@"
             f"{parts['host']}:{parts['port']}/{test_db}"

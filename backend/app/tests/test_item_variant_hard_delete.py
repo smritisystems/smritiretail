@@ -26,6 +26,7 @@ from app.models.item_master import Item, ItemVariant, ItemBarcode, ItemBatch
 from app.models.inventory import Product
 from app.models.tenant import Company, Branch
 from app.models.audit import ComplianceImmutableAuditLog
+from app.models.master_lookup import MasterType, MasterValue
 from app.services.item_domain_svc import ItemDomainService, BusinessLogicError
 from app.schemas.item_master import (
     ItemStyleCreateRequest,
@@ -118,6 +119,18 @@ async def test_untransacted_variant_hard_delete_and_sku_release(db_session):
     )
     style = await ItemDomainService.create_style(db_session, style_req, company_id=comp.id)
     assert style.id is not None
+
+    master_type = MasterType(code="style_article", label="Style Article", field_schema={})
+    db_session.add(master_type)
+    await db_session.flush()
+    db_session.add(MasterValue(
+        master_type_id=master_type.id,
+        company_id=comp.id,
+        code=style_code,
+        name=style_code,
+        active=True,
+    ))
+    await db_session.commit()
 
     # 2. Create un-transacted variant with unique SKU and Barcode
     sku_to_purge = f"PURGE-SKU-{uuid.uuid4().hex[:6].upper()}"
