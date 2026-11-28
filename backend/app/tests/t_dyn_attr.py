@@ -22,6 +22,7 @@ from app.main import app
 from app.models.auth import User, UserRole
 from app.models.attributes import AttributeDefinition
 from app.models.inventory import Product
+from app.models.numbering import DocumentSeries
 from app.models.tenant import Branch, Company
 from app.tests.conftest import clear_db
 
@@ -56,7 +57,23 @@ async def _make_tenant(db_session, suffix):
                    gst_number="27ABCDE1234F1Z5", is_active=True)
     br   = Branch(id=f"br-attr-{suffix}", company_id=comp.id,
                    name=f"Attr Br {suffix}", code=f"BRATTR-{suffix}", is_active=True)
-    db_session.add_all([comp, br])
+    article_series = DocumentSeries(
+        id=f"series-article-{suffix}",
+        company_id=comp.id,
+        branch_id=br.id,
+        name=f"Footwear Article Series {suffix}",
+        document_type="ARTICLE",
+        module="INVENTORY",
+        category="FOOTWEAR",
+        prefix=f"ART-{suffix}-",
+        running_length=6,
+        start_number=1,
+        current_number=0,
+        mode="Auto",
+        is_active=True,
+        is_deleted=False,
+    )
+    db_session.add_all([comp, br, article_series])
     await db_session.commit()
     return comp, br
 

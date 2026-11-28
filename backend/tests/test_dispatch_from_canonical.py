@@ -1047,7 +1047,7 @@ async def test_13_specific_acceptance_test_invoice_tt138():
     async with session_factory() as session:
         # Load invoice TT2026-2027/138 from database
         q_inv = select(SalesInvoice).where(
-            SalesInvoice.invoice_no.like("%138%"),
+            SalesInvoice.invoice_no == "TT2026-2027/138",
             SalesInvoice.is_deleted == False,
         )
         inv = (await session.execute(q_inv)).scalars().first()

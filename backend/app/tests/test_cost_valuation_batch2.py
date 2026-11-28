@@ -56,6 +56,7 @@ from app.models.sales import SalesInvoice, SalesInvoiceItem, SalesReturnItem
 from app.api.deps import TenantContext
 from app.services.cost_engine import CostManagementEngine
 from app.services.sales_stock_authority import SalesStockAuthority
+from app.services.stock_ledger import StockLedger
 from app.services.unified_ledger import UnifiedAccountingLedgerService
 
 pytestmark = pytest.mark.asyncio
@@ -100,6 +101,39 @@ async def setup_test_environment(db):
 
     tenant_ctx = TenantContext(company_id=cid, branch_id=bid)
     return cid, bid, wid, tenant_ctx
+
+
+async def process_sales_return(db, tenant_ctx, return_id):
+    from app.db.ctrl_seeder import ControlPlaneSeeder
+    from app.models.auth import User, UserRole
+    from app.services.lifecycle import LifecycleTransitionContext, UniversalLifecycleEngine
+
+    await ControlPlaneSeeder.seed_governed_logic(db)
+    user_suffix = uuid.uuid4().hex[:8]
+    user = User(
+        id=f"usr-ret-{user_suffix}",
+        username=f"ret_user_{user_suffix}",
+        hashed_password="test-only",
+        role=UserRole.SYSADMIN,
+        company_id=tenant_ctx.company_id,
+        branch_id=tenant_ctx.branch_id,
+        is_active=True,
+        is_deleted=False,
+    )
+    db.add(user)
+    await db.flush()
+
+    for action in ("SUBMIT", "APPROVE", "PROCESS"):
+        await UniversalLifecycleEngine.execute_transition(
+            db=db,
+            tenant_ctx=tenant_ctx,
+            user=user,
+            ctx=LifecycleTransitionContext(
+                doc_type="SalesReturn",
+                doc_id=return_id,
+                action=action,
+            ),
+        )
 
 
 def make_product(
@@ -154,6 +188,14 @@ async def test_selling_price_never_used_as_stock_cost_or_cogs(db_session):
     )
     db_session.add(product)
     await db_session.flush()
+    await StockLedger.post_admin_opening_stock(
+        session=db_session,
+        company_id=cid,
+        product_id=pid,
+        quantity=Decimal("50.000"),
+        reason="Seed authoritative stock for outward-sale valuation test",
+        warehouse_id=wid,
+    )
 
     # 1. Test canonical COGS resolver directly
     resolved_cost, method = await CostManagementEngine.resolve_cogs_unit_cost(
@@ -1595,6 +1637,7 @@ async def test_sales_return_via_sales_service_exact_line_matching(db_session):
     )
     sr_res = await sales_svc.create_sales_return(sr_create)
     assert sr_res is not None
+    await process_sales_return(db_session, tenant_ctx, sr_res.id)
 
     # Verify SalesReturnItem persistence in the actual database model
     sri_stmt = select(SalesReturnItem).where(
@@ -1740,6 +1783,7 @@ async def test_sales_return_ambiguous_line_falls_back_to_provisional(db_session)
     )
     sr_res = await sales_svc.create_sales_return(sr_create)
     assert sr_res is not None
+    await process_sales_return(db_session, tenant_ctx, sr_res.id)
 
     # Verify SalesReturnItem persistence has None for sales_invoice_item_id
     sri = (await db_session.execute(select(SalesReturnItem).where(SalesReturnItem.return_id == sr_res.id))).scalars().first()
@@ -1875,6 +1919,7 @@ async def test_sales_return_same_sku_multiple_lines_different_qty_and_costs(db_s
     )
     sr1_res = await sales_svc.create_sales_return(sr1_create)
     assert sr1_res is not None
+    await process_sales_return(db_session, tenant_ctx, sr1_res.id)
 
     sri1 = (await db_session.execute(select(SalesReturnItem).where(SalesReturnItem.return_id == sr1_res.id))).scalars().first()
     assert sri1.sales_invoice_item_id == int(line2_id)
@@ -1934,6 +1979,7 @@ async def test_sales_return_same_sku_multiple_lines_different_qty_and_costs(db_s
     )
     sr_amb_res = await sales_svc.create_sales_return(sr_amb)
     assert sr_amb_res is not None
+    await process_sales_return(db_session, tenant_ctx, sr_amb_res.id)
 
     sri_amb = (await db_session.execute(select(SalesReturnItem).where(SalesReturnItem.return_id == sr_amb_res.id))).scalars().first()
     assert sri_amb.sales_invoice_item_id is None
@@ -2442,7 +2488,8 @@ async def test_provisional_sales_return_profitability_quarantine(db_session):
             )
         ],
     )
-    await sales_svc.create_sales_return(sr_create)
+    sr_res = await sales_svc.create_sales_return(sr_create)
+    await process_sales_return(db_session, tenant_ctx, sr_res.id)
 
     # Verify Cost Truth Dashboard quarantines this invoice from finalized figures
     kpis = await CostManagementEngine.get_cost_truth_dashboard_kpis(db_session, cid)

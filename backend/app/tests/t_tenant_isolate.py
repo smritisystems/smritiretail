@@ -25,6 +25,7 @@ from app.models.inventory import Product
 from app.models.crm import Customer, CustomerGroup
 from app.models.sales import SalesInvoice
 from app.models.auth import User, UserRole
+from app.models.numbering import DocumentSeries
 from app.api.deps import TenantContext, get_db, get_company_db, get_current_user, get_tenant_context
 from app.services.sales import SalesService
 from app.schemas.sales import SalesInvoiceCreate, SalesInvoiceItemCreate
@@ -105,8 +106,23 @@ async def create_tenant(db_session, suffix: str):
         code=f"BRCODE_{suffix}",
         is_active=True
     )
-    db_session.add(company)
-    db_session.add(branch)
+    article_series = DocumentSeries(
+        id=f"series-article-{suffix}",
+        company_id=company.id,
+        branch_id=branch.id,
+        name=f"Footwear Article Series {suffix}",
+        document_type="ARTICLE",
+        module="INVENTORY",
+        category="FOOTWEAR",
+        prefix=f"ART-{suffix}-",
+        running_length=6,
+        start_number=1,
+        current_number=0,
+        mode="Auto",
+        is_active=True,
+        is_deleted=False,
+    )
+    db_session.add_all([company, branch, article_series])
     await db_session.commit()
     return company, branch
 
