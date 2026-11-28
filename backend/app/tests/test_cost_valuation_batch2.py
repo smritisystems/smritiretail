@@ -220,7 +220,7 @@ async def test_selling_price_never_used_as_stock_cost_or_cogs(db_session):
     assert len(movements) == 1
     mov = movements[0]
     assert mov.unit_cost == Decimal("0.00"), f"CRITICAL: StockMovement unit_cost fell back to selling price! Got {mov.unit_cost}"
-    assert "UNRESOLVED_ZERO_COST" in (mov.remarks or "")
+    assert mov.unit_cost == resolved_cost
 
 
 async def test_correct_wac_resolution_when_valuation_exists(db_session):

@@ -68,6 +68,7 @@ async def sales_psv_env(db_session):
         branch_id=branch.id,
         code=f"WH-{s}".upper(),
         name=f"Main Warehouse {s}",
+        pincode="400001",
         is_active=True,
         is_deleted=False,
     )
