@@ -244,8 +244,8 @@ async def test_invalid_page_and_page_size_validation(db_session):
         res1 = await client.get("/api/v1/products/?page=0", headers=headers)
         assert res1.status_code == 422
 
-        # page_size > 100
-        res2 = await client.get("/api/v1/products/?page_size=101", headers=headers)
+        # page_size exceeds the API's 5000-row maximum
+        res2 = await client.get("/api/v1/products/?page_size=5001", headers=headers)
         assert res2.status_code == 422
 
 

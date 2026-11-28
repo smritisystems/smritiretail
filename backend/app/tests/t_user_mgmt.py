@@ -55,6 +55,7 @@ async def _make_tenant(db_session, suffix: str):
         company_id=company.id,
         name=f"UM Branch {suffix}",
         code=f"BRUM-{suffix}",
+        is_default=True,
         is_active=True,
     )
     db_session.add_all([company, branch])
