@@ -128,6 +128,8 @@ def _ensure_schema_compatibility_sync(cur):
         "ALTER TABLE IF EXISTS purchase_order_items ADD COLUMN IF NOT EXISTS variant_id VARCHAR(50);",
         "ALTER TABLE IF EXISTS purchase_receipt_items ADD COLUMN IF NOT EXISTS variant_id VARCHAR(50);",
         "ALTER TABLE IF EXISTS stock_movements ADD COLUMN IF NOT EXISTS variant_id VARCHAR(50);",
+        "ALTER TABLE IF EXISTS item_barcodes ADD COLUMN IF NOT EXISTS price_book_entry_id VARCHAR(50);",
+        "CREATE INDEX IF NOT EXISTS ix_item_barcodes_price_book_entry_id ON item_barcodes(price_book_entry_id);",
         "ALTER TABLE IF EXISTS product_batch_stocks ADD COLUMN IF NOT EXISTS variant_id VARCHAR(50);",
         "ALTER TABLE IF EXISTS sales_order_invoice_allocations ADD COLUMN IF NOT EXISTS po_quantity NUMERIC(15, 4) DEFAULT 0.0000;",
         "ALTER TABLE IF EXISTS sales_order_invoice_allocations ADD COLUMN IF NOT EXISTS invoice_amount NUMERIC(15, 2) DEFAULT 0.00;",

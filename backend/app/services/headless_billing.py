@@ -592,7 +592,7 @@ class HeadlessBillingCore:
                     )
 
                 # 1. Statutory MRP ceiling check: Rate cannot exceed authoritative MRP
-                if rate > auth_mrp:
+                if auth_mrp > Decimal("0.00") and rate > auth_mrp:
                     raise HTTPException(
                         status_code=400,
                         detail=f"SMRITI-PRICE-001: Selling price (₹{rate:,.2f}) cannot exceed statutory MRP (₹{auth_mrp:,.2f}) for item '{item.name or item.code}'.",
