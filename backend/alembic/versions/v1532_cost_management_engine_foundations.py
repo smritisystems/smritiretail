@@ -257,6 +257,12 @@ def upgrade() -> None:
             sa.Column("deleted_by", sa.String(100), nullable=True),
             sa.Column("version", sa.Integer, nullable=False, server_default=text("1")),
             sa.Column("sales_invoice_id", sa.String(50), nullable=False, unique=True, index=True),
+            sa.Column(
+                "valuation_method_used",
+                sa.String(30),
+                nullable=True,
+                server_default=text("'WEIGHTED_AVERAGE'"),
+            ),
             sa.Column("gross_sales_amount", sa.Numeric(15, 2), nullable=False),
             sa.Column("total_cogs", sa.Numeric(15, 2), nullable=False),
             sa.Column("gross_profit", sa.Numeric(15, 2), nullable=False),
@@ -314,6 +320,12 @@ def upgrade() -> None:
             ),
             "net_margin_percent": sa.Column(
                 "net_margin_percent", sa.Numeric(5, 2), nullable=True, server_default=text("0.00")
+            ),
+            "valuation_method_used": sa.Column(
+                "valuation_method_used",
+                sa.String(30),
+                nullable=True,
+                server_default=text("'WEIGHTED_AVERAGE'"),
             ),
             "timestamp": sa.Column("timestamp", sa.DateTime, nullable=True, server_default=text("NOW()")),
         }

@@ -26,7 +26,7 @@ from app.models.pos import CashRegister, Shift
 from app.models.inventory import Product, Warehouse, StockMovement, ProductBatchStock
 from app.models.purchase import PurchaseReceipt, PurchaseReceiptItem, Supplier
 from app.models.sales import SalesInvoice, SalesInvoiceItem
-from app.models.item_master import Item, ItemBatch, ItemSerial, ItemWarehouseLocation
+from app.models.item_master import Item, ItemVariant, ItemBatch, ItemSerial, ItemWarehouseLocation
 from app.api.deps import get_tenant_context, TenantContext
 from app.core.security import hash_password, create_access_token
 from app.tests.conftest import clear_db
@@ -134,6 +134,20 @@ async def _setup_tracking_context(db_session, s: str):
     db_session.add(item)
     await db_session.flush()
 
+    variant = ItemVariant(
+        id=f"var-{s}",
+        company_id=comp.id,
+        branch_id=br.id,
+        item_id=item.id,
+        variant_sku=f"SKU-{s.upper()}",
+        variant_name=f"Variant {s}",
+        mrp=Decimal("100.00"),
+        selling_price=Decimal("100.00"),
+        is_active=True,
+    )
+    db_session.add(variant)
+    await db_session.flush()
+
     # Inventory Product entity
     prod = Product(
         id=f"prod-{s}",
@@ -145,6 +159,7 @@ async def _setup_tracking_context(db_session, s: str):
         cost_price=50.00,
         stock=100,
         item_id=item.id,
+        item_variant_id=variant.id,
         tracking_mode="Batch",
         is_active=True,
         is_deleted=False,
@@ -214,6 +229,23 @@ async def _setup_tracking_context(db_session, s: str):
         branch_id=br.id,
     )
     db_session.add_all([batch, serial, loc, batch_stock, shift])
+    db_session.add(StockMovement(
+        id=f"sm-opening-{s}",
+        company_id=comp.id,
+        branch_id=br.id,
+        warehouse_id=warehouse.id,
+        product_id=prod.id,
+        item_id=item.id,
+        variant_id=variant.id,
+        product_name=prod.name,
+        sku=prod.code,
+        quantity=Decimal("100.00"),
+        movement_type="OPENING_STOCK",
+        reference_doc_type="OPENING_STOCK",
+        reference_doc_id=f"OPENING-{s}",
+        batch=batch.batch_number,
+        unit_cost=Decimal("50.00"),
+    ))
     await db_session.commit()
 
     _set_tenant(comp.id, br.id)

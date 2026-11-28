@@ -30,7 +30,7 @@ from app.models.item_master import (
     ItemSerial,
     ItemWarehouseLocation,
 )
-from app.models.inventory import StockMovement
+from app.models.inventory import Product, StockMovement, Warehouse
 from app.models.purchase import PurchaseReceipt, PurchaseReceiptItem, Supplier
 from app.models.sales import SalesInvoice, SalesInvoiceItem, SalesReturn, SalesReturnItem
 from app.services.item.item_tracking_svc import ItemTrackingService
@@ -254,6 +254,19 @@ async def test_stock_movement_phase5_fk_wiring_and_relationships():
         )
         session.add(item)
         await session.flush()
+        product = Product(
+            id=f"prod-{uuid.uuid4().hex[:12]}",
+            company_id="COMP-001",
+            item_id=item_id,
+            code=item.item_code,
+            name=item.item_name,
+            price=Decimal("2499.00"),
+            cost_price=Decimal("1500.00"),
+            stock=5,
+            is_active=True,
+        )
+        session.add(product)
+        await session.flush()
 
         batch = await ItemTrackingService.resolve_or_create_batch(
             session=session,
@@ -284,7 +297,7 @@ async def test_stock_movement_phase5_fk_wiring_and_relationships():
         mov = StockMovement(
             id=mov_id,
             company_id="COMP-001",
-            product_id=None,
+            product_id=product.id,
             item_id=item_id,
             product_name="Movement Test Item",
             sku=item.item_code,
@@ -326,6 +339,15 @@ async def test_purchase_receipt_item_phase5_fk_wiring():
 
         # Receipt parent
         warehouse_id = f"WH-GRN-{uuid.uuid4().hex[:4].upper()}"
+        warehouse = Warehouse(
+            id=warehouse_id,
+            company_id="COMP-001",
+            code=warehouse_id,
+            name="GRN Tracking Warehouse",
+            is_active=True,
+        )
+        session.add(warehouse)
+        await session.flush()
         rcpt = PurchaseReceipt(
             id=f"rcpt_{uuid.uuid4().hex[:10]}",
             company_id="COMP-001",

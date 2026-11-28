@@ -627,9 +627,10 @@ class ItemDomainService:
             sku = req.primary_barcode.strip().upper()
         # Case 3: Neither barcode nor SKU exists (DO NOT silently generate SKU)
         else:
-            style = await cls.get_style(session, req.style_id, company_id)
-            style_code = getattr(style, "style_code", None) or getattr(style, "item_code", None) or "STYLE"
-            sku = f"{style_code}-{(req.color or 'NA').strip().upper()}-{(req.size or 'NA').strip().upper()}"
+            raise BusinessLogicError(
+                message="SKU / Item Code is required or must be approved before saving.",
+                code="ITEM_MASTER_VALIDATION_ERROR",
+            )
 
         # SKU Uniqueness check within company scope
         stmt_sku = select(ItemVariant).where(

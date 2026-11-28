@@ -186,7 +186,7 @@ async def test_barcode_uniqueness_enforcement():
         )
         var1, _, _ = await ItemDomainService.create_variant(
             session=session,
-            req=ItemVariantCreateRequest(style_id=style.id, color="BLACK", size="38"),
+            req=ItemVariantCreateRequest(style_id=style.id, variant_sku=f"S-{uuid.uuid4().hex[:6].upper()}-38", color="BLACK", size="38"),
             company_id=company_id,
         )
         var2, _, _ = await ItemDomainService.create_variant(
