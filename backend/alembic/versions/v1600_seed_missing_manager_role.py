@@ -14,7 +14,7 @@ from alembic.migration_contract import validate_migration_execution
 
 revision: str = "v1600_seed_missing_manager_role"
 down_revision: str | Sequence[str] | None = "v1596_control_plane_capability_alignment"
-branch_labels: str | Sequence[str] | None = ("control",)
+branch_labels: str | Sequence[str] | None = None
 depends_on = None
 
 
