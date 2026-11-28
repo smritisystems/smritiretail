@@ -23,7 +23,6 @@ def test_sales_order_line_accepts_barcode_alias():
 
 def test_sales_order_preserves_reliance_po_metadata():
     order = SalesOrderCreate(
-        id="so-test-001",
         order_no="SO-TEST-001",
         date=date(2026, 9, 6),
         customer_id="cust-rrl-192b561d",

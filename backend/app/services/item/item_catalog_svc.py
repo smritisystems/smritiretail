@@ -312,7 +312,7 @@ class ItemCatalogService:
                 ).scalars().first()
                 if barcode_owner:
                     raise HTTPException(
-                        status_code=409,
+                        status_code=400,
                         detail=f"Barcode '{barcode}' is already attached to an SKU and cannot be reused"
                     )
 
