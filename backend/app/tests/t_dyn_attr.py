@@ -65,7 +65,7 @@ async def _make_tenant(db_session, suffix):
         document_type="ARTICLE",
         module="INVENTORY",
         category="FOOTWEAR",
-        prefix=f"ART-{suffix}-",
+        prefix=f"ART-{suffix.upper()}-",
         running_length=6,
         start_number=1,
         current_number=0,

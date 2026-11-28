@@ -19,6 +19,7 @@ from sqlalchemy.future import select
 
 from app.main import app
 from app.models.auth import User, UserRole
+from app.models.role import Role
 from app.models.tenant import Company, Branch
 from app.api.deps import get_company_db, get_db
 from app.core.security import hash_password, create_access_token
@@ -85,6 +86,22 @@ async def _make_user(db_session, suffix: str, role: UserRole,
     return user
 
 
+async def _ensure_manager_role(db_session):
+    if await db_session.get(Role, "role-manager") is None:
+        db_session.add(
+            Role(
+                id="role-manager",
+                name="Manager",
+                description="Company and branch business manager.",
+                permissions_json='["pos.sell","inventory.view","inventory.manage","reports.view","staff.manage","settings.manage","purchase.write","roles.manage"]',
+                is_system=True,
+                is_active=True,
+                is_deleted=False,
+            )
+        )
+        await db_session.commit()
+
+
 def _bearer(user: User) -> dict:
     token = create_access_token({
         "sub": user.id,
@@ -106,6 +123,7 @@ async def test_sysadmin_can_create_manager(db_session):
     """SYSADMIN can create a MANAGER user assigned to a branch."""
     suffix = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, suffix)
+    await _ensure_manager_role(db_session)
     sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN,
                                 company_id=comp.id, branch_id=br.id)
 
@@ -261,6 +279,7 @@ async def test_sysadmin_can_update_user_role(db_session):
     """SYSADMIN can update a CASHIER's role."""
     suffix = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, suffix)
+    await _ensure_manager_role(db_session)
     sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN,
                                 company_id=comp.id, branch_id=br.id)
     cashier = await _make_user(db_session, f"c-{suffix}", UserRole.CASHIER,

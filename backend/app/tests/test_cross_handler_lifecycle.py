@@ -47,7 +47,7 @@ from sqlalchemy.exc import IntegrityError
 from app.models.auth import User, UserRole
 from app.models.tenant import Company, Branch
 from app.models.purchase import Supplier, PurchaseOrder, PurchaseOrderItem, PurchaseReceipt, PurchaseReceiptItem, PurchaseBill, PurchaseBillItem
-from app.models.inventory import Product, StockMovement
+from app.models.inventory import Product, StockMovement, Warehouse
 from app.models.workflow import WorkflowEvent
 from app.api.deps import TenantContext
 from app.services.lifecycle import (
@@ -89,7 +89,16 @@ async def setup_test_tenant_and_actor(db, role=UserRole.MANAGER):
         is_active=True,
         is_deleted=False,
     )
-    db.add_all([company, branch])
+    warehouse = Warehouse(
+        id=f"wh-{cid}",
+        company_id=cid,
+        branch_id=bid,
+        code=f"WH-{s.upper()}",
+        name=f"Main Warehouse {s}",
+        is_active=True,
+        is_deleted=False,
+    )
+    db.add_all([company, branch, warehouse])
     await db.commit()
 
     uid = f"usr_{s}"
@@ -256,6 +265,7 @@ async def test_cross_handler_end_to_end_lifecycle_execution(db_session):
         receipt_no=f"GRN-TEST-{uuid.uuid4().hex[:6].upper()}",
         supplier_id=supplier.id,
         order_id=po.id,
+        warehouse_id=f"wh-{cid}",
         status="DRAFT",
         subtotal=Decimal("5000.00"),
         tax_total=Decimal("900.00"),
@@ -432,6 +442,7 @@ async def test_grn_cancellation_preserves_historical_queryability(db_session):
         uuid=str(uuid.uuid4()),
         receipt_no=f"GRN-CANCEL-{uuid.uuid4().hex[:6].upper()}",
         supplier_id=supplier.id,
+        warehouse_id=f"wh-{cid}",
         status="DRAFT",
         subtotal=Decimal("1000.00"),
         tax_total=Decimal("180.00"),
@@ -626,6 +637,7 @@ async def test_grn_receive_creates_stock_movement_and_updates_po(db_session):
         receipt_no=f"GRN-STK-{uuid.uuid4().hex[:6].upper()}",
         supplier_id=supp.id,
         order_id=po_id,
+        warehouse_id=f"wh-{cid}",
         status="SUBMITTED",
         grand_total=Decimal("1000.00"),
         company_id=cid,
@@ -723,6 +735,7 @@ async def test_grn_cancel_reverses_stock_movement_and_po_status(db_session):
         receipt_no=f"GRN-REV-{uuid.uuid4().hex[:6].upper()}",
         supplier_id=supp.id,
         order_id=po_id,
+        warehouse_id=f"wh-{cid}",
         status="RECEIVED",
         grand_total=Decimal("500.00"),
         company_id=cid,
@@ -829,6 +842,7 @@ async def test_purchase_bill_line_level_3way_matching(db_session):
         receipt_no=f"GRN-3WAY-{uuid.uuid4().hex[:6].upper()}",
         supplier_id=supp.id,
         order_id=po_id,
+        warehouse_id=f"wh-{cid}",
         status="RECEIVED",
         grand_total=Decimal("800.00"),
         company_id=cid,
