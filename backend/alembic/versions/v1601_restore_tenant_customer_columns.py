@@ -14,7 +14,7 @@ from alembic.migration_contract import validate_migration_execution
 
 revision: str = "v1601_restore_tenant_customer_columns"
 down_revision: str | Sequence[str] | None = "v1599_flag_legacy_gst_12_items_for_review"
-branch_labels: str | Sequence[str] | None = ("tenant",)
+branch_labels: str | Sequence[str] | None = None
 depends_on = None
 
 
