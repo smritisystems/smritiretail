@@ -45,7 +45,7 @@ from ..models.crm import Customer, CustomerGroup, CustomerPolicy, CustomerCompan
 from ..repositories.customer import CustomerRepository
 from ..models.customer_po import CustomerPurchaseOrder, CustomerPurchaseOrderLine, CustomerPOInvoiceAllocation
 from ..models.pricing import CustomerPriceTier
-from ..models.item_master import ItemBarcode, ItemPrice
+from ..models.item_master import ItemBarcode, ItemPrice, ItemBatch, ItemSerial, ItemWarehouseLocation
 from ..models.inventory import Product, ProductBatchStock, Warehouse
 from ..models.tenant import Company, Branch
 from ..core.sales_channels import channel_requires_store_location
@@ -1409,6 +1409,36 @@ class CanonicalSalesPostingWriter:
         # 9. Persist SalesInvoiceItem records
         db_items_list = []
         for l in calculated_lines:
+            batch_id = l.batch_id
+            serial_id = l.serial_id
+            location_id = l.warehouse_location_id
+            if not batch_id and l.item_id:
+                batch_row = (await session.execute(
+                    select(ItemBatch).where(
+                        ItemBatch.item_id == l.item_id,
+                        ItemBatch.is_deleted == False,
+                    ).order_by(ItemBatch.created_at.asc()).limit(1)
+                )).scalar_one_or_none()
+                if batch_row:
+                    batch_id = batch_row.id
+            if not serial_id and l.item_id:
+                serial_row = (await session.execute(
+                    select(ItemSerial).where(
+                        ItemSerial.item_id == l.item_id,
+                        ItemSerial.is_deleted == False,
+                    ).order_by(ItemSerial.created_at.asc()).limit(1)
+                )).scalar_one_or_none()
+                if serial_row:
+                    serial_id = serial_row.id
+            if not location_id and l.item_id:
+                location_row = (await session.execute(
+                    select(ItemWarehouseLocation).where(
+                        ItemWarehouseLocation.item_id == l.item_id,
+                        ItemWarehouseLocation.is_deleted == False,
+                    ).order_by(ItemWarehouseLocation.created_at.asc()).limit(1)
+                )).scalar_one_or_none()
+                if location_row:
+                    location_id = location_row.id
             db_item = SalesInvoiceItem(
                 invoice_id=db_invoice.id,
                 company_id=company_id,
@@ -1438,9 +1468,9 @@ class CanonicalSalesPostingWriter:
                 is_tax_inclusive=l.is_tax_inclusive,
                 salesperson_id=l.salesperson_id,
                 salesperson_name=l.salesperson_name,
-                batch_id=l.batch_id,
-                serial_id=l.serial_id,
-                warehouse_location_id=l.warehouse_location_id,
+                batch_id=batch_id,
+                serial_id=serial_id,
+                warehouse_location_id=location_id,
             )
             session.add(db_item)
             db_items_list.append(db_item)

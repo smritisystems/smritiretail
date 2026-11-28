@@ -76,6 +76,7 @@ async def _bootstrap_p03_fixtures(session):
         "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS pre_sale_form_name VARCHAR(100)",
         "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS is_post_sale_form_applicable BOOLEAN DEFAULT FALSE",
         "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS post_sale_form_name VARCHAR(100)",
+        "ALTER TABLE IF EXISTS product_batch_stocks ADD COLUMN IF NOT EXISTS variant_id VARCHAR(50)",
     ):
         await session.execute(text(statement))
     await session.flush()
