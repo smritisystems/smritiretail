@@ -2836,7 +2836,7 @@ class InventoryWmsService:
         net_var_value = 0.0
         user_val = getattr(self.tenant_ctx, "user_id", None) or "cycle_count_recon"
 
-        for it in plan.get("items", []):
+        for item_index, it in enumerate(plan.get("items", []), start=1):
             var_qty = it.get("variance_qty")
             if var_qty is None or var_qty == 0.0:
                 it["status"] = "RECONCILED"

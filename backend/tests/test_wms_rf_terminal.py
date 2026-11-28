@@ -28,7 +28,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import HTTPException
 
-from app.models.inventory import Warehouse, WarehouseLocation, StockMovement, Product
+from app.models.inventory import Warehouse, WarehouseLocation, Product
 from app.models.item_master import ItemWarehouseLocation, Item
 from app.schemas.wms import (
     RfBarcodeVerifyRequest,
@@ -252,21 +252,20 @@ async def test_rf_quick_transfer_execution():
     mock_res_item = MagicMock()
     mock_res_item.scalars.return_value.first.return_value = item
 
-    added_objects = []
-    db.add = MagicMock(side_effect=lambda obj: added_objects.append(obj))
     db.scalar.side_effect = [Decimal("50.0"), Decimal("20.0")]  # src_stock, tgt_stock
 
     with patch.object(service, "_get_warehouse_resilient", return_value=wh):
         db.execute.side_effect = [mock_res_from, mock_res_to, mock_res_item]
 
-        res = await service.execute_rf_quick_transfer(
-            warehouse_id="wh-1",
-            from_bin="BIN-SOURCE",
-            to_bin="BIN-TARGET",
-            item_id="item-1",
-            quantity=Decimal("15.0"),
-            notes="Move to overflow rack",
-        )
+        with patch.object(service, "_post_bin_transfer", new_callable=AsyncMock) as post_transfer:
+            res = await service.execute_rf_quick_transfer(
+                warehouse_id="wh-1",
+                from_bin="BIN-SOURCE",
+                to_bin="BIN-TARGET",
+                item_id="item-1",
+                quantity=Decimal("15.0"),
+                notes="Move to overflow rack",
+            )
 
         assert res["status"] == "COMPLETED"
         assert res["from_bin"] == "BIN-SOURCE"
@@ -274,22 +273,12 @@ async def test_rf_quick_transfer_execution():
         assert res["quantity"] == 15.0
         assert res["remaining_source_stock"] == 35.0  # 50 - 15
 
-        # Verify dual StockMovement ledger records
-        assert len(added_objects) == 2
-        sm_out = added_objects[0]
-        sm_in = added_objects[1]
-
-        assert isinstance(sm_out, StockMovement)
-        assert sm_out.movement_type == "TRANSFER_OUT"
-        assert sm_out.quantity == Decimal("-15.0")
-        assert sm_out.bin == "BIN-SOURCE"
-        assert sm_out.reference_doc_type == "WMS_RF_TRANSFER"
-
-        assert isinstance(sm_in, StockMovement)
-        assert sm_in.movement_type == "TRANSFER_IN"
-        assert sm_in.quantity == Decimal("15.0")
-        assert sm_in.bin == "BIN-TARGET"
-        assert sm_in.reference_doc_type == "WMS_RF_TRANSFER"
+        post_transfer.assert_awaited_once()
+        transfer = post_transfer.await_args.kwargs
+        assert transfer["source_bin"] == "BIN-SOURCE"
+        assert transfer["destination_bin"] == "BIN-TARGET"
+        assert transfer["quantity"] == Decimal("15.0")
+        assert transfer["reference_doc_type"] == "WMS_RF_TRANSFER"
 
 
 async def test_rf_quick_transfer_insufficient_stock():
@@ -380,21 +369,20 @@ async def test_rf_replenish_confirm():
     mock_item = MagicMock()
     mock_item.scalars.return_value.first.return_value = item
 
-    added_objects = []
-    db.add = MagicMock(side_effect=lambda obj: added_objects.append(obj))
     db.scalar.return_value = Decimal("100.0")  # Source bin has 100 units
 
     with patch.object(service, "_get_warehouse_resilient", return_value=wh):
         db.execute.side_effect = [mock_src, mock_dst, mock_item]
 
-        res = await service.confirm_rf_replenishment(
-            warehouse_id="wh-1",
-            scanned_source_bin="BULK-01",
-            scanned_item_barcode="890001",
-            scanned_destination_bin="PICK-01",
-            quantity=Decimal("25.0"),
-            task_id="TASK-999",
-        )
+        with patch.object(service, "_post_bin_transfer", new_callable=AsyncMock) as post_transfer:
+            res = await service.confirm_rf_replenishment(
+                warehouse_id="wh-1",
+                scanned_source_bin="BULK-01",
+                scanned_item_barcode="890001",
+                scanned_destination_bin="PICK-01",
+                quantity=Decimal("25.0"),
+                task_id="TASK-999",
+            )
 
         assert res["success"] is True
         assert res["status"] == "EXECUTED"
@@ -402,15 +390,12 @@ async def test_rf_replenish_confirm():
         assert res["destination_bin"] == "PICK-01"
         assert res["transferred_units"] == 25.0
 
-        # Verify dual movements created
-        assert len(added_objects) == 2
-        assert added_objects[0].movement_type == "TRANSFER_OUT"
-        assert added_objects[0].quantity == Decimal("-25.0")
-        assert added_objects[0].reference_doc_type == "WMS_REPLENISHMENT"
-
-        assert added_objects[1].movement_type == "TRANSFER_IN"
-        assert added_objects[1].quantity == Decimal("25.0")
-        assert added_objects[1].reference_doc_type == "WMS_REPLENISHMENT"
+        post_transfer.assert_awaited_once()
+        transfer = post_transfer.await_args.kwargs
+        assert transfer["source_bin"] == "BULK-01"
+        assert transfer["destination_bin"] == "PICK-01"
+        assert transfer["quantity"] == Decimal("25.0")
+        assert transfer["reference_doc_type"] == "WMS_REPLENISHMENT"
 
 
 # =============================================================================

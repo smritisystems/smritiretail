@@ -16,12 +16,13 @@ Source Module: ZPL Footwear Label Automated Validation Test Suite
 import os
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Dict, Any
 from PIL import Image
 import pytest
 
-RAW_TEMPLATE_PATH = r"f:\SMRITRretailNX\assets\BarcodePRN\TattlyThreads.prn"
-ASSETS_DIR = r"f:\SMRITRretailNX\assets\BarcodePRN"
+ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets" / "BarcodePRN"
+RAW_TEMPLATE_PATH = ASSETS_DIR / "TattlyThreads.prn"
 
 
 @pytest.fixture(scope="module")

@@ -55,40 +55,21 @@ class MockTenant:
 @pytest.fixture(autouse=True)
 async def cleanup_vendor_test_data():
     """Clean up test vendor records before and after each test."""
-    test_phones = ["9920011223", "9876543210", "9811122233", "9800011111", "9800022222"]
-    test_gstins = ["27AAACA1234A1Z5", "27AAACC9999Z1Z8"]
-
     session_factory = get_company_sessionmaker("smriti001")
     async with session_factory() as session:
         # Delete test migration records
         await session.execute(
             delete(VendorIdentityMigration).where(
-                or_(
-                    VendorIdentityMigration.legacy_supplier_id.like("sup-vtest%"),
-                    VendorIdentityMigration.legacy_supplier_id.like("sup-vnd-%"),
-                )
+                VendorIdentityMigration.legacy_supplier_id.like("sup-vtest%")
             )
         )
         # Delete test legacy suppliers
         await session.execute(
-            delete(Supplier).where(
-                or_(
-                    Supplier.code.like("VTEST%"),
-                    Supplier.mobile.in_(test_phones),
-                    Supplier.gst_number.in_(test_gstins),
-                )
-            )
+            delete(Supplier).where(Supplier.code.like("VTEST%"))
         )
         # Delete test parties
         await session.execute(
-            delete(Party).where(
-                or_(
-                    Party.party_code.like("VTEST%"),
-                    Party.party_code.like("VND-%"),
-                    Party.mobile.in_(test_phones),
-                    Party.gstin.in_(test_gstins),
-                )
-            )
+            delete(Party).where(Party.party_code.like("VTEST%"))
         )
         await session.commit()
 
@@ -97,30 +78,14 @@ async def cleanup_vendor_test_data():
     async with session_factory() as session:
         await session.execute(
             delete(VendorIdentityMigration).where(
-                or_(
-                    VendorIdentityMigration.legacy_supplier_id.like("sup-vtest%"),
-                    VendorIdentityMigration.legacy_supplier_id.like("sup-vnd-%"),
-                )
+                VendorIdentityMigration.legacy_supplier_id.like("sup-vtest%")
             )
         )
         await session.execute(
-            delete(Supplier).where(
-                or_(
-                    Supplier.code.like("VTEST%"),
-                    Supplier.mobile.in_(test_phones),
-                    Supplier.gst_number.in_(test_gstins),
-                )
-            )
+            delete(Supplier).where(Supplier.code.like("VTEST%"))
         )
         await session.execute(
-            delete(Party).where(
-                or_(
-                    Party.party_code.like("VTEST%"),
-                    Party.party_code.like("VND-%"),
-                    Party.mobile.in_(test_phones),
-                    Party.gstin.in_(test_gstins),
-                )
-            )
+            delete(Party).where(Party.party_code.like("VTEST%"))
         )
         await session.commit()
 

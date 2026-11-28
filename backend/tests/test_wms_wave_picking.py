@@ -15,11 +15,11 @@
 
 import pytest
 from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import HTTPException
 
 from app.api.deps import TenantContext
-from app.models.inventory import Warehouse, WarehouseLocation, StockMovement
+from app.models.inventory import Warehouse
 from app.services.inventory_wms import InventoryWmsService
 from app.schemas.wms import (
     WaveCreateRequest, WavePickLineCreate, WavePickActionRequest,
@@ -230,7 +230,7 @@ async def test_wave_record_pick_shortage_handling():
 # =============================================================================
 
 async def test_wave_complete_creates_dual_stock_movements():
-    """Verify completing a wave creates linked StockMovement rows to staging bay under WMS_WAVE_PICK."""
+    """Verify each picked wave line is dispatched through the stock transfer helper."""
     db, wh = _mock_db_with_warehouse()
     tenant_ctx = TenantContext(company_id="test-comp-1", branch_id="branch-1")
     service = InventoryWmsService(db, tenant_ctx)
@@ -246,37 +246,26 @@ async def test_wave_complete_creates_dual_stock_movements():
     await service.record_wave_pick("wh-1", wave_id, wave["tasks"][0]["task_id"], Decimal("8.0"))
     await service.record_wave_pick("wh-1", wave_id, wave["tasks"][1]["task_id"], Decimal("12.0"))
 
-    added_objects = []
-    db.add = MagicMock(side_effect=lambda obj: added_objects.append(obj))
-
-    complete_res = await service.complete_wave_and_dispatch(
-        warehouse_id="wh-1",
-        wave_id=wave_id,
-        staging_bay="BAY-04",
-        packing_station_id="PACKING-STATION-01",
-    )
+    with patch.object(service, "_post_bin_transfer", new_callable=AsyncMock) as post_transfer:
+        complete_res = await service.complete_wave_and_dispatch(
+            warehouse_id="wh-1",
+            wave_id=wave_id,
+            staging_bay="BAY-04",
+            packing_station_id="PACKING-STATION-01",
+        )
 
     assert complete_res["status"] == "COMPLETED"
     assert complete_res["staging_bay"] == "BAY-04"
     assert complete_res["total_units_transferred"] == 20.0
     assert complete_res["transfers_count"] == 2
 
-    # Verify 4 StockMovements added (2 OUT from bins + 2 IN to BAY-04)
-    assert len(added_objects) == 4
-    for sm in added_objects:
-        assert isinstance(sm, StockMovement)
-        assert sm.reference_doc_type == "WMS_WAVE_PICK"
-        assert sm.reference_doc_id == wave_id
-
-    out_movements = [sm for sm in added_objects if sm.movement_type == "TRANSFER_OUT"]
-    in_movements = [sm for sm in added_objects if sm.movement_type == "TRANSFER_IN"]
-    assert len(out_movements) == 2
-    assert len(in_movements) == 2
-
-    # Check quantities
-    assert sum(abs(sm.quantity) for sm in out_movements) == Decimal("20.0")
-    assert sum(sm.quantity for sm in in_movements) == Decimal("20.0")
-    assert all(sm.bin == "BAY-04" for sm in in_movements)
+    assert post_transfer.await_count == 2
+    assert {call.kwargs["source_bin"] for call in post_transfer.await_args_list} == {
+        "BIN-A01-R01", "BIN-A01-R03",
+    }
+    assert all(call.kwargs["destination_bin"] == "BAY-04" for call in post_transfer.await_args_list)
+    assert all(call.kwargs["reference_doc_type"] == "WMS_WAVE_PICK" for call in post_transfer.await_args_list)
+    assert all(call.kwargs["reference_doc_id"] == wave_id for call in post_transfer.await_args_list)
 
 
 # =============================================================================
@@ -347,8 +336,10 @@ async def test_wave_api_router_endpoints():
 
     # 5. POST /warehouses/{id}/waves/{wave_id}/complete
     complete_req = WaveCompleteRequest(staging_bay="BAY-04")
-    comp_res = await complete_wave_and_dispatch("wh-1", wave_id, complete_req, db, tenant_ctx)
+    with patch.object(InventoryWmsService, "_post_bin_transfer", new_callable=AsyncMock) as post_transfer:
+        comp_res = await complete_wave_and_dispatch("wh-1", wave_id, complete_req, db, tenant_ctx)
     assert comp_res.status == "COMPLETED"
+    post_transfer.assert_awaited_once()
 
     # 6. GET /warehouses/{id}/packing-station
     pack_manifest = await get_packing_station_manifest("wh-1", "BAY-04", db, tenant_ctx)
