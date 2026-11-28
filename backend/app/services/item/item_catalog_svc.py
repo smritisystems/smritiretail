@@ -313,7 +313,7 @@ class ItemCatalogService:
                 if barcode_owner:
                     raise HTTPException(
                         status_code=400,
-                        detail=f"Barcode '{barcode}' is already attached to an SKU and cannot be reused"
+                        detail=f"Barcode conflict: '{barcode}' is already attached to an SKU and cannot be reused"
                     )
 
             # Check if parent item already exists by item_code
