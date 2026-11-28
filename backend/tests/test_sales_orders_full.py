@@ -20,6 +20,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 from sqlalchemy.future import select
 
+from app.api.deps import get_company_db
 from app.core.security import create_access_token
 from app.db.session import async_session, get_company_sessionmaker
 from app.main import app
@@ -73,6 +74,8 @@ async def test_sales_order_full_suite():
             branch_id=default_branch_id,
             customer_name=customer_name,
             status="Confirmed",
+            is_active=True,
+            is_deleted=False,
             basic_total=Decimal("500.00"),
             grand_total=Decimal("500.00"),
             total_qty=Decimal("2.00"),
@@ -97,6 +100,13 @@ async def test_sales_order_full_suite():
 
     headers = _get_auth_headers(default_branch_id)
     transport = ASGITransport(app=app)
+    previous_company_db_override = app.dependency_overrides.get(get_company_db)
+
+    async def use_isolated_company_database():
+        async with sm() as db:
+            yield db
+
+    app.dependency_overrides[get_company_db] = use_isolated_company_database
 
     try:
         async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -132,6 +142,11 @@ async def test_sales_order_full_suite():
 
             print("\n[SUCCESS] Sales Order read endpoints verified; unsafe legacy invoice conversion is retired.")
     finally:
+        if previous_company_db_override is None:
+            app.dependency_overrides.pop(get_company_db, None)
+        else:
+            app.dependency_overrides[get_company_db] = previous_company_db_override
+
         async with sm() as db:
             await db.execute(delete(SalesOrderItem).where(SalesOrderItem.order_id == order_id))
             await db.execute(delete(SalesOrder).where(SalesOrder.id == order_id))
