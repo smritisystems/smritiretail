@@ -14,6 +14,7 @@ Classification: Internal
 
 import uuid
 import pytest
+from sqlalchemy import select
 from httpx import ASGITransport, AsyncClient
 
 from app.api.deps import TenantContext, get_db, get_tenant_context, get_company_db
@@ -24,6 +25,7 @@ from app.models.attributes import AttributeDefinition
 from app.models.inventory import Product
 from app.models.numbering import DocumentSeries
 from app.models.tenant import Branch, Company
+from app.models.master_lookup import MasterType, MasterValue
 from app.tests.conftest import clear_db
 
 
@@ -51,6 +53,32 @@ async def override_db_and_tenant(db_session):
         app.dependency_overrides.pop(get_company_db, None)
         app.dependency_overrides.pop(get_tenant_context, None)
 
+async def _seed_catalog_master_values(db_session, company_id: str) -> None:
+    values = {
+        "brand": ["SMRITI"],
+        "color": ["BLACK"],
+        "size": ["40"],
+        "gender": ["LADIES"],
+        "department": ["Footwear"],
+        "product_type": ["CHAPPAL"],
+        "heel_type": ["FLAT"],
+        "upper_material": ["SYNTHETIC"],
+        "uom": ["PAIR"],
+        "gst_rate": ["18"],
+    }
+    for code, codes in values.items():
+        result = await db_session.execute(select(MasterType).where(MasterType.code == code))
+        master_type = result.scalar_one_or_none()
+        if master_type is None:
+            master_type = MasterType(code=code, label=code.replace("_", " ").title(), field_schema={})
+            db_session.add(master_type)
+            await db_session.flush()
+        db_session.add_all([
+            MasterValue(master_type_id=master_type.id, company_id=company_id, code=value, name=value, active=True)
+            for value in codes
+        ])
+    await db_session.commit()
+
 
 async def _make_tenant(db_session, suffix):
     comp = Company(id=f"comp-attr-{suffix}", name=f"Attr Co {suffix}",
@@ -75,6 +103,7 @@ async def _make_tenant(db_session, suffix):
     )
     db_session.add_all([comp, br])
     await db_session.commit()
+    await _seed_catalog_master_values(db_session, comp.id)
     db_session.add(article_series)
     await db_session.commit()
     return comp, br
@@ -175,9 +204,9 @@ async def test_dynamic_attribute_creation_and_product_persistence(db_session):
             }
         }
         res_prod = await ac.post("/api/v1/products/", json=product_payload, headers=headers)
-        assert res_prod.status_code == 201
+        assert res_prod.status_code == 201, res_prod.text
         prod_data = res_prod.json()
-        assert prod_data["code"] == sku_code
+        assert prod_data["code"] == sku_code.upper()
         assert prod_data["attributes"] is not None
         assert prod_data["attributes"][attr_name] == "100% Cotton"
         assert prod_data["attributes"]["care_instructions"] == "Machine Wash Cold"
@@ -187,5 +216,5 @@ async def test_dynamic_attribute_creation_and_product_persistence(db_session):
         assert res_search.status_code == 200
         items = res_search.json()
         assert len(items) >= 1
-        found = next(p for p in items if p["code"] == sku_code)
+        found = next(p for p in items if p["code"] == sku_code.upper())
         assert found["attributes"][attr_name] == "100% Cotton"

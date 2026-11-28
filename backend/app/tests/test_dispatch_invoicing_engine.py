@@ -12,6 +12,7 @@ Classification: B2B Dispatch & Tax Invoicing Studio Automated Test Battery
 """
 
 import ast
+from pathlib import Path
 import io
 import pytest
 import openpyxl
@@ -233,11 +234,12 @@ async def test_dispatch_artifact_pipeline_packaging(db_session: AsyncSession):
 
 def test_rule13_dispatch_engine_identity_ast_compliance():
     """Governance Test 6: Statically inspect AST asserting zero ad-hoc ID generators in dispatch modules."""
+    app_dir = Path(__file__).resolve().parents[1]
     files_to_check = [
-        "backend/app/services/dispatch_matrix_parser.py",
-        "backend/app/services/dispatch_invoicing_engine.py",
-        "backend/app/services/dispatch_artifact_pipeline.py",
-        "backend/app/api/v1/dispatch_invoicing.py"
+        app_dir / "services" / "dispatch_matrix_parser.py",
+        app_dir / "services" / "dispatch_invoicing_engine.py",
+        app_dir / "services" / "dispatch_artifact_pipeline.py",
+        app_dir / "api" / "v1" / "dispatch_invoicing.py",
     ]
 
     for fpath in files_to_check:

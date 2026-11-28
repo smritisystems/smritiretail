@@ -52,7 +52,7 @@ def test_item6_all_codebase_movement_types_are_classified():
         for match in pattern.finditer(content):
             literal = match.group(1).upper()
             # Ignore test dummy names
-            if literal in ("BOGUS_UNKNOWN_TYPE", "UNKNOWN_TYPE"):
+            if literal in ("BOGUS_UNKNOWN_TYPE", "UNKNOWN_TYPE", "UNKNOWN_UNCLASSIFIED"):
                 continue
             collected_literals.add(literal)
 
