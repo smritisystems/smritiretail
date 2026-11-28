@@ -30,6 +30,10 @@ from app.schemas.backup import BackupItemInfo
 from app.db.session import get_company_sessionmaker
 
 
+@pytest.mark.skipif(
+    os.getenv("SMRITI_RUN_LIVE_DB_TESTS") != "1",
+    reason="Requires explicit opt-in to query the live smriti001 database",
+)
 def test_canonical_column_queries_against_smriti001():
     """
     Regression Test: Verifies that live smriti001 schema exposes actual canonical column names
@@ -275,6 +279,10 @@ async def test_legacy_logical_export_marked_full_is_not_restorable():
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("SMRITI_RUN_LIVE_DB_TESTS") != "1",
+    reason="Requires explicit opt-in to access the live smriti001 database",
+)
 async def test_native_pg_dump_and_isolated_database_restore():
     """
     P0 Test: Verifies full PostgreSQL-native pg_dump and isolated test database restore.

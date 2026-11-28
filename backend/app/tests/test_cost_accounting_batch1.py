@@ -43,6 +43,7 @@ from sqlalchemy import select
 from app.models.auth import User, UserRole
 from app.models.tenant import Company, Branch
 from app.models.purchase import Supplier, PurchaseReceipt, PurchaseReceiptItem, PurchaseBill, PurchaseBillItem
+from app.models.inventory import Warehouse
 from app.models.accounting import JournalVoucher, GeneralLedgerEntry, Account
 from app.api.deps import TenantContext
 from app.services.unified_ledger import UnifiedAccountingLedgerService
@@ -79,6 +80,17 @@ async def setup_test_tenant(
     db.add_all([company, branch])
     await db.commit()
 
+    warehouse = Warehouse(
+        id=f"wh_{s}",
+        company_id=cid,
+        branch_id=bid,
+        code=f"WH{s.upper()}",
+        name=f"Cost Remediation Warehouse {s}",
+        is_active=True,
+        is_deleted=False,
+    )
+    db.add(warehouse)
+
     uid = f"usr_{s}"
     user = User(
         id=uid,
@@ -109,7 +121,7 @@ async def setup_test_tenant(
     await db.commit()
 
     tenant_ctx = TenantContext(company_id=cid, branch_id=bid)
-    return cid, bid, user, supplier, tenant_ctx
+    return cid, bid, user, supplier, tenant_ctx, warehouse
 
 
 async def test_intrastate_matched_grn_and_bill_clearing(db_session):
@@ -139,7 +151,7 @@ async def test_intrastate_matched_grn_and_bill_clearing(db_session):
           SGST debited exactly once = 900.00
           Total ITC = 1,800.00
     """
-    cid, bid, user, supplier, tenant = await setup_test_tenant(db_session)
+    cid, bid, user, supplier, tenant, warehouse = await setup_test_tenant(db_session)
 
     # 1. Create Goods Receipt Note (GRN)
     rcpt_id = f"rcp_{uuid.uuid4().hex[:8]}"
@@ -148,6 +160,7 @@ async def test_intrastate_matched_grn_and_bill_clearing(db_session):
         uuid=str(uuid.uuid4()),
         receipt_no=f"GRN-{uuid.uuid4().hex[:6].upper()}",
         supplier_id=supplier.id,
+        warehouse_id=warehouse.id,
         status="RECEIVED",
         subtotal=Decimal("10000.00"),
         tax_total=Decimal("1800.00"),
@@ -281,7 +294,7 @@ async def test_interstate_matched_bill_igst_balancing(db_session):
       - Debit == Credit == 23,600.00 (No unbalance crash)
       - Account 1045 cleared to zero
     """
-    cid, bid, user, supplier, tenant = await setup_test_tenant(
+    cid, bid, user, supplier, tenant, warehouse = await setup_test_tenant(
         db_session,
         comp_gst="07AAAAA0000A1Z5",
         supp_gst="27BBBBB1111B1Z2",
@@ -295,6 +308,7 @@ async def test_interstate_matched_bill_igst_balancing(db_session):
         uuid=str(uuid.uuid4()),
         receipt_no=f"GRN-INTER-{uuid.uuid4().hex[:6].upper()}",
         supplier_id=supplier.id,
+        warehouse_id=warehouse.id,
         status="RECEIVED",
         subtotal=Decimal("20000.00"),
         tax_total=Decimal("3600.00"),
@@ -379,7 +393,7 @@ async def test_idempotent_duplicate_posting_protection(db_session):
     Test Case 3: Re-posting existing GRN or Purchase Bill returns identical voucher
     without creating duplicate GL entries or mutating balances.
     """
-    cid, bid, user, supplier, tenant = await setup_test_tenant(db_session)
+    cid, bid, user, supplier, tenant, warehouse = await setup_test_tenant(db_session)
 
     rcpt_id = f"rcp_{uuid.uuid4().hex[:8]}"
     receipt = PurchaseReceipt(
@@ -387,6 +401,7 @@ async def test_idempotent_duplicate_posting_protection(db_session):
         uuid=str(uuid.uuid4()),
         receipt_no=f"GRN-IDEM-{uuid.uuid4().hex[:6].upper()}",
         supplier_id=supplier.id,
+        warehouse_id=warehouse.id,
         status="RECEIVED",
         subtotal=Decimal("5000.00"),
         tax_total=Decimal("900.00"),
@@ -426,7 +441,7 @@ async def test_standalone_unmatched_purchase_bill_posting(db_session):
       - Credits 2010 for grand total
       - Account 1045 is NOT touched
     """
-    cid, bid, user, supplier, tenant = await setup_test_tenant(db_session)
+    cid, bid, user, supplier, tenant, warehouse = await setup_test_tenant(db_session)
 
     bill_id = f"bil_{uuid.uuid4().hex[:8]}"
     bill = PurchaseBill(
@@ -487,7 +502,7 @@ async def test_partial_multi_bill_receipt_clearing(db_session):
       - After Bill 2: Account 1045 net balance clears to exactly 0.00
       - Total AP credited = 7,080.00 + 4,720.00 = 11,800.00
     """
-    cid, bid, user, supplier, tenant = await setup_test_tenant(db_session)
+    cid, bid, user, supplier, tenant, warehouse = await setup_test_tenant(db_session)
 
     # 1. Post Single GRN for 10,000.00
     rcpt_id = f"rcp_{uuid.uuid4().hex[:8]}"
@@ -496,6 +511,7 @@ async def test_partial_multi_bill_receipt_clearing(db_session):
         uuid=str(uuid.uuid4()),
         receipt_no=f"GRN-MULTI-{uuid.uuid4().hex[:6].upper()}",
         supplier_id=supplier.id,
+        warehouse_id=warehouse.id,
         status="RECEIVED",
         subtotal=Decimal("10000.00"),
         tax_total=Decimal("1800.00"),
@@ -591,7 +607,7 @@ async def test_bill_reversal_symmetrically_restores_clearing(db_session):
     Generates a reversal voucher that credits back Account 1045 (not 1040),
     restoring the unbilled GRN liability until the receipt is re-billed.
     """
-    cid, bid, user, supplier, tenant = await setup_test_tenant(db_session)
+    cid, bid, user, supplier, tenant, warehouse = await setup_test_tenant(db_session)
 
     rcpt_id = f"rcp_{uuid.uuid4().hex[:8]}"
     receipt = PurchaseReceipt(
@@ -599,6 +615,7 @@ async def test_bill_reversal_symmetrically_restores_clearing(db_session):
         uuid=str(uuid.uuid4()),
         receipt_no=f"GRN-REV-{uuid.uuid4().hex[:6].upper()}",
         supplier_id=supplier.id,
+        warehouse_id=warehouse.id,
         status="RECEIVED",
         subtotal=Decimal("8000.00"),
         tax_total=Decimal("1440.00"),

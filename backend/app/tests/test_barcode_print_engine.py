@@ -121,7 +121,21 @@ class TestBarcodePrintEngine(unittest.TestCase):
     def test_svg_preview_generation(self):
         """Verify SVG renderer returns valid XML with proper viewBox dimensions."""
         tmpl = template_registry.get("tattly-threads-footwear-100x50.7")
-        svg_str = render_svg(tmpl)
+        svg_str = render_svg(
+            tmpl,
+            PrintItemPayload(
+                code="000006",
+                barcode="890100000006",
+                name="Tattly Threads Footwear",
+                brand="TATTLY THREADS",
+                style="CH-30-K",
+                color="BLACK",
+                size="37",
+                mrp=1199,
+                price=1199,
+                qty=1,
+            ),
+        )
         self.assertIn("<svg", svg_str)
         self.assertIn("</svg>", svg_str)
         self.assertIn('width="100.0mm"', svg_str)
