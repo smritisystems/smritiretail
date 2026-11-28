@@ -92,7 +92,7 @@ class ItemReviewTriageService:
             FROM items i
             WHERE iwl.item_id = i.id
               AND iwl.company_id IS NULL
-              AND iwl.company_id IS NOT NULL;
+              AND i.company_id IS NOT NULL;
         """))
         loc_count = loc_res.rowcount
 
@@ -168,7 +168,6 @@ class ItemReviewTriageService:
                 .values(
                     is_active=True,
                     is_deleted=False,
-                    status="ACTIVE",
                     tax_rate=case(
                         (or_(ItemVariant.tax_rate.is_(None), ItemVariant.tax_rate == 0), item.tax_rate),
                         else_=ItemVariant.tax_rate,

@@ -605,6 +605,8 @@ class HeadlessBillingCore:
                     and bool(getattr(item, "source_line_id", None))
                 )
                 if (
+                    auth_sp > Decimal("0.00")
+                    and
                     rate != auth_sp
                     and comparison_rate != auth_sp
                     and rate != auth_mrp

@@ -325,11 +325,13 @@ async def test_purchase_receipt_item_phase5_fk_wiring():
         await session.flush()
 
         # Receipt parent
+        warehouse_id = f"WH-GRN-{uuid.uuid4().hex[:4].upper()}"
         rcpt = PurchaseReceipt(
             id=f"rcpt_{uuid.uuid4().hex[:10]}",
             company_id="COMP-001",
             receipt_no=f"GRN-{uuid.uuid4().hex[:8].upper()}",
             supplier_id=supp.id,
+            warehouse_id=warehouse_id,
             status="RECEIVED",
         )
         session.add(rcpt)
@@ -357,7 +359,7 @@ async def test_purchase_receipt_item_phase5_fk_wiring():
         loc = await ItemTrackingService.resolve_or_create_warehouse_location(
             session=session,
             item_id=item_id,
-            warehouse_id=f"WH-GRN-{uuid.uuid4().hex[:4].upper()}",
+            warehouse_id=warehouse_id,
             company_id="COMP-001",
             location_bin="BAY-9",
             auto_commit=False,
