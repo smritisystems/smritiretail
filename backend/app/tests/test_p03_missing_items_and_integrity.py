@@ -61,6 +61,21 @@ async def _bootstrap_p03_fixtures(session):
         "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS delimiter VARCHAR(10)",
         "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS buying_factor NUMERIC(10,4)",
         "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS selling_factor NUMERIC(10,4)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS is_dependant BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS show_child_customers_in_billing BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS gender VARCHAR(20)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS date_of_birth DATE",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS is_married BOOLEAN",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS wedding_anniversary DATE",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS lst_number VARCHAR(50)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS lst_date DATE",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS cst_number VARCHAR(50)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS cst_date DATE",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS pan_number VARCHAR(10)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS is_pre_sale_form_applicable BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS pre_sale_form_name VARCHAR(100)",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS is_post_sale_form_applicable BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE IF EXISTS customers ADD COLUMN IF NOT EXISTS post_sale_form_name VARCHAR(100)",
     ):
         await session.execute(text(statement))
     await session.flush()
