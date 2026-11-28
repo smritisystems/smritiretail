@@ -16,7 +16,7 @@ import uuid
 import pytest
 from decimal import Decimal
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.pool import NullPool
 
@@ -40,6 +40,16 @@ def session_factory():
     engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False)
     yield factory
+
+
+@pytest.fixture(autouse=True)
+async def ensure_item_barcode_schema(session_factory):
+    async with session_factory() as session:
+        await session.execute(text(
+            "ALTER TABLE IF EXISTS item_barcodes "
+            "ADD COLUMN IF NOT EXISTS price_book_entry_id VARCHAR(50)"
+        ))
+        await session.commit()
 
 
 @pytest.mark.asyncio

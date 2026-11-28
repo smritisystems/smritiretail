@@ -260,6 +260,7 @@ async def test_stock_movement_phase5_fk_wiring_and_relationships():
             item_id=item_id,
             code=item.item_code,
             name=item.item_name,
+            category=item.category,
             price=Decimal("2499.00"),
             cost_price=Decimal("1500.00"),
             stock=5,
@@ -370,6 +371,20 @@ async def test_purchase_receipt_item_phase5_fk_wiring():
         )
         session.add(item)
         await session.flush()
+        product = Product(
+            id=f"prod-{uuid.uuid4().hex[:12]}",
+            company_id="COMP-001",
+            item_id=item_id,
+            code=item.item_code,
+            name=item.item_name,
+            category="FOOTWEAR",
+            price=Decimal("1000.00"),
+            cost_price=Decimal("1000.00"),
+            stock=0,
+            is_active=True,
+        )
+        session.add(product)
+        await session.flush()
 
         batch = await ItemTrackingService.resolve_or_create_batch(
             session=session,
@@ -392,7 +407,7 @@ async def test_purchase_receipt_item_phase5_fk_wiring():
             id=f"pri_{uuid.uuid4().hex[:10]}",
             company_id="COMP-001",
             receipt_id=rcpt.id,
-            product_id=None,
+            product_id=product.id,
             item_id=item_id,
             code=item.item_code,
             name=item.item_name,
