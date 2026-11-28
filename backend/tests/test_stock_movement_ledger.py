@@ -23,13 +23,14 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.future import select
 
-from app.api.deps import TenantContext, get_tenant_context
+from app.api.deps import TenantContext, get_company_db, get_tenant_context
 from app.core.security import create_access_token
-from app.db.session import get_company_async_engine, get_company_sessionmaker
+from app.db.session import async_session, get_company_async_engine, get_company_sessionmaker
 from app.main import app
 from app.models.auth import User, UserRole
 from app.models.inventory import Product, StockMovement
 from app.models.sales import SalesInvoice, SalesInvoiceItem, SalesReturn, SalesReturnItem
+from app.models.tenant import Branch
 from app.schemas.sales import SalesInvoiceCreate, SalesInvoiceItemCreate, SalesReturnCreate, SalesReturnItemCreate
 from app.services.lifecycle import LifecycleTransitionContext, UniversalLifecycleEngine
 from app.services.sales import SalesService
@@ -310,6 +311,10 @@ async def test_sales_return_creates_return_inward_movement():
                 ],
             )
         )
+        orig_inv.status = "PAID"
+        orig_inv.paid_amount = orig_inv.grand_total
+        orig_inv.balance_amount = Decimal("0.00")
+        await session.flush()
 
         item_res = await session.execute(
             select(SalesInvoiceItem).filter(
@@ -667,16 +672,29 @@ async def test_stock_movement_ledger_live_api_runtime_response():
        correct quantity, canonical reference_doc_id, and tenant scope.
     4. Clean up test records completely.
     """
+    async with async_session() as control_session:
+        branch_result = await control_session.execute(
+            select(Branch.id).where(
+                Branch.company_id == "COMP-001",
+                Branch.is_default.is_(True),
+                Branch.is_deleted.is_(False),
+                Branch.is_active.is_(True),
+            )
+        )
+        default_branch_id = branch_result.scalar_one()
+
     session_factory = get_company_sessionmaker("smriti001")
 
     async with session_factory() as session:
         tenant_ctx = TenantContext(
             company_id="COMP-001",
-            branch_id="MAIN",
+            branch_id=default_branch_id,
         )
         sales_svc = SalesService(session, tenant_ctx)
 
-        canonical_wh, prod = await _ensure_test_warehouse_and_product(session, "COMP-001", "MAIN")
+        canonical_wh, prod = await _ensure_test_warehouse_and_product(
+            session, "COMP-001", default_branch_id
+        )
         canonical_warehouse_id = canonical_wh.id
         prod.stock = Decimal("100.00")
         if prod.mrp is not None and prod.mrp < Decimal("250.00"):
@@ -710,25 +728,37 @@ async def test_stock_movement_ledger_live_api_runtime_response():
             await session.commit()
 
             transport = ASGITransport(app=app)
-            async with AsyncClient(transport=transport, base_url="http://test") as client:
-                # Query ledger API filtered by canonical reference_doc_id
-                api_res = await client.get(
-                    f"/api/v1/inventory/ledger?reference_doc_id={db_inv.id}",
-                    headers=_get_auth_headers(branch_id="MAIN")
-                )
-                assert api_res.status_code == 200
-                res_data = api_res.json()
-                rows = res_data["items"] if isinstance(res_data, dict) else res_data
-                assert len(rows) == 1, f"Expected 1 movement row from API, got {len(rows)}"
+            previous_company_db_override = app.dependency_overrides.get(get_company_db)
 
-                row = rows[0]
-                assert row["movement_type"] == "OUTWARD_SALE"
-                assert row["product_id"] == prod.id
-                assert float(row["quantity"]) == 2.0
-                assert row["reference_doc_type"] == "Sales Invoice"
-                assert row["reference_doc_id"] == db_inv.id
-                assert row["company_id"] == "COMP-001"
-                assert row["branch_id"] in ["BR-MAIN-001", "MAIN"]
+            async def use_isolated_company_database():
+                async with session_factory() as api_session:
+                    yield api_session
+
+            app.dependency_overrides[get_company_db] = use_isolated_company_database
+            try:
+                async with AsyncClient(transport=transport, base_url="http://test") as client:
+                    api_res = await client.get(
+                        f"/api/v1/inventory/ledger?reference_doc_id={db_inv.id}",
+                        headers=_get_auth_headers(branch_id=default_branch_id)
+                    )
+                    assert api_res.status_code == 200
+                    res_data = api_res.json()
+                    rows = res_data["items"] if isinstance(res_data, dict) else res_data
+                    assert len(rows) == 1, f"Expected 1 movement row from API, got {len(rows)}"
+
+                    row = rows[0]
+                    assert row["movement_type"] == "OUTWARD_SALE"
+                    assert row["product_id"] == prod.id
+                    assert float(row["quantity"]) == 2.0
+                    assert row["reference_doc_type"] == "Sales Invoice"
+                    assert row["reference_doc_id"] == db_inv.id
+                    assert row["company_id"] == "COMP-001"
+                    assert row["branch_id"] == default_branch_id
+            finally:
+                if previous_company_db_override is None:
+                    app.dependency_overrides.pop(get_company_db, None)
+                else:
+                    app.dependency_overrides[get_company_db] = previous_company_db_override
         finally:
             if db_inv:
                 await utmih_delete_stock_movements(session, "reference_doc_id = :inv_id OR reference_doc_id = :inv_no", {"inv_id": db_inv.id, "inv_no": test_inv_no})
