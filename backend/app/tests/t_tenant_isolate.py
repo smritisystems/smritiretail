@@ -122,7 +122,9 @@ async def create_tenant(db_session, suffix: str):
         is_active=True,
         is_deleted=False,
     )
-    db_session.add_all([company, branch, article_series])
+    db_session.add_all([company, branch])
+    await db_session.commit()
+    db_session.add(article_series)
     await db_session.commit()
     return company, branch
 
@@ -338,6 +340,24 @@ async def test_concurrent_duplicate_barcode_returns_400_not_500(db_session, db_e
         is_active=True
     )
     db_session.add_all([company, branch])
+    await db_session.commit()
+    article_series = DocumentSeries(
+        id=f"series-article-race-{suffix}",
+        company_id=company.id,
+        branch_id=branch.id,
+        name=f"Footwear Article Series race {suffix}",
+        document_type="ARTICLE",
+        module="INVENTORY",
+        category="FOOTWEAR",
+        prefix=f"ART-RACE-{suffix.upper()}-",
+        running_length=6,
+        start_number=1,
+        current_number=0,
+        mode="Auto",
+        is_active=True,
+        is_deleted=False,
+    )
+    db_session.add(article_series)
     await db_session.commit()
 
     shared_barcode = f"BC-RACE-{suffix}"

@@ -73,7 +73,9 @@ async def _make_tenant(db_session, suffix):
         is_active=True,
         is_deleted=False,
     )
-    db_session.add_all([comp, br, article_series])
+    db_session.add_all([comp, br])
+    await db_session.commit()
+    db_session.add(article_series)
     await db_session.commit()
     return comp, br
 

@@ -98,7 +98,9 @@ async def setup_test_tenant_and_actor(db, role=UserRole.MANAGER):
         is_active=True,
         is_deleted=False,
     )
-    db.add_all([company, branch, warehouse])
+    db.add_all([company, branch])
+    await db.commit()
+    db.add(warehouse)
     await db.commit()
 
     uid = f"usr_{s}"
