@@ -25,9 +25,9 @@ from sqlalchemy.future import select
 
 from app.api.deps import TenantContext, get_tenant_context
 from app.core.security import create_access_token
-from app.db.session import async_session, get_company_async_engine, get_company_sessionmaker
+from app.db.session import get_company_async_engine, get_company_sessionmaker
 from app.main import app
-from app.models.auth import User
+from app.models.auth import User, UserRole
 from app.models.inventory import Product, StockMovement
 from app.models.sales import SalesInvoice, SalesInvoiceItem, SalesReturn, SalesReturnItem
 from app.schemas.sales import SalesInvoiceCreate, SalesInvoiceItemCreate, SalesReturnCreate, SalesReturnItemCreate
@@ -384,13 +384,20 @@ async def test_sales_return_creates_return_inward_movement():
         )
 
         db_ret = None
+        lifecycle_user = User(
+            id=f"usr-return-{uuid.uuid4().hex[:12]}",
+            username=f"ci-return-{uuid.uuid4().hex[:12]}",
+            hashed_password="ci-test-user",
+            role=UserRole.SYSADMIN,
+            is_active=True,
+            is_deleted=False,
+        )
         try:
             db_ret = await sales_svc.create_sales_return(return_in)
             assert db_ret.id is not None
 
-            async with async_session() as control_session:
-                lifecycle_user = await control_session.get(User, "usr-super")
-            assert lifecycle_user is not None
+            session.add(lifecycle_user)
+            await session.flush()
 
             for action in ("SUBMIT", "APPROVE", "PROCESS"):
                 await UniversalLifecycleEngine.execute_transition(
@@ -437,6 +444,10 @@ async def test_sales_return_creates_return_inward_movement():
                     text("DELETE FROM sales_invoices WHERE id = :inv_id"),
                     {"inv_id": orig_inv.id},
                 )
+            await session.execute(
+                text("DELETE FROM users WHERE id = :user_id"),
+                {"user_id": lifecycle_user.id},
+            )
             await session.commit()
             await _cleanup_test_warehouse_and_product(session, canonical_wh, prod)
 
@@ -696,6 +707,7 @@ async def test_stock_movement_ledger_live_api_runtime_response():
         try:
             db_inv = await sales_svc.create_sales_invoice(invoice_in)
             assert db_inv.id is not None
+            await session.commit()
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
