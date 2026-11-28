@@ -497,9 +497,10 @@ async def test_no_stock_product_creates_no_movement():
 
 async def _ensure_test_warehouse_and_product(session, company_id="COMP-001", branch_id="MAIN"):
     """
-    Creates an isolated Warehouse and stock-tracked Product with an opening batch.
+    Creates an isolated Warehouse and stock-tracked Product with ledgered opening stock.
     """
-    from app.models.inventory import Product, ProductBatchStock, Warehouse
+    from app.models.inventory import Product, Warehouse
+    from app.services.stock_ledger import StockLedger
 
     suffix = uuid.uuid4().hex[:12].upper()
     canonical_wh = Warehouse(
@@ -533,27 +534,25 @@ async def _ensure_test_warehouse_and_product(session, company_id="COMP-001", bra
     session.add_all([canonical_wh, prod])
     await session.flush()
 
-    opening_batch = ProductBatchStock(
-        id=f"pbs-test-{suffix}",
-        uuid=str(uuid.uuid4()),
+    await StockLedger.post_admin_opening_stock(
+        session=session,
         company_id=company_id,
-        branch_id=branch_id,
         product_id=prod.id,
+        quantity=Decimal("100.00"),
+        reason="Seed opening stock for sales movement ledger test",
         warehouse_id=canonical_wh.id,
         batch_no="BATCH-OPENING",
-        quantity=Decimal("100.00"),
-        mrp=Decimal("500.00"),
-        sale_rate=Decimal("500.00"),
-        reserved_quantity=Decimal("0.00"),
-        damaged_quantity=Decimal("0.00"),
     )
-    session.add(opening_batch)
-    await session.flush()
 
     return canonical_wh, prod
 
 
 async def _cleanup_test_warehouse_and_product(session, warehouse, product):
+    await utmih_delete_stock_movements(
+        session,
+        "product_id = :product_id",
+        {"product_id": product.id},
+    )
     await session.execute(
         text("DELETE FROM product_batch_stocks WHERE product_id = :product_id"),
         {"product_id": product.id},
