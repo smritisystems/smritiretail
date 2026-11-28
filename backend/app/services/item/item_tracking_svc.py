@@ -39,7 +39,7 @@ from ...models.item_master import (
     ItemVariant,
     ItemWarehouseLocation,
 )
-from ...models.inventory import Product, ProductBatchStock
+from ...models.inventory import Product, ProductBatchStock, Warehouse
 from ...schemas.item_master import (
     ItemBatchItem,
     ItemSerialItem,
@@ -452,6 +452,20 @@ class ItemTrackingService:
         """
         if not item_id or not warehouse_id:
             return None
+
+        warehouse = await session.get(Warehouse, warehouse_id)
+        if warehouse is None:
+            warehouse = Warehouse(
+                id=warehouse_id,
+                company_id=company_id,
+                branch_id=branch_id,
+                code=warehouse_id[:50],
+                name=f"Auto Warehouse {warehouse_id}",
+                is_active=True,
+                is_deleted=False,
+            )
+            session.add(warehouse)
+            await session.flush()
 
         stmt = select(ItemWarehouseLocation).where(
             ItemWarehouseLocation.item_id == item_id,

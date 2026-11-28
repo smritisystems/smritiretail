@@ -20,6 +20,47 @@ def upgrade() -> None:
     inspector = sa.inspect(bind)
     tables = set(inspector.get_table_names())
     if "item_barcodes" not in tables:
+        op.create_table(
+            "item_barcodes",
+            sa.Column("id", sa.String(length=50), primary_key=True),
+            sa.Column("uuid", sa.String(length=36), nullable=True),
+            sa.Column("company_id", sa.String(length=50), nullable=False),
+            sa.Column("branch_id", sa.String(length=50), nullable=True),
+            sa.Column("item_id", sa.String(length=50), nullable=True),
+            sa.Column("variant_id", sa.String(length=50), nullable=True),
+            sa.Column("price_book_entry_id", sa.String(length=50), nullable=True),
+            sa.Column("barcode", sa.String(length=100), nullable=False),
+            sa.Column("barcode_normalized", sa.String(length=100), nullable=True),
+            sa.Column("barcode_type", sa.String(length=30), nullable=False, server_default="EAN13"),
+            sa.Column("barcode_purpose", sa.String(length=20), nullable=False, server_default="RETAIL"),
+            sa.Column("encoding_standard", sa.String(length=20), nullable=False, server_default="NONE"),
+            sa.Column("is_primary", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+            sa.Column("is_tax_inclusive", sa.Boolean(), nullable=True),
+            sa.Column("least_saleable_qty", sa.Numeric(10, 4), nullable=True),
+            sa.Column("status", sa.String(length=20), nullable=False, server_default="ASSIGNED"),
+            sa.Column("source", sa.String(length=30), nullable=False, server_default="MANUAL"),
+            sa.Column("source_reference", sa.String(length=100), nullable=True),
+            sa.Column("assigned_at", sa.Date(), nullable=True),
+            sa.Column("assigned_by", sa.String(length=100), nullable=True),
+            sa.Column("retired_at", sa.Date(), nullable=True),
+            sa.Column("retirement_reason", sa.Text(), nullable=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("modified_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("created_by", sa.String(length=100), nullable=True),
+            sa.Column("updated_by", sa.String(length=100), nullable=True),
+            sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
+            sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+            sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("deleted_by", sa.String(length=100), nullable=True),
+            sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
+        )
+        bind.execute(sa.text(
+            'CREATE UNIQUE INDEX IF NOT EXISTS uq_barcodes_company_barcode '
+            'ON item_barcodes(company_id, barcode)'
+        ))
+        inspector = sa.inspect(bind)
+        tables = set(inspector.get_table_names())
+    if "item_barcodes" not in tables:
         return
 
     columns = {column["name"] for column in inspector.get_columns("item_barcodes")}
