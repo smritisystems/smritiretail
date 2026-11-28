@@ -750,7 +750,7 @@ async def test_stock_movement_ledger_live_api_runtime_response():
                     assert row["movement_type"] == "OUTWARD_SALE"
                     assert row["product_id"] == prod.id
                     assert float(row["quantity"]) == 2.0
-                    assert row["reference_doc_type"] == "Sales Invoice"
+                    assert row["reference_doc_type"] == "SALES_INVOICE"
                     assert row["reference_doc_id"] == db_inv.id
                     assert row["company_id"] == "COMP-001"
                     assert row["branch_id"] == default_branch_id
