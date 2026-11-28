@@ -181,6 +181,21 @@ async def test_e2e_pipeline_standard_item_checkout(db_session):
         branch_id=ctx["br"].id,
     )
     db_session.add(prod)
+    db_session.add(StockMovement(
+        id=f"sm-opening-{s}",
+        company_id=ctx["comp"].id,
+        branch_id=ctx["br"].id,
+        warehouse_id=ctx["warehouse"].id,
+        product_id=prod.id,
+        item_id=item.id,
+        product_name=prod.name,
+        sku=prod.code,
+        quantity=Decimal("100.00"),
+        movement_type="OPENING_STOCK",
+        reference_doc_type="OPENING_STOCK",
+        reference_doc_id=f"OPENING-{s}",
+        unit_cost=Decimal("120.00"),
+    ))
     await db_session.commit()
 
     payload = {
@@ -299,6 +314,22 @@ async def test_e2e_pipeline_batch_tracked_checkout(db_session):
         purchase_rate=Decimal("800.00"),
     )
     db_session.add_all([prod, batch, batch_stock])
+    db_session.add(StockMovement(
+        id=f"sm-opening-bat-{s}",
+        company_id=ctx["comp"].id,
+        branch_id=ctx["br"].id,
+        warehouse_id=ctx["warehouse"].id,
+        product_id=prod.id,
+        item_id=item.id,
+        product_name=prod.name,
+        sku=prod.code,
+        quantity=Decimal("50.00"),
+        movement_type="OPENING_STOCK",
+        reference_doc_type="OPENING_STOCK",
+        reference_doc_id=f"OPENING-BAT-{s}",
+        batch=batch.batch_number,
+        unit_cost=Decimal("800.00"),
+    ))
     await db_session.commit()
 
     payload = {
@@ -402,6 +433,22 @@ async def test_e2e_pipeline_serial_tracked_checkout(db_session):
         is_deleted=False,
     )
     db_session.add_all([prod, serial])
+    db_session.add(StockMovement(
+        id=f"sm-opening-ser-{s}",
+        company_id=ctx["comp"].id,
+        branch_id=ctx["br"].id,
+        warehouse_id=ctx["warehouse"].id,
+        product_id=prod.id,
+        item_id=item.id,
+        product_name=prod.name,
+        sku=prod.code,
+        quantity=Decimal("10.00"),
+        movement_type="OPENING_STOCK",
+        reference_doc_type="OPENING_STOCK",
+        reference_doc_id=f"OPENING-SER-{s}",
+        serial=serial.serial_number,
+        unit_cost=Decimal("3500.00"),
+    ))
     await db_session.commit()
 
     payload = {
