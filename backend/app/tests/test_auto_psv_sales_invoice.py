@@ -71,16 +71,38 @@ async def sales_psv_env(db_session):
         is_active=True,
         is_deleted=False,
     )
+    customer_group = CustomerGroup(
+        id=f"group-autopsv-{s}",
+        company_id=company.id,
+        branch_id=branch.id,
+        name=f"Auto PSV Credit Group {s}",
+        can_purchase_on_credit=True,
+        unlimited_credit=True,
+        is_active=True,
+        is_deleted=False,
+    )
     customer = Customer(
         id=f"cust-autopsv-{s}",
         company_id=company.id,
+        customer_group_id=customer_group.id,
         code=f"CUST-{s}".upper(),
         name=f"Reliance Retail Ltd {s}",
         customer_type="MODERN_TRADE",
         is_active=True,
         is_deleted=False,
     )
-    db_session.add_all([warehouse, customer])
+    customer_policy = CustomerPolicy(
+        id=f"policy-autopsv-{s}",
+        company_id=company.id,
+        branch_id=branch.id,
+        customer_id=customer.id,
+        payment_category="CREDIT",
+        allow_cash_bill=True,
+        allow_credit_invoice=True,
+        is_active=True,
+        is_deleted=False,
+    )
+    db_session.add_all([warehouse, customer_group, customer, customer_policy])
     await db_session.flush()
 
     store_code = f"T{s[:4].upper()}"

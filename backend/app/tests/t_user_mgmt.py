@@ -20,7 +20,7 @@ from sqlalchemy.future import select
 from app.main import app
 from app.models.auth import User, UserRole
 from app.models.tenant import Company, Branch
-from app.api.deps import get_db
+from app.api.deps import get_company_db, get_db
 from app.core.security import hash_password, create_access_token
 from app.tests.conftest import clear_db
 
@@ -39,8 +39,10 @@ async def override_db(db_session):
     async def _get_db():
         yield db_session
     app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_company_db] = _get_db
     yield
     app.dependency_overrides.pop(get_db, None)
+    app.dependency_overrides.pop(get_company_db, None)
 
 
 async def _make_tenant(db_session, suffix: str):

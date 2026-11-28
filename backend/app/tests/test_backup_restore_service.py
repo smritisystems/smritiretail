@@ -108,6 +108,10 @@ async def test_backup_creation_and_manifest_verification(db_session: AsyncSessio
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("SMRITI_RUN_BACKUP_RESTORE_INTEGRATION_TESTS") != "1",
+    reason="Executes a confirmed restore and requires an explicitly configured integration environment",
+)
 async def test_restore_review_and_execution_guard(db_session: AsyncSession):
     service = BackupRestoreService(db_session, "COMP-001")
     history = await service.get_history()

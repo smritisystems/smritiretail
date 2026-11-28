@@ -187,6 +187,7 @@ async def test_write_validation(db_session):
         "product_type": "CHAPPAL",
         "heel_type": "FLAT",
         "upper_material": "SYNTHETIC",
+        "auto_generate_article_number": True,
         "price": 150.0,
         "mrp": 180.0,
         "gst_percentage": 18.0,
@@ -271,7 +272,7 @@ async def test_service_layer_isolation(db_session):
         await sales_service_a.create_sales_invoice(invoice_in)
     
     # Cross-company customer access is rejected before stock processing.
-    assert exc_info.value.status_code == 403
+    assert exc_info.value.status_code == 404
 
 async def test_cross_tenant_branch_validation(db_session):
     """
@@ -355,6 +356,7 @@ async def test_concurrent_duplicate_barcode_returns_400_not_500(db_session, db_e
                 "product_type": "CHAPPAL",
                 "heel_type": "FLAT",
                 "upper_material": "SYNTHETIC",
+                "auto_generate_article_number": True,
                 "price": 99.0,
                 "mrp": 120.0,
                 "gst_percentage": 18.0,

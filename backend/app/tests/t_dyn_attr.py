@@ -143,11 +143,11 @@ async def test_dynamic_attribute_creation_and_product_persistence(db_session):
             "product_type": "CHAPPAL",
             "heel_type": "FLAT",
             "upper_material": "SYNTHETIC",
-            "style_code": "FAB-01",
             "cost_price": 950.0,
             "mrp": 2499.0,
             "gst_percentage": 18.0,
             "hsn_code": "62052000",
+            "auto_generate_article_number": True,
             "attributes": {
                 attr_name: "100% Cotton",
                 "care_instructions": "Machine Wash Cold",
