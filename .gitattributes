@@ -6,4 +6,6 @@
 *.json text eol=lf
 *.md text eol=lf
 *.sh text eol=lf
+assets/BarcodePRN/TattlyThreads.prn -text -diff
+assets/BarcodePRN/RawPRNScript.prn -text -diff
 

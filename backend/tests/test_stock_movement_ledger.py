@@ -25,11 +25,13 @@ from sqlalchemy.future import select
 
 from app.api.deps import TenantContext, get_tenant_context
 from app.core.security import create_access_token
-from app.db.session import get_company_async_engine, get_company_sessionmaker
+from app.db.session import async_session, get_company_async_engine, get_company_sessionmaker
 from app.main import app
+from app.models.auth import User
 from app.models.inventory import Product, StockMovement
 from app.models.sales import SalesInvoice, SalesInvoiceItem, SalesReturn, SalesReturnItem
 from app.schemas.sales import SalesInvoiceCreate, SalesInvoiceItemCreate, SalesReturnCreate, SalesReturnItemCreate
+from app.services.lifecycle import LifecycleTransitionContext, UniversalLifecycleEngine
 from app.services.sales import SalesService
 from scripts.reconcile_historical_stock import REQUIRED_CONFIRMATION_TEXT, run_historical_stock_reconciliation
 
@@ -181,7 +183,7 @@ async def test_completed_invoice_creates_outward_sale_movement():
             # Verify OUTWARD_SALE stock movement was created with canonical sales_invoices.id
             stmt = select(StockMovement).filter(
                 StockMovement.reference_doc_id == db_inv.id,
-                StockMovement.reference_doc_type == "Sales Invoice",
+                StockMovement.reference_doc_type == "SALES_INVOICE",
                 StockMovement.is_deleted == False
             )
             mv_res = await session.execute(stmt)
@@ -366,7 +368,7 @@ async def test_sales_return_creates_return_inward_movement():
             return_no=test_ret_no,
             original_invoice_id=orig_inv.id,
             date=datetime.now(timezone.utc).date(),
-            status="Completed",
+            status="Draft",
             items=[
                 SalesReturnItemCreate(
                     product_id=invoice_product.id,
@@ -385,6 +387,22 @@ async def test_sales_return_creates_return_inward_movement():
         try:
             db_ret = await sales_svc.create_sales_return(return_in)
             assert db_ret.id is not None
+
+            async with async_session() as control_session:
+                lifecycle_user = await control_session.get(User, "usr-super")
+            assert lifecycle_user is not None
+
+            for action in ("SUBMIT", "APPROVE", "PROCESS"):
+                await UniversalLifecycleEngine.execute_transition(
+                    db=session,
+                    tenant_ctx=tenant_ctx,
+                    user=lifecycle_user,
+                    ctx=LifecycleTransitionContext(
+                        doc_type="SalesReturn",
+                        doc_id=db_ret.id,
+                        action=action,
+                    ),
+                )
 
             # Verify RETURN_INWARD movement
             stmt = select(StockMovement).filter(
@@ -643,11 +661,11 @@ async def test_stock_movement_ledger_live_api_runtime_response():
     async with session_factory() as session:
         tenant_ctx = TenantContext(
             company_id="COMP-001",
-            branch_id="BR-MAIN-001",
+            branch_id="MAIN",
         )
         sales_svc = SalesService(session, tenant_ctx)
 
-        canonical_wh, prod = await _ensure_test_warehouse_and_product(session, "COMP-001", "BR-MAIN-001")
+        canonical_wh, prod = await _ensure_test_warehouse_and_product(session, "COMP-001", "MAIN")
         canonical_warehouse_id = canonical_wh.id
         prod.stock = Decimal("100.00")
         if prod.mrp is not None and prod.mrp < Decimal("250.00"):
@@ -684,7 +702,7 @@ async def test_stock_movement_ledger_live_api_runtime_response():
                 # Query ledger API filtered by canonical reference_doc_id
                 api_res = await client.get(
                     f"/api/v1/inventory/ledger?reference_doc_id={db_inv.id}",
-                    headers=_get_auth_headers()
+                    headers=_get_auth_headers(branch_id="MAIN")
                 )
                 assert api_res.status_code == 200
                 res_data = api_res.json()
