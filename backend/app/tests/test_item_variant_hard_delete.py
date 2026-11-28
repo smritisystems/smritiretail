@@ -118,11 +118,28 @@ async def test_untransacted_variant_hard_delete_and_sku_release(db_session):
         tax_rate=18.0,
     )
     style = await ItemDomainService.create_style(db_session, style_req, company_id=comp.id)
+    existing_type = await db_session.scalar(select(MasterType).where(MasterType.code == "style_article"))
+    master_type = existing_type
+    if master_type is None:
+        master_type = MasterType(code="style_article", label="Style Article", field_schema={})
+        db_session.add(master_type)
+        await db_session.flush()
+    db_session.add(MasterValue(
+        master_type_id=master_type.id,
+        company_id=comp.id,
+        code=style_req.style_code,
+        name=style_req.style_code,
+        active=True,
+    ))
+    await db_session.commit()
     assert style.id is not None
 
-    master_type = MasterType(code="style_article", label="Style Article", field_schema={})
-    db_session.add(master_type)
-    await db_session.flush()
+    existing_type = await db_session.scalar(select(MasterType).where(MasterType.code == "style_article"))
+    master_type = existing_type
+    if master_type is None:
+        master_type = MasterType(code="style_article", label="Style Article", field_schema={})
+        db_session.add(master_type)
+        await db_session.flush()
     db_session.add(MasterValue(
         master_type_id=master_type.id,
         company_id=comp.id,
@@ -351,6 +368,20 @@ async def test_untransacted_variant_identity_edit(db_session):
         primary_uom="PRS",
     )
     style = await ItemDomainService.create_style(db_session, style_req, company_id=comp.id)
+    existing_type = await db_session.scalar(select(MasterType).where(MasterType.code == "style_article"))
+    master_type = existing_type
+    if master_type is None:
+        master_type = MasterType(code="style_article", label="Style Article", field_schema={})
+        db_session.add(master_type)
+        await db_session.flush()
+    db_session.add(MasterValue(
+        master_type_id=master_type.id,
+        company_id=comp.id,
+        code=style_req.style_code,
+        name=style_req.style_code,
+        active=True,
+    ))
+    await db_session.commit()
 
     old_sku = f"OLD-SKU-{uuid.uuid4().hex[:6].upper()}"
     old_bc = f"89011{uuid.uuid4().hex[:7].upper()}"
