@@ -15,11 +15,11 @@ Classification: Internal
 
 import pytest
 from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import HTTPException
 
 from app.api.deps import TenantContext
-from app.models.inventory import Warehouse, WarehouseLocation, StockMovement
+from app.models.inventory import Warehouse, WarehouseLocation
 from app.services.inventory_wms import InventoryWmsService
 from app.schemas.wms import (
     CycleCountPlanCreate, CycleCountRecordCountRequest,
@@ -310,22 +310,21 @@ async def test_cycle_count_approve_and_reconcile_posts_bin_movements(mock_tenant
     assert app_res["status"] == "APPROVED"
 
     # Reconcile
-    recon_res = await service.reconcile_cycle_count(
-        warehouse_id="wh-test-01",
-        plan_id=plan["plan_id"],
-    )
+    with patch("app.services.inventory_wms.StockLedger.post", new_callable=AsyncMock) as post_movement:
+        recon_res = await service.reconcile_cycle_count(
+            warehouse_id="wh-test-01",
+            plan_id=plan["plan_id"],
+        )
 
     assert recon_res["status"] == "RECONCILED"
     assert recon_res["adjustments_posted"] >= 1
-    assert db.add.called
+    post_movement.assert_awaited_once()
 
-    # Check the StockMovement created
-    created_movements = [call.args[0] for call in db.add.call_args_list if isinstance(call.args[0], StockMovement)]
-    assert len(created_movements) >= 1
-    sm = created_movements[0]
-    assert sm.reference_doc_type == "WMS_CYCLE_COUNT"
-    assert sm.bin == item["bin_location"]
-    assert sm.quantity < 0  # Deficit adjustment
+    movement_request = post_movement.await_args.args[1]
+    assert movement_request.reference_doc_type == "WMS_CYCLE_COUNT"
+    assert movement_request.bin_no == item["bin_location"]
+    assert movement_request.movement_type == "OUTWARD_LOSS"
+    assert movement_request.quantity == Decimal("10.00")
 
 
 async def test_cycle_count_api_router_endpoints(mock_tenant):

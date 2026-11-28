@@ -89,6 +89,7 @@ async def test_sales_order_full_suite():
                 order_id=order_id,
                 company_id="COMP-001",
                 branch_id=default_branch_id,
+                product_id="prod-ch-24-g-black-36",
                 code="CI-SKU",
                 name="CI Sales Order Product",
                 quantity=Decimal("2.00"),
