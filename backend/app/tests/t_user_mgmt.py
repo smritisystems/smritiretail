@@ -106,7 +106,8 @@ async def test_sysadmin_can_create_manager(db_session):
     """SYSADMIN can create a MANAGER user assigned to a branch."""
     suffix = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, suffix)
-    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN)
+    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN,
+                                company_id=comp.id, branch_id=br.id)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         res = await client.post(
@@ -153,7 +154,8 @@ async def test_create_duplicate_username_returns_400(db_session):
     """Creating two users with the same username returns 400 with business message."""
     suffix = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, suffix)
-    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN)
+    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN,
+                                company_id=comp.id, branch_id=br.id)
 
     payload = {
         "username": f"same_{suffix}",
@@ -179,7 +181,8 @@ async def test_sysadmin_can_list_users(db_session):
     """SYSADMIN can list all users and receives total count."""
     suffix = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, suffix)
-    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN)
+    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN,
+                                company_id=comp.id, branch_id=br.id)
     await _make_user(db_session, f"m-{suffix}", UserRole.MANAGER,
                      company_id=comp.id, branch_id=br.id)
 
@@ -212,7 +215,8 @@ async def test_sysadmin_can_get_any_user(db_session):
     """SYSADMIN can retrieve any user by ID."""
     suffix = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, suffix)
-    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN)
+    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN,
+                                company_id=comp.id, branch_id=br.id)
     cashier = await _make_user(db_session, f"c-{suffix}", UserRole.CASHIER,
                                company_id=comp.id, branch_id=br.id)
 
@@ -257,7 +261,8 @@ async def test_sysadmin_can_update_user_role(db_session):
     """SYSADMIN can update a CASHIER's role."""
     suffix = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, suffix)
-    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN)
+    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN,
+                                company_id=comp.id, branch_id=br.id)
     cashier = await _make_user(db_session, f"c-{suffix}", UserRole.CASHIER,
                                company_id=comp.id, branch_id=br.id)
 
@@ -274,7 +279,9 @@ async def test_sysadmin_can_update_user_role(db_session):
 async def test_get_nonexistent_user_returns_404(db_session):
     """Getting a user ID that does not exist returns 404."""
     suffix = uuid.uuid4().hex[:6]
-    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN)
+    comp, br = await _make_tenant(db_session, suffix)
+    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN,
+                                company_id=comp.id, branch_id=br.id)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         res = await client.get("/api/v1/users/nonexistent-id", headers=_bearer(sysadmin))
@@ -289,7 +296,8 @@ async def test_sysadmin_can_deactivate_user(db_session):
     """SYSADMIN can deactivate another user — user is soft-deleted."""
     suffix = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, suffix)
-    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN)
+    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN,
+                                company_id=comp.id, branch_id=br.id)
     cashier = await _make_user(db_session, f"c-{suffix}", UserRole.CASHIER,
                                company_id=comp.id, branch_id=br.id)
 
@@ -307,7 +315,9 @@ async def test_sysadmin_can_deactivate_user(db_session):
 async def test_sysadmin_cannot_deactivate_self(db_session):
     """A SYSADMIN cannot deactivate their own account — returns 400."""
     suffix = uuid.uuid4().hex[:6]
-    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN)
+    comp, br = await _make_tenant(db_session, suffix)
+    sysadmin = await _make_user(db_session, f"sa-{suffix}", UserRole.SYSADMIN,
+                                company_id=comp.id, branch_id=br.id)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         res = await client.delete(f"/api/v1/users/{sysadmin.id}", headers=_bearer(sysadmin))

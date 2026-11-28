@@ -133,6 +133,8 @@ async def sales_psv_env(db_session):
         category="Footwear",
         primary_uom="PRS",
         uom="PRS",
+        mrp=Decimal("999.00"),
+        selling_price=Decimal("599.00"),
         is_active=True,
     )
     db_session.add(item)
@@ -146,6 +148,8 @@ async def sales_psv_env(db_session):
         variant_name="SND 06 G Blue 41",
         color="BLUE",
         size="41",
+        mrp=Decimal("999.00"),
+        selling_price=Decimal("599.00"),
         is_active=True,
     )
     db_session.add(variant)
