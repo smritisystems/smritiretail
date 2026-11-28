@@ -36,15 +36,21 @@ def test_dry_run_historical_stock_reconciliation(tmp_path):
         cur = conn.cursor()
         scope_params = ("COMP-001", "MAIN")
         cur.execute(
-            "SELECT COUNT(*) FROM sales_invoices si "
-            "WHERE si.is_deleted = false AND si.company_id = %s AND si.branch_id = %s",
+            "SELECT COUNT(DISTINCT si.invoice_no) "
+            "FROM sales_invoices si "
+            "JOIN sales_invoice_items sii ON sii.invoice_id = si.id "
+            "WHERE si.is_deleted = false "
+            "AND (si.company_id = %s OR si.company_id IS NULL) "
+            "AND (si.branch_id = %s OR si.branch_id IS NULL)",
             scope_params,
         )
         expected_invoices = cur.fetchone()[0]
         cur.execute(
             "SELECT COUNT(*) FROM sales_invoice_items sii "
             "JOIN sales_invoices si ON si.id = sii.invoice_id "
-            "WHERE si.is_deleted = false AND si.company_id = %s AND si.branch_id = %s",
+            "WHERE si.is_deleted = false "
+            "AND (si.company_id = %s OR si.company_id IS NULL) "
+            "AND (si.branch_id = %s OR si.branch_id IS NULL)",
             scope_params,
         )
         expected_lines = cur.fetchone()[0]

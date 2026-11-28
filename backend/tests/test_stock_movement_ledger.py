@@ -157,6 +157,7 @@ async def test_completed_invoice_creates_outward_sale_movement():
         invoice_in = SalesInvoiceCreate(
             invoice_no=test_inv_no,
             date=datetime.now(timezone.utc).date(),
+            warehouse_id=canonical_wh.id,
             customer_name="Walk-in Customer",
             status="Completed",
             payment_status="Paid",
@@ -225,6 +226,7 @@ async def test_draft_invoice_creates_no_movement():
         invoice_in = SalesInvoiceCreate(
             invoice_no=test_inv_no,
             date=datetime.now(timezone.utc).date(),
+            warehouse_id=canonical_wh.id,
             customer_name="Draft Customer",
             status="Draft",
             items=[
@@ -290,6 +292,7 @@ async def test_sales_return_creates_return_inward_movement():
             SalesInvoiceCreate(
                 invoice_no=source_invoice_no,
                 date=datetime.now(timezone.utc).date(),
+                warehouse_id=canonical_wh.id,
                 customer_name="Return Source Customer",
                 status="Completed",
                 payment_status="Paid",
@@ -506,6 +509,8 @@ async def _ensure_test_warehouse_and_product(session, company_id="COMP-001", bra
         branch_id=branch_id,
         code=f"WH-TEST-{suffix}",
         name="CI Test Warehouse",
+        state="Maharashtra",
+        pincode="400001",
         is_active=True,
         is_deleted=False,
     )
@@ -537,6 +542,8 @@ async def _ensure_test_warehouse_and_product(session, company_id="COMP-001", bra
         warehouse_id=canonical_wh.id,
         batch_no="BATCH-OPENING",
         quantity=Decimal("100.00"),
+        mrp=Decimal("500.00"),
+        sale_rate=Decimal("500.00"),
         reserved_quantity=Decimal("0.00"),
         damaged_quantity=Decimal("0.00"),
     )
@@ -578,6 +585,7 @@ async def test_repeated_processing_does_not_create_duplicates():
         invoice_in = SalesInvoiceCreate(
             invoice_no=test_inv_no,
             date=datetime.now(timezone.utc).date(),
+            warehouse_id=canonical_wh.id,
             customer_name="Idempotent Customer",
             status="Completed",
             payment_status="Paid",
@@ -651,6 +659,7 @@ async def test_stock_movement_ledger_live_api_runtime_response():
         invoice_in = SalesInvoiceCreate(
             invoice_no=test_inv_no,
             date=datetime.now(timezone.utc).date(),
+            warehouse_id=canonical_wh.id,
             customer_name="Runtime Verification Customer",
             status="Completed",
             payment_status="Paid",
