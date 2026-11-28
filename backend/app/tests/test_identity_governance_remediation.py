@@ -29,6 +29,7 @@ from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models.auth import User, UserRole
 from app.models.inventory import Product, Warehouse
+from app.models.item_master import Item, ItemVariant
 from app.models.tenant import Branch, Company
 from app.models.purchase import Supplier, PurchaseOrder, PurchaseReceiptItem
 from app.models.sales import SalesInvoice, SalesInvoiceItem, SalesReturn
@@ -155,6 +156,7 @@ async def _setup_tenant(db_session):
         name=f"Gov Branch {suffix}",
         code=f"BRG-{suffix}",
         is_active=True,
+        is_default=True,
     )
     db_session.add_all([comp, br])
     await db_session.commit()
@@ -165,6 +167,7 @@ async def _setup_tenant(db_session):
         branch_id=br.id,
         code=f"WHG-{suffix}",
         name="Gov Warehouse",
+        is_default_for_branch=True,
         is_active=True,
     )
     db_session.add(wh)
@@ -193,12 +196,30 @@ async def test_grn_identity_engine_governance(db_session):
         outstanding=Decimal("0.00"),
         is_active=True,
     )
+    item = Item(
+        id=f"itm-gov-{uuid.uuid4().hex[:6]}",
+        company_id=comp.id,
+        item_code=f"ITEM-GOV-{uuid.uuid4().hex[:6].upper()}",
+        item_name="Linen Fabric",
+        uom="MTR",
+        is_active=True,
+    )
+    variant = ItemVariant(
+        id=f"var-gov-{uuid.uuid4().hex[:6]}",
+        company_id=comp.id,
+        item_id=item.id,
+        variant_sku=f"SKU-LN-{uuid.uuid4().hex[:4].upper()}",
+        variant_name="Linen Fabric",
+        is_active=True,
+    )
     prod = Product(
         id=f"prd-gov-{uuid.uuid4().hex[:6]}",
         company_id=comp.id,
         branch_id=br.id,
+        item_id=item.id,
+        item_variant_id=variant.id,
         name="Linen Fabric",
-        code=f"SKU-LN-{uuid.uuid4().hex[:4].upper()}",
+        code=variant.variant_sku,
         barcode=f"BAR-{uuid.uuid4().hex[:6].upper()}",
         category="Apparel",
         cost_price=Decimal("300.00"),
@@ -206,7 +227,11 @@ async def test_grn_identity_engine_governance(db_session):
         stock=0,
         is_active=True,
     )
-    db_session.add_all([sup, prod])
+    db_session.add_all([sup, item])
+    await db_session.flush()
+    db_session.add(variant)
+    await db_session.flush()
+    db_session.add(prod)
     await db_session.commit()
 
     # 2. Create Purchase Receipt without client ID
@@ -372,6 +397,16 @@ async def test_eway_bill_identity_engine_and_alias_governance(db_session):
 
     # Supply official 12-digit NIC E-Way Bill number
     nic_ewb_no = "123456789012"
+    invoice = SalesInvoice(
+        id="INV-TEST-001",
+        invoice_no="INV-TEST-001",
+        company_id=comp.id,
+        branch_id=br.id,
+        grand_total=Decimal("75000.00"),
+        status="Posted",
+    )
+    db_session.add(invoice)
+    await db_session.commit()
     res = await client.post(
         "/api/v1/sales/eway-bills/",
         headers=headers,

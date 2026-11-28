@@ -758,6 +758,20 @@ async def test_grn_cancel_reverses_stock_movement_and_po_status(db_session):
         branch_id=bid,
     )
     db_session.add_all([receipt, rcpt_item])
+    db_session.add(StockMovement(
+        id=f"sm-grn-{uuid.uuid4().hex[:8]}",
+        company_id=cid,
+        branch_id=bid,
+        product_id=prod.id,
+        warehouse_id=f"wh-{cid}",
+        product_name=prod.name,
+        sku=prod.code,
+        quantity=Decimal("5.00"),
+        movement_type="INWARD_GRN",
+        reference_doc_type="GOODS_RECEIPT",
+        reference_doc_id=rcpt_id,
+        unit_cost=Decimal("100.00"),
+    ))
     await db_session.commit()
 
     # 3. Transition GRN with CANCEL

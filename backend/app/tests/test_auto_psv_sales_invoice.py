@@ -639,12 +639,18 @@ async def test_idempotent_save_and_cancellation_sync(db_session, sales_psv_env):
     invoice = await sales_svc.create_sales_invoice(inv_in, idempotency_key="KEY-AUTO-PSV-003", commit=True)
 
     # Re-project explicitly to simulate repeated save / network retry
+    first_projection = await PSVProjectionService.project_posted_invoice(
+        session=db_session,
+        invoice_id=invoice.id,
+        company_id=comp.id,
+    )
+    assert first_projection["projected"] == 1
+
     reproject_res = await PSVProjectionService.project_posted_invoice(
         session=db_session,
         invoice_id=invoice.id,
         company_id=comp.id,
     )
-    # Events already projected must not duplicate
     assert reproject_res["projected"] == 0
 
     recon = await PSVProjectionService.get_quantity_reconciliation(

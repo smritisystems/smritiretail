@@ -1054,7 +1054,7 @@ class CrmService:
 
         if any(value is not None for value in policy_dict.values()):
             db_customer.policy = CustomerPolicy(
-                id=f"cp-{uuid.uuid4().hex[:12]}",
+                id=IdentityEngine.generate_technical_id(),
                 **policy_dict,
                 company_id=company_id,
                 branch_id=self.tenant_ctx.branch_id,
@@ -1064,7 +1064,7 @@ class CrmService:
 
         if parent_customer_id:
             self.db.add(CustomerRelationship(
-                id=f"cr-{uuid.uuid4().hex[:12]}",
+                id=IdentityEngine.generate_technical_id(),
                 parent_customer_id=parent_customer_id,
                 dependant_customer_id=db_customer.id,
                 relation="Child",
@@ -1076,7 +1076,7 @@ class CrmService:
         # Audit log for historical code reuse (Rule 9)
         if is_historical_reuse and historical_cust_info:
             audit_log = SmritiAuditLog(
-                id=uuid.uuid4().hex[:32],
+                id=IdentityEngine.generate_technical_id(),
                 tenant_id=company_id,
                 entity_id=db_customer.id,
                 changed_table="customers",

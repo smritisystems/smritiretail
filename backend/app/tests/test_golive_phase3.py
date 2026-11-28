@@ -27,6 +27,7 @@ from app.models.auth import User, UserRole
 from app.models.inventory import Product, Warehouse
 from app.models.tenant import Branch, Company
 from app.models.purchase import Supplier
+from app.models.item_master import Item, ItemVariant
 from app.models.crm import Customer
 from app.models.sales import SalesInvoice, SalesInvoiceItem
 from app.db.ctrl_seeder import ControlPlaneSeeder
@@ -73,6 +74,7 @@ async def _setup_tenant_and_client(db_session, role=UserRole.SYSADMIN):
         name=f"GoLive Br {suffix}",
         code=f"BRP3-{suffix}",
         is_active=True,
+        is_default=True,
     )
     db_session.add_all([comp, br])
     await db_session.commit()
@@ -83,6 +85,9 @@ async def _setup_tenant_and_client(db_session, role=UserRole.SYSADMIN):
         branch_id=br.id,
         code=f"WH-P3-{suffix}",
         name="GoLive Warehouse",
+        state="Maharashtra",
+        pincode="400001",
+        is_default_for_branch=True,
         is_active=True,
     )
     db_session.add(warehouse)
@@ -132,7 +137,7 @@ async def _setup_tenant_and_client(db_session, role=UserRole.SYSADMIN):
 
     transport = ASGITransport(app=app)
     client = AsyncClient(transport=transport, base_url="http://test")
-    return client, headers, comp, br, user
+    return client, headers, comp, br, user, warehouse
 
 
 @pytest.mark.asyncio
@@ -141,7 +146,7 @@ async def test_grn_receipt_flow(db_session):
     Test Blocker 3:
     Create PO for 50 items -> Post GRN for 48 received, 2 short -> Verify stock inwarded and status RECEIVED.
     """
-    client, headers, comp, br, user = await _setup_tenant_and_client(db_session)
+    client, headers, comp, br, user, warehouse = await _setup_tenant_and_client(db_session)
 
     # 1. Create Supplier
     sup_id = f"sup-p3-{uuid.uuid4().hex[:8]}"
@@ -165,12 +170,30 @@ async def test_grn_receipt_flow(db_session):
     supplier_id = sup_res.json()["id"]
 
     # 2. Create Product
+    item = Item(
+        id=f"itm-p3-{uuid.uuid4().hex[:6]}",
+        company_id=comp.id,
+        item_code=f"ITEM-LN-{uuid.uuid4().hex[:4].upper()}",
+        item_name="Cotton Linen Blend Shirt",
+        uom="PCS",
+        is_active=True,
+    )
+    variant = ItemVariant(
+        id=f"var-p3-{uuid.uuid4().hex[:6]}",
+        company_id=comp.id,
+        item_id=item.id,
+        variant_sku=f"SKU-LN-{uuid.uuid4().hex[:4].upper()}",
+        variant_name="Cotton Linen Blend Shirt",
+        is_active=True,
+    )
     prod = Product(
         id=f"prd-p3-{uuid.uuid4().hex[:6]}",
         company_id=comp.id,
         branch_id=br.id,
+        item_id=item.id,
+        item_variant_id=variant.id,
         name="Cotton Linen Blend Shirt",
-        code=f"SKU-LN-{uuid.uuid4().hex[:4].upper()}",
+        code=variant.variant_sku,
         barcode=f"BAR-{uuid.uuid4().hex[:6].upper()}",
         category="Apparel",
         hsn_code="6205",
@@ -180,6 +203,10 @@ async def test_grn_receipt_flow(db_session):
         stock=50,
         is_active=True,
     )
+    db_session.add(item)
+    await db_session.flush()
+    db_session.add(variant)
+    await db_session.flush()
     db_session.add(prod)
     await db_session.commit()
 
@@ -190,6 +217,7 @@ async def test_grn_receipt_flow(db_session):
         json={
             "order_no": f"PO-P3-{uuid.uuid4().hex[:4].upper()}",
             "supplier_id": supplier_id,
+            "warehouse_id": warehouse.id,
             "items": [
                 {
                     "product_id": prod.id,
@@ -213,6 +241,7 @@ async def test_grn_receipt_flow(db_session):
         json={
             "supplier_id": supplier_id,
             "order_id": order_id,
+            "warehouse_id": warehouse.id,
             "notes": "Physical verification completed at godown: 48 good received, 2 short.",
             "items": [
                 {
@@ -244,7 +273,7 @@ async def test_purchase_bill_from_grn(db_session):
     Test Blocker 4:
     Post supplier purchase bill against confirmed GRN -> verify status POSTED.
     """
-    client, headers, comp, br, user = await _setup_tenant_and_client(db_session)
+    client, headers, comp, br, user, warehouse = await _setup_tenant_and_client(db_session)
 
     # 1. Supplier & Product
     sup = Supplier(
@@ -256,12 +285,30 @@ async def test_purchase_bill_from_grn(db_session):
         outstanding=Decimal("0.00"),
         is_active=True,
     )
+    item = Item(
+        id=f"itm-p3-{uuid.uuid4().hex[:6]}",
+        company_id=comp.id,
+        item_code=f"ITEM-TR-{uuid.uuid4().hex[:4].upper()}",
+        item_name="Wool Blend Trousers",
+        uom="PCS",
+        is_active=True,
+    )
+    variant = ItemVariant(
+        id=f"var-p3-{uuid.uuid4().hex[:6]}",
+        company_id=comp.id,
+        item_id=item.id,
+        variant_sku=f"SKU-TR-{uuid.uuid4().hex[:4].upper()}",
+        variant_name="Wool Blend Trousers",
+        is_active=True,
+    )
     prod = Product(
         id=f"prd-p3-{uuid.uuid4().hex[:6]}",
         company_id=comp.id,
         branch_id=br.id,
+        item_id=item.id,
+        item_variant_id=variant.id,
         name="Wool Blend Trousers",
-        code=f"SKU-TR-{uuid.uuid4().hex[:4].upper()}",
+        code=variant.variant_sku,
         barcode=f"BAR-{uuid.uuid4().hex[:6].upper()}",
         category="Apparel",
         cost_price=Decimal("1200.00"),
@@ -269,7 +316,11 @@ async def test_purchase_bill_from_grn(db_session):
         stock=10,
         is_active=True,
     )
-    db_session.add_all([sup, prod])
+    db_session.add_all([sup, item])
+    await db_session.flush()
+    db_session.add(variant)
+    await db_session.flush()
+    db_session.add(prod)
     await db_session.commit()
 
     # 2. Post GRN
@@ -278,6 +329,7 @@ async def test_purchase_bill_from_grn(db_session):
         headers=headers,
         json={
             "supplier_id": sup.id,
+            "warehouse_id": warehouse.id,
             "items": [
                 {
                     "product_id": prod.id,
@@ -322,7 +374,7 @@ async def test_debit_note_creation(db_session):
     Test Blocker 5:
     Issue Debit Note for short GRN -> verify supplier balance adjusted.
     """
-    client, headers, comp, br, user = await _setup_tenant_and_client(db_session)
+    client, headers, comp, br, user, warehouse = await _setup_tenant_and_client(db_session)
 
     sup = Supplier(
         id=f"sup-p3-{uuid.uuid4().hex[:6]}",
@@ -366,7 +418,7 @@ async def test_sales_return_credit_note(db_session):
     Test Blocker 6:
     Create Sales Return -> verify return persisted and credit note reference assigned.
     """
-    client, headers, comp, br, user = await _setup_tenant_and_client(db_session)
+    client, headers, comp, br, user, warehouse = await _setup_tenant_and_client(db_session)
 
     suffix = uuid.uuid4().hex[:6]
     cust = Customer(
@@ -455,9 +507,20 @@ async def test_eway_bill_dispatch_record(db_session):
     Test Blocker 7:
     Create E-Way Bill dispatch record -> verify record saved and queried.
     """
-    client, headers, comp, br, user = await _setup_tenant_and_client(db_session)
+    client, headers, comp, br, user, warehouse = await _setup_tenant_and_client(db_session)
 
     ewb_no = f"EWB-2026-{uuid.uuid4().hex[:6].upper()}"
+    invoice = SalesInvoice(
+        id="INV-DISP-001",
+        invoice_no="INV-DISP-001",
+        company_id=comp.id,
+        branch_id=br.id,
+        grand_total=Decimal("45000.00"),
+        status="Posted",
+    )
+    db_session.add(invoice)
+    await db_session.commit()
+
     res = await client.post(
         "/api/v1/sales/eway-bills/",
         headers=headers,
@@ -493,7 +556,7 @@ async def test_kpi_endpoints_live(db_session):
     Test Blocker 8:
     Verify live KPI endpoints return valid responses without hardcoded mock errors.
     """
-    client, headers, comp, br, user = await _setup_tenant_and_client(db_session)
+    client, headers, comp, br, user, warehouse = await _setup_tenant_and_client(db_session)
 
     # CRM Customers
     crm_res = await client.get("/api/v1/crm/customers", headers=headers)

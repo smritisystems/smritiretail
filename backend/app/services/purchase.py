@@ -633,7 +633,7 @@ class PurchaseService:
             if not product and res.item_id:
                 # Synchronize legacy Product bridge record linked directly to canonical item_id
                 bc_val = (res.barcode or "").strip() or None
-                var_suffix = f"_{res.variant_id[-8:]}" if res.variant_id else f"_{uuid.uuid4().hex[:6]}"
+                var_suffix = f"_{res.variant_id[-8:]}" if res.variant_id else f"_{res.item_id[-6:]}"
                 product = Product(
                     id=f"prd_{res.item_id[:20]}{var_suffix}",
                     item_id=res.item_id,
@@ -1354,8 +1354,7 @@ class PurchaseService:
         if req.receipt_no and req.receipt_no.strip():
             receipt_no = req.receipt_no.strip()
         else:
-            grn_seq_info = await self.get_next_receipt_number("GRN")
-            receipt_no = grn_seq_info["next_receipt_no"]
+            receipt_no = id_code
         identity_code = id_code
 
         # Register external challan/paper GRN as alias if custom number provided
@@ -2905,7 +2904,7 @@ class PurchaseService:
 
                 if not product and res.item_id:
                     bc_val = (res.barcode or "").strip() or None
-                    var_suffix = f"_{res.variant_id[-8:]}" if res.variant_id else f"_{uuid.uuid4().hex[:6]}"
+                    var_suffix = f"_{res.variant_id[-8:]}" if res.variant_id else f"_{res.item_id[-6:]}"
                     product = Product(
                         id=f"prd_{res.item_id[:20]}{var_suffix}",
                         item_id=res.item_id,

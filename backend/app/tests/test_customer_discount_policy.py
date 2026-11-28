@@ -201,7 +201,7 @@ def test_validate_customer_discount_policy():
     with pytest.raises(HTTPException) as exc_info:
         validate_customer_discount_policy(policy, Decimal("250.00"), Decimal("1000.00"))
     assert exc_info.value.status_code == 400
-    assert "exceeds the group limit of 20.00%" in exc_info.value.detail
+    assert "exceeds the policy limit of 20.00%" in exc_info.value.detail
 
 
 def test_no_hardcoded_reliance_in_source():

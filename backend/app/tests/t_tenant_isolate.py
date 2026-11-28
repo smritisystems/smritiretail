@@ -26,6 +26,7 @@ from app.models.crm import Customer, CustomerGroup
 from app.models.sales import SalesInvoice
 from app.models.auth import User, UserRole
 from app.models.numbering import DocumentSeries
+from app.models.master_lookup import MasterType, MasterValue
 from app.api.deps import TenantContext, get_db, get_company_db, get_current_user, get_tenant_context
 from app.services.sales import SalesService
 from app.schemas.sales import SalesInvoiceCreate, SalesInvoiceItemCreate
@@ -44,6 +45,27 @@ def set_test_tenant(company_id: str, branch_id: str) -> None:
 
 def clear_test_tenant() -> None:
     _test_tenant_ctx.set(None)
+
+
+async def _seed_catalog_master_values(db_session, company_id: str) -> None:
+    values = {
+        "brand": ["SMRITI"], "color": ["BLACK"], "size": ["40"],
+        "gender": ["LADIES"], "department": ["Footwear"],
+        "product_type": ["CHAPPAL"], "heel_type": ["FLAT"],
+        "upper_material": ["SYNTHETIC"], "uom": ["PAIR"], "gst_rate": ["18"],
+    }
+    for code, codes in values.items():
+        result = await db_session.execute(select(MasterType).where(MasterType.code == code))
+        master_type = result.scalar_one_or_none()
+        if master_type is None:
+            master_type = MasterType(code=code, label=code.replace("_", " ").title(), field_schema={})
+            db_session.add(master_type)
+            await db_session.flush()
+        db_session.add_all([
+            MasterValue(master_type_id=master_type.id, company_id=company_id, code=value, name=value, active=True)
+            for value in codes
+        ])
+    await db_session.commit()
 
 
 @pytest.fixture(autouse=True)
@@ -124,6 +146,7 @@ async def create_tenant(db_session, suffix: str):
     )
     db_session.add_all([company, branch])
     await db_session.commit()
+    await _seed_catalog_master_values(db_session, company.id)
     db_session.add(article_series)
     await db_session.commit()
     return company, branch
@@ -341,6 +364,7 @@ async def test_concurrent_duplicate_barcode_returns_400_not_500(db_session, db_e
     )
     db_session.add_all([company, branch])
     await db_session.commit()
+    await _seed_catalog_master_values(db_session, company.id)
     article_series = DocumentSeries(
         id=f"series-article-race-{suffix}",
         company_id=company.id,
@@ -349,7 +373,7 @@ async def test_concurrent_duplicate_barcode_returns_400_not_500(db_session, db_e
         document_type="ARTICLE",
         module="INVENTORY",
         category="FOOTWEAR",
-        prefix=f"ART-RACE-{suffix.upper()}-",
+        prefix=f"AR-{suffix.upper()}-",
         running_length=6,
         start_number=1,
         current_number=0,

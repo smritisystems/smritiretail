@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, Asyn
 
 from app.models.auth import User, UserRole
 from app.models.crm import Customer, CustomerGroup
-from app.models.tenant import Company
+from app.models.tenant import Branch, Company
 from app.models.identity_registry import SmritiNumberingRegistry
 from app.models.system_parameter import SystemParameter
 from app.models.security import SmritiAuditLog
@@ -34,6 +34,11 @@ from app.api.deps import TenantContext
 
 
 from sqlalchemy.pool import NullPool
+
+
+def _branch_id(company_id: str) -> str:
+    return f"BR-{company_id}"
+
 
 @pytest.fixture(scope="function")
 async def db_session_factory(disposable_company_database):
@@ -55,6 +60,11 @@ async def test_companies(db_session_factory):
         comp_b = Company(id=cid_b, name="Customer Policy Test Co B", company_code=f"CPB{uuid.uuid4().hex[:4].upper()}")
         session.add_all([comp_a, comp_b])
         await session.commit()
+        session.add_all([
+            Branch(id=_branch_id(cid_a), company_id=cid_a, name="Customer Policy Branch A", code=f"BRA-{uuid.uuid4().hex[:6].upper()}"),
+            Branch(id=_branch_id(cid_b), company_id=cid_b, name="Customer Policy Branch B", code=f"BRB-{uuid.uuid4().hex[:6].upper()}"),
+        ])
+        await session.commit()
 
     yield cid_a, cid_b
 
@@ -63,6 +73,7 @@ async def test_companies(db_session_factory):
         await session.execute(delete(Customer).where(Customer.company_id.in_([cid_a, cid_b])))
         await session.execute(delete(SmritiNumberingRegistry).where(SmritiNumberingRegistry.company_id.in_([cid_a, cid_b])))
         await session.execute(delete(SystemParameter).where(SystemParameter.company_id.in_([cid_a, cid_b])))
+        await session.execute(delete(Branch).where(Branch.company_id.in_([cid_a, cid_b])))
         await session.execute(delete(Company).where(Company.id.in_([cid_a, cid_b])))
         await session.commit()
 
@@ -157,7 +168,7 @@ async def test_policy_values_read_from_authoritative_system_parameters(db_sessio
         session.add_all([p_mode, p_prefix, p_roles])
         await session.commit()
 
-        ctx = TenantContext(company_id=cid_a, branch_id="BR-MAIN-001")
+        ctx = TenantContext(company_id=cid_a, branch_id=_branch_id(cid_a))
         service = CrmService(session, ctx)
 
         # 1. Recommendation for Admin user (allowed)
@@ -183,7 +194,7 @@ async def test_authorized_and_unauthorized_manual_assignment_enforced(db_session
     cid_a, _ = test_companies
 
     async with db_session_factory() as session:
-        ctx = TenantContext(company_id=cid_a, branch_id="BR-MAIN-001")
+        ctx = TenantContext(company_id=cid_a, branch_id=_branch_id(cid_a))
         service = CrmService(session, ctx)
 
         cashier_user = User(id="u-cashier-1", username="cashier_1", role=UserRole.CASHIER, company_id=cid_a)
@@ -236,7 +247,7 @@ async def test_invalid_formats_and_normalized_duplicates_rejected(db_session_fac
     cid_a, _ = test_companies
 
     async with db_session_factory() as session:
-        ctx = TenantContext(company_id=cid_a, branch_id="BR-MAIN-001")
+        ctx = TenantContext(company_id=cid_a, branch_id=_branch_id(cid_a))
         service = CrmService(session, ctx)
         admin_user = User(id="u-admin-1", username="admin_1", role=UserRole.ADMIN, company_id=cid_a)
 
@@ -281,7 +292,7 @@ async def test_preview_does_not_mutate_numbering_registry(db_session_factory, te
     cid_a, _ = test_companies
 
     async with db_session_factory() as session:
-        ctx = TenantContext(company_id=cid_a, branch_id="BR-MAIN-001")
+        ctx = TenantContext(company_id=cid_a, branch_id=_branch_id(cid_a))
         service = CrmService(session, ctx)
 
         # Read sequence value before preview
@@ -327,7 +338,7 @@ async def test_database_backed_concurrency_and_first_time_initialization(db_sess
     async def worker_allocate(worker_id: int):
         async with sem:
             async with db_session_factory() as session:
-                ctx = TenantContext(company_id=cid_b, branch_id="BR-MAIN-001")
+                ctx = TenantContext(company_id=cid_b, branch_id=_branch_id(cid_b))
                 service = CrmService(session, ctx)
                 # Concurrently allocate customer code
                 async with session.begin():
@@ -369,8 +380,8 @@ async def test_cross_company_isolation(db_session_factory, test_companies):
     cid_a, cid_b = test_companies
 
     async with db_session_factory() as session:
-        ctx_a = TenantContext(company_id=cid_a, branch_id="BR-MAIN-001")
-        ctx_b = TenantContext(company_id=cid_b, branch_id="BR-MAIN-001")
+        ctx_a = TenantContext(company_id=cid_a, branch_id=_branch_id(cid_a))
+        ctx_b = TenantContext(company_id=cid_b, branch_id=_branch_id(cid_b))
         srv_a = CrmService(session, ctx_a)
         srv_b = CrmService(session, ctx_b)
         admin_a = User(id="u-admin-a", username="admin_a", role=UserRole.ADMIN, company_id=cid_a)
@@ -407,7 +418,7 @@ async def test_inactive_historical_codes_not_silently_reused_and_audit_trail(db_
     cid_a, _ = test_companies
 
     async with db_session_factory() as session:
-        ctx = TenantContext(company_id=cid_a, branch_id="BR-MAIN-001")
+        ctx = TenantContext(company_id=cid_a, branch_id=_branch_id(cid_a))
         service = CrmService(session, ctx)
         admin_user = User(id="u-admin-aud", username="auditor_admin", role=UserRole.ADMIN, company_id=cid_a)
 

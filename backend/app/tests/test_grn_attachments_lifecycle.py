@@ -37,6 +37,7 @@ from app.models.auth import User, UserRole
 from app.models.inventory import Product, Warehouse
 from app.models.tenant import Branch, Company
 from app.models.purchase import Supplier, PurchaseOrder, PurchaseOrderItem
+from app.models.item_master import Item, ItemVariant
 from app.models.inward_cost import InwardCostComponent
 from app.db.ctrl_seeder import ControlPlaneSeeder
 from app.tests.conftest import clear_db
@@ -79,6 +80,9 @@ async def test_grn_attachments_and_edit_lifecycle(db_session):
         branch_id=br.id,
         code=f"WH-ATT-{suffix}",
         name="Central Receiving Godown",
+        state="Maharashtra",
+        pincode="400001",
+        is_default_for_branch=True,
         is_active=True,
     )
     db_session.add(wh)
@@ -102,9 +106,27 @@ async def test_grn_attachments_and_edit_lifecycle(db_session):
         gst_number="27AAACC1206D1ZM",
         is_active=True,
     )
+    item = Item(
+        id=f"itm-att-{suffix}",
+        company_id=comp.id,
+        item_code=f"ITEM-ATT-{suffix}",
+        item_name="100% Linen Executive Shirt",
+        uom="PCS",
+        is_active=True,
+    )
+    variant = ItemVariant(
+        id=f"var-att-{suffix}",
+        company_id=comp.id,
+        item_id=item.id,
+        variant_sku=f"SKU-ATT-{suffix}",
+        variant_name="100% Linen Executive Shirt",
+        is_active=True,
+    )
     prod = Product(
         id=f"prod-att-{suffix}",
         company_id=comp.id,
+        item_id=item.id,
+        item_variant_id=variant.id,
         code=f"SKU-ATT-{suffix}",
         barcode=f"BAR-ATT-{suffix}",
         sku=f"SKU-ATT-{suffix}",
@@ -115,7 +137,11 @@ async def test_grn_attachments_and_edit_lifecycle(db_session):
         category="Apparel",
         is_active=True,
     )
-    db_session.add_all([user, sup, prod])
+    db_session.add_all([user, sup, item])
+    await db_session.flush()
+    db_session.add(variant)
+    await db_session.flush()
+    db_session.add(prod)
     await db_session.commit()
 
     tenant_ctx = TenantContext(
@@ -156,6 +182,7 @@ async def test_grn_attachments_and_edit_lifecycle(db_session):
         # TEST 1: GRN without attachment
         payload_1 = {
             "supplier_id": sup.id,
+            "warehouse_id": wh.id,
             "receipt_no": f"GRN-2026-001-{suffix}",
             "notes": "Consignment received in good order without attachments.",
             "items": [
@@ -183,6 +210,7 @@ async def test_grn_attachments_and_edit_lifecycle(db_session):
         # TEST 2: GRN + 1 attachment
         payload_2 = {
             "supplier_id": sup.id,
+            "warehouse_id": wh.id,
             "receipt_no": f"GRN-2026-002-{suffix}",
             "notes": "Consignment with vendor invoice copy attached.",
             "attachments": [
@@ -212,6 +240,7 @@ async def test_grn_attachments_and_edit_lifecycle(db_session):
         # TEST 3: GRN + 3 attachments
         payload_3 = {
             "supplier_id": sup.id,
+            "warehouse_id": wh.id,
             "receipt_no": f"GRN-2026-003-{suffix}",
             "notes": "Consignment with 3 documents: LR, Weighbridge, and Inward Packing List.",
             "attachments": [
@@ -252,6 +281,7 @@ async def test_grn_attachments_and_edit_lifecycle(db_session):
         # TEST 5: Edit existing GRN
         edit_payload = {
             "notes": "Updated remarks: Lorry driver verified hamali charges. Attached signed QC slip.",
+            "warehouse_id": wh.id,
             "attachments": [
                 {"name": "001.pdf", "size": "240 KB", "type": "application/pdf"},
                 {"name": "IMG_20260515_0001.pdf", "size": "1.2 MB", "type": "application/pdf"},

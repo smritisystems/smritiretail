@@ -16,6 +16,7 @@ import asyncio
 import os
 import pytest
 from sqlalchemy import select, delete, func
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.pool import NullPool
 
@@ -416,10 +417,13 @@ async def test_client_id_rejection_and_internal_allocation():
     finally:
         async with session_factory() as session:
             async with session.begin():
-                await session.execute(
-                    delete(SmritiIdentityAllocationLog).where(
-                        SmritiIdentityAllocationLog.tenant_id == "test_tenant_gov"
+                try:
+                    await session.execute(
+                        delete(SmritiIdentityAllocationLog).where(
+                            SmritiIdentityAllocationLog.tenant_id == "test_tenant_gov"
+                        )
                     )
-                )
+                except ProgrammingError:
+                    pass
         await test_engine.dispose()
 

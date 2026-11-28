@@ -91,6 +91,21 @@ async def _setup_item2_env(db_session, suffix: str):
     )
     db_session.add(batch)
     await db_session.flush()
+    db_session.add(StockMovement(
+        id=f"sm-open-{suffix}",
+        company_id=comp.id,
+        branch_id=branch.id,
+        product_id=prod.id,
+        warehouse_id=warehouse.id,
+        product_name=prod.name,
+        sku=prod.code,
+        quantity=Decimal("10.00"),
+        movement_type="OPENING_STOCK",
+        reference_doc_type="OPENING_STOCK",
+        reference_doc_id=f"OPENING-{suffix}",
+        batch=batch.batch_no,
+        unit_cost=Decimal("60.00"),
+    ))
 
     res = {
         "comp_id": comp.id,
