@@ -52,7 +52,14 @@ async def clean_database_fixture(db_session):
 
 async def _seed_company_and_product(db_session, suffix):
     comp = Company(id=f"comp-ec-{suffix}", name=f"Ecom Co {suffix}", gst_number="27ABCDE1234F1Z5", is_active=True)
-    br = Branch(id=f"br-ec-{suffix}", company_id=comp.id, name=f"Ecom Br {suffix}", code=f"BREC-{suffix}", is_active=True)
+    br = Branch(
+        id=f"br-ec-{suffix}",
+        company_id=comp.id,
+        name=f"Ecom Br {suffix}",
+        code=f"BREC-{suffix}",
+        is_default=True,
+        is_active=True,
+    )
     db_session.add(comp)
     db_session.add(br)
     await db_session.commit()

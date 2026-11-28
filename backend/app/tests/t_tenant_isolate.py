@@ -176,16 +176,23 @@ async def test_write_validation(db_session):
     set_test_tenant(company.id, branch.id)
 
     product_data = {
-        "id": f"prod-new-{suffix}",
         "code": f"PCODEN_{suffix}",
         "name": f"New Product {suffix}",
-        "category": "Apparel",
+        "category": "Footwear",
         "barcode": f"BCN_{suffix}",
+        "brand": "SMRITI",
+        "color": "BLACK",
+        "size": "40",
+        "gender": "LADIES",
+        "product_type": "CHAPPAL",
+        "heel_type": "FLAT",
+        "upper_material": "SYNTHETIC",
         "price": 150.0,
         "mrp": 180.0,
         "gst_percentage": 18.0,
         "hsn_code": "6403",
-        "stock": 5
+        "stock": 5,
+        "attributes": {"department": "Footwear", "uom": "PAIR"},
     }
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -196,7 +203,7 @@ async def test_write_validation(db_session):
         assert created_prod["branch_id"] == branch.id
 
         # Verify in DB
-        res = await db_session.execute(select(Product).filter(Product.id == product_data["id"]))
+        res = await db_session.execute(select(Product).filter(Product.id == created_prod["id"]))
         db_prod = res.scalars().first()
         assert db_prod is not None
         assert db_prod.company_id == company.id
@@ -245,7 +252,6 @@ async def test_service_layer_isolation(db_session):
     sales_service_a = SalesService(db_session, tenant_ctx_a)
 
     invoice_in = SalesInvoiceCreate(
-        id=f"inv-{suffix_a}",
         invoice_no=f"INV-{suffix_a}",
         customer_id=cust_b.id,
         items=[
@@ -338,16 +344,23 @@ async def test_concurrent_duplicate_barcode_returns_400_not_500(db_session, db_e
     async def post_product(tag: str):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             payload = {
-                "id": f"prod-race-{tag}-{suffix}",
                 "code": f"CODE-RACE-{tag}-{suffix}",
                 "name": f"Race Product {tag}",
-                "category": "Apparel",
+                "category": "Footwear",
                 "barcode": shared_barcode,
+                "brand": "SMRITI",
+                "color": "BLACK",
+                "size": "40",
+                "gender": "LADIES",
+                "product_type": "CHAPPAL",
+                "heel_type": "FLAT",
+                "upper_material": "SYNTHETIC",
                 "price": 99.0,
                 "mrp": 120.0,
                 "gst_percentage": 18.0,
                 "hsn_code": "6403",
                 "stock": 5,
+                "attributes": {"department": "Footwear", "uom": "PAIR"},
             }
             return await client.post("/api/v1/products/", json=payload)
 

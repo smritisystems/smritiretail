@@ -147,7 +147,7 @@ async def test_company_crud(db_session):
         assert not any(x["id"] == new_comp_id for x in data_list_after)
 
 
-async def test_branch_store_warehouse_crud(db_session):
+async def test_branch_warehouse_crud_and_store_retirement(db_session):
     company, branch, user, headers = await _setup_admin_and_auth_headers(db_session)
     s = uuid.uuid4().hex[:6]
 
@@ -161,7 +161,7 @@ async def test_branch_store_warehouse_crud(db_session):
         assert res_branch.status_code == 201
         new_branch_id = res_branch.json()["id"]
 
-        # Create Store
+        # Stores have been retired in Phase C; warehouses are the supported entity.
         res_store = await client.post("/api/v1/masters/stores", headers=headers, json={
             "branch": branch.id,
             "code": f"ST-{s}",
@@ -170,8 +170,8 @@ async def test_branch_store_warehouse_crud(db_session):
             "address": "123 Main Street",
             "status": "Active"
         })
-        assert res_store.status_code == 201
-        new_store_id = res_store.json()["id"]
+        assert res_store.status_code == 410
+        assert "retired" in res_store.json()["detail"].lower()
 
         # Create Warehouse
         res_wh = await client.post("/api/v1/masters/warehouses", headers=headers, json={
@@ -185,13 +185,10 @@ async def test_branch_store_warehouse_crud(db_session):
         assert res_wh.status_code == 201
         new_wh_id = res_wh.json()["id"]
 
-        # Get list stores
-        res_stores = await client.get("/api/v1/masters/stores", headers=headers)
-        assert any(x["id"] == new_store_id for x in res_stores.json())
-
-        # Soft delete Store
-        res_del = await client.delete(f"/api/v1/masters/stores/{new_store_id}", headers=headers)
-        assert res_del.status_code == 200
+        # Verify the active warehouse resource remains available.
+        res_warehouses = await client.get("/api/v1/masters/warehouses", headers=headers)
+        assert res_warehouses.status_code == 200
+        assert any(x["id"] == new_wh_id for x in res_warehouses.json())
 
 
 async def test_lookups_validation_and_soft_delete(db_session):

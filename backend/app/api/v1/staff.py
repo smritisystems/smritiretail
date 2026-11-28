@@ -406,14 +406,6 @@ async def _tenant_user(
     if control_user:
         return await _resolve_company_local_user(control_user, db, tenant)
 
-    # 3. Fallback: check by username directly in company database
-    user_by_name = (await db.execute(select(User).where(
-        or_(User.id == user_id, User.username == user_id),
-        User.is_deleted == False,
-    ))).scalars().first()
-    if user_by_name:
-        return user_by_name
-
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Staff member was not found in the active tenant.")
 
 

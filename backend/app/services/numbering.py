@@ -107,6 +107,11 @@ class NumberingService:
             end_number=end_num,
             is_void_unified=is_void,
             category=category_val,
+            number_format=(
+                getattr(data, "numberFormat", None)
+                or getattr(data, "number_format", None)
+                or "PREFIX_NUM_SUFFIX"
+            ),
             created_by=creator,
             updated_by=creator
         )

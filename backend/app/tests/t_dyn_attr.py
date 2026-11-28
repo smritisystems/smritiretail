@@ -134,11 +134,15 @@ async def test_dynamic_attribute_creation_and_product_persistence(db_session):
             "name": f"Egyptian Cotton Shirt {s}",
             "price": 1899.0,
             "stock": 50,
-            "category": "Apparel",
+            "category": "Footwear",
             "barcode": bc,
             "brand": "SMRITI",
-            "color": "White",
-            "size": "L",
+            "color": "BLACK",
+            "size": "40",
+            "gender": "LADIES",
+            "product_type": "CHAPPAL",
+            "heel_type": "FLAT",
+            "upper_material": "SYNTHETIC",
             "style_code": "FAB-01",
             "cost_price": 950.0,
             "mrp": 2499.0,
@@ -146,7 +150,9 @@ async def test_dynamic_attribute_creation_and_product_persistence(db_session):
             "hsn_code": "62052000",
             "attributes": {
                 attr_name: "100% Cotton",
-                "care_instructions": "Machine Wash Cold"
+                "care_instructions": "Machine Wash Cold",
+                "department": "Footwear",
+                "uom": "PAIR",
             }
         }
         res_prod = await ac.post("/api/v1/products/", json=product_payload, headers=headers)

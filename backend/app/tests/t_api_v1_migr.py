@@ -61,6 +61,7 @@ async def _create_user(db_session, role=UserRole.MANAGER):
         company_id=company.id,
         name=f"Test Branch {s}",
         code=f"BR-TEST-{s}",
+        is_default=True,
         is_active=True,
     )
     user = User(
@@ -150,7 +151,9 @@ async def test_api_v1_migration_endpoints(db_session):
         )
         series_rows = series_result.scalars().all()
         assert len(series_rows) == 2
-        assert {series.document_type for series in series_rows} == {"Sales Invoice", "Purchase Order"}
+        assert {series.document_type for series in series_rows} == {"SALES INVOICE", "PURCHASE_ORDER"}
+        assert {series.number_format for series in series_rows} == {"PREFIX_YEAR_SEP_NUM"}
+        assert {series.prefix for series in series_rows} == {"SI", "PO"}
 
         license_result = await db_session.execute(
             select(SystemConfig).where(SystemConfig.key == "license_status")
