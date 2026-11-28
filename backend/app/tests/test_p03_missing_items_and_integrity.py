@@ -41,8 +41,8 @@ from app.api.deps import TenantContext
 
 
 @pytest.fixture(scope="function")
-def session_factory():
-    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+def session_factory(disposable_company_database):
+    engine = create_async_engine(disposable_company_database, poolclass=NullPool)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False)
     yield factory
 
