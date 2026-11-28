@@ -63,6 +63,7 @@ def downgrade() -> None:
 
     constraints = {constraint["name"] for constraint in inspector.get_foreign_keys("item_barcodes")}
     if "fk_item_barcodes_price_book_entry" in constraints:
+        # UMGP:DESTRUCTIVE_APPROVED
         op.drop_constraint(
             "fk_item_barcodes_price_book_entry",
             "item_barcodes",
@@ -71,6 +72,7 @@ def downgrade() -> None:
 
     indexes = {index["name"] for index in inspector.get_indexes("item_barcodes")}
     if "ix_item_barcodes_price_book_entry_id" in indexes:
+        # UMGP:DESTRUCTIVE_APPROVED
         op.drop_index(
             "ix_item_barcodes_price_book_entry_id",
             table_name="item_barcodes",
@@ -78,4 +80,5 @@ def downgrade() -> None:
 
     columns = {column["name"] for column in inspector.get_columns("item_barcodes")}
     if "price_book_entry_id" in columns:
+        # UMGP:DESTRUCTIVE_APPROVED
         op.drop_column("item_barcodes", "price_book_entry_id")
