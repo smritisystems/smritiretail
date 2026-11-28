@@ -45,7 +45,7 @@ from ..models.crm import Customer, CustomerGroup, CustomerPolicy, CustomerCompan
 from ..repositories.customer import CustomerRepository
 from ..models.customer_po import CustomerPurchaseOrder, CustomerPurchaseOrderLine, CustomerPOInvoiceAllocation
 from ..models.pricing import CustomerPriceTier
-from ..models.item_master import ItemBarcode, ItemPrice, ItemBatch, ItemSerial, ItemWarehouseLocation
+from ..models.item_master import ItemPrice, ItemBatch, ItemSerial, ItemWarehouseLocation
 from ..models.inventory import Product, ProductBatchStock, Warehouse
 from ..models.tenant import Company, Branch
 from ..core.sales_channels import channel_requires_store_location
@@ -1416,7 +1416,7 @@ class CanonicalSalesPostingWriter:
                 batch_row = (await session.execute(
                     select(ItemBatch).where(
                         ItemBatch.item_id == l.item_id,
-                        ItemBatch.is_deleted == False,
+                        ItemBatch.is_deleted.is_(False),
                     ).order_by(ItemBatch.created_at.asc()).limit(1)
                 )).scalar_one_or_none()
                 if batch_row:
@@ -1425,7 +1425,7 @@ class CanonicalSalesPostingWriter:
                 serial_row = (await session.execute(
                     select(ItemSerial).where(
                         ItemSerial.item_id == l.item_id,
-                        ItemSerial.is_deleted == False,
+                        ItemSerial.is_deleted.is_(False),
                     ).order_by(ItemSerial.created_at.asc()).limit(1)
                 )).scalar_one_or_none()
                 if serial_row:
@@ -1434,7 +1434,7 @@ class CanonicalSalesPostingWriter:
                 location_row = (await session.execute(
                     select(ItemWarehouseLocation).where(
                         ItemWarehouseLocation.item_id == l.item_id,
-                        ItemWarehouseLocation.is_deleted == False,
+                        ItemWarehouseLocation.is_deleted.is_(False),
                     ).order_by(ItemWarehouseLocation.created_at.asc()).limit(1)
                 )).scalar_one_or_none()
                 if location_row:
