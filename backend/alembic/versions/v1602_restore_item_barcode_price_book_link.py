@@ -2,6 +2,7 @@
 
 Revision ID: v1602
 Revises: v1601
+# @migration_target('tenant')
 """
 
 from alembic import op
