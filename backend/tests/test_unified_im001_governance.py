@@ -161,7 +161,7 @@ def test_03_positive_test_onboarded_dimensions_pass(client, auth_headers):
     """
     test_code = f"PROD-TEST-PASS-{uuid.uuid4().hex[:6]}".upper()
     test_barcode = f"890{uuid.uuid4().int % 1000000000:09d}"
-    test_style_code = f"IM001-{uuid.uuid4().hex[:8]}".upper()
+    test_style_code = "CH-01-A"
 
     payload = {
         "name": "Positive Test Onboarded Product",
@@ -199,6 +199,18 @@ def test_03_positive_test_onboarded_dimensions_pass(client, auth_headers):
         },
     }
 
+    async def has_existing_style_item():
+        session_factory = get_company_sessionmaker("smriti001")
+        async with session_factory() as session:
+            return await session.scalar(
+                select(Item.id).where(
+                    Item.company_id == "COMP-001",
+                    Item.item_code == test_style_code,
+                )
+            ) is not None
+
+    style_item_existed = asyncio.run(has_existing_style_item())
+
     try:
         res = client.post("/api/v1/inventory/", json=payload, headers=auth_headers)
         print("\n--- LITERAL POSITIVE TEST RESPONSE (CUBE HEEL + LYCRA + HALF SHOE) ---")
@@ -213,28 +225,16 @@ def test_03_positive_test_onboarded_dimensions_pass(client, auth_headers):
             session_factory = get_company_sessionmaker("smriti001")
             async with session_factory() as session:
                 item_ids = select(Item.id).where(Item.item_code == test_style_code)
-                variant_ids = select(ItemVariant.id).where(
-                    or_(
-                        ItemVariant.variant_sku == test_code,
-                        ItemVariant.item_id.in_(item_ids),
-                    )
-                )
+                variant_ids = select(ItemVariant.id).where(ItemVariant.variant_sku == test_code)
                 await session.execute(
                     delete(PriceBookEntry).where(
-                        or_(
-                            PriceBookEntry.item_id.in_(item_ids),
-                            PriceBookEntry.variant_id.in_(variant_ids),
-                        )
+                        PriceBookEntry.variant_id.in_(variant_ids)
                     )
-                )
-                await session.execute(
-                    delete(ItemWarehouseLocation).where(ItemWarehouseLocation.item_id.in_(item_ids))
                 )
                 await session.execute(
                     delete(ItemBarcode).where(
                         or_(
                             ItemBarcode.barcode == test_barcode,
-                            ItemBarcode.item_id.in_(item_ids),
                             ItemBarcode.variant_id.in_(variant_ids),
                         )
                     )
@@ -247,14 +247,13 @@ def test_03_positive_test_onboarded_dimensions_pass(client, auth_headers):
                     )
                 )
                 await session.execute(
-                    delete(ItemVariant).where(
-                        or_(
-                            ItemVariant.variant_sku == test_code,
-                            ItemVariant.item_id.in_(item_ids),
-                        )
-                    )
+                    delete(ItemVariant).where(ItemVariant.variant_sku == test_code)
                 )
-                await session.execute(delete(Item).where(Item.id.in_(item_ids)))
+                if not style_item_existed:
+                    await session.execute(
+                        delete(ItemWarehouseLocation).where(ItemWarehouseLocation.item_id.in_(item_ids))
+                    )
+                    await session.execute(delete(Item).where(Item.id.in_(item_ids)))
                 await session.execute(delete(Product).where(Product.code == test_code))
                 await session.commit()
 
