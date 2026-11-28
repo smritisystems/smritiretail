@@ -28,7 +28,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import HTTPException
 
-from app.models.inventory import Warehouse, WarehouseLocation, StockMovement
+from app.models.inventory import Warehouse, WarehouseLocation
 from app.models.item_master import ItemWarehouseLocation, Item
 from app.schemas.wms import (
     ReplenishmentTaskItem,
@@ -224,28 +224,17 @@ async def test_replenishment_transfer_execution():
         )
     ]
 
-    added_objects = []
-    db.add = MagicMock(side_effect=lambda obj: added_objects.append(obj))
-
-    result = await service.execute_replenishment_tasks("wh-1", tasks, notes="Morning picking replenish")
+    with patch.object(service, "_post_bin_transfer", new_callable=AsyncMock) as post_transfer:
+        result = await service.execute_replenishment_tasks("wh-1", tasks, notes="Morning picking replenish")
 
     assert result["total_transfers"] == 1
     assert result["total_units"] == 25.0
-    assert len(added_objects) == 2
-
-    sm_out = added_objects[0]
-    sm_in = added_objects[1]
-
-    assert sm_out.movement_type == "TRANSFER_OUT"
-    assert sm_out.bin == "BULK-R02-01"
-    assert sm_out.quantity == Decimal("-25.00")
-    assert sm_out.reference_doc_type == "WMS_REPLENISHMENT"
-
-    assert sm_in.movement_type == "TRANSFER_IN"
-    assert sm_in.bin == "PICK-A01-01"
-    assert sm_in.quantity == Decimal("25.00")
-    assert sm_in.reference_doc_type == "WMS_REPLENISHMENT"
-    assert sm_in.reference_doc_id == sm_out.reference_doc_id
+    post_transfer.assert_awaited_once()
+    transfer = post_transfer.await_args.kwargs
+    assert transfer["source_bin"] == "BULK-R02-01"
+    assert transfer["destination_bin"] == "PICK-A01-01"
+    assert transfer["quantity"] == Decimal("25.00")
+    assert transfer["reference_doc_type"] == "WMS_REPLENISHMENT"
 
 
 async def test_slotting_save_and_retrieve():
