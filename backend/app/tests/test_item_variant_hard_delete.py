@@ -131,6 +131,32 @@ async def test_untransacted_variant_hard_delete_and_sku_release(db_session):
         name=style_req.style_code,
         active=True,
     ))
+    for master_code, value in (("size", "UK-7"), ("size", "6"), ("color", "BLUE"), ("color", "NAVY")):
+        existing = await db_session.scalar(select(MasterType).where(MasterType.code == master_code))
+        if existing is None:
+            existing = MasterType(code=master_code, label=master_code.title(), field_schema={})
+            db_session.add(existing)
+            await db_session.flush()
+        db_session.add(MasterValue(
+            master_type_id=existing.id,
+            company_id=comp.id,
+            code=value,
+            name=value,
+            active=True,
+        ))
+    for master_code, value in (("size", "UK-7"), ("color", "BLUE"), ("color", "NAVY")):
+        existing = await db_session.scalar(select(MasterType).where(MasterType.code == master_code))
+        if existing is None:
+            existing = MasterType(code=master_code, label=master_code.title(), field_schema={})
+            db_session.add(existing)
+            await db_session.flush()
+        db_session.add(MasterValue(
+            master_type_id=existing.id,
+            company_id=comp.id,
+            code=value,
+            name=value,
+            active=True,
+        ))
     await db_session.commit()
     assert style.id is not None
 

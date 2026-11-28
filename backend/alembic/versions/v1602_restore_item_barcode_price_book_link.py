@@ -19,6 +19,26 @@ def upgrade() -> None:
     bind = op.get_bind()
     inspector = sa.inspect(bind)
     tables = set(inspector.get_table_names())
+    if "items" in tables:
+        item_columns = {column["name"] for column in inspector.get_columns("items")}
+        for name, column in (
+            ("gender", sa.Column("gender", sa.String(30), nullable=True)),
+            ("purchase_class", sa.Column("purchase_class", sa.String(100), nullable=True)),
+            ("product_type", sa.Column("product_type", sa.String(100), nullable=True)),
+            ("design_attribute", sa.Column("design_attribute", sa.String(100), nullable=True)),
+            ("heel_type", sa.Column("heel_type", sa.String(100), nullable=True)),
+            ("outsole_material", sa.Column("outsole_material", sa.String(100), nullable=True)),
+            ("collection_type", sa.Column("collection_type", sa.String(100), nullable=True)),
+            ("upper_material", sa.Column("upper_material", sa.String(100), nullable=True)),
+        ):
+            if name not in item_columns:
+                op.add_column("items", column)
+        inspector = sa.inspect(bind)
+        tables = set(inspector.get_table_names())
+    if "product_batch_stocks" in tables:
+        batch_columns = {column["name"] for column in inspector.get_columns("product_batch_stocks")}
+        if "variant_id" not in batch_columns:
+            op.add_column("product_batch_stocks", sa.Column("variant_id", sa.String(50), nullable=True))
     if "item_barcodes" not in tables:
         op.create_table(
             "item_barcodes",
