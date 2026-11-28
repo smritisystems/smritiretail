@@ -22,7 +22,6 @@ from fastapi import HTTPException
 from sqlalchemy import select, delete, func, text
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 
-from app.core.config import settings
 from app.models.auth import User, UserRole
 from app.models.crm import Customer, CustomerGroup
 from app.models.tenant import Company
@@ -37,10 +36,13 @@ from app.api.deps import TenantContext
 from sqlalchemy.pool import NullPool
 
 @pytest.fixture(scope="function")
-def db_session_factory():
-    test_engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+async def db_session_factory(disposable_company_database):
+    test_engine = create_async_engine(disposable_company_database, poolclass=NullPool)
     session_factory = async_sessionmaker(bind=test_engine, expire_on_commit=False)
-    return session_factory
+    try:
+        yield session_factory
+    finally:
+        await test_engine.dispose()
 
 
 @pytest.fixture(scope="function")
