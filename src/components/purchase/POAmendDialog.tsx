@@ -113,6 +113,9 @@ export const POAmendDialog: React.FC<POAmendDialogProps> = ({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"edit" | "history">("edit");
   const firstInputRef = useRef<HTMLInputElement>(null);
+  const poIdentity = po
+    ? `${po.id}:${po.order_no}:${po.amend_revision ?? 0}`
+    : "";
 
   // ── Initialise form when PO changes ───────────────────────────────────────
   useEffect(() => {
@@ -137,11 +140,11 @@ export const POAmendDialog: React.FC<POAmendDialogProps> = ({
       setActiveTab("edit");
       setTimeout(() => firstInputRef.current?.focus(), 80);
     }
-  }, [isOpen, po]);
+  }, [isOpen, poIdentity]);
 
   // ── Load amendment history ─────────────────────────────────────────────────
   useEffect(() => {
-    if (!isOpen || !po) return;
+    if (!isOpen || !po?.id) return;
     let cancelled = false;
     setHistoryLoading(true);
     apiFetchV1(`/purchase/orders/${po.id}/amendment-history`)
@@ -151,7 +154,7 @@ export const POAmendDialog: React.FC<POAmendDialogProps> = ({
       .catch(() => {})
       .finally(() => { if (!cancelled) setHistoryLoading(false); });
     return () => { cancelled = true; };
-  }, [isOpen, po]);
+  }, [isOpen, po?.id]);
 
   if (!isOpen || !po) return null;
 

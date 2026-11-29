@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
 import {
+  normalizeKey,
   recommendArticleCategory,
   recommendArticleGstRate,
   type ArticleMappingDraft,
@@ -53,20 +54,47 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
 }) => {
   const [value, setValue] = useState(initialValue);
   const [selectedArticle, setSelectedArticle] = useState("");
+  const [catalogSearch, setCatalogSearch] = useState(initialValue.productName);
   const [hsnMasterRate, setHsnMasterRate] = useState<number | undefined>();
   const [hsnLookupStatus, setHsnLookupStatus] = useState<HsnLookupStatus>({ kind: "idle" });
+  const hasInteractedRef = useRef(false);
+  const fieldOptions = useMemo(() => {
+    const result: Partial<Record<keyof ArticleMappingDraft, string[]>> = {};
+    for (const { key } of FIELDS) {
+      const unique = new Map<string, string>();
+      for (const option of options) {
+        const values = [...(option.fieldOptions[key] || []), option.values[key]];
+        for (const item of values) {
+          const text = item.trim();
+          if (text) unique.set(normalizeKey(text), text);
+        }
+      }
+      result[key] = [...unique.values()].sort((a, b) => a.localeCompare(b));
+    }
+    return result;
+  }, [options]);
 
   useEffect(() => {
     if (!isOpen) return;
-    const exact = options.find(option =>
-      option.values.productName.trim().toLocaleLowerCase() === initialValue.productName.trim().toLocaleLowerCase()
-    );
-    const automatic = exact || (options.length === 1 ? options[0] : undefined);
-    setValue(automatic?.values || initialValue);
-    setSelectedArticle(automatic?.article || "");
+    setValue(initialValue);
+    setSelectedArticle("");
+    setCatalogSearch(initialValue.productName);
     setHsnMasterRate(undefined);
     setHsnLookupStatus({ kind: "idle" });
-  }, [isOpen, initialValue, options]);
+    hasInteractedRef.current = false;
+  }, [isOpen, initialValue]);
+
+  useEffect(() => {
+    if (!isOpen || hasInteractedRef.current || selectedArticle) return;
+    const query = normalizeKey(initialValue.productName);
+    if (!query) return;
+    const exactMatches = options.filter(option =>
+      normalizeKey(option.values.productName) === query
+    );
+    if (exactMatches.length !== 1) return;
+    setValue(exactMatches[0].values);
+    setSelectedArticle(exactMatches[0].article);
+  }, [initialValue.productName, isOpen, options, selectedArticle]);
 
   useEffect(() => {
     const hsnCode = value.hsnCode.trim();
@@ -136,7 +164,12 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
   if (!isOpen) return null;
 
   const selectedOption = options.find(option => option.article === selectedArticle);
+  const normalizedCatalogSearch = normalizeKey(catalogSearch);
+  const filteredCatalogOptions = options
+    .filter(option => !normalizedCatalogSearch || normalizeKey(option.label).includes(normalizedCatalogSearch))
+    .slice(0, 30);
   const updateValue = (field: keyof ArticleMappingDraft, next: string) => {
+    hasInteractedRef.current = true;
     setValue(current => {
       const updated = { ...current, [field]: next };
       if (field === "hsnCode") {
@@ -148,6 +181,10 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
       }
       return updated;
     });
+    if (field === "productName") {
+      setCatalogSearch(next);
+      setSelectedArticle("");
+    }
     if (field === "articleNo" && next !== selectedArticle) setSelectedArticle("");
     if (field === "hsnCode") {
       setHsnMasterRate(undefined);
@@ -178,29 +215,72 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
         </header>
 
         <div className="space-y-4 p-4">
-          {options.length > 0 && (
-            <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Matching Item Master article
-              <select
-                value={selectedArticle}
+          <div className="space-y-2">
+            <label htmlFor="item-master-article-search" className="flex flex-col gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Find existing Item Master article
+              <input
+                id="item-master-article-search"
+                type="search"
+                value={catalogSearch}
                 onChange={event => {
-                  const option = options.find(candidate => candidate.article === event.target.value);
-                  setSelectedArticle(event.target.value);
-                  if (option) setValue(option.values);
+                  hasInteractedRef.current = true;
+                  setCatalogSearch(event.target.value);
                 }}
-                className="h-9 rounded border border-slate-300 bg-white px-2 text-sm dark:border-slate-700 dark:bg-slate-950"
-              >
-                <option value="">Use entered values as a new article</option>
-                {options.map(option => <option key={option.article} value={option.article}>{option.label}</option>)}
-              </select>
+                placeholder="Search product name or article / code"
+                className="h-9 rounded border border-slate-300 bg-white px-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
             </label>
-          )}
+            <p className="text-[11px] text-slate-500">
+              Select a result to fill the fields below. Each field also suggests saved Item Master values as you type; custom values are allowed.
+            </p>
+            {selectedOption && (
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300" aria-live="polite">
+                Existing article selected: {selectedOption.label}
+              </p>
+            )}
+            {filteredCatalogOptions.length > 0 ? (
+              <div role="listbox" aria-label="Existing Item Master articles" className="max-h-36 space-y-1 overflow-y-auto rounded border border-slate-200 p-1 dark:border-slate-700">
+                {filteredCatalogOptions.map(option => (
+                  <button
+                    key={option.article}
+                    type="button"
+                    role="option"
+                    aria-selected={selectedArticle === option.article}
+                    onClick={() => {
+                      hasInteractedRef.current = true;
+                      setSelectedArticle(option.article);
+                      setValue(option.values);
+                      setCatalogSearch(option.label);
+                    }}
+                    className={`block w-full rounded px-2 py-1.5 text-left text-xs hover:bg-indigo-50 dark:hover:bg-indigo-950/40 ${
+                      selectedArticle === option.article
+                        ? "bg-indigo-50 font-semibold text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200"
+                        : "text-slate-700 dark:text-slate-300"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+                {options.filter(option => !normalizedCatalogSearch || normalizeKey(option.label).includes(normalizedCatalogSearch)).length > filteredCatalogOptions.length && (
+                  <p className="px-2 py-1 text-[11px] text-slate-500">Refine your search to see more results.</p>
+                )}
+              </div>
+            ) : (
+              <p className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200" aria-live="polite">
+                {options.length === 0
+                  ? "No Item Master articles are available in the loaded catalog. Refresh the product catalog or continue with a provisional PO article."
+                  : "No matching Item Master article found. You can continue with the entered values as a provisional PO article."}
+              </p>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {FIELDS.map(({ key, label, type }) => (
-              <label key={key} className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {label}
+              <div key={key} className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <label htmlFor={`article-mapping-${key}`}>{label}</label>
                 <input
+                  id={`article-mapping-${key}`}
+                  list={`article-mapping-${key}-options`}
                   type={type || "text"}
                   min={type === "number" ? 0 : undefined}
                   step={type === "number" ? "any" : undefined}
@@ -208,12 +288,17 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
                   onChange={event => updateValue(key, event.target.value)}
                   className="h-9 min-w-0 rounded border border-slate-300 bg-white px-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
-              </label>
+                <datalist id={`article-mapping-${key}-options`}>
+                  {(fieldOptions[key] || []).map(option => (
+                    <option key={option} value={option} />
+                  ))}
+                </datalist>
+              </div>
             ))}
           </div>
           <p className="rounded-md bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
             {selectedOption
-              ? "Catalog values are prefilled suggestions. Change only what differs; size quantities stay in the item grid."
+              ? "Existing Item Master details are prefilled. Size quantities stay in the item grid."
               : "Defaults are prefilled where available. Size quantities stay in the item grid; this article remains provisional until PO approval."}
           </p>
           {!selectedOption && (

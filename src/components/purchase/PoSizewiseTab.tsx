@@ -1126,8 +1126,8 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     initialValue: ArticleMappingDraft;
   } | null>(null);
   const articleMappingOptions = useMemo<ArticleMappingOption[]>(
-    () => getArticleMappingOptions(articleCatalogIndex, articleMappingTarget?.initialValue.productName || ""),
-    [articleCatalogIndex, articleMappingTarget?.initialValue.productName]
+    () => getArticleMappingOptions(articleCatalogIndex),
+    [articleCatalogIndex]
   );
   const firstArticleInputRef = useRef<HTMLInputElement | null>(null);
   const pendingArticleFocusLineIndexRef = useRef<number | null>(null);
@@ -3488,17 +3488,29 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         });
       }
 
+      if (!editingOrderId && res?.id) {
+        setEditingOrderId(res.id);
+        setEditingOrderNo(res.order_no || orderNo);
+        setEditingStatus(String(res.status || "DRAFT").toUpperCase());
+      }
+
       if (mode === "confirm") {
         const orderId = editingOrderId || res?.id;
         if (!orderId) {
           throw new Error("PO was saved, but the server did not return an ID for submission.");
         }
         try {
-          await apiFetchV1(`/purchase/orders/${orderId}/submit`, { method: "POST" });
+          const statusBeforeConfirmation = String(
+            editingOrderId ? editingStatus : (res?.status || "DRAFT")
+          ).toUpperCase();
+          if (statusBeforeConfirmation !== "SUBMITTED") {
+            await apiFetchV1(`/purchase/orders/${orderId}/submit`, { method: "POST" });
+          }
           await apiFetchV1(`/purchase/orders/${orderId}/confirm`, {
             method: "POST",
             body: JSON.stringify({ notes: "Confirmed from Sizewise Matrix Studio" }),
           });
+          setEditingStatus("CONFIRMED");
         } catch (confirmError: unknown) {
           const message = confirmError instanceof Error ? confirmError.message : "Submission or confirmation failed.";
           onNotification?.(

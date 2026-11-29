@@ -345,8 +345,8 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
     initialValue: ArticleMappingDraft;
   } | null>(null);
   const articleMappingOptions = useMemo<ArticleMappingOption[]>(
-    () => getArticleMappingOptions(articleCatalogIndex, articleMappingTarget?.initialValue.productName || ""),
-    [articleCatalogIndex, articleMappingTarget?.initialValue.productName]
+    () => getArticleMappingOptions(articleCatalogIndex),
+    [articleCatalogIndex]
   );
   const [saving, setSaving] = useState(false);
   const [toolbarSearch, setToolbarSearch] = useState("");
