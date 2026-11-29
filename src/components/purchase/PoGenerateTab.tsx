@@ -45,6 +45,8 @@ import { SupplierScorecardModal } from "./SupplierScorecardModal.tsx";
 import { SupplierSelect, SupplierOption } from "../common/SupplierSelect.tsx";
 import { CommercialDeliveryDrawer, CommercialDeliveryData, DEFAULT_BUSINESS_TERMS } from "./CommercialDeliveryDrawer.tsx";
 import { ArticleProfileControls } from "./ArticleProfileControls.tsx";
+import { ArticleDetailsFields } from "./ArticleDetailsFields.tsx";
+import { ArticleMappingReviewDialog } from "./ArticleMappingReviewDialog.tsx";
 import { calculateProfileMrp } from "./articleCreationProfiles.ts";
 import type { ArticleCreationProfile } from "./articleCreationProfiles.ts";
 import {
@@ -53,10 +55,16 @@ import {
 } from "./poLifecycle.ts";
 import {
   buildArticleCatalogIndex,
+  getArticleMappingOptions,
+  recommendArticleCategory,
+  recommendArticleUom,
   getAvailableArticles,
   getAvailableColorsForArticle,
   getAvailableSizesForArticleAndColor,
   getArticleSummaryFromIndex,
+  type ArticleMappingDraft,
+  type ArticleMappingOption,
+  getArticleDisplayLabelFromIndex,
   resolveVariantFromIndex,
   resolveByBarcodeOrSkuFromIndex,
 } from "./articleFiltering.ts";
@@ -82,17 +90,33 @@ export const PO_PRIMARY_SUBMIT_LABEL = "Submit order";
 export const formatLeadTimeLabel = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;
 
 const addDaysToDate = (dateValue: string, days: number) => {
-  const date = new Date(`${dateValue}T00:00:00`);
-  date.setDate(date.getDate() + days);
-  return date.toISOString().split("T")[0];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || !Number.isFinite(days)) return "";
+  const [year, month, day] = dateValue.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+  return [
+    date.getUTCFullYear(),
+    String(date.getUTCMonth() + 1).padStart(2, "0"),
+    String(date.getUTCDate()).padStart(2, "0"),
+  ].join("-");
 };
 
-const calculateExactLeadTime = (orderDate: string, deliveryDate: string) => {
-  const order = new Date(`${orderDate}T00:00:00`).getTime();
-  const delivery = new Date(`${deliveryDate}T00:00:00`).getTime();
+export const calculateExactLeadTime = (orderDate: string, deliveryDate: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(orderDate) || !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) return 7;
+  const order = Date.parse(`${orderDate}T00:00:00Z`);
+  const delivery = Date.parse(`${deliveryDate}T00:00:00Z`);
   if (!Number.isFinite(order) || !Number.isFinite(delivery)) return 7;
   return Math.max(0, Math.round((delivery - order) / 86400000));
 };
+
+export const countPopulatedPurchaseOrderLines = (
+  lineItems: Array<Pick<PurchaseOrderLineItem, "stockNo">>,
+) =>
+  lineItems.filter(line => Boolean(line.stockNo.trim())).length;
+
+export const countPopulatedSizePivotRows = (
+  rows: Array<Pick<PurchaseOrderSizePivotRow, "articleNo">>,
+) =>
+  rows.filter(row => Boolean(row.articleNo.trim())).length;
 
 /**
  * Maps parsed and resolved grid rows to canonical PurchaseOrderLineItem objects.
@@ -311,8 +335,19 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
   const [showF2Hint, setShowF2Hint] = useState(true);
   const [showBrowseModal, setShowBrowseModal] = useState(false);
   const [activeRowIndex, setActiveRowIndex] = useState<number>(0);
+  const [showArticleTemplates, setShowArticleTemplates] = useState(false);
+  const [expandedSpecsRow, setExpandedSpecsRow] = useState<{ kind: "line" | "pivot"; index: number } | null>(null);
   const [carryForwardDefaults, setCarryForwardDefaults] = useState(false);
   const [defaultArticleProfile, setDefaultArticleProfile] = useState<ArticleCreationProfile | null>(null);
+  const [articleMappingTarget, setArticleMappingTarget] = useState<{
+    kind: "line" | "pivot";
+    index: number;
+    initialValue: ArticleMappingDraft;
+  } | null>(null);
+  const articleMappingOptions = useMemo<ArticleMappingOption[]>(
+    () => getArticleMappingOptions(articleCatalogIndex, articleMappingTarget?.initialValue.productName || ""),
+    [articleCatalogIndex, articleMappingTarget?.initialValue.productName]
+  );
   const [saving, setSaving] = useState(false);
   const [toolbarSearch, setToolbarSearch] = useState("");
   const [copiedBarcodeIdx, setCopiedBarcodeIdx] = useState<number | null>(null);
@@ -356,6 +391,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const excelImportInputRef = useRef<HTMLInputElement>(null);
   const toolbarSearchInputRef = useRef<HTMLInputElement>(null);
+  const firstArticleInputRef = useRef<HTMLInputElement>(null);
 
   // Document & Supplier Header State
   const [header, setHeader] = useState<PurchaseOrderHeader>(() => {
@@ -396,45 +432,12 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
     return initialHeader ? { ...base, ...initialHeader } : base;
   });
 
-  // Standard Line Items (Default 15 rows with clean layout, or populated from initialLineItems)
+  // Keep the entry grid focused; append rows on demand.
   const [lineItems, setLineItems] = useState<PurchaseOrderLineItem[]>(() => {
-    if (initialLineItems && initialLineItems.length > 0) {
-      const activeCount = initialLineItems.length;
-      const padding = activeCount < 15
-        ? Array.from({ length: 15 - activeCount }, (_, idx) => ({
-            id: `line-${activeCount + idx + 1}`,
-            sNo: activeCount + idx + 1,
-            stockNo: "",
-            barcode: "",
-            product: "",
-            brand: "",
-            style: "",
-            shade: "",
-            size: "",
-            fibre: "",
-            colourBase: "",
-            styling: "",
-            mrp: 0,
-            rate: 0,
-            orderQty: 0,
-            freeQty: 0,
-            unit: "Pair",
-            discountPercent: 0,
-            discountAmount: 0,
-            value: 0,
-            stockOnHand: 0,
-            taxPercent: 5,
-            taxAmount: 0,
-            addOnPercent: 0,
-            addOnAmount: 0,
-            totalValue: 0
-          }))
-        : [];
-      return [...initialLineItems, ...padding];
-    }
-    return Array.from({ length: 15 }, (_, idx) => ({
-      id: `line-${idx + 1}`,
-      sNo: idx + 1,
+    if (initialLineItems?.length) return initialLineItems;
+    return [{
+      id: "line-1",
+      sNo: 1,
       stockNo: "",
       barcode: "",
       product: "",
@@ -459,8 +462,12 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
       addOnPercent: 0,
       addOnAmount: 0,
       totalValue: 0
-    }));
+    }];
   });
+
+  useEffect(() => {
+    if (!initialLineItems?.length) firstArticleInputRef.current?.focus();
+  }, []);
 
   // Sync state back to parent
   const onLineItemsChangeRef = useRef(onLineItemsChange);
@@ -486,9 +493,9 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
 
   // Size Pivot Rows
   const [sizePivotRows, setSizePivotRows] = useState<PurchaseOrderSizePivotRow[]>(() =>
-    Array.from({ length: 15 }, (_, idx) => ({
-      id: `pivot-${idx + 1}`,
-      sNo: idx + 1,
+    [{
+      id: "pivot-1",
+      sNo: 1,
       articleNo: "",
       product: "",
       brand: "",
@@ -499,7 +506,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
       totalQty: 0,
       gstPercent: 5,
       totalValue: 0
-    }))
+    }]
   );
 
   // Fetch products and suppliers on mount
@@ -996,6 +1003,139 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
     });
   };
 
+  const openArticleMappingReview = (kind: "line" | "pivot", index: number) => {
+    const row = kind === "line" ? lineItems[index] : sizePivotRows[index];
+    if (!row) return;
+    const productName = row.product.trim();
+    const options = getArticleMappingOptions(articleCatalogIndex, productName);
+    const exactMatch = options.find(option =>
+      option.values.productName.trim().toLocaleLowerCase() === productName.toLocaleLowerCase()
+    );
+    const carrySource = carryForwardDefaults
+      ? kind === "line"
+        ? [...lineItems.slice(0, index)].reverse().find(candidate => Boolean(candidate.stockNo || candidate.product))
+        : [...sizePivotRows.slice(0, index)].reverse().find(candidate => Boolean(candidate.articleNo || candidate.product))
+      : undefined;
+    const category = recommendArticleCategory(productName) ||
+      row.provisionalCategory ||
+      defaultArticleProfile?.category ||
+      carrySource?.provisionalCategory ||
+      "";
+    const sizeValues = kind === "pivot"
+      ? Object.keys((sizePivotRows[index] as PurchaseOrderSizePivotRow).sizeQuantities || {})
+      : [(lineItems[index] as PurchaseOrderLineItem).size].filter(Boolean);
+    const carryUnit = carrySource && "unit" in carrySource ? carrySource.unit : undefined;
+    setArticleMappingTarget({
+      kind,
+      index,
+      initialValue: exactMatch?.values || {
+        articleNo: kind === "line"
+          ? (lineItems[index] as PurchaseOrderLineItem).style || lineItems[index].stockNo
+          : (sizePivotRows[index] as PurchaseOrderSizePivotRow).articleNo || sizePivotRows[index].style,
+        productName,
+        category,
+        brand: row.brand || defaultArticleProfile?.brand || carrySource?.brand || "",
+        hsnCode: row.provisionalHsnCode || defaultArticleProfile?.hsn_code || carrySource?.provisionalHsnCode || "",
+        gstRate: String(kind === "line"
+          ? defaultArticleProfile?.gst_rate ?? (lineItems[index] as PurchaseOrderLineItem).taxPercent ?? 5
+          : defaultArticleProfile?.gst_rate ?? (sizePivotRows[index] as PurchaseOrderSizePivotRow).gstPercent ?? 5),
+        unit: kind === "line"
+          ? defaultArticleProfile?.uom || recommendArticleUom(category, productName, sizeValues) || carryUnit || (lineItems[index] as PurchaseOrderLineItem).unit || "Pair"
+          : defaultArticleProfile?.uom || recommendArticleUom(category, productName, sizeValues) || carryUnit || "Pcs",
+        rate: row.rate ? String(row.rate) : carrySource?.rate ? String(carrySource.rate) : "",
+        mrp: kind === "line"
+          ? ((lineItems[index] as PurchaseOrderLineItem).mrp == null ? "" : String((lineItems[index] as PurchaseOrderLineItem).mrp))
+          : ((sizePivotRows[index] as PurchaseOrderSizePivotRow).provisionalMrp == null ? "" : String((sizePivotRows[index] as PurchaseOrderSizePivotRow).provisionalMrp)),
+        color: kind === "line"
+          ? (lineItems[index] as PurchaseOrderLineItem).shade
+          : (sizePivotRows[index] as PurchaseOrderSizePivotRow).color,
+        heelType: row.heelType || defaultArticleProfile?.heel_type || "",
+        upperMaterial: row.upperMaterial || defaultArticleProfile?.upper_material || "",
+        outsoleMaterial: row.outsoleMaterial || defaultArticleProfile?.outsole_material || "",
+        imageUrl: row.imageUrl || "",
+      },
+    });
+  };
+
+  const applyArticleMapping = (value: ArticleMappingDraft, isNewArticle: boolean) => {
+    if (!articleMappingTarget) return;
+    const articleNo = value.articleNo.trim();
+    const rate = Number(value.rate) || 0;
+    const mrp = Number(value.mrp) || 0;
+    const taxPercent = Number(value.gstRate) || 0;
+    const variant = !isNewArticle
+      ? resolveVariantFromIndex(
+        articleCatalogIndex,
+        articleNo,
+        value.color,
+        articleMappingTarget.kind === "line"
+          ? lineItems[articleMappingTarget.index]?.size || ""
+          : ""
+      )
+      : undefined;
+    if (articleMappingTarget.kind === "line") {
+      updateLineItem(articleMappingTarget.index, {
+        stockNo: articleNo,
+        style: articleNo,
+        barcode: variant?.barcode || "",
+        product: value.productName.trim(),
+        brand: value.brand.trim(),
+        shade: value.color.trim().toUpperCase(),
+        unit: value.unit.trim() || "Pair",
+        rate,
+        mrp,
+        taxPercent,
+        provisionalCategory: value.category.trim(),
+        provisionalHsnCode: value.hsnCode.trim(),
+        heelType: value.heelType.trim(),
+        upperMaterial: value.upperMaterial.trim(),
+        outsoleMaterial: value.outsoleMaterial.trim(),
+        imageUrl: value.imageUrl.trim() || undefined,
+        originalProduct: variant?.originalProduct,
+        isNewArticle,
+      });
+    } else {
+      updatePivotRow(articleMappingTarget.index, {
+        articleNo,
+        style: articleNo,
+        product: value.productName.trim(),
+        brand: value.brand.trim(),
+        color: value.color.trim().toUpperCase(),
+        rate,
+        gstPercent: taxPercent,
+        provisionalCategory: value.category.trim(),
+        provisionalHsnCode: value.hsnCode.trim(),
+        provisionalMrp: mrp || undefined,
+        heelType: value.heelType.trim(),
+        upperMaterial: value.upperMaterial.trim(),
+        outsoleMaterial: value.outsoleMaterial.trim(),
+        imageUrl: value.imageUrl.trim() || undefined,
+        originalProduct: variant?.originalProduct,
+        isNewArticle,
+      });
+    }
+    setArticleMappingTarget(null);
+  };
+
+  const appendPivotRow = () => {
+    const newIndex = sizePivotRows.length;
+    setSizePivotRows(prev => [...prev, {
+      id: `pivot-${newIndex + 1}`,
+      sNo: newIndex + 1,
+      articleNo: "",
+      product: "",
+      brand: "",
+      style: "",
+      color: "",
+      sizeQuantities: DEFAULT_SIZES.reduce((acc, size) => ({ ...acc, [size]: 0 }), {}),
+      rate: 0,
+      totalQty: 0,
+      gstPercent: 5,
+      totalValue: 0,
+    }]);
+    window.setTimeout(() => document.getElementById(`pogen-pivot-article-${newIndex}`)?.focus(), 50);
+  };
+
   // Helper: evaluate product for vendor policy
   const evaluateProductForVendor = useCallback(async (
     product: Product,
@@ -1370,7 +1510,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
   const totals: PurchaseOrderSummaryTotals = useMemo(() => {
     if (itemView !== "size_pivot") {
       const validLines = lineItems.filter(l => l.stockNo && l.orderQty > 0);
-      const totalItems = validLines.length;
+      const totalItems = countPopulatedPurchaseOrderLines(lineItems);
       const totalQty = validLines.reduce((sum, l) => sum + (l.orderQty || 0), 0);
       const freeQty = validLines.reduce((sum, l) => sum + (l.freeQty || 0), 0);
       const grossValue = validLines.reduce((sum, l) => sum + ((l.rate || 0) * (l.orderQty || 0)), 0);
@@ -1408,7 +1548,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
       };
     } else {
       const validRows = sizePivotRows.filter(r => r.articleNo && r.totalQty > 0);
-      const totalItems = validRows.length;
+      const totalItems = countPopulatedSizePivotRows(sizePivotRows);
       const totalQty = validRows.reduce((sum, r) => sum + r.totalQty, 0);
       const grossValue = validRows.reduce((sum, r) => sum + r.totalValue, 0);
       const gstVal = validRows.reduce((sum, r) => sum + (r.totalValue * (r.gstPercent || 0) / 100), 0);
@@ -1923,10 +2063,12 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
     if (onNotification) onNotification("Cleared", "All line items reset.", "info");
   };
 
-  const activeLineCount = lineItems.filter(l => l.stockNo && l.orderQty > 0).length;
+  const activeLineCount = itemView === "size_pivot"
+    ? countPopulatedSizePivotRows(sizePivotRows)
+    : countPopulatedPurchaseOrderLines(lineItems);
 
   return (
-    <div className="bg-[#f8fafc] dark:bg-slate-900 text-[#1e293b] dark:text-slate-100 font-sans h-full flex flex-col antialiased select-none overflow-y-auto custom-scrollbar relative">
+    <div className="relative flex h-full w-full min-w-0 flex-col overflow-x-hidden overflow-y-auto bg-[#f8fafc] font-sans text-[#1e293b] antialiased select-none custom-scrollbar dark:bg-slate-900 dark:text-slate-100">
       {/* ── 1. Top Breadcrumb & Header ────────────────────────────────────── */}
       <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 py-3 shrink-0 shadow-2xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -2211,7 +2353,11 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                       setHeader((current) => ({
                         ...current,
                         orderDate,
-                        deliveryDate: addDaysToDate(orderDate, current.leadTimeDays || 7),
+                        leadTimeDays: calculateExactLeadTime(current.orderDate, current.deliveryDate),
+                        deliveryDate: addDaysToDate(
+                          orderDate,
+                          calculateExactLeadTime(current.orderDate, current.deliveryDate),
+                        ),
                       }));
                     }}
                     className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-2.5 h-7 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-mono outline-none focus:border-blue-600"
@@ -2300,7 +2446,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                       min="0"
                       step="1"
                       list="po-lead-time-options"
-                      value={header.leadTimeDays}
+                      value={calculateExactLeadTime(header.orderDate, header.deliveryDate)}
                       onChange={(e) => {
                         const leadTimeDays = Math.max(0, parseInt(e.target.value, 10) || 0);
                         setHeader((current) => ({
@@ -2744,7 +2890,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                 {/* + Add Item */}
                 <button
                   type="button"
-                  onClick={handleAddNewBlankRow}
+                  onClick={() => itemView === "size_pivot" ? appendPivotRow() : handleAddNewBlankRow()}
                   className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs transition-colors shadow-xs flex items-center gap-1"
                 >
                   <span className="material-symbols-outlined text-[16px]">add</span>
@@ -2819,15 +2965,26 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
               </div>
             </div>
 
-            <div className="mb-2 space-y-2">
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={carryForwardDefaults}
-                  onChange={event => setCarryForwardDefaults(event.target.checked)}
-                />
-                Carry defaults forward for new lines in this PO
-              </label>
+            <div className="mb-2 border-b border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={carryForwardDefaults}
+                    onChange={event => setCarryForwardDefaults(event.target.checked)}
+                  />
+                  Carry defaults forward for new lines in this PO
+                </label>
+                <button
+                  type="button"
+                  aria-expanded={showArticleTemplates}
+                  onClick={() => setShowArticleTemplates(value => !value)}
+                  className="rounded border border-blue-200 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300 dark:hover:bg-blue-950/40"
+                >
+                  Templates {showArticleTemplates ? "▴" : "▾"}
+                </button>
+              </div>
+              <div hidden={!showArticleTemplates}>
               <ArticleProfileControls
                 value={{
                   product_name: lineItems[activeRowIndex]?.product || null,
@@ -2851,6 +3008,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                 onDefaultLoaded={setDefaultArticleProfile}
                 onNotification={onNotification}
               />
+              </div>
             </div>
 
             {/* Scrollable Table Container */}
@@ -2960,6 +3118,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                             <input
                               type="text"
                               id={`pogen-gen-stockno-${idx + 1}`}
+                              ref={idx === 0 ? firstArticleInputRef : undefined}
                               list="pogen-articles-datalist"
                               value={item.stockNo}
                               placeholder="F2 to browse / Article"
@@ -2967,18 +3126,39 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                               onChange={(e) => handleStockNoOrArticleChange(idx, e.target.value)}
                               className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900 rounded px-2 h-7 font-mono font-bold text-xs outline-none text-slate-800 dark:text-slate-100"
                             />
+                            {item.isNewArticle && (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedSpecsRow({ kind: "line", index: idx })}
+                                className="px-2 text-[9px] font-semibold text-amber-700 dark:text-amber-300 hover:underline"
+                              >
+                                New Article · Details / Specs
+                              </button>
+                            )}
                           </td>
 
                           {/* 4. Product Name */}
                           <td className="p-1 border-r border-slate-100 dark:border-slate-800">
-                            <input
-                              type="text"
-                              value={item.product}
-                              placeholder="Product description"
-                              onFocus={() => setActiveRowIndex(idx)}
-                              onChange={(e) => updateLineItem(idx, { product: e.target.value })}
-                              className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900 rounded px-2 h-7 font-medium text-xs outline-none text-slate-800 dark:text-slate-100"
-                            />
+                            <div className="flex min-w-0 items-center gap-1">
+                              <input
+                                type="text"
+                                list="pogen-product-names-datalist"
+                                value={item.product}
+                                placeholder="Product description"
+                                onFocus={() => setActiveRowIndex(idx)}
+                                onChange={(e) => updateLineItem(idx, { product: e.target.value })}
+                                className="w-full min-w-0 bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900 rounded px-2 h-7 font-medium text-xs outline-none text-slate-800 dark:text-slate-100"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => openArticleMappingReview("line", idx)}
+                                title="Review product match or create a provisional article"
+                                aria-label={`Review product mapping for ${item.product || "this line"}`}
+                                className="shrink-0 rounded border border-indigo-200 px-1.5 py-1 text-[9px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                              >
+                                Map
+                              </button>
+                            </div>
                           </td>
 
                           {/* 5. Color */}
@@ -3066,6 +3246,12 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                               min="0"
                               value={item.taxPercent ?? 5}
                               onFocus={() => setActiveRowIndex(idx)}
+                              onKeyDown={e => {
+                                if (e.key === "Enter" && idx === lineItems.length - 1) {
+                                  e.preventDefault();
+                                  handleAddNewBlankRow();
+                                }
+                              }}
                               onChange={(e) => updateLineItem(idx, { taxPercent: parseFloat(e.target.value) || 0 })}
                               className="w-full bg-transparent border-none text-right px-2 h-6 font-mono text-xs outline-none text-slate-600 dark:text-slate-300"
                             />
@@ -3110,7 +3296,6 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                       <th className="p-2 w-10 text-center border-r border-slate-200 dark:border-slate-700">#</th>
                       <th className="p-2 px-2.5 min-w-[110px] border-r border-slate-200 dark:border-slate-700">Item Code</th>
                       <th className="p-2 px-3 min-w-[180px] border-r border-slate-200 dark:border-slate-700">Product Name</th>
-                      <th className="p-2 px-2.5 min-w-[90px] border-r border-slate-200 dark:border-slate-700">Brand</th>
                       <th className="p-2 px-2.5 min-w-[80px] border-r border-slate-200 dark:border-slate-700">Style</th>
                       <th className="p-2 px-2.5 min-w-[90px] border-r border-slate-200 dark:border-slate-700">Shade / Color</th>
                       <th className="p-2 px-2 min-w-[60px] text-center border-r border-slate-200 dark:border-slate-700">Size</th>
@@ -3192,6 +3377,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                             <input
                               type="text"
                               id={`pogen-gen-stockno-${idx + 1}`}
+                              ref={idx === 0 ? firstArticleInputRef : undefined}
                               list="pogen-articles-datalist"
                               value={item.stockNo}
                               placeholder="F2 to browse / Article"
@@ -3204,50 +3390,45 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                                 New Article (Pending Master Approval)
                               </span>
                             )}
+                            {item.isNewArticle && (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedSpecsRow({ kind: "line", index: idx })}
+                                className="px-2 text-[9px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
+                              >
+                                Details / Specs
+                              </button>
+                            )}
                           </td>
 
                           {/* 4. Product Name */}
                           <td className="p-1 border-r border-slate-100 dark:border-slate-800">
-                            <input
-                              type="text"
-                              value={item.product}
-                              placeholder="Product description"
-                              onFocus={() => setActiveRowIndex(idx)}
-                              onChange={(e) => updateLineItem(idx, { product: e.target.value })}
-                              className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900 rounded px-2 h-7 font-medium text-xs outline-none text-slate-800 dark:text-slate-100"
-                            />
+                            <div className="flex min-w-0 items-center gap-1">
+                              <input
+                                type="text"
+                                list="pogen-product-names-datalist"
+                                value={item.product}
+                                placeholder="Product description"
+                                onFocus={() => setActiveRowIndex(idx)}
+                                onChange={(e) => updatePivotRow(idx, { product: e.target.value })}
+                                className="w-full min-w-0 bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900 rounded px-2 h-7 font-medium text-xs outline-none text-slate-800 dark:text-slate-100"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => openArticleMappingReview("pivot", idx)}
+                                title="Review product match or create a provisional article"
+                                aria-label={`Review product mapping for ${item.product || "this line"}`}
+                                className="shrink-0 rounded border border-indigo-200 px-1.5 py-1 text-[9px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                              >
+                                Map
+                              </button>
+                            </div>
                             {item.isNewArticle && (
-                              <>
-                                <input
-                                  aria-label={`Category for ${item.stockNo}`}
-                                  value={item.provisionalCategory || ""}
-                                  onChange={event => updateLineItem(idx, { provisionalCategory: event.target.value })}
-                                  placeholder="Category *"
-                                  className="mt-1 w-full rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] outline-none dark:border-amber-800 dark:bg-amber-950/30"
-                                />
-                                <input
-                                  aria-label={`HSN code for ${item.stockNo}`}
-                                  value={item.provisionalHsnCode || ""}
-                                  onChange={event => updateLineItem(idx, { provisionalHsnCode: event.target.value })}
-                                  placeholder="HSN code"
-                                  className="mt-1 w-full rounded border border-slate-200 bg-white px-2 py-1 text-[10px] outline-none dark:border-slate-700 dark:bg-slate-900"
-                                />
-                              </>
+                              <span className="mt-1 block text-[9px] text-slate-500">Category / HSN in Details</span>
                             )}
                           </td>
 
-                          {/* 5. Brand */}
-                          <td className="p-1 border-r border-slate-100 dark:border-slate-800">
-                            <input
-                              type="text"
-                              value={item.brand}
-                              onFocus={() => setActiveRowIndex(idx)}
-                              onChange={(e) => updateLineItem(idx, { brand: e.target.value })}
-                              className="w-full bg-transparent border-none px-2 h-6 text-xs outline-none text-slate-600"
-                            />
-                          </td>
-
-                          {/* 6. Style */}
+                          {/* Style */}
                           <td className="p-1 border-r border-slate-100 dark:border-slate-800">
                             <input
                               type="text"
@@ -3386,6 +3567,12 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                               min="0"
                               value={item.taxPercent ?? 5}
                               onFocus={() => setActiveRowIndex(idx)}
+                              onKeyDown={e => {
+                                if (e.key === "Enter" && idx === lineItems.length - 1) {
+                                  e.preventDefault();
+                                  handleAddNewBlankRow();
+                                }
+                              }}
                               onChange={(e) => updateLineItem(idx, { taxPercent: parseFloat(e.target.value) || 0 })}
                               className="w-full bg-transparent border-none text-right px-2 h-6 font-mono text-xs outline-none text-slate-600 dark:text-slate-300"
                             />
@@ -3430,7 +3617,6 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                       <th rowSpan={2} className="p-1 w-8 text-center border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 font-bold">#</th>
                       <th rowSpan={2} className="p-2 border-r border-slate-200 min-w-[120px]">Article No</th>
                       <th rowSpan={2} className="p-2 border-r border-slate-200 min-w-[160px]">Product</th>
-                      <th rowSpan={2} className="p-2 border-r border-slate-200 min-w-[100px]">Brand</th>
                       <th rowSpan={2} className="p-2 border-r border-slate-200 min-w-[90px]">Style</th>
                       <th rowSpan={2} className="p-2 border-r border-slate-200 min-w-[90px]">Color</th>
                       <th colSpan={DEFAULT_SIZES.length} className="p-1 text-center border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
@@ -3456,8 +3642,11 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                         <td className="p-1 border-r border-slate-100 dark:border-slate-800">
                           <input
                             type="text"
+                            id={`pogen-pivot-article-${idx}`}
+                            ref={idx === 0 ? firstArticleInputRef : undefined}
                             value={row.articleNo}
                             placeholder="Article / F2"
+                            onFocus={() => setActiveRowIndex(idx)}
                             onChange={(e) => {
                               const articleNo = e.target.value;
                               const isNewArticle = !!articleNo.trim() && !getArticleSummaryFromIndex(articleCatalogIndex, articleNo);
@@ -3470,25 +3659,13 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                             className="w-full bg-transparent border-none px-2 h-6 font-mono font-bold text-xs outline-none"
                           />
                           {row.isNewArticle && (
-                            <>
-                              <span className="ml-2 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
-                                New Article (Pending Master Approval)
-                              </span>
-                              <input
-                                aria-label={`Category for ${row.articleNo}`}
-                                value={row.provisionalCategory || ""}
-                                onChange={event => updatePivotRow(idx, { provisionalCategory: event.target.value })}
-                                placeholder="Category *"
-                                className="mt-1 w-full rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] outline-none dark:border-amber-800 dark:bg-amber-950/30"
-                              />
-                              <input
-                                aria-label={`HSN code for ${row.articleNo}`}
-                                value={row.provisionalHsnCode || ""}
-                                onChange={event => updatePivotRow(idx, { provisionalHsnCode: event.target.value })}
-                                placeholder="HSN code"
-                                className="mt-1 w-full rounded border border-slate-200 bg-white px-2 py-1 text-[10px] outline-none dark:border-slate-700 dark:bg-slate-900"
-                              />
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => setExpandedSpecsRow({ kind: "pivot", index: idx })}
+                              className="ml-2 text-[9px] font-semibold text-amber-700 hover:underline dark:text-amber-300"
+                            >
+                              New Article · Details / Specs
+                            </button>
                           )}
                         </td>
                         <td className="p-1 border-r border-slate-100 dark:border-slate-800">
@@ -3497,14 +3674,6 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                             value={row.product}
                             onChange={(e) => updatePivotRow(idx, { product: e.target.value })}
                             className="w-full bg-transparent border-none px-2 h-6 text-xs outline-none"
-                          />
-                        </td>
-                        <td className="p-1 border-r border-slate-100 dark:border-slate-800">
-                          <input
-                            type="text"
-                            value={row.brand}
-                            onChange={(e) => updatePivotRow(idx, { brand: e.target.value })}
-                            className="w-full bg-transparent border-none px-2 h-6 text-xs outline-none text-slate-600"
                           />
                         </td>
                         <td className="p-1 border-r border-slate-100 dark:border-slate-800">
@@ -3547,6 +3716,13 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                           <input
                             type="number"
                             value={row.rate || ""}
+                            onFocus={() => setActiveRowIndex(idx)}
+                            onKeyDown={e => {
+                              if (e.key === "Enter" && idx === sizePivotRows.length - 1) {
+                                e.preventDefault();
+                                appendPivotRow();
+                              }
+                            }}
                             onChange={(e) => updatePivotRow(idx, { rate: parseFloat(e.target.value) || 0 })}
                             className="w-full bg-transparent border-none text-right px-2 h-6 font-mono font-bold text-xs outline-none"
                           />
@@ -3562,6 +3738,51 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
             </div>
           </div>
         </main>
+      )}
+
+      {expandedSpecsRow && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-label="Article details and specifications">
+          <section className="w-full max-w-3xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Article Details / Specs</h2>
+                <p className="text-[11px] text-slate-500">Provisional details remain on the PO until approval.</p>
+              </div>
+              <button type="button" onClick={() => setExpandedSpecsRow(null)} aria-label="Close article details" className="rounded px-2 py-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">Close</button>
+            </header>
+            <ArticleDetailsFields
+              value={(() => {
+                const line = expandedSpecsRow.kind === "line" ? lineItems[expandedSpecsRow.index] : undefined;
+                const pivot = expandedSpecsRow.kind === "pivot" ? sizePivotRows[expandedSpecsRow.index] : undefined;
+                return {
+                  brand: line?.brand || pivot?.brand || "",
+                  category: line?.provisionalCategory || pivot?.provisionalCategory || "",
+                  hsnCode: line?.provisionalHsnCode || pivot?.provisionalHsnCode || "",
+                  heelType: line?.heelType || pivot?.heelType || "",
+                  upperMaterial: line?.upperMaterial || pivot?.upperMaterial || "",
+                  outsoleMaterial: line?.outsoleMaterial || pivot?.outsoleMaterial || "",
+                  imageUrl: line?.imageUrl || pivot?.imageUrl || "",
+                };
+              })()}
+              onChange={(field, value) => {
+                const lineUpdates: Partial<PurchaseOrderLineItem> = {};
+                const pivotUpdates: Partial<PurchaseOrderSizePivotRow> = {};
+                if (field === "brand") { lineUpdates.brand = value; pivotUpdates.brand = value; }
+                if (field === "category") { lineUpdates.provisionalCategory = value; pivotUpdates.provisionalCategory = value; }
+                if (field === "hsnCode") { lineUpdates.provisionalHsnCode = value; pivotUpdates.provisionalHsnCode = value; }
+                if (field === "heelType") { lineUpdates.heelType = value; pivotUpdates.heelType = value; }
+                if (field === "upperMaterial") { lineUpdates.upperMaterial = value; pivotUpdates.upperMaterial = value; }
+                if (field === "outsoleMaterial") { lineUpdates.outsoleMaterial = value; pivotUpdates.outsoleMaterial = value; }
+                if (field === "imageUrl") { lineUpdates.imageUrl = value; pivotUpdates.imageUrl = value; }
+                if (expandedSpecsRow.kind === "line") updateLineItem(expandedSpecsRow.index, lineUpdates);
+                else updatePivotRow(expandedSpecsRow.index, pivotUpdates);
+              }}
+            />
+            <footer className="flex justify-end border-t border-slate-200 px-4 py-3 dark:border-slate-700">
+              <button type="button" onClick={() => setExpandedSpecsRow(null)} className="rounded bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700">Done</button>
+            </footer>
+          </section>
+        </div>
       )}
 
       {/* ── 5. Bottom Section: Notes + Summary + Order Amount Summary ──────── */}
@@ -3892,6 +4113,28 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
       )}
 
       {/* F2 Product Browse Modal */}
+      <ArticleMappingReviewDialog
+        isOpen={Boolean(articleMappingTarget)}
+        initialValue={articleMappingTarget?.initialValue || {
+          articleNo: "",
+          productName: "",
+          category: "",
+          brand: "",
+          hsnCode: "",
+          gstRate: "",
+          unit: "Pair",
+          rate: "",
+          mrp: "",
+          color: "",
+          heelType: "",
+          upperMaterial: "",
+          outsoleMaterial: "",
+          imageUrl: "",
+        }}
+        options={articleMappingOptions}
+        onClose={() => setArticleMappingTarget(null)}
+        onApply={applyArticleMapping}
+      />
       <PurchBrowseDlg
         products={products}
         isOpen={showBrowseModal}
@@ -3997,9 +4240,18 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
 
       {/* ── Indexed Articles Datalist for Fast Autocomplete ────────────────── */}
       <datalist id="pogen-articles-datalist">
-        {articleCatalogIndex.articles.map(art => (
-          <option key={art} value={art} />
-        ))}
+        {articleCatalogIndex.articles.map(art => {
+          const label = getArticleDisplayLabelFromIndex(articleCatalogIndex, art);
+          return <option key={art} value={art} label={label}>{label}</option>;
+        })}
+      </datalist>
+      <datalist id="pogen-product-names-datalist">
+        {articleCatalogIndex.articles.map(art => {
+          const summary = getArticleSummaryFromIndex(articleCatalogIndex, art);
+          if (!summary?.name) return null;
+          const label = `${summary.name} · ${art}`;
+          return <option key={art} value={summary.name} label={label}>{label}</option>;
+        })}
       </datalist>
 
       {/* ── Commercial & Delivery Slide-Over Drawer (Decision B) ─────────── */}

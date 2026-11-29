@@ -18,6 +18,29 @@ import {
   PurchaseOrderSizePivotRow,
   PurchaseOrderSummaryTotals
 } from "../components/purchase/types.ts";
+import {
+  calculateExactLeadTime,
+  countPopulatedPurchaseOrderLines,
+  countPopulatedSizePivotRows,
+} from "../components/purchase/PoGenerateTab.tsx";
+
+describe("Purchase order lead-time calculation", () => {
+  it("uses whole calendar days between order and delivery dates", () => {
+    expect(calculateExactLeadTime("2026-11-29", "2026-12-06")).toBe(7);
+    expect(calculateExactLeadTime("2026-12-06", "2026-11-29")).toBe(0);
+  });
+
+  it("counts identified rows before quantities are entered", () => {
+    expect(countPopulatedPurchaseOrderLines([
+      { stockNo: "AUD1" },
+      { stockNo: "" },
+    ])).toBe(1);
+    expect(countPopulatedSizePivotRows([
+      { articleNo: "AUD1" },
+      { articleNo: "" },
+    ])).toBe(1);
+  });
+});
 
 describe("SMRITI 9 Purchase Order Generation Logic Suite", () => {
   it("1. should accurately calculate standard line item values, taxes, and add-ons", () => {

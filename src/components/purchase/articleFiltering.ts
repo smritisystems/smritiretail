@@ -64,6 +64,29 @@ export interface ArticleCatalogIndex {
   skuMap: Map<string, ArticleVariantItem>;
 }
 
+export interface ArticleMappingDraft {
+  articleNo: string;
+  productName: string;
+  category: string;
+  brand: string;
+  hsnCode: string;
+  gstRate: string;
+  unit: string;
+  rate: string;
+  mrp: string;
+  color: string;
+  heelType: string;
+  upperMaterial: string;
+  outsoleMaterial: string;
+  imageUrl: string;
+}
+
+export interface ArticleMappingOption {
+  article: string;
+  label: string;
+  values: ArticleMappingDraft;
+}
+
 /**
  * Normalizes an article string for robust case-insensitive comparisons.
  */
@@ -377,4 +400,128 @@ export function getArticleSummaryFromIndex(
 ): ArticleGroupDetails | undefined {
   if (!index || !article) return undefined;
   return index.articleMap.get(normalizeKey(article));
+}
+
+export function getArticleDisplayLabelFromIndex(
+  index: ArticleCatalogIndex,
+  article: string
+): string {
+  const name = getArticleSummaryFromIndex(index, article)?.name?.trim();
+  return name ? `${name} · ${article}` : article;
+}
+
+export function recommendArticleUom(
+  category: string,
+  productName: string,
+  sizeValues: string[] = []
+): string {
+  const categoryKey = normalizeKey(category);
+  const nameKey = normalizeKey(productName);
+  if (
+    categoryKey.includes("FOOTWEAR") ||
+    /\b(CHAPPALS?|SAND(?:AL|LE)S?|SHOES?|SLIPPERS?|BOOTS?|FOOTWEAR)\b/.test(nameKey)
+  ) {
+    return "Pair";
+  }
+  if (
+    categoryKey.includes("APPAREL") ||
+    categoryKey.includes("CLOTHING") ||
+    /\b(APPAREL|CLOTHING|GARMENT|SHIRT|TROUSER|DRESS)\b/.test(nameKey)
+  ) {
+    return "Pcs";
+  }
+  if (sizeValues.length && sizeValues.every(size => /^[A-Z]+$/i.test(size.trim()))) {
+    return "Pcs";
+  }
+  if (sizeValues.some(size => /^(?:[2-9]|1[0-5]|2[0-9]|3[0-9]|4[0-9]|50)$/.test(size.trim()))) {
+    return "Pair";
+  }
+  return "";
+}
+
+export function recommendArticleCategory(productName: string, hsnCode = ""): string {
+  const hsn = hsnCode.replace(/\D/g, "");
+  if (hsn.length >= 4 && hsn.startsWith("64")) return "Footwear";
+  if (hsn.length >= 4 && /^(61|62|63)/.test(hsn)) return "Apparel";
+  const nameKey = normalizeKey(productName);
+  if (/\b(CHAPPALS?|SAND(?:AL|LE)S?|SHOES?|SLIPPERS?|BOOTS?|FOOTWEAR)\b/.test(nameKey)) return "Footwear";
+  if (/\b(APPAREL|CLOTHING|GARMENT|SHIRT|TROUSER|DRESS)\b/.test(nameKey)) return "Apparel";
+  return "";
+}
+
+export function recommendArticleGstRate(
+  hsnCode: string,
+  category: string,
+  productName: string,
+  mrp: string | number,
+  hsnMasterRate?: number
+): number | undefined {
+  const effectiveCategory = category || recommendArticleCategory(productName, hsnCode);
+  const categoryKey = normalizeKey(effectiveCategory);
+  const isPriceTiered = categoryKey.includes("FOOTWEAR") ||
+    categoryKey.includes("APPAREL") ||
+    categoryKey.includes("CLOTHING");
+  const mrpValue = Number(mrp);
+  if (isPriceTiered && Number.isFinite(mrpValue) && mrpValue > 0) {
+    return mrpValue <= 2500 ? 5 : 18;
+  }
+  return hsnMasterRate;
+}
+
+export function getArticleMappingOptions(
+  index: ArticleCatalogIndex,
+  productName: string
+): ArticleMappingOption[] {
+  const query = normalizeKey(productName);
+  if (!query) return [];
+
+  return index.articles.flatMap(article => {
+    const summary = getArticleSummaryFromIndex(index, article);
+    if (!summary?.name || !normalizeKey(summary.name).includes(query)) return [];
+
+    const firstColor = summary.availableColors[0] || "";
+    const colorGroup = summary.colorVariantMap[normalizeKey(firstColor)];
+    const firstSize = colorGroup?.availableSizes[0] || "";
+    const firstVariant = firstSize
+      ? colorGroup?.variantsBySize[normalizeKey(firstSize)]
+      : undefined;
+    const product = firstVariant?.originalProduct as (Product & Record<string, unknown>) | undefined;
+    const attributes = product?.attributes || {};
+    const attributeValue = (...keys: string[]) => {
+      const direct = keys
+        .map(key => product?.[key] as string | undefined)
+        .find(value => typeof value === "string" && value.trim());
+      if (direct) return direct;
+      const entry = Object.entries(attributes).find(([key, value]) =>
+        keys.some(candidate => normalizeKey(key).includes(normalizeKey(candidate))) &&
+        typeof value === "string" && value.trim()
+      );
+      return entry ? String(entry[1]) : "";
+    };
+
+    return [{
+      article: summary.article,
+      label: `${summary.name} · ${summary.article}`,
+      values: {
+        articleNo: summary.article,
+        productName: summary.name,
+        category: summary.category || "",
+        brand: summary.brand || "",
+        hsnCode: summary.hsnCode || "",
+        gstRate: summary.gstPercentage == null ? "" : String(summary.gstPercentage),
+        unit: summary.unit || "Pair",
+        rate: summary.costPrice == null ? "" : String(summary.costPrice),
+        mrp: summary.mrp == null ? "" : String(summary.mrp),
+        color: firstColor,
+        heelType: attributeValue("heelType", "heel_type", "heel"),
+        upperMaterial: attributeValue("upperMaterial", "upper_material", "upper"),
+        outsoleMaterial: attributeValue("outsoleMaterial", "outsole_material", "outsole"),
+        imageUrl: summary.imageUrl || "",
+      },
+    }];
+  }).sort((a, b) => {
+    const aExact = normalizeKey(a.values.productName) === query ? 0 : 1;
+    const bExact = normalizeKey(b.values.productName) === query ? 0 : 1;
+    return aExact - bExact || a.label.localeCompare(b.label);
+  });
 }
