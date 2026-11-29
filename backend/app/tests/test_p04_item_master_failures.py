@@ -132,23 +132,6 @@ async def _bootstrap_item_master_fixtures(session):
         quantity=Decimal("50.00"), reserved_quantity=Decimal("0.00"),
         damaged_quantity=Decimal("0.00"), mrp=Decimal("1800.00"), sale_rate=Decimal("1500.00"),
     ))
-    session.add(StockMovement(
-        id=f"sm-im-good-{s}",
-        company_id=company_id,
-        branch_id=branch_id,
-        warehouse_id=warehouse_id,
-        product_id=good_prod.id,
-        item_id=good_item.id,
-        variant_id=good_var.id,
-        product_name=good_prod.name,
-        sku=good_prod.code,
-        quantity=Decimal("50.00"),
-        movement_type="OPENING_STOCK",
-        reference_doc_type="OPENING_STOCK",
-        reference_doc_id=f"OPENING-IM-{s}",
-        batch="DEFAULT",
-        unit_cost=Decimal("1000.00"),
-    ))
 
     # ── T1: UNASSIGNED barcode (status=UNASSIGNED, item_id=NULL) ─────────
     # Satisfies check constraint: (status='UNASSIGNED' AND item_id IS NULL AND variant_id IS NULL)

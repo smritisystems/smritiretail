@@ -773,7 +773,10 @@ async def test_p03_repeated_checkout_idempotency_replay(session_factory):
 
         # Verify mutation integrity: strictly 1 invoice, strictly 1 stock movement
         inv_count = await session.scalar(select(func.count()).select_from(SalesInvoice).where(SalesInvoice.company_id == fx["company_id"]))
-        stk_count = await session.scalar(select(func.count()).select_from(StockMovement).where(StockMovement.company_id == fx["company_id"]))
+        stk_count = await session.scalar(select(func.count()).select_from(StockMovement).where(
+            StockMovement.company_id == fx["company_id"],
+            StockMovement.movement_type == "OUTWARD_SALE",
+        ))
 
         assert inv_count == 1
         assert stk_count == 1
