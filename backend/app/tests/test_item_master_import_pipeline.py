@@ -32,6 +32,7 @@ from app.services.catalog_validation import CatalogConsistencyValidator
 from app.models.item_master import Item, ItemVariant
 from app.models.pricing import PriceBook, PriceBookEntry
 from app.models.purchase import Supplier
+from app.models.tenant import Branch, Company
 from app.models.master_lookup import MasterType, MasterValue
 
 
@@ -40,6 +41,25 @@ def session_factory(disposable_company_database):
     engine = create_async_engine(disposable_company_database, poolclass=NullPool)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False)
     yield factory
+
+
+@pytest.fixture(autouse=True)
+async def seed_import_tenant_context(session_factory):
+    async with session_factory() as session:
+        company = await session.get(Company, "COMP-001")
+        if company is None:
+            session.add(Company(id="COMP-001", name="Import Test Company", is_active=True))
+            await session.flush()
+        branch = await session.get(Branch, "BR-MAIN-001")
+        if branch is None:
+            session.add(Branch(
+                id="BR-MAIN-001",
+                company_id="COMP-001",
+                name="Main Branch",
+                code="BR-MAIN-001",
+                is_active=True,
+            ))
+            await session.commit()
 
 
 @pytest.fixture(autouse=True)
