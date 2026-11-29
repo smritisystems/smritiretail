@@ -67,36 +67,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    if "purchase_order_items" not in inspector.get_table_names():
-        return
-
-    null_product_lines = bind.execute(
-        sa.text("SELECT 1 FROM purchase_order_items WHERE product_id IS NULL LIMIT 1")
-    ).first()
-    if null_product_lines:
-        raise RuntimeError(
-            "Cannot downgrade v1603 while provisional PO lines without a Product remain."
-        )
-
-    indexes = {index["name"] for index in inspector.get_indexes("purchase_order_items")}
-    if "ix_purchase_order_items_provisional_article_no" in indexes:
-        op.drop_index("ix_purchase_order_items_provisional_article_no", table_name="purchase_order_items")
-
-    columns = {column["name"] for column in inspector.get_columns("purchase_order_items")}
-    for name, _ in reversed(_LINE_COLUMNS):
-        if name in columns:
-            op.drop_column("purchase_order_items", name)
-
-    product_column = next(
-        (column for column in inspector.get_columns("purchase_order_items") if column["name"] == "product_id"),
-        None,
+    raise RuntimeError(
+        "SMRITI Migration Safety Abort: Cannot downgrade v1603. "
+        "Rollback would discard provisional article details stored on PO lines. "
+        "Restore a verified backup or apply a forward migration instead."
     )
-    if product_column and product_column["nullable"]:
-        op.alter_column(
-            "purchase_order_items",
-            "product_id",
-            existing_type=product_column["type"],
-            nullable=False,
-        )

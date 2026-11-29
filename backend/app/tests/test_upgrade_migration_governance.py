@@ -10,10 +10,11 @@ License      : Proprietary Commercial Software
 Classification: Internal - Upgrade and Migration Governance Test Suite (UMGP-v1.0)
 """
 
-import os
-import sys
 import json
+import os
+import runpy
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -211,3 +212,16 @@ def test_umgp_governance_document_exists():
     content = doc.read_text(encoding="utf-8", errors="replace")
     for section in ["UMGP-001", "UMGP-002", "UMGP-003", "Preflight", "Rollback", "Acceptance Criteria"]:
         assert section in content, f"Governance doc must contain: {section}"
+
+
+@pytest.mark.parametrize(
+    ("migration_filename", "revision"),
+    [
+        ("v1603_provisional_purchase_order_articles.py", "v1603"),
+        ("v1604_article_creation_profiles.py", "v1604"),
+    ],
+)
+def test_new_article_migrations_refuse_destructive_downgrade(migration_filename, revision):
+    migration = runpy.run_path(str(ALEMBIC_VERSIONS / migration_filename))
+    with pytest.raises(RuntimeError, match=f"SMRITI Migration Safety Abort: Cannot downgrade {revision}"):
+        migration["downgrade"]()

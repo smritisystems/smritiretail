@@ -77,5 +77,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("uq_article_creation_profiles_default_company", table_name="article_creation_profiles")
-    op.drop_table("article_creation_profiles")
+    raise RuntimeError(
+        "SMRITI Migration Safety Abort: Cannot downgrade v1604. "
+        "Rollback would discard saved article creation profiles. "
+        "Restore a verified backup or apply a forward migration instead."
+    )
