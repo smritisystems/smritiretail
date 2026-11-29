@@ -40,6 +40,7 @@ from .api.v1 import (
     accounting,
     ai,
     analytics,
+    article_profiles,
     approval,
     approval_matrix,
     assignments,
@@ -446,6 +447,7 @@ _ROUTER_REGISTRY = [
     (numbering,             "/numbering",            ["Numbering Engine"]),
     (terms,                 "/terms",                ["Terms & Conditions"]),
     (attributes,            "/attributes",           ["Attributes & Variants"]),
+    (article_profiles,      "/article-profiles",     ["Article Creation Profiles"]),
 
     # --- Barcode & Labels ---
     (barcode,               "/barcode",              ["Barcode Studio"]),

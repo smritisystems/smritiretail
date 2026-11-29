@@ -57,12 +57,16 @@ import type { ParsedGridRow, GridImportMode } from "../../services/gridInput/typ
 import { SupplierSelect } from "../common/SupplierSelect.tsx";
 import imageNotAvailablePlaceholder from "../../../myImages/image_not_available_placeholder.png";
 import { CommercialDeliveryDrawer, CommercialDeliveryData, DEFAULT_BUSINESS_TERMS } from "./CommercialDeliveryDrawer.tsx";
+import { ArticleProfileControls } from "./ArticleProfileControls.tsx";
+import { calculateProfileMrp } from "./articleCreationProfiles.ts";
+import type { ArticleCreationProfile } from "./articleCreationProfiles.ts";
 import {
   buildArticleCatalogIndex,
   getAvailableArticles,
   getAvailableColorsForArticle,
   getAvailableSizesForArticleAndColor,
   getArticleSummaryFromIndex,
+  extractProductDimensions,
   resolveVariantFromIndex,
   resolveByBarcodeOrSkuFromIndex,
 } from "./articleFiltering.ts";
@@ -157,11 +161,38 @@ export interface SizewisePOLine {
   netValue: number; // totalQty * rate
   deliveryDate: string;
   originalProduct?: Product;
+  isNewArticle?: boolean;
+  provisionalCategory?: string;
+  provisionalHsnCode?: string;
+  provisionalMrp?: number;
+  provisionalMrpMarkupPercent?: number;
+  provisionalMrpMarginBasis?: "markup_on_cost" | "gross_margin_on_sale";
+  provisionalMrpRounding?: "none" | "nearest_1" | "nearest_10" | "ending_99";
+  provisionalSize?: string;
   imageUrl?: string;
   heelType?: string;
   upperMaterial?: string;
   outsoleMaterial?: string;
 }
+
+type ProvisionalArticleDraft = {
+  articleNo: string;
+  productName: string;
+  category: string;
+  brand: string;
+  color: string;
+  size: string;
+  hsnCode: string;
+  mrp: string;
+  uom: string;
+  gstRate: string;
+  heelType: string;
+  upperMaterial: string;
+  outsoleMaterial: string;
+  mrpMarkupPercent: string;
+  mrpMarginBasis: "markup_on_cost" | "gross_margin_on_sale";
+  mrpRounding: "none" | "nearest_1" | "nearest_10" | "ending_99";
+};
 
 /**
  * Grouped presentation model representing a single aggregated row per unique
@@ -185,6 +216,7 @@ export interface GroupedSizewiseDisplayRow {
   stockOnHand: number;
   imageUrl?: string;
   originalProduct?: Product;
+  isNewArticle?: boolean;
   sizeQuantities: Record<string, number>;
   totalQty: number;
   netValue: number;
@@ -250,6 +282,7 @@ export function buildGroupedSizewiseLines(
         stockOnHand: Number(line.stockOnHand || 0),
         imageUrl: line.imageUrl || "",
         originalProduct: line.originalProduct,
+        isNewArticle: line.isNewArticle,
         heelType: resolvedHeel,
         upperMaterial: resolvedUpper,
         outsoleMaterial: resolvedOutsole,
@@ -282,6 +315,7 @@ export function buildGroupedSizewiseLines(
       if (!existing.barcode && line.barcode) existing.barcode = line.barcode;
       if (!existing.product && line.product) existing.product = line.product;
       if (!existing.originalProduct && line.originalProduct) existing.originalProduct = line.originalProduct;
+      existing.isNewArticle = existing.isNewArticle || line.isNewArticle;
       if (!existing.heelType && resolvedHeel) existing.heelType = resolvedHeel;
       if (!existing.upperMaterial && resolvedUpper) existing.upperMaterial = resolvedUpper;
       if (!existing.outsoleMaterial && resolvedOutsole) existing.outsoleMaterial = resolvedOutsole;
@@ -983,6 +1017,7 @@ export interface PoSizewiseTabProps {
     message: string,
     type?: "success" | "error" | "info" | "warning"
   ) => void;
+  onRefreshProducts?: () => void;
   onClose?: () => void;
   onNavigateTab?: (tab: string) => void;
   /** Optional: list of size column labels (default: S, M, L, XL, XXL) */
@@ -1004,6 +1039,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   products: initialProducts = [],
   currentUser,
   onNotification,
+  onRefreshProducts,
   onClose,
   onNavigateTab,
   sizes: propSizes,
@@ -1060,6 +1096,83 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   const [availableWarehouses, setAvailableWarehouses] = useState<Array<{ id: string; code: string; name: string; is_central_godown?: boolean }>>([]);
   const [saving, setSaving] = useState(false);
   const [showBrowseModal, setShowBrowseModal] = useState(false);
+  const [showCreateProductDrawer, setShowCreateProductDrawer] = useState(false);
+  const [carryForwardDefaults, setCarryForwardDefaults] = useState(false);
+  const [defaultArticleProfile, setDefaultArticleProfile] = useState<ArticleCreationProfile | null>(null);
+  const [articleDrawerMode, setArticleDrawerMode] = useState<"catalog" | "new">("catalog");
+  const [articleLookupQuery, setArticleLookupQuery] = useState("");
+  const [provisionalArticleDraft, setProvisionalArticleDraft] = useState<ProvisionalArticleDraft>({
+    articleNo: "",
+    productName: "",
+    category: "",
+    brand: "",
+    color: "",
+    size: "",
+    hsnCode: "",
+    mrp: "",
+    uom: "Pcs",
+    gstRate: "",
+    heelType: "",
+    upperMaterial: "",
+    outsoleMaterial: "",
+    mrpMarkupPercent: "",
+    mrpMarginBasis: "markup_on_cost",
+    mrpRounding: "none",
+  });
+  const articleLookupResults = useMemo(() => {
+    const query = articleLookupQuery.trim().toLowerCase();
+    if (!query) return [];
+    return products
+      .filter(product => {
+        const dimensions = extractProductDimensions(product);
+        const searchableValues = [
+          product.code,
+          product.barcode,
+          product.name,
+          product.styleCode,
+          (product as any).articleNo,
+          (product as any).article_no,
+          dimensions.article,
+        ];
+        return searchableValues.some(value => String(value || "").toLowerCase().includes(query));
+      })
+      .slice(0, 12);
+  }, [articleLookupQuery, products]);
+  const provisionalFieldSuggestions = useMemo(() => {
+    const uniqueValues = (values: Array<string | undefined | null>) => {
+      const byNormalizedValue = new Map<string, string>();
+      values.forEach(value => {
+        const cleanValue = (value || "").trim();
+        if (cleanValue && !byNormalizedValue.has(cleanValue.toLowerCase())) {
+          byNormalizedValue.set(cleanValue.toLowerCase(), cleanValue);
+        }
+      });
+      return Array.from(byNormalizedValue.values()).sort((a, b) => a.localeCompare(b));
+    };
+    return {
+      articleNo: uniqueValues(products.flatMap(product => [
+        extractProductDimensions(product).article,
+        product.code,
+      ])),
+      productName: uniqueValues(products.map(product => product.name)),
+      category: uniqueValues(products.map(product => product.category)),
+      brand: uniqueValues(products.map(product => product.brand)),
+      color: uniqueValues(products.map(product => product.color)),
+      size: uniqueValues(products.map(product => product.size)),
+      hsnCode: uniqueValues(products.map(product => (product as any).hsnCode || (product as any).hsn_code)),
+      mrp: [],
+      uom: uniqueValues(products.map(product => (product as any).unit || (product as any).uom)),
+      gstRate: [],
+      heelType: uniqueValues(products.map(product => (product as any).heelType || (product as any).heel_type)),
+      upperMaterial: uniqueValues(products.map(product => (product as any).upperMaterial || (product as any).upper_material)),
+      outsoleMaterial: uniqueValues(products.map(product => (product as any).outsoleMaterial || (product as any).outsole_material)),
+    };
+  }, [products]);
+  const provisionalArticleExists = useMemo(
+    () => !!provisionalArticleDraft.articleNo.trim()
+      && !!getArticleSummaryFromIndex(articleCatalogIndex, provisionalArticleDraft.articleNo),
+    [articleCatalogIndex, provisionalArticleDraft.articleNo]
+  );
   const [activeRowIndex, setActiveRowIndex] = useState(0);
   const [toolbarSearch, setToolbarSearch] = useState("");
   const [savedOrderNo, setSavedOrderNo] = useState<string | null>(null);
@@ -1527,7 +1640,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             item.style || item.style_code,
             item.shade || item.color
           );
-          const art = extracted.article || rawCode;
+          const art = item.article_no || item.provisional_article_no || extracted.article || rawCode;
           const col = extracted.color || item.shade || "";
           const groupKey = `${art.toUpperCase()}:::${col.toUpperCase()}`;
 
@@ -1580,6 +1693,11 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               netValue: totalQty * rate,
               deliveryDate: item.delivery_date || header.deliveryDate,
               originalProduct: origProduct,
+              isNewArticle: item.is_new_article == null ? (!origProduct && !!art) : !!item.is_new_article,
+              provisionalCategory: item.category || item.provisional_category || "",
+              provisionalHsnCode: item.hsn_code || item.provisional_hsn_code || "",
+              provisionalMrp: item.mrp == null ? undefined : Number(item.mrp),
+              provisionalSize: item.size || item.provisional_size || "",
               imageUrl: item.imageUrl || origProduct?.primaryImageUrl,
               heelType: fwAttrs.heels !== "—" ? fwAttrs.heels : undefined,
               upperMaterial: fwAttrs.upperMaterial !== "—" ? fwAttrs.upperMaterial : undefined,
@@ -1680,6 +1798,15 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         prev.map((line, i) => {
           if (i !== idx) return line;
           const merged = { ...line, ...patch };
+          if (patch.rate !== undefined && merged.isNewArticle && merged.provisionalMrpMarkupPercent != null) {
+            const calculatedMrp = calculateProfileMrp(
+              merged.rate,
+              merged.provisionalMrpMarkupPercent,
+              merged.provisionalMrpMarginBasis,
+              merged.provisionalMrpRounding
+            );
+            if (calculatedMrp != null) merged.provisionalMrp = calculatedMrp;
+          }
           const totalQty = sizes.reduce((s, sz) => s + (merged.sizeQuantities[sz] || 0), 0);
           const netValue = totalQty * (merged.rate || 0);
           return { ...merged, totalQty, netValue };
@@ -1688,6 +1815,33 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     },
     [sizes]
   );
+
+  const openProvisionalArticleDrawer = (idx: number, fallbackArticle = "") => {
+    const line = lines[idx];
+    const articleNo = (line?.articleNo || line?.style || line?.itemCode || fallbackArticle).trim();
+    setActiveRowIndex(idx);
+    setProvisionalArticleDraft({
+      articleNo,
+      productName: line?.product || "",
+      category: line?.provisionalCategory || "",
+      brand: line?.brand || "",
+      color: line?.shade || "",
+      size: line?.provisionalSize || "",
+      hsnCode: line?.provisionalHsnCode || "",
+      mrp: line?.provisionalMrp == null ? "" : String(line.provisionalMrp),
+      uom: line?.unit || "Pcs",
+      gstRate: line?.taxPercent == null ? "" : String(line.taxPercent),
+      heelType: line?.heelType || "",
+      upperMaterial: line?.upperMaterial || "",
+      outsoleMaterial: line?.outsoleMaterial || "",
+      mrpMarkupPercent: line?.provisionalMrpMarkupPercent == null ? "" : String(line.provisionalMrpMarkupPercent),
+      mrpMarginBasis: line?.provisionalMrpMarginBasis || "markup_on_cost",
+      mrpRounding: line?.provisionalMrpRounding || "none",
+    });
+    setArticleLookupQuery(articleNo);
+    setArticleDrawerMode("catalog");
+    setShowCreateProductDrawer(true);
+  };
 
   const handleArticleChange = useCallback((idx: number, val: string) => {
     const art = val.trim();
@@ -1704,6 +1858,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         articleNo: summary.article,
         style: summary.article,
         itemCode: lines[idx]?.itemCode || summary.article,
+        isNewArticle: false,
         brand: summary.brand || lines[idx]?.brand,
         product: summary.name || lines[idx]?.product,
         rate: summary.costPrice || lines[idx]?.rate,
@@ -1719,7 +1874,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       updateLine(idx, {
         articleNo: val,
         style: val,
-        itemCode: lines[idx]?.itemCode || val,
+        itemCode: lines[idx]?.isNewArticle ? (lines[idx]?.itemCode || val) : val,
+        isNewArticle: !!art,
+        originalProduct: undefined,
       });
     }
   }, [articleCatalogIndex, lines, updateLine]);
@@ -1816,17 +1973,24 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     (group: GroupedSizewiseDisplayRow, newArticle: string) => {
       handleArticleChange(group.primaryLineIndex, newArticle);
       if (group.memberLineIndices.length > 1) {
+        const provisional = !!newArticle.trim() && !getArticleSummaryFromIndex(articleCatalogIndex, newArticle);
         setLines(prev =>
           prev.map((line, i) => {
             if (group.memberLineIndices.includes(i) && i !== group.primaryLineIndex) {
-              return { ...line, articleNo: newArticle, style: newArticle };
+              return {
+                ...line,
+                articleNo: newArticle,
+                style: newArticle,
+                isNewArticle: provisional,
+                originalProduct: provisional ? undefined : line.originalProduct,
+              };
             }
             return line;
           })
         );
       }
     },
-    [handleArticleChange]
+    [articleCatalogIndex, handleArticleChange]
   );
 
   const handleGroupColorChange = useCallback(
@@ -1925,9 +2089,31 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   const addBlankRow = useCallback(() => {
     setLines(prev => [
       ...prev,
-      buildBlankLine(prev.length, sizes, header.deliveryDate, header.commonTaxPercent),
+      (() => {
+        const source = carryForwardDefaults
+          ? (prev[activeRowIndex]?.articleNo || prev[activeRowIndex]?.product
+            ? prev[activeRowIndex]
+            : [...prev].reverse().find(line => line.articleNo || line.product))
+          : undefined;
+        return {
+          ...buildBlankLine(prev.length, sizes, header.deliveryDate, source?.taxPercent ?? header.commonTaxPercent),
+          product: source?.product || defaultArticleProfile?.product_name || "",
+          brand: source?.brand || defaultArticleProfile?.brand || "",
+          unit: source?.unit || defaultArticleProfile?.uom || "Pcs",
+          taxPercent: source?.taxPercent ?? Number(defaultArticleProfile?.gst_rate ?? header.commonTaxPercent),
+          provisionalCategory: source?.provisionalCategory || defaultArticleProfile?.category || "",
+          provisionalHsnCode: source?.provisionalHsnCode || defaultArticleProfile?.hsn_code || "",
+          heelType: source?.heelType || defaultArticleProfile?.heel_type || "",
+          upperMaterial: source?.upperMaterial || defaultArticleProfile?.upper_material || "",
+          outsoleMaterial: source?.outsoleMaterial || defaultArticleProfile?.outsole_material || "",
+          provisionalMrpMarkupPercent: source?.provisionalMrpMarkupPercent
+            ?? (defaultArticleProfile?.mrp_markup_percent == null ? undefined : Number(defaultArticleProfile.mrp_markup_percent)),
+          provisionalMrpMarginBasis: source?.provisionalMrpMarginBasis || defaultArticleProfile?.mrp_margin_basis,
+          provisionalMrpRounding: source?.provisionalMrpRounding || defaultArticleProfile?.mrp_rounding,
+        };
+      })(),
     ]);
-  }, [sizes, header.deliveryDate, header.commonTaxPercent]);
+  }, [activeRowIndex, carryForwardDefaults, defaultArticleProfile, sizes, header.deliveryDate, header.commonTaxPercent]);
 
   const deleteRow = useCallback((idx: number) => {
     setLines(prev =>
@@ -1958,6 +2144,96 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       })
     );
   }, []);
+
+  const applyArticleProfile = useCallback((profile: ArticleCreationProfile) => {
+    const target = lines[activeRowIndex];
+    if (target?.originalProduct && !target.isNewArticle) {
+      onNotification?.("Select a new line", "Article templates can be applied to blank or provisional PO lines.", "warning");
+      return;
+    }
+    if (profile.size_scale_key && profile.size_scale_key !== selectedScaleKey) {
+      const preset = SIZE_SCALE_PRESETS[profile.size_scale_key];
+      if (!preset || (profile.size_values?.length && profile.size_values.join("|") !== preset.sizes.join("|"))) {
+        onNotification?.("Unsupported size scale", "This template uses a custom size scale. Select a supported scale before applying it.", "warning");
+        return;
+      }
+      if (lines.some(line => line.totalQty > 0)) {
+        onNotification?.("Size quantities already entered", "Change the PO size scale before entering quantities, then apply this template.", "warning");
+        return;
+      }
+      handleScaleChange(profile.size_scale_key);
+    }
+    const profileSizes = profile.size_scale_key
+      ? SIZE_SCALE_PRESETS[profile.size_scale_key]?.sizes || sizes
+      : sizes;
+    if (!target) {
+      const newLine = {
+        ...buildBlankLine(lines.length, profileSizes, header.deliveryDate, Number(profile.gst_rate ?? header.commonTaxPercent)),
+        product: profile.product_name || "",
+        brand: profile.brand || "",
+        unit: profile.uom || "Pcs",
+        taxPercent: Number(profile.gst_rate ?? header.commonTaxPercent),
+        provisionalCategory: profile.category || "",
+        provisionalHsnCode: profile.hsn_code || "",
+        heelType: profile.heel_type || "",
+        upperMaterial: profile.upper_material || "",
+        outsoleMaterial: profile.outsole_material || "",
+        provisionalMrpMarkupPercent: profile.mrp_markup_percent == null ? undefined : Number(profile.mrp_markup_percent),
+        provisionalMrpMarginBasis: profile.mrp_margin_basis,
+        provisionalMrpRounding: profile.mrp_rounding,
+      };
+      setLines(prev => [...prev, newLine]);
+      setActiveRowIndex(lines.length);
+      return;
+    }
+    updateLine(activeRowIndex, {
+      product: target?.product || profile.product_name || "",
+      brand: profile.brand || target?.brand || "",
+      provisionalCategory: profile.category || target?.provisionalCategory || "",
+      provisionalHsnCode: profile.hsn_code || target?.provisionalHsnCode || "",
+      taxPercent: profile.gst_rate == null ? target?.taxPercent ?? header.commonTaxPercent : Number(profile.gst_rate),
+      unit: profile.uom || target?.unit || "Pcs",
+      heelType: profile.heel_type || target?.heelType || "",
+      upperMaterial: profile.upper_material || target?.upperMaterial || "",
+      outsoleMaterial: profile.outsole_material || target?.outsoleMaterial || "",
+      provisionalMrpMarkupPercent: profile.mrp_markup_percent == null ? undefined : Number(profile.mrp_markup_percent),
+      provisionalMrpMarginBasis: profile.mrp_margin_basis,
+      provisionalMrpRounding: profile.mrp_rounding,
+      ...(profile.mrp_markup_percent == null || !target.rate
+        ? {}
+        : { provisionalMrp: calculateProfileMrp(target.rate, Number(profile.mrp_markup_percent), profile.mrp_margin_basis, profile.mrp_rounding) }),
+    });
+  }, [activeRowIndex, handleScaleChange, header.commonTaxPercent, header.deliveryDate, lines, onNotification, selectedScaleKey, sizes, updateLine]);
+
+  const cloneActiveLine = useCallback(() => {
+    const source = lines[activeRowIndex];
+    if (!source) return;
+    setLines(prev => {
+      const index = prev.length;
+      return [...prev, {
+        ...source,
+        id: `sw-line-${index + 1}`,
+        sNo: index + 1,
+        itemCode: "",
+        articleNo: "",
+        barcode: "",
+        style: "",
+        shade: "",
+        provisionalSize: undefined,
+        sizeQuantities: sizes.reduce<Record<string, number>>((acc, size) => {
+          acc[size] = 0;
+          return acc;
+        }, {}),
+        totalQty: 0,
+        netValue: 0,
+        originalProduct: undefined,
+        isNewArticle: true,
+        provisionalCategory: source.provisionalCategory || source.originalProduct?.category || "",
+        provisionalHsnCode: source.provisionalHsnCode || (source.originalProduct as any)?.hsnCode || (source.originalProduct as any)?.hsn_code || "",
+      }];
+    });
+    setActiveRowIndex(lines.length);
+  }, [activeRowIndex, lines, sizes]);
 
   const populateProductToLine = useCallback(
     (product: Product, rowIdx: number) => {
@@ -2007,6 +2283,11 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                   taxPercent,
                   stockOnHand: product.stock || 0,
                   originalProduct: product,
+                  isNewArticle: false,
+                  provisionalCategory: undefined,
+                  provisionalHsnCode: undefined,
+                  provisionalMrp: undefined,
+                  provisionalSize: undefined,
                   imageUrl: imageUrl || line.imageUrl || "",
                 }
               : line;
@@ -2417,6 +2698,14 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     [activeRowIndex, populateProductToLine, sizes, header.deliveryDate, header.commonTaxPercent]
   );
 
+  const handleSelectCatalogArticle = useCallback(
+    (product: Product) => {
+      populateProductToLine(product, activeRowIndex);
+      setShowCreateProductDrawer(false);
+    },
+    [activeRowIndex, populateProductToLine]
+  );
+
   // ── Phase 1: F2 via useF2Screen ───────────────────────────────────────
   // Per F2 architecture rule: screens register context; they do NOT add
   // window.addEventListener for F2. The platform dispatcher handles the key.
@@ -2591,7 +2880,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           item.style || item.style_code,
           item.shade || item.color
         );
-        const art = extracted.article || rawCode;
+        const art = item.article_no || item.provisional_article_no || extracted.article || rawCode;
         const col = extracted.color || item.shade || "";
         const groupKey = `${art.toUpperCase()}:::${col.toUpperCase()}`;
 
@@ -2644,6 +2933,11 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             netValue: totalQty * rate,
             deliveryDate: item.delivery_date || header.deliveryDate,
             originalProduct: origProduct,
+            isNewArticle: item.is_new_article == null ? (!origProduct && !!art) : !!item.is_new_article,
+            provisionalCategory: item.category || item.provisional_category || "",
+            provisionalHsnCode: item.hsn_code || item.provisional_hsn_code || "",
+            provisionalMrp: item.mrp == null ? undefined : Number(item.mrp),
+            provisionalSize: item.size || item.provisional_size || "",
             imageUrl: item.imageUrl || origProduct?.primaryImageUrl,
             heelType: fwAttrs.heels !== "—" ? fwAttrs.heels : undefined,
             upperMaterial: fwAttrs.upperMaterial !== "—" ? fwAttrs.upperMaterial : undefined,
@@ -2923,6 +3217,14 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         onNotification?.("Validation Error", `Row #${l.sNo}: Tax % must be between 0% and 28%.`, "error");
         return;
       }
+      if (l.isNewArticle && (!l.product?.trim() || !l.provisionalCategory?.trim() || !l.unit?.trim())) {
+        onNotification?.(
+          "New Article Details Required",
+          `Row #${l.sNo}: add a product name, category, and UOM using the New Article details drawer.`,
+          "error"
+        );
+        return;
+      }
     }
 
     setSaving(true);
@@ -2976,13 +3278,28 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           const effectiveCode = (l.itemCode || "").trim() || (col ? `${art}-${col}` : art);
           const effectiveName = (l.product || "").trim() || (col ? `${art} ${col}` : art);
           return {
-            product_id: l.originalProduct?.id || undefined,
-            variant_id: (l.originalProduct as any)?.item_variant_id || (l.originalProduct as any)?.variant_id || undefined,
-            item_id: (l.originalProduct as any)?.item_id || undefined,
+            product_id: !l.isNewArticle ? (l.originalProduct?.id || undefined) : undefined,
+            variant_id: !l.isNewArticle ? ((l.originalProduct as any)?.item_variant_id || (l.originalProduct as any)?.variant_id || undefined) : undefined,
+            item_id: !l.isNewArticle ? ((l.originalProduct as any)?.item_id || undefined) : undefined,
+            is_new_article: !!l.isNewArticle,
+            article_no: art,
+            product_name: effectiveName,
+            category: l.provisionalCategory,
+            brand: l.brand,
+            color: col,
+            size: l.provisionalSize,
+            hsn_code: l.provisionalHsnCode,
+            mrp: l.provisionalMrp,
+            uom: l.unit,
+            specifications: {
+              size_quantities: l.sizeQuantities,
+              heel_type: l.heelType,
+              upper_material: l.upperMaterial,
+              outsole_material: l.outsoleMaterial,
+            },
             code: effectiveCode,
             name: effectiveName,
             product_ref: effectiveCode,
-            product_name: effectiveName,
             quantity: l.totalQty,
             cost_price: l.rate,
             rate: l.rate,
@@ -3032,6 +3349,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       }
 
       if (res?.id || res?.order_no) {
+        if (mode === "confirm") onRefreshProducts?.();
         setSavedOrderNo(res.order_no || orderNo);
         onNotification?.(
           mode === "confirm" ? "PO Confirmed" : (editingOrderId ? "Draft Updated" : "Draft Saved"),
@@ -3401,6 +3719,15 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               <span className="material-symbols-outlined text-[16px] text-indigo-500">add</span>
               Add Item
             </button>
+            <button
+              type="button"
+              onClick={cloneActiveLine}
+              disabled={!lines[activeRowIndex]?.product && !lines[activeRowIndex]?.articleNo}
+              className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300"
+              title="Duplicate selected line as a new provisional article"
+            >
+              Clone line
+            </button>
 
             {/* 3. Global Grid Import */}
             <button
@@ -3600,6 +3927,42 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             </button>
           </div>
 
+          <div className="space-y-2 border-b border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-slate-900">
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={carryForwardDefaults}
+                onChange={event => setCarryForwardDefaults(event.target.checked)}
+              />
+              Carry defaults forward for new lines in this PO
+            </label>
+            <ArticleProfileControls
+              value={{
+                product_name: lines[activeRowIndex]?.product || null,
+                category: lines[activeRowIndex]?.provisionalCategory || null,
+                brand: lines[activeRowIndex]?.brand || null,
+                hsn_code: lines[activeRowIndex]?.provisionalHsnCode || null,
+                gst_rate: lines[activeRowIndex]?.taxPercent ?? header.commonTaxPercent,
+                uom: lines[activeRowIndex]?.unit || null,
+                size_scale_key: selectedScaleKey,
+                size_values: sizes,
+                mrp_markup_percent: lines[activeRowIndex]?.provisionalMrpMarkupPercent
+                  ?? (lines[activeRowIndex]?.rate && lines[activeRowIndex]?.provisionalMrp
+                    ? Math.max(0, ((lines[activeRowIndex].provisionalMrp || 0) / lines[activeRowIndex].rate - 1) * 100)
+                    : null),
+                mrp_margin_basis: lines[activeRowIndex]?.provisionalMrpMarginBasis || "markup_on_cost",
+                mrp_rounding: lines[activeRowIndex]?.provisionalMrpRounding || "none",
+                heel_type: lines[activeRowIndex]?.heelType || null,
+                upper_material: lines[activeRowIndex]?.upperMaterial || null,
+                outsole_material: lines[activeRowIndex]?.outsoleMaterial || null,
+              }}
+              onApply={applyArticleProfile}
+              applyDefaultOnLoad={lines.length === 0}
+              onDefaultLoaded={setDefaultArticleProfile}
+              onNotification={onNotification}
+            />
+          </div>
+
           {/* ── Grid / Empty State ── */}
           <div
             className="flex-1 overflow-auto relative focus:outline-none"
@@ -3794,6 +4157,22 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                                     ? group.itemCode
                                     : (group.brand ? `${group.brand}` : "Article / SKU")}
                                 </div>
+                                {(group.articleNo || group.style || group.itemCode).trim() &&
+                                  (group.isNewArticle || !getArticleSummaryFromIndex(articleCatalogIndex, group.articleNo || group.style || group.itemCode)) && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openProvisionalArticleDrawer(
+                                          group.primaryLineIndex,
+                                          group.articleNo || group.style || group.itemCode
+                                        );
+                                      }}
+                                      className="px-1 text-[9px] font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
+                                    >
+                                      New Article (Pending Master Approval) · Add specs
+                                    </button>
+                                  )}
                               </div>
                             </div>
                           </td>
@@ -3872,6 +4251,22 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                                 onChange={e => handleGroupArticleChange(group, e.target.value)}
                                 className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 rounded px-1.5 h-7 font-mono font-bold text-xs outline-none"
                               />
+                              {(group.articleNo || group.style || group.itemCode).trim() &&
+                                (group.isNewArticle || !getArticleSummaryFromIndex(articleCatalogIndex, group.articleNo || group.style || group.itemCode)) && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openProvisionalArticleDrawer(
+                                        group.primaryLineIndex,
+                                        group.articleNo || group.style || group.itemCode
+                                      );
+                                    }}
+                                    className="shrink-0 text-[9px] font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
+                                  >
+                                    New Article · Add specs
+                                  </button>
+                                )}
                             </div>
                           </td>
 
@@ -5214,6 +5609,259 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         vendorId={header.supplierId || undefined}
         transactionDate={header.orderDate || undefined}
       />
+
+      {showCreateProductDrawer && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" onMouseDown={() => setShowCreateProductDrawer(false)}>
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="New article details"
+            className="h-full w-full max-w-md overflow-y-auto bg-white p-6 shadow-2xl dark:bg-slate-900"
+            onMouseDown={event => event.stopPropagation()}
+          >
+            <div className="mb-5 flex items-start justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Select or Add Article</h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Existing catalog items link now. New articles stay provisional until PO approval.
+                </p>
+              </div>
+              <button type="button" onClick={() => setShowCreateProductDrawer(false)} aria-label="Close article details">
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Search Item Master
+              <input
+                aria-label="Search existing articles"
+                value={articleLookupQuery}
+                onChange={event => setArticleLookupQuery(event.target.value)}
+                placeholder="Article, SKU, barcode, or product name"
+                className="rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </label>
+            <div className="mt-2 max-h-56 space-y-1 overflow-y-auto">
+              {articleLookupResults.map(product => {
+                const dimensions = extractProductDimensions(product);
+                return (
+                  <button
+                    key={product.id}
+                    type="button"
+                    onClick={() => handleSelectCatalogArticle(product)}
+                    className="w-full rounded border border-slate-200 px-3 py-2 text-left hover:border-indigo-400 hover:bg-indigo-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  >
+                    <span className="block text-xs font-bold text-slate-800 dark:text-slate-100">
+                      {dimensions.article} · {product.code}
+                    </span>
+                    <span className="block truncate text-xs text-slate-600 dark:text-slate-300">
+                      {product.name}
+                    </span>
+                    <span className="block text-[10px] text-slate-500">
+                      {[product.brand, dimensions.color, dimensions.size].filter(Boolean).join(" · ")}
+                    </span>
+                  </button>
+                );
+              })}
+              {articleLookupQuery.trim() && articleLookupResults.length === 0 && (
+                <p className="rounded bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:bg-slate-800">
+                  No matching Item Master article. You can add it provisionally to this PO.
+                </p>
+              )}
+              {!articleLookupQuery.trim() && (
+                <p className="px-1 py-2 text-xs text-slate-500">
+                  Search by article number, SKU, barcode, or product name.
+                </p>
+              )}
+            </div>
+            {articleDrawerMode === "catalog" ? (
+              <button
+                type="button"
+                onClick={() => setArticleDrawerMode("new")}
+                className="mt-4 w-full rounded border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
+              >
+                Add new provisional article
+              </button>
+            ) : (
+              <>
+                <div className="mt-4 mb-3 flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">New Article</h3>
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                      Pending Master Approval · saved only on this PO until approval
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setArticleDrawerMode("catalog")}
+                    className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-300"
+                  >
+                    Back
+                  </button>
+                </div>
+                <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">
+                  Search/select a known value in each field, or type a new one. New values are saved only with this PO.
+                </p>
+                {provisionalArticleExists && (
+                  <p className="mb-3 rounded bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                    This article already exists in Item Master. Select the catalog result above instead of adding a duplicate.
+                  </p>
+                )}
+                <div className="grid grid-cols-2 gap-3">
+                  <ArticleProfileControls
+                    value={{
+                      product_name: provisionalArticleDraft.productName || null,
+                      category: provisionalArticleDraft.category || null,
+                      brand: provisionalArticleDraft.brand || null,
+                      hsn_code: provisionalArticleDraft.hsnCode || null,
+                      gst_rate: provisionalArticleDraft.gstRate ? Number(provisionalArticleDraft.gstRate) : null,
+                      uom: provisionalArticleDraft.uom || null,
+                      size_scale_key: selectedScaleKey,
+                      size_values: sizes,
+                      mrp_markup_percent: provisionalArticleDraft.mrpMarkupPercent
+                        ? Number(provisionalArticleDraft.mrpMarkupPercent)
+                        : null,
+                      mrp_margin_basis: provisionalArticleDraft.mrpMarginBasis,
+                      mrp_rounding: provisionalArticleDraft.mrpRounding,
+                      heel_type: provisionalArticleDraft.heelType || null,
+                      upper_material: provisionalArticleDraft.upperMaterial || null,
+                      outsole_material: provisionalArticleDraft.outsoleMaterial || null,
+                    }}
+                    onApply={profile => setProvisionalArticleDraft(draft => {
+                      const mrp = profile.mrp_markup_percent == null
+                        ? undefined
+                        : calculateProfileMrp(
+                            lines[activeRowIndex]?.rate || 0,
+                            Number(profile.mrp_markup_percent),
+                            profile.mrp_margin_basis,
+                            profile.mrp_rounding
+                          );
+                      return {
+                        ...draft,
+                        productName: profile.product_name || draft.productName,
+                        category: profile.category || draft.category,
+                        brand: profile.brand || draft.brand,
+                        hsnCode: profile.hsn_code || draft.hsnCode,
+                        gstRate: profile.gst_rate == null ? draft.gstRate : String(profile.gst_rate),
+                        uom: profile.uom || draft.uom,
+                        heelType: profile.heel_type || draft.heelType,
+                        upperMaterial: profile.upper_material || draft.upperMaterial,
+                        outsoleMaterial: profile.outsole_material || draft.outsoleMaterial,
+                        mrp: mrp == null ? draft.mrp : String(mrp),
+                        mrpMarkupPercent: profile.mrp_markup_percent == null ? draft.mrpMarkupPercent : String(profile.mrp_markup_percent),
+                        mrpMarginBasis: profile.mrp_margin_basis || draft.mrpMarginBasis,
+                        mrpRounding: profile.mrp_rounding || draft.mrpRounding,
+                      };
+                    })}
+                    applyDefaultOnLoad={!provisionalArticleDraft.productName && !provisionalArticleDraft.category}
+                    onNotification={onNotification}
+                  />
+                  {([
+                    ["articleNo", "Article number", true],
+                    ["productName", "Product name", true],
+                    ["category", "Category", true],
+                    ["brand", "Brand", false],
+                    ["color", "Color", false],
+                    ["size", "Variant / size", false],
+                    ["hsnCode", "HSN code", false],
+                    ["mrp", "MRP", false],
+                    ["gstRate", "GST rate (%)", false],
+                    ["uom", "UOM", true],
+                    ["heelType", "Heel type", false],
+                    ["upperMaterial", "Upper material", false],
+                    ["outsoleMaterial", "Outsole material", false],
+                  ] as const).map(([field, label, required]) => (
+                    <label key={field} className="flex flex-col gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      {label}{required ? " *" : ""}
+                      <input
+                        type={field === "mrp" || field === "gstRate" ? "number" : "text"}
+                        list={field === "mrp" || field === "gstRate" ? undefined : `po-provisional-${field}-options`}
+                        min={field === "mrp" || field === "gstRate" ? "0" : undefined}
+                        step={field === "mrp" || field === "gstRate" ? "0.01" : undefined}
+                        required={required}
+                        value={provisionalArticleDraft[field]}
+                        onChange={event => {
+                          const value = event.target.value;
+                          setProvisionalArticleDraft(draft => ({ ...draft, [field]: value }));
+                          if (field === "articleNo") setArticleLookupQuery(value);
+                        }}
+                        className="rounded border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      />
+                      {field !== "mrp" && field !== "gstRate" && (
+                        <datalist id={`po-provisional-${field}-options`}>
+                          {provisionalFieldSuggestions[field].map(value => (
+                            <option key={value} value={value} />
+                          ))}
+                        </datalist>
+                      )}
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCreateProductDrawer(false)}
+                className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              {articleDrawerMode === "new" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const profileMrp = provisionalArticleDraft.mrpMarkupPercent
+                      ? calculateProfileMrp(
+                          lines[activeRowIndex]?.rate || 0,
+                          Number(provisionalArticleDraft.mrpMarkupPercent),
+                          provisionalArticleDraft.mrpMarginBasis,
+                          provisionalArticleDraft.mrpRounding
+                        )
+                      : undefined;
+                    updateLine(activeRowIndex, {
+                      articleNo: provisionalArticleDraft.articleNo.trim(),
+                      style: provisionalArticleDraft.articleNo.trim(),
+                      itemCode: lines[activeRowIndex]?.itemCode || provisionalArticleDraft.articleNo.trim(),
+                      product: provisionalArticleDraft.productName.trim(),
+                      brand: provisionalArticleDraft.brand.trim(),
+                      shade: provisionalArticleDraft.color.trim(),
+                      provisionalCategory: provisionalArticleDraft.category.trim(),
+                      provisionalHsnCode: provisionalArticleDraft.hsnCode.trim(),
+                      provisionalMrp: provisionalArticleDraft.mrp
+                        ? Number(provisionalArticleDraft.mrp)
+                        : profileMrp || 0,
+                      provisionalMrpMarkupPercent: provisionalArticleDraft.mrpMarkupPercent
+                        ? Number(provisionalArticleDraft.mrpMarkupPercent)
+                        : undefined,
+                      provisionalMrpMarginBasis: provisionalArticleDraft.mrpMarginBasis,
+                      provisionalMrpRounding: provisionalArticleDraft.mrpRounding,
+                      provisionalSize: provisionalArticleDraft.size.trim(),
+                      unit: provisionalArticleDraft.uom.trim(),
+                      taxPercent: provisionalArticleDraft.gstRate ? Number(provisionalArticleDraft.gstRate) : lines[activeRowIndex]?.taxPercent || header.commonTaxPercent,
+                      heelType: provisionalArticleDraft.heelType.trim(),
+                      upperMaterial: provisionalArticleDraft.upperMaterial.trim(),
+                      outsoleMaterial: provisionalArticleDraft.outsoleMaterial.trim(),
+                      isNewArticle: true,
+                      originalProduct: undefined,
+                    });
+                    setShowCreateProductDrawer(false);
+                  }}
+                  disabled={
+                    provisionalArticleExists ||
+                    !provisionalArticleDraft.articleNo.trim() ||
+                    !provisionalArticleDraft.productName.trim() ||
+                    !provisionalArticleDraft.category.trim() ||
+                    !provisionalArticleDraft.uom.trim()
+                  }
+                  className="rounded bg-indigo-600 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Save PO Line
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
 
       {/* ── Phase 2: Statutory Print Preview Modal ───────────────────────── */}
       <POPrintPreviewModal

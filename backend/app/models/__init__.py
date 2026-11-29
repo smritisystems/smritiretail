@@ -125,6 +125,7 @@ from .item_master import (
     ItemSalesSetting,
     ItemInventoryPolicy,
 )
+from .article_profile import ArticleCreationProfile
 
 # Canonical Pricing, Payment Ledger & Document Sequence Models (Slice 4)
 from .pricing import (

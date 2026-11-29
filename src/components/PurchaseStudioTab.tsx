@@ -339,6 +339,7 @@ export const PurchaseStudioTab: React.FC<PurchaseStudioTabProps> = ({
         {topView === "generate" && poMode === "sizewise" && (
           <PoSizewiseTab
             products={products}
+            onRefreshProducts={onRefreshProducts}
             currentUser={currentUser}
             onNotification={onNotification}
             onClose={onClose}

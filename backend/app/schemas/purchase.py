@@ -94,9 +94,20 @@ class PurchaseOrderItemCreate(BaseModel):
     product_id: Optional[str] = None
     item_id:    Optional[str] = None
     variant_id: Optional[str] = None
+    is_new_article: bool = False
+    article_no: Optional[str] = Field(None, max_length=50)
+    product_name: Optional[str] = Field(None, max_length=255)
+    category: Optional[str] = Field(None, max_length=100)
+    brand: Optional[str] = Field(None, max_length=100)
+    color: Optional[str] = Field(None, max_length=50)
+    size: Optional[str] = Field(None, max_length=50)
+    hsn_code: Optional[str] = Field(None, max_length=15)
+    mrp: Optional[Decimal] = None
+    uom: Optional[str] = Field(None, max_length=50)
+    specifications: Optional[Dict[str, Any]] = None
     barcode:    Optional[str] = None
-    code:       Optional[str] = None
-    name:       Optional[str] = None
+    code:       Optional[str] = Field(None, max_length=50)
+    name:       Optional[str] = Field(None, max_length=255)
     quantity:   Decimal
     cost_price: Optional[Decimal] = None
     gst_rate:   Decimal = Decimal("18.00")
@@ -111,12 +122,14 @@ class PurchaseOrderItemCreate(BaseModel):
                 data["code"] = str(data["item_code"])
             elif not data.get("code") and data.get("barcode"):
                 data["code"] = str(data["barcode"])
-            if not data.get("product_id"):
+            if not data.get("product_id") and not data.get("is_new_article"):
                 data["product_id"] = data.get("code") or data.get("barcode") or data.get("item_code") or "PROD-GENERIC"
             if not data.get("name") and data.get("item_name"):
                 data["name"] = str(data["item_name"])
             elif not data.get("name"):
-                data["name"] = data.get("code") or data.get("barcode") or "Item"
+                data["name"] = data.get("product_name") or data.get("article_no") or data.get("code") or data.get("barcode") or "Item"
+            if data.get("is_new_article"):
+                data["article_no"] = data.get("article_no") or data.get("item_code") or data.get("code")
             if data.get("cost_price") is None and data.get("rate") is not None:
                 data["cost_price"] = data["rate"]
             elif data.get("cost_price") is None:
@@ -128,9 +141,17 @@ class PurchaseOrderItemCreate(BaseModel):
 
 class PurchaseOrderItemResponse(BaseModel):
     id:         str
-    product_id: str
+    product_id: Optional[str] = None
     item_id:    Optional[str] = None
     variant_id: Optional[str] = None
+    is_new_article: bool = False
+    article_no: Optional[str] = None
+    product_name: Optional[str] = None
+    category: Optional[str] = None
+    hsn_code: Optional[str] = None
+    mrp: Optional[Decimal] = None
+    uom: Optional[str] = None
+    specifications: Optional[Dict[str, Any]] = None
     barcode:    Optional[str] = None
     barcode_pending: bool = True
     code:       str
@@ -154,6 +175,35 @@ class PurchaseOrderItemResponse(BaseModel):
     is_billed:        bool = False
 
     model_config = {"from_attributes": True}
+
+    @model_validator(mode="before")
+    @classmethod
+    def expose_provisional_attributes(cls, data: Any) -> Any:
+        mappings = {
+            "article_no": "provisional_article_no",
+            "product_name": "name",
+            "category": "provisional_category",
+            "brand": "provisional_brand",
+            "color": "provisional_color",
+            "size": "provisional_size",
+            "hsn_code": "provisional_hsn_code",
+            "mrp": "provisional_mrp",
+            "uom": "provisional_uom",
+            "specifications": "provisional_specs",
+        }
+        if isinstance(data, dict):
+            values = dict(data)
+        else:
+            values = {}
+            for field_name in cls.model_fields:
+                if hasattr(data, field_name):
+                    values[field_name] = getattr(data, field_name)
+        for field_name, source_name in mappings.items():
+            if field_name not in values and hasattr(data, source_name):
+                values[field_name] = getattr(data, source_name)
+            elif field_name not in values and source_name in values:
+                values[field_name] = values[source_name]
+        return values
 
 
 class PurchaseOrderCreate(BaseModel):

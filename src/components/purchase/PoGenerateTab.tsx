@@ -44,6 +44,9 @@ import { POPrintPreviewModal } from "./POPrintPreviewModal.tsx";
 import { SupplierScorecardModal } from "./SupplierScorecardModal.tsx";
 import { SupplierSelect, SupplierOption } from "../common/SupplierSelect.tsx";
 import { CommercialDeliveryDrawer, CommercialDeliveryData, DEFAULT_BUSINESS_TERMS } from "./CommercialDeliveryDrawer.tsx";
+import { ArticleProfileControls } from "./ArticleProfileControls.tsx";
+import { calculateProfileMrp } from "./articleCreationProfiles.ts";
+import type { ArticleCreationProfile } from "./articleCreationProfiles.ts";
 import {
   normalizePurchaseStatus,
   buildPurchaseOrderDetailUrl,
@@ -186,6 +189,9 @@ export function mapParsedGridRowsToPOLineItems(
       addOnAmount,
       totalValue,
       originalProduct: p ? (p as any as Product) : undefined,
+      isNewArticle: !p,
+      provisionalCategory: r.mappedValues?.category || r.mappedValues?.productCategory || "",
+      provisionalHsnCode: r.mappedValues?.hsn_code || r.mappedValues?.hsnCode || "",
     };
   });
 }
@@ -305,6 +311,8 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
   const [showF2Hint, setShowF2Hint] = useState(true);
   const [showBrowseModal, setShowBrowseModal] = useState(false);
   const [activeRowIndex, setActiveRowIndex] = useState<number>(0);
+  const [carryForwardDefaults, setCarryForwardDefaults] = useState(false);
+  const [defaultArticleProfile, setDefaultArticleProfile] = useState<ArticleCreationProfile | null>(null);
   const [saving, setSaving] = useState(false);
   const [toolbarSearch, setToolbarSearch] = useState("");
   const [copiedBarcodeIdx, setCopiedBarcodeIdx] = useState<number | null>(null);
@@ -716,6 +724,15 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
     setLineItems(prev => {
       const copy = [...prev];
       const current = { ...copy[idx], ...updates };
+      if (updates.rate !== undefined && current.isNewArticle && current.provisionalMrpMarkupPercent != null) {
+        const calculatedMrp = calculateProfileMrp(
+          current.rate,
+          current.provisionalMrpMarkupPercent,
+          current.provisionalMrpMarginBasis,
+          current.provisionalMrpRounding
+        );
+        if (calculatedMrp != null) current.mrp = calculatedMrp;
+      }
       const rate = current.rate || 0;
       const qty = current.orderQty || 0;
       const discPercent = current.discountPercent || 0;
@@ -744,7 +761,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
   const handleStockNoOrArticleChange = (idx: number, val: string) => {
     const trimmed = val.trim();
     if (!trimmed) {
-      updateLineItem(idx, { stockNo: "", style: "", barcode: "" });
+      updateLineItem(idx, { stockNo: "", style: "", barcode: "", isNewArticle: false });
       return;
     }
 
@@ -764,6 +781,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         taxPercent: variant.gstPercentage !== undefined ? variant.gstPercentage : (lineItems[idx]?.taxPercent ?? 5),
         unit: variant.unit || lineItems[idx]?.unit || "Pair",
         originalProduct: variant.originalProduct,
+        isNewArticle: false,
       });
       return;
     }
@@ -802,18 +820,24 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         size: newSize,
         barcode: matchedVariant?.barcode || (newShade && newSize ? "" : lineItems[idx]?.barcode || ""),
         originalProduct: matchedVariant?.originalProduct || lineItems[idx]?.originalProduct,
+        isNewArticle: false,
       });
       return;
     }
 
     // 3. Fallback free-text update
-    updateLineItem(idx, { stockNo: val, style: val });
+    updateLineItem(idx, {
+      stockNo: val,
+      style: val,
+      isNewArticle: !!trimmed,
+      originalProduct: undefined,
+    });
   };
 
   const handleStyleChange = (idx: number, val: string) => {
     const trimmed = val.trim();
     if (!trimmed) {
-      updateLineItem(idx, { style: "" });
+      updateLineItem(idx, { style: "", isNewArticle: false });
       return;
     }
 
@@ -850,11 +874,17 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         size: newSize,
         barcode: matchedVariant?.barcode || (newShade && newSize ? "" : lineItems[idx]?.barcode || ""),
         originalProduct: matchedVariant?.originalProduct || lineItems[idx]?.originalProduct,
+        isNewArticle: false,
       });
       return;
     }
 
-    updateLineItem(idx, { style: val });
+    updateLineItem(idx, {
+      style: val,
+      stockNo: trimmed,
+      isNewArticle: !!trimmed,
+      originalProduct: undefined,
+    });
   };
 
   const handleColorChange = (idx: number, val: string) => {
@@ -882,6 +912,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         taxPercent: matchedVariant.gstPercentage !== undefined ? matchedVariant.gstPercentage : lineItems[idx]?.taxPercent,
         unit: matchedVariant.unit || lineItems[idx]?.unit,
         originalProduct: matchedVariant.originalProduct,
+        isNewArticle: false,
       } : {
         barcode: newSize ? lineItems[idx]?.barcode : "",
       }),
@@ -907,6 +938,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         taxPercent: matchedVariant.gstPercentage !== undefined ? matchedVariant.gstPercentage : lineItems[idx]?.taxPercent,
         unit: matchedVariant.unit || lineItems[idx]?.unit,
         originalProduct: matchedVariant.originalProduct,
+        isNewArticle: false,
       } : {}),
     });
   };
@@ -1142,13 +1174,19 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
     const newIdx = lineItems.length;
     setLineItems(prev => [
       ...prev,
-      {
+      (() => {
+        const source = carryForwardDefaults
+          ? (prev[activeRowIndex]?.stockNo || prev[activeRowIndex]?.product
+            ? prev[activeRowIndex]
+            : [...prev].reverse().find(line => line.stockNo || line.product))
+          : undefined;
+        return {
         id: `line-${prev.length + 1}`,
         sNo: prev.length + 1,
         stockNo: "",
         barcode: "",
-        product: "",
-        brand: "",
+        product: source?.product || defaultArticleProfile?.product_name || "",
+        brand: source?.brand || defaultArticleProfile?.brand || "",
         style: "",
         shade: "",
         size: "",
@@ -1159,17 +1197,26 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         rate: 0,
         orderQty: 0,
         freeQty: 0,
-        unit: "Pair",
+        unit: source?.unit || defaultArticleProfile?.uom || "Pair",
         discountPercent: 0,
         discountAmount: 0,
         value: 0,
         stockOnHand: 0,
-        taxPercent: header.commonTaxPercent || 5,
+        taxPercent: source?.taxPercent ?? Number(defaultArticleProfile?.gst_rate ?? header.commonTaxPercent ?? 5),
         taxAmount: 0,
         addOnPercent: 0,
         addOnAmount: 0,
-        totalValue: 0
-      }
+        totalValue: 0,
+        provisionalCategory: source?.provisionalCategory || defaultArticleProfile?.category || "",
+        provisionalHsnCode: source?.provisionalHsnCode || defaultArticleProfile?.hsn_code || "",
+        provisionalMrpMarkupPercent: source?.provisionalMrpMarkupPercent ?? (defaultArticleProfile?.mrp_markup_percent == null ? undefined : Number(defaultArticleProfile.mrp_markup_percent)),
+        provisionalMrpMarginBasis: source?.provisionalMrpMarginBasis || defaultArticleProfile?.mrp_margin_basis,
+        provisionalMrpRounding: source?.provisionalMrpRounding || defaultArticleProfile?.mrp_rounding,
+        heelType: source?.heelType || defaultArticleProfile?.heel_type || "",
+        upperMaterial: source?.upperMaterial || defaultArticleProfile?.upper_material || "",
+        outsoleMaterial: source?.outsoleMaterial || defaultArticleProfile?.outsole_material || "",
+      };
+      })()
     ]);
     setActiveRowIndex(newIdx);
     setTimeout(() => {
@@ -1177,6 +1224,70 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
       codeInput?.focus();
     }, 50);
   };
+
+  const applyArticleProfile = useCallback((profile: ArticleCreationProfile) => {
+    const index = Math.min(activeRowIndex, Math.max(lineItems.length - 1, 0));
+    const target = lineItems[index];
+    if (target?.originalProduct && !target.isNewArticle) {
+      onNotification?.("Select a new line", "Article templates can be applied to blank or provisional PO lines.", "warning");
+      return;
+    }
+    const mrpRule = profile.mrp_markup_percent == null ? undefined : Number(profile.mrp_markup_percent);
+    const calculatedMrp = mrpRule == null
+      ? undefined
+      : calculateProfileMrp(target?.rate || 0, mrpRule, profile.mrp_margin_basis, profile.mrp_rounding);
+    updateLineItem(index, {
+      product: target?.product || profile.product_name || "",
+      brand: profile.brand || target?.brand || "",
+      provisionalCategory: profile.category || target?.provisionalCategory || "",
+      provisionalHsnCode: profile.hsn_code || target?.provisionalHsnCode || "",
+      taxPercent: profile.gst_rate == null ? target?.taxPercent || 5 : Number(profile.gst_rate),
+      unit: profile.uom || target?.unit || "Pair",
+      heelType: profile.heel_type || target?.heelType || "",
+      upperMaterial: profile.upper_material || target?.upperMaterial || "",
+      outsoleMaterial: profile.outsole_material || target?.outsoleMaterial || "",
+      provisionalMrpMarkupPercent: mrpRule,
+      provisionalMrpMarginBasis: profile.mrp_margin_basis,
+      provisionalMrpRounding: profile.mrp_rounding,
+      ...(calculatedMrp == null ? {} : { mrp: calculatedMrp }),
+      isNewArticle: target?.isNewArticle || undefined,
+    });
+  }, [activeRowIndex, lineItems, onNotification, updateLineItem]);
+
+  const cloneActiveLine = useCallback(() => {
+    const source = lineItems[activeRowIndex];
+    if (!source) return;
+    setLineItems(prev => {
+      const index = prev.length;
+      return [...prev, {
+        ...source,
+        id: `line-${index + 1}`,
+        sNo: index + 1,
+        stockNo: "",
+        barcode: "",
+        style: "",
+        shade: "",
+        size: "",
+        colourBase: "",
+        orderQty: 0,
+        freeQty: 0,
+        value: 0,
+        taxAmount: 0,
+        addOnAmount: 0,
+        totalValue: 0,
+        originalProduct: undefined,
+        isNewArticle: true,
+        provisionalCategory: source.provisionalCategory || source.originalProduct?.category || "",
+        provisionalHsnCode: source.provisionalHsnCode || (source.originalProduct as any)?.hsnCode || (source.originalProduct as any)?.hsn_code || "",
+        vendorDecision: undefined,
+        isReadOnly: false,
+        approvalReasonCode: undefined,
+        approvalReasonNote: undefined,
+        decisionEvaluatedAt: undefined,
+      }];
+    });
+    setActiveRowIndex(lineItems.length);
+  }, [activeRowIndex, lineItems]);
 
   // Delete line item
   const handleDeleteRow = (idx: number) => {
@@ -1608,6 +1719,20 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
       return;
     }
 
+    const incompleteNewArticle = itemView !== "size_pivot"
+      ? lineItems.find(line => line.isNewArticle && line.orderQty > 0 && (!line.product.trim() || !line.provisionalCategory?.trim() || !line.unit?.trim()))
+      : sizePivotRows.find(row => row.isNewArticle && row.totalQty > 0 && (!row.product.trim() || !row.provisionalCategory?.trim()));
+    if (incompleteNewArticle) {
+      if (onNotification) {
+        onNotification(
+          "New Article Details Required",
+          "Enter a product name and category for every unlisted article before saving the PO.",
+          "error"
+        );
+      }
+      return;
+    }
+
     setSaving(true);
     try {
       const rawPrefix = (header.prefix || "PO").trim();
@@ -1657,9 +1782,24 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         created_by: currentUser?.name || undefined,
         items: itemView !== "size_pivot"
           ? lineItems.filter(l => (Boolean(l.stockNo?.trim()) || Boolean(l.barcode?.trim())) && l.orderQty > 0).map(l => ({
-              product_id: l.originalProduct?.id || l.stockNo || l.barcode,
-              variant_id: (l.originalProduct as any)?.item_variant_id || (l.originalProduct as any)?.variant_id || undefined,
-              item_id: (l.originalProduct as any)?.item_id || undefined,
+              product_id: l.isNewArticle ? undefined : (l.originalProduct?.id || l.stockNo || l.barcode),
+              variant_id: !l.isNewArticle ? ((l.originalProduct as any)?.item_variant_id || (l.originalProduct as any)?.variant_id || undefined) : undefined,
+              item_id: !l.isNewArticle ? ((l.originalProduct as any)?.item_id || undefined) : undefined,
+              is_new_article: !!l.isNewArticle,
+              article_no: l.style || l.stockNo,
+              product_name: l.product || l.stockNo,
+              category: l.provisionalCategory,
+              brand: l.brand,
+              color: l.shade,
+              size: l.size,
+              hsn_code: l.provisionalHsnCode,
+              mrp: l.mrp,
+              uom: l.unit || "Pair",
+              specifications: {
+                heel_type: l.heelType,
+                upper_material: l.upperMaterial,
+                outsole_material: l.outsoleMaterial,
+              },
               barcode: l.barcode || undefined,
               code: l.stockNo || l.barcode,
               name: l.product || l.stockNo || l.barcode,
@@ -1668,9 +1808,24 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
               gst_rate: l.taxPercent || 5.0
             }))
           : sizePivotRows.filter(r => r.articleNo && r.totalQty > 0).map(r => ({
-              product_id: r.originalProduct?.id || r.articleNo,
-              variant_id: (r.originalProduct as any)?.item_variant_id || (r.originalProduct as any)?.variant_id || undefined,
-              item_id: (r.originalProduct as any)?.item_id || undefined,
+              product_id: r.isNewArticle ? undefined : (r.originalProduct?.id || r.articleNo),
+              variant_id: !r.isNewArticle ? ((r.originalProduct as any)?.item_variant_id || (r.originalProduct as any)?.variant_id || undefined) : undefined,
+              item_id: !r.isNewArticle ? ((r.originalProduct as any)?.item_id || undefined) : undefined,
+              is_new_article: !!r.isNewArticle,
+              article_no: r.articleNo,
+              product_name: r.product || r.articleNo,
+              category: r.provisionalCategory,
+              brand: r.brand,
+              color: r.color,
+              hsn_code: r.provisionalHsnCode,
+              mrp: r.provisionalMrp,
+              uom: "Pair",
+              specifications: {
+                size_quantities: r.sizeQuantities,
+                heel_type: r.heelType,
+                upper_material: r.upperMaterial,
+                outsole_material: r.outsoleMaterial,
+              },
               code: r.articleNo,
               name: r.product || r.articleNo,
               quantity: r.totalQty,
@@ -2595,6 +2750,15 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                   <span className="material-symbols-outlined text-[16px]">add</span>
                   <span>Add Item</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={cloneActiveLine}
+                  disabled={!lineItems[activeRowIndex]?.product && !lineItems[activeRowIndex]?.stockNo}
+                  className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300"
+                  title="Duplicate selected line as a new provisional article"
+                >
+                  Clone line
+                </button>
 
                 {/* Browse Items (F2) */}
                 <button
@@ -2653,6 +2817,40 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                   <option value="size_pivot">Size Pivot Matrix</option>
                 </select>
               </div>
+            </div>
+
+            <div className="mb-2 space-y-2">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={carryForwardDefaults}
+                  onChange={event => setCarryForwardDefaults(event.target.checked)}
+                />
+                Carry defaults forward for new lines in this PO
+              </label>
+              <ArticleProfileControls
+                value={{
+                  product_name: lineItems[activeRowIndex]?.product || null,
+                  category: lineItems[activeRowIndex]?.provisionalCategory || null,
+                  brand: lineItems[activeRowIndex]?.brand || null,
+                  hsn_code: lineItems[activeRowIndex]?.provisionalHsnCode || null,
+                  gst_rate: lineItems[activeRowIndex]?.taxPercent ?? null,
+                  mrp_markup_percent: lineItems[activeRowIndex]?.provisionalMrpMarkupPercent
+                    ?? (lineItems[activeRowIndex]?.rate && lineItems[activeRowIndex]?.mrp
+                      ? Math.max(0, ((lineItems[activeRowIndex].mrp || 0) / lineItems[activeRowIndex].rate - 1) * 100)
+                      : null),
+                  mrp_margin_basis: lineItems[activeRowIndex]?.provisionalMrpMarginBasis || "markup_on_cost",
+                  mrp_rounding: lineItems[activeRowIndex]?.provisionalMrpRounding || "none",
+                  uom: lineItems[activeRowIndex]?.unit || null,
+                  heel_type: lineItems[activeRowIndex]?.heelType || null,
+                  upper_material: lineItems[activeRowIndex]?.upperMaterial || null,
+                  outsole_material: lineItems[activeRowIndex]?.outsoleMaterial || null,
+                }}
+                onApply={applyArticleProfile}
+                applyDefaultOnLoad={!lineItems.some(item => item.stockNo || item.product)}
+                onDefaultLoaded={setDefaultArticleProfile}
+                onNotification={onNotification}
+              />
             </div>
 
             {/* Scrollable Table Container */}
@@ -3001,6 +3199,11 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                               onChange={(e) => handleStockNoOrArticleChange(idx, e.target.value)}
                               className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900 rounded px-2 h-7 font-mono font-bold text-xs outline-none text-slate-800 dark:text-slate-100"
                             />
+                            {item.isNewArticle && (
+                              <span className="px-2 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
+                                New Article (Pending Master Approval)
+                              </span>
+                            )}
                           </td>
 
                           {/* 4. Product Name */}
@@ -3013,6 +3216,24 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                               onChange={(e) => updateLineItem(idx, { product: e.target.value })}
                               className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900 rounded px-2 h-7 font-medium text-xs outline-none text-slate-800 dark:text-slate-100"
                             />
+                            {item.isNewArticle && (
+                              <>
+                                <input
+                                  aria-label={`Category for ${item.stockNo}`}
+                                  value={item.provisionalCategory || ""}
+                                  onChange={event => updateLineItem(idx, { provisionalCategory: event.target.value })}
+                                  placeholder="Category *"
+                                  className="mt-1 w-full rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] outline-none dark:border-amber-800 dark:bg-amber-950/30"
+                                />
+                                <input
+                                  aria-label={`HSN code for ${item.stockNo}`}
+                                  value={item.provisionalHsnCode || ""}
+                                  onChange={event => updateLineItem(idx, { provisionalHsnCode: event.target.value })}
+                                  placeholder="HSN code"
+                                  className="mt-1 w-full rounded border border-slate-200 bg-white px-2 py-1 text-[10px] outline-none dark:border-slate-700 dark:bg-slate-900"
+                                />
+                              </>
+                            )}
                           </td>
 
                           {/* 5. Brand */}
@@ -3237,9 +3458,38 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                             type="text"
                             value={row.articleNo}
                             placeholder="Article / F2"
-                            onChange={(e) => updatePivotRow(idx, { articleNo: e.target.value })}
+                            onChange={(e) => {
+                              const articleNo = e.target.value;
+                              const isNewArticle = !!articleNo.trim() && !getArticleSummaryFromIndex(articleCatalogIndex, articleNo);
+                              updatePivotRow(idx, {
+                                articleNo,
+                                isNewArticle,
+                                originalProduct: isNewArticle ? undefined : row.originalProduct,
+                              });
+                            }}
                             className="w-full bg-transparent border-none px-2 h-6 font-mono font-bold text-xs outline-none"
                           />
+                          {row.isNewArticle && (
+                            <>
+                              <span className="ml-2 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
+                                New Article (Pending Master Approval)
+                              </span>
+                              <input
+                                aria-label={`Category for ${row.articleNo}`}
+                                value={row.provisionalCategory || ""}
+                                onChange={event => updatePivotRow(idx, { provisionalCategory: event.target.value })}
+                                placeholder="Category *"
+                                className="mt-1 w-full rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] outline-none dark:border-amber-800 dark:bg-amber-950/30"
+                              />
+                              <input
+                                aria-label={`HSN code for ${row.articleNo}`}
+                                value={row.provisionalHsnCode || ""}
+                                onChange={event => updatePivotRow(idx, { provisionalHsnCode: event.target.value })}
+                                placeholder="HSN code"
+                                className="mt-1 w-full rounded border border-slate-200 bg-white px-2 py-1 text-[10px] outline-none dark:border-slate-700 dark:bg-slate-900"
+                              />
+                            </>
+                          )}
                         </td>
                         <td className="p-1 border-r border-slate-100 dark:border-slate-800">
                           <input
