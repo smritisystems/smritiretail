@@ -96,6 +96,47 @@ function Set-EnvironmentFileValue {
     }
 }
 
+function Write-EnvironmentFile {
+    param(
+        [string]$Path,
+        [System.Collections.Generic.List[string]]$Lines
+    )
+
+    $tempPath = "$Path.update.tmp"
+    try {
+        $existingAcl = $null
+        if (Test-Path -LiteralPath $Path) {
+            $existingAcl = Get-Acl -LiteralPath $Path
+        }
+        [System.IO.File]::WriteAllLines(
+            $tempPath,
+            $Lines.ToArray(),
+            [System.Text.UTF8Encoding]::new($false)
+        )
+        if ($existingAcl) {
+            Set-Acl -LiteralPath $tempPath -AclObject $existingAcl
+        }
+        Move-Item -LiteralPath $tempPath -Destination $Path -Force
+        return $true
+    } catch {
+        if (Test-Path -LiteralPath $tempPath) {
+            Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
+        }
+        return $false
+    }
+}
+
+function New-StrongEnvironmentSecret {
+    $bytes = New-Object byte[] 32
+    $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $generator.GetBytes($bytes)
+    } finally {
+        $generator.Dispose()
+    }
+    return [System.BitConverter]::ToString($bytes).Replace("-", "").ToLowerInvariant()
+}
+
 function Get-ContainerEnvironmentValue {
     param(
         [string]$ContainerName,
@@ -220,29 +261,11 @@ function Sync-ProductionEnvironment {
     }
 
     if ($changed) {
-        $tempPath = "$envPath.update.tmp"
-        try {
-            $existingAcl = $null
-            if (Test-Path -LiteralPath $envPath) {
-                $existingAcl = Get-Acl -LiteralPath $envPath
-            }
-            [System.IO.File]::WriteAllLines(
-                $tempPath,
-                $envLines.ToArray(),
-                [System.Text.UTF8Encoding]::new($false)
-            )
-            if ($existingAcl) {
-                Set-Acl -LiteralPath $tempPath -AclObject $existingAcl
-            }
-            Move-Item -LiteralPath $tempPath -Destination $envPath -Force
-            Write-Host "  [OK] Preserved existing configuration and recovered missing values locally (secret values hidden)." -ForegroundColor Green
-        } catch {
-            if (Test-Path -LiteralPath $tempPath) {
-                Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
-            }
+        if (-not (Write-EnvironmentFile -Path $envPath -Lines $envLines)) {
             Write-Host "  [FAIL] Could not safely save the recovered configuration to .env." -ForegroundColor Red
             return $false
         }
+        Write-Host "  [OK] Preserved existing configuration and recovered missing values locally (secret values hidden)." -ForegroundColor Green
     }
 
     if ($unresolved.Count -gt 0) {
@@ -254,8 +277,100 @@ function Sync-ProductionEnvironment {
     return $true
 }
 
+function Rotate-DefaultPostgresPassword {
+    $envPath = Join-Path $repoRoot ".env"
+    $envLines = New-Object 'System.Collections.Generic.List[string]'
+    if (Test-Path -LiteralPath $envPath) {
+        foreach ($line in [System.IO.File]::ReadAllLines($envPath)) {
+            $envLines.Add($line)
+        }
+    }
+
+    $configuredPassword = [System.Environment]::GetEnvironmentVariable("POSTGRES_PASSWORD", "Process")
+    if (-not (Test-UsableEnvironmentValue $configuredPassword)) {
+        $configuredPassword = Get-EnvironmentFileValue -Lines $envLines -Name "POSTGRES_PASSWORD"
+    }
+    if ($configuredPassword -cne "postgres") {
+        return $true
+    }
+
+    $databasePassword = Get-ContainerEnvironmentValue -ContainerName "smriti-db" -Name "POSTGRES_PASSWORD"
+    if ($databasePassword -cne $configuredPassword) {
+        Write-Host "  [FAIL] The database's existing password cannot be verified; refusing to rotate it automatically." -ForegroundColor Red
+        return $false
+    }
+
+    $databaseUser = Get-ContainerEnvironmentValue -ContainerName "smriti-db" -Name "POSTGRES_USER"
+    if (-not (Test-UsableEnvironmentValue $databaseUser)) {
+        $databaseUser = "postgres"
+    }
+    $configuredUser = [System.Environment]::GetEnvironmentVariable("POSTGRES_USER", "Process")
+    if (-not (Test-UsableEnvironmentValue $configuredUser)) {
+        $configuredUser = Get-EnvironmentFileValue -Lines $envLines -Name "POSTGRES_USER"
+    }
+    if ((Test-UsableEnvironmentValue $configuredUser) -and $configuredUser -cne $databaseUser) {
+        Write-Host "  [FAIL] The configured PostgreSQL user does not match the existing database; refusing to rotate credentials." -ForegroundColor Red
+        return $false
+    }
+
+    Write-Host "  [INFO] Securing the legacy default PostgreSQL credential; existing data will be preserved." -ForegroundColor Yellow
+    docker compose up -d smriti-db
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [FAIL] Could not start the existing PostgreSQL service for the credential update." -ForegroundColor Red
+        return $false
+    }
+
+    $databaseReady = $false
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        $healthStatus = & docker inspect --format "{{.State.Health.Status}}" smriti-db 2>$null
+        if ($LASTEXITCODE -eq 0 -and $healthStatus -and $healthStatus.Trim() -eq "healthy") {
+            $databaseReady = $true
+            break
+        }
+        Start-Sleep -Seconds 2
+    }
+    if (-not $databaseReady) {
+        Write-Host "  [FAIL] PostgreSQL did not become healthy; no database password was changed." -ForegroundColor Red
+        return $false
+    }
+
+    $newPassword = New-StrongEnvironmentSecret
+    $quotedUser = $databaseUser.Replace('"', '""')
+    $alterPasswordSql = "ALTER ROLE `"$quotedUser`" WITH PASSWORD '$newPassword';"
+    $alterPasswordSql | docker compose exec -T smriti-db psql -U $databaseUser -d postgres -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [FAIL] PostgreSQL rejected the automatic credential update; .env was not changed." -ForegroundColor Red
+        return $false
+    }
+
+    Set-EnvironmentFileValue -Lines $envLines -Name "POSTGRES_PASSWORD" -Value $newPassword
+    $databaseUrl = Get-EnvironmentFileValue -Lines $envLines -Name "DATABASE_URL"
+    $legacyUrlPattern = '^(?<prefix>[^:]+://[^:/\s]+:)postgres(?<suffix>@.*)$'
+    if (Test-UsableEnvironmentValue $databaseUrl) {
+        $databaseUrlMatch = [regex]::Match($databaseUrl, $legacyUrlPattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if ($databaseUrlMatch.Success) {
+            $updatedDatabaseUrl = $databaseUrlMatch.Groups["prefix"].Value + $newPassword + $databaseUrlMatch.Groups["suffix"].Value
+            Set-EnvironmentFileValue -Lines $envLines -Name "DATABASE_URL" -Value $updatedDatabaseUrl
+        }
+    }
+    if (-not (Write-EnvironmentFile -Path $envPath -Lines $envLines)) {
+        $rollbackSql = "ALTER ROLE `"$quotedUser`" WITH PASSWORD '$configuredPassword';"
+        $rollbackSql | docker compose exec -T smriti-db psql -U $databaseUser -d postgres -v ON_ERROR_STOP=1
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "  [FAIL] Could not save .env; the PostgreSQL password change was rolled back." -ForegroundColor Red
+        } else {
+            Write-Host "  [CRITICAL] Could not save .env or roll back PostgreSQL. Preserve the running database and contact support." -ForegroundColor Red
+        }
+        return $false
+    }
+
+    [System.Environment]::SetEnvironmentVariable("POSTGRES_PASSWORD", $newPassword, "Process")
+    Write-Host "  [OK] Replaced the legacy PostgreSQL default with a generated secret stored locally in .env." -ForegroundColor Green
+    return $true
+}
+
 # 1. Pull Git Repository Updates
-Write-Host "`n[1/6] Pulling latest repository updates..." -ForegroundColor Yellow
+Write-Host "`n[1/8] Pulling latest repository updates..." -ForegroundColor Yellow
 # Discard transient runtime log changes so git pull is never blocked
 git checkout -- backend/app/logs/*.jsonl 2>$null
 git pull origin smritiNX
@@ -276,7 +391,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 2. Validate Compose Configuration
-Write-Host "`n[2/6] Preserving and validating production configuration..." -ForegroundColor Yellow
+Write-Host "`n[2/8] Preserving and validating production configuration..." -ForegroundColor Yellow
 if (-not (Sync-ProductionEnvironment)) {
     exit 1
 }
@@ -289,23 +404,46 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "  [OK] Required Compose values are configured." -ForegroundColor Green
 
 # 3. Rebuild Containers
-Write-Host "`n[3/6] Rebuilding container images..." -ForegroundColor Yellow
+Write-Host "`n[3/8] Rebuilding container images..." -ForegroundColor Yellow
 docker compose build
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  [FAIL] Docker build failed." -ForegroundColor Red
     exit 1
 }
 
-# 4. Restart Services Safely (Non-Destructive)
-Write-Host "`n[4/6] Restarting services with preserved volumes..." -ForegroundColor Yellow
+# Check production backend settings before changing running services.
+Write-Host "`n[4/8] Checking production backend configuration..." -ForegroundColor Yellow
+docker compose run --rm --no-deps `
+    -e "POSTGRES_PASSWORD=smriti-update-preflight-only" `
+    -e "DATABASE_URL=postgresql://postgres:smriti-update-preflight-only@smriti-db:5432/smritisys" `
+    --entrypoint python smriti-api -c "from app.core.config import settings"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  [FAIL] Backend production settings are invalid. Running services were not restarted." -ForegroundColor Red
+    exit 1
+}
+Write-Host "  [OK] Backend production settings passed validation." -ForegroundColor Green
+
+# The previous release used this default. Change the actual role and local .env together.
+Write-Host "`n[5/8] Securing legacy database credentials..." -ForegroundColor Yellow
+if (-not (Rotate-DefaultPostgresPassword)) {
+    exit 1
+}
+
+# 6. Restart Services Safely (Non-Destructive)
+Write-Host "`n[6/8] Restarting services with preserved volumes..." -ForegroundColor Yellow
+docker compose config --quiet
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  [FAIL] Docker Compose configuration became invalid after credential migration." -ForegroundColor Red
+    exit 1
+}
 docker compose up -d
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  [FAIL] Failed to start services." -ForegroundColor Red
     exit 1
 }
 
-# 5. Canonical Database Bootstrap Engine (Control + Multi-Tenant Migrations & Seeding)
-Write-Host "`n[5/6] Executing SMRITI Canonical Database Bootstrap Engine..." -ForegroundColor Yellow
+# 7. Canonical Database Bootstrap Engine (Control + Multi-Tenant Migrations & Seeding)
+Write-Host "`n[7/8] Executing SMRITI Canonical Database Bootstrap Engine..." -ForegroundColor Yellow
 $bootstrapOutput = docker compose exec -T smriti-api python -m app.db.bootstrap_engine 2>&1
 if ($LASTEXITCODE -eq 0) {
     Write-Host "  [OK] Canonical database bootstrap completed (control plane & tenant databases verified)." -ForegroundColor Green
@@ -331,8 +469,8 @@ if ($tenantDbs) {
     }
 }
 
-# 6. Service Health Probe
-Write-Host "`n[6/6] Running health verification..." -ForegroundColor Yellow
+# 8. Service Health Probe
+Write-Host "`n[8/8] Running health verification..." -ForegroundColor Yellow
 & "$PSScriptRoot\health.ps1"
 
 Write-Host "=====================================================================" -ForegroundColor Green

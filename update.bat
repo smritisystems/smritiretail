@@ -23,7 +23,7 @@ echo =====================================================================
 echo.
 echo  This will:
 echo   1. Pull the latest code updates from GitHub (branch smritiNX)
-echo   2. Preserve existing settings and recover missing credentials automatically
+echo   2. Preserve settings and securely migrate legacy default credentials
 echo   3. Rebuild the frontend / backend containers
 echo   4. Apply any new database migrations automatically
 echo   5. Restart services with full data preservation (NO DATA LOSS)
