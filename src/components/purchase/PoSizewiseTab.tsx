@@ -57,15 +57,23 @@ import type { ParsedGridRow, GridImportMode } from "../../services/gridInput/typ
 import { SupplierSelect } from "../common/SupplierSelect.tsx";
 import imageNotAvailablePlaceholder from "../../../myImages/image_not_available_placeholder.png";
 import { CommercialDeliveryDrawer, CommercialDeliveryData, DEFAULT_BUSINESS_TERMS } from "./CommercialDeliveryDrawer.tsx";
+import { ArticleDetailsFields } from "./ArticleDetailsFields.tsx";
+import { ArticleMappingReviewDialog } from "./ArticleMappingReviewDialog.tsx";
 import { ArticleProfileControls } from "./ArticleProfileControls.tsx";
 import { calculateProfileMrp } from "./articleCreationProfiles.ts";
 import type { ArticleCreationProfile } from "./articleCreationProfiles.ts";
 import {
   buildArticleCatalogIndex,
+  getArticleMappingOptions,
+  recommendArticleCategory,
+  recommendArticleUom,
   getAvailableArticles,
   getAvailableColorsForArticle,
   getAvailableSizesForArticleAndColor,
   getArticleSummaryFromIndex,
+  type ArticleMappingDraft,
+  type ArticleMappingOption,
+  getArticleDisplayLabelFromIndex,
   extractProductDimensions,
   resolveVariantFromIndex,
   resolveByBarcodeOrSkuFromIndex,
@@ -106,8 +114,6 @@ const PRICE_LIST_OPTIONS = [
 ];
 const UNITS_LIST = ["Pair", "Pcs", "Box", "Set", "Mtr", "Kg", "Dzn"];
 const LEAD_TIME_OPTIONS = [3, 7, 10, 15, 30];
-// Phase 1: blank rows removed — grid starts empty; empty state shown instead
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
 // ─────────────────────────────────────────────────────────────────────────────
@@ -211,6 +217,7 @@ export interface GroupedSizewiseDisplayRow {
   brand: string;
   unit: string;
   rate: number;
+  provisionalMrp?: number;
   taxPercent: number;
   deliveryDate: string;
   stockOnHand: number;
@@ -277,6 +284,7 @@ export function buildGroupedSizewiseLines(
         brand: line.brand || "",
         unit: line.unit || "Pair",
         rate: line.rate || 0,
+        provisionalMrp: line.provisionalMrp,
         taxPercent: line.taxPercent !== undefined ? line.taxPercent : defaultTaxPercent,
         deliveryDate: line.deliveryDate || "",
         stockOnHand: Number(line.stockOnHand || 0),
@@ -312,6 +320,7 @@ export function buildGroupedSizewiseLines(
       if (!existing.brand && line.brand) existing.brand = line.brand;
       if (!existing.unit && line.unit) existing.unit = line.unit;
       if ((!existing.rate || existing.rate === 0) && line.rate) existing.rate = line.rate;
+      if (!existing.provisionalMrp && line.provisionalMrp) existing.provisionalMrp = line.provisionalMrp;
       if (!existing.barcode && line.barcode) existing.barcode = line.barcode;
       if (!existing.product && line.product) existing.product = line.product;
       if (!existing.originalProduct && line.originalProduct) existing.originalProduct = line.originalProduct;
@@ -338,12 +347,21 @@ export function buildGroupedSizewiseLines(
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const addDaysToDate = (dateStr: string, days: number): string => {
-  const d = new Date(`${dateStr}T00:00:00`);
-  d.setDate(d.getDate() + days);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !Number.isFinite(days)) return "";
+  const [yearPart, monthPart, dayPart] = dateStr.split("-").map(Number);
+  const d = new Date(Date.UTC(yearPart, monthPart - 1, dayPart + days));
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+};
+
+export const calculateLeadTimeDays = (orderDate: string, deliveryDate: string): number => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(orderDate) || !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) return 0;
+  const order = Date.parse(`${orderDate}T00:00:00Z`);
+  const delivery = Date.parse(`${deliveryDate}T00:00:00Z`);
+  if (!Number.isFinite(order) || !Number.isFinite(delivery)) return 0;
+  return Math.max(0, Math.round((delivery - order) / 86400000));
 };
 
 export const buildBlankLine = (
@@ -804,7 +822,10 @@ export function calculateSizewiseSummaryTotals(
   const safeOther = Number.isFinite(otherCharges) ? Math.max(0, otherCharges) : 0;
 
   const activeLines = safeLines.filter(
-    l => Boolean(l && l.itemCode && Number.isFinite(l.totalQty) && l.totalQty > 0)
+    l => Boolean(l && (l.itemCode || l.articleNo) && Number.isFinite(l.totalQty) && l.totalQty > 0)
+  );
+  const populatedLines = safeLines.filter(
+    l => Boolean(l && (l.itemCode?.trim() || l.articleNo?.trim()))
   );
 
   const perSizeTotals = safeSizes.reduce<Record<string, number>>((acc, sz) => {
@@ -825,7 +846,7 @@ export function calculateSizewiseSummaryTotals(
 
   const rawNet = grossValue + totalTax + safeFreight + safeOther;
   const netOrderValue = Number.isFinite(rawNet) ? rawNet : 0;
-  const totalItems = activeLines.length;
+  const totalItems = populatedLines.length;
 
   const sizePercents = safeSizes.reduce<Record<string, string>>((acc, sz) => {
     const qty = perSizeTotals[sz] || 0;
@@ -1085,8 +1106,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
 
   // ── State ───────────────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState<"items" | "visual" | "delivery" | "other">("items");
-  // Grid Display Mode: Article & Color (Default / Recommended for fashion/footwear) vs Code & Desc
-  const [gridDisplayMode, setGridDisplayMode] = useState<"article_color" | "item_code_desc">("article_color");
+  const [showArticleTemplates, setShowArticleTemplates] = useState(false);
+  const [showSizeBreakdown, setShowSizeBreakdown] = useState(false);
+  const [expandedSpecsLineIndex, setExpandedSpecsLineIndex] = useState<number | null>(null);
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const articleCatalogIndex = useMemo(() => buildArticleCatalogIndex(products), [products]);
   const [suppliersList, setSuppliersList] = useState<
@@ -1099,6 +1121,16 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   const [showCreateProductDrawer, setShowCreateProductDrawer] = useState(false);
   const [carryForwardDefaults, setCarryForwardDefaults] = useState(false);
   const [defaultArticleProfile, setDefaultArticleProfile] = useState<ArticleCreationProfile | null>(null);
+  const [articleMappingTarget, setArticleMappingTarget] = useState<{
+    lineIndices: number[];
+    initialValue: ArticleMappingDraft;
+  } | null>(null);
+  const articleMappingOptions = useMemo<ArticleMappingOption[]>(
+    () => getArticleMappingOptions(articleCatalogIndex, articleMappingTarget?.initialValue.productName || ""),
+    [articleCatalogIndex, articleMappingTarget?.initialValue.productName]
+  );
+  const firstArticleInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingArticleFocusLineIndexRef = useRef<number | null>(null);
   const [articleDrawerMode, setArticleDrawerMode] = useState<"catalog" | "new">("catalog");
   const [articleLookupQuery, setArticleLookupQuery] = useState("");
   const [provisionalArticleDraft, setProvisionalArticleDraft] = useState<ProvisionalArticleDraft>({
@@ -1188,6 +1220,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [recentOrdersLoading, setRecentOrdersLoading] = useState<boolean>(false);
   const [showCommercialDrawer, setShowCommercialDrawer] = useState<boolean>(false);
+  const [headerDetailsCollapsed, setHeaderDetailsCollapsed] = useState(true);
   const [supplierCommercialDefaults, setSupplierCommercialDefaults] = useState<Partial<CommercialDeliveryData> | undefined>(undefined);
 
   const toolbarSearchRef = useRef<HTMLInputElement>(null);
@@ -1223,9 +1256,10 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     return initialHeader ? { ...base, ...initialHeader } : base;
   });
 
-  // Phase 1: start with initialLines if provided, or an empty grid
   const [lines, setLines] = useState<SizewisePOLine[]>(() => {
-    return initialLines && initialLines.length > 0 ? initialLines : [];
+    return initialLines && initialLines.length > 0
+      ? initialLines
+      : [buildBlankLine(0, sizes, header.deliveryDate, header.commonTaxPercent)];
   });
 
   // Derived presentation model: Groups canonical lines by Article + Color for live display
@@ -1233,6 +1267,19 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     () => buildGroupedSizewiseLines(lines, sizes, header.commonTaxPercent),
     [lines, sizes, header.commonTaxPercent]
   );
+
+  useEffect(() => {
+    if (!initialLines?.length) firstArticleInputRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const lineIndex = pendingArticleFocusLineIndexRef.current;
+    if (lineIndex === null) return;
+    const displayIndex = groupedDisplayLines.findIndex(group => group.primaryLineIndex === lineIndex);
+    if (displayIndex < 0) return;
+    document.getElementById(`sw-article-${displayIndex}`)?.focus();
+    pendingArticleFocusLineIndexRef.current = null;
+  }, [groupedDisplayLines]);
 
   // Sync state back to parent
   const onLinesChangeRef = useRef(onLinesChange);
@@ -2010,15 +2057,121 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     [handleColorChange]
   );
 
-  const handleGroupDelete = useCallback(
-    (group: GroupedSizewiseDisplayRow) => {
+  const handleGroupProductChange = useCallback(
+    (group: GroupedSizewiseDisplayRow, product: string) => {
       setLines(prev =>
-        prev
-          .filter((_, i) => !group.memberLineIndices.includes(i))
-          .map((l, i) => ({ ...l, sNo: i + 1, id: `sw-line-${i + 1}` }))
+        prev.map((line, index) =>
+          group.memberLineIndices.includes(index) ? { ...line, product } : line
+        )
       );
     },
     []
+  );
+
+  const openArticleMappingReview = useCallback((group: GroupedSizewiseDisplayRow) => {
+    const line = lines[group.primaryLineIndex];
+    const productName = group.product.trim();
+    const options = getArticleMappingOptions(articleCatalogIndex, productName);
+    const exactMatch = options.find(option =>
+      option.values.productName.trim().toLocaleLowerCase() === productName.toLocaleLowerCase()
+    );
+    const carrySource = carryForwardDefaults
+      ? [...lines.slice(0, group.primaryLineIndex)].reverse().find(candidate =>
+        Boolean(candidate.product || candidate.articleNo || candidate.provisionalCategory)
+      )
+      : undefined;
+    const category = recommendArticleCategory(productName) ||
+      line?.provisionalCategory ||
+      defaultArticleProfile?.category ||
+      carrySource?.provisionalCategory ||
+      SIZE_SCALE_PRESETS[selectedScaleKey]?.category ||
+      "";
+    const currentHasArticle = Boolean(line?.articleNo || line?.style || line?.isNewArticle);
+    setArticleMappingTarget({
+      lineIndices: group.memberLineIndices,
+      initialValue: exactMatch?.values || {
+        articleNo: group.articleNo || group.style || "",
+        productName,
+        category,
+        brand: line?.brand || defaultArticleProfile?.brand || carrySource?.brand || "",
+        hsnCode: line?.provisionalHsnCode || defaultArticleProfile?.hsn_code || carrySource?.provisionalHsnCode || "",
+        gstRate: String(currentHasArticle && line?.taxPercent != null
+          ? line.taxPercent
+          : defaultArticleProfile?.gst_rate ?? line?.taxPercent ?? header.commonTaxPercent),
+        unit: defaultArticleProfile?.uom ||
+          recommendArticleUom(category, productName, sizes) ||
+          carrySource?.unit ||
+          (line?.unit && line.unit !== "Pcs" ? line.unit : "") ||
+          "Pcs",
+        rate: line?.rate ? String(line.rate) : carrySource?.rate ? String(carrySource.rate) : "",
+        mrp: line?.provisionalMrp != null
+          ? String(line.provisionalMrp)
+          : carrySource?.provisionalMrp == null ? "" : String(carrySource.provisionalMrp),
+        color: group.shade || "",
+        heelType: line?.heelType || defaultArticleProfile?.heel_type || carrySource?.heelType || "",
+        upperMaterial: line?.upperMaterial || defaultArticleProfile?.upper_material || carrySource?.upperMaterial || "",
+        outsoleMaterial: line?.outsoleMaterial || defaultArticleProfile?.outsole_material || carrySource?.outsoleMaterial || "",
+        imageUrl: line?.imageUrl || carrySource?.imageUrl || "",
+      },
+    });
+  }, [articleCatalogIndex, carryForwardDefaults, defaultArticleProfile, header.commonTaxPercent, lines, selectedScaleKey, sizes]);
+
+  const applyArticleMapping = useCallback((value: ArticleMappingDraft, isNewArticle: boolean) => {
+    if (!articleMappingTarget) return;
+    const articleNo = value.articleNo.trim();
+    const rate = Number(value.rate) || 0;
+    const mrp = Number(value.mrp) || 0;
+    const taxPercent = Number(value.gstRate) || 0;
+    setLines(prev => prev.map((line, index) => {
+      if (!articleMappingTarget.lineIndices.includes(index)) return line;
+      const sizeQuantities = line.sizeQuantities || {};
+      const totalQty = sizes.reduce((total, size) => total + (sizeQuantities[size] || 0), 0);
+      const lineSize = line.provisionalSize ||
+        Object.keys(sizeQuantities).find(size => sizeQuantities[size] > 0) ||
+        "";
+      const existingVariant = !isNewArticle && lineSize
+        ? resolveVariantFromIndex(articleCatalogIndex, articleNo, value.color, lineSize)
+        : undefined;
+      return {
+        ...line,
+        articleNo,
+        style: articleNo,
+        itemCode: line.itemCode || articleNo,
+        product: value.productName.trim(),
+        brand: value.brand.trim(),
+        shade: value.color.trim().toUpperCase(),
+        unit: value.unit.trim() || "Pcs",
+        rate,
+        taxPercent,
+        provisionalCategory: value.category.trim(),
+        provisionalHsnCode: value.hsnCode.trim(),
+        provisionalMrp: mrp || undefined,
+        heelType: value.heelType.trim(),
+        upperMaterial: value.upperMaterial.trim(),
+        outsoleMaterial: value.outsoleMaterial.trim(),
+        imageUrl: value.imageUrl.trim() || undefined,
+        isNewArticle,
+        originalProduct: existingVariant?.originalProduct,
+        totalQty,
+        netValue: totalQty * rate,
+      };
+    }));
+    setArticleMappingTarget(null);
+  }, [articleCatalogIndex, articleMappingTarget, sizes]);
+
+  const handleGroupDelete = useCallback(
+    (group: GroupedSizewiseDisplayRow) => {
+      setLines(prev =>
+        {
+          const remaining = prev.filter((_, i) => !group.memberLineIndices.includes(i));
+          if (remaining.length === 0) {
+            return [buildBlankLine(0, sizes, header.deliveryDate, header.commonTaxPercent)];
+          }
+          return remaining.map((line, i) => ({ ...line, sNo: i + 1, id: `sw-line-${i + 1}` }));
+        }
+      );
+    },
+    [sizes, header.deliveryDate, header.commonTaxPercent]
   );
 
   const handleApplyRecommendationToGroup = useCallback(
@@ -2115,13 +2268,22 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     ]);
   }, [activeRowIndex, carryForwardDefaults, defaultArticleProfile, sizes, header.deliveryDate, header.commonTaxPercent]);
 
+  const appendBlankRowAndFocus = useCallback(() => {
+    const newLineIndex = lines.length;
+    pendingArticleFocusLineIndexRef.current = newLineIndex;
+    setActiveRowIndex(newLineIndex);
+    addBlankRow();
+  }, [addBlankRow, lines.length]);
+
   const deleteRow = useCallback((idx: number) => {
-    setLines(prev =>
-      prev
-        .filter((_, i) => i !== idx)
-        .map((l, i) => ({ ...l, sNo: i + 1, id: `sw-line-${i + 1}` }))
-    );
-  }, []);
+    setLines(prev => {
+      const remaining = prev.filter((_, i) => i !== idx);
+      if (remaining.length === 0) {
+        return [buildBlankLine(0, sizes, header.deliveryDate, header.commonTaxPercent)];
+      }
+      return remaining.map((line, i) => ({ ...line, sNo: i + 1, id: `sw-line-${i + 1}` }));
+    });
+  }, [sizes, header.deliveryDate, header.commonTaxPercent]);
 
   const handleScaleChange = useCallback((newScaleKey: string) => {
     setSelectedScaleKey(newScaleKey);
@@ -3389,7 +3551,14 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       [groupedDisplayLines, sizes, header.freightAmount, header.otherCharges]
     );
 
-  const activeLineCount = useMemo(() => groupedDisplayLines.filter(g => (g.itemCode || g.articleNo) && g.totalQty > 0).length, [groupedDisplayLines]);
+  const activeLineCount = useMemo(
+    () => groupedDisplayLines.filter(g => Boolean(g.itemCode?.trim() || g.articleNo?.trim())).length,
+    [groupedDisplayLines]
+  );
+  const leadTimeDays = header.orderDate && header.deliveryDate
+    ? calculateLeadTimeDays(header.orderDate, header.deliveryDate)
+    : (Number.isFinite(header.leadTimeDays) ? header.leadTimeDays : 7);
+  const canCollapseHeaderDetails = Boolean(header.supplierId && header.deliveryDate);
 
   // ── Keyboard shortcuts ────────────────────────────────────────────────
   useEffect(() => {
@@ -3422,10 +3591,10 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   // ─────────────────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-col h-full bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs font-sans" role="main">
+    <div className="flex h-full w-full min-w-0 flex-col overflow-x-hidden bg-slate-50 text-xs font-sans text-slate-800 dark:bg-slate-900 dark:text-slate-100" role="main">
 
       {/* ── 1. PO Header Bar ──────────────────────────────────────────────── */}
-      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 py-3 shrink-0">
+      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 py-2 shrink-0">
         {/* Edit Mode Notification Banner */}
         {editingOrderNo && (
           <div className="mb-2.5 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-lg px-3.5 py-1.5 flex items-center justify-between text-xs text-indigo-900 dark:text-indigo-200 shadow-xs">
@@ -3453,7 +3622,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         )}
 
         {/* Title row */}
-        <div className="flex items-center justify-between mb-2.5">
+        <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center shadow-sm">
@@ -3490,6 +3659,35 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               By size
             </span>
           </div>
+          {canCollapseHeaderDetails && headerDetailsCollapsed && (
+            <div className="hidden min-w-0 flex-1 items-center gap-2 px-4 xl:flex">
+              <span
+                title={`Supplier: ${selectedSupplier?.name || header.supplierName}`}
+                className="max-w-[220px] truncate rounded-md bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                Supplier: {selectedSupplier?.name || header.supplierName}
+              </span>
+              <span className="whitespace-nowrap text-[11px] text-slate-500 dark:text-slate-400">
+                Delivery: {header.deliveryDate} · {leadTimeDays} days
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCommercialDrawer(prev => !prev)}
+                className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300"
+              >
+                <span className="material-symbols-outlined text-[14px]">receipt_long</span>
+                Terms
+              </button>
+              <button
+                type="button"
+                aria-expanded="false"
+                onClick={() => setHeaderDetailsCollapsed(false)}
+                className="shrink-0 whitespace-nowrap rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Header Details ▾
+              </button>
+            </div>
+          )}
           {/* Phase 1: header quick actions — Save removed (footer is single save path) */}
           <div className="flex items-center gap-2">
             <button
@@ -3518,7 +3716,33 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         </div>
 
         {/* Document meta fields */}
-        <div className="flex items-end flex-wrap gap-3">
+        {canCollapseHeaderDetails && headerDetailsCollapsed ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-3 text-xs xl:hidden">
+            <span className="max-w-[260px] truncate font-semibold text-slate-700 dark:text-slate-200">
+              Supplier: {selectedSupplier?.name || header.supplierName}
+            </span>
+            <span className="whitespace-nowrap text-slate-500 dark:text-slate-400">
+              Delivery: {header.deliveryDate} · {leadTimeDays} days
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowCommercialDrawer(prev => !prev)}
+              className="flex h-7 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300"
+            >
+              <span className="material-symbols-outlined text-[15px]">receipt_long</span>
+              Terms &amp; Delivery
+            </button>
+            <button
+              type="button"
+              aria-expanded="false"
+              onClick={() => setHeaderDetailsCollapsed(false)}
+              className="whitespace-nowrap rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Header Details ▾
+            </button>
+          </div>
+        ) : (
+        <div className="flex min-w-0 items-end flex-wrap gap-3">
           {/* Type */}
           <div>
             <label className="block text-[10px] text-slate-400 font-medium mb-0.5">Order type</label>
@@ -3556,7 +3780,8 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                 setHeader(h => ({
                   ...h,
                   orderDate,
-                  deliveryDate: addDaysToDate(orderDate, h.leadTimeDays),
+                  leadTimeDays: calculateLeadTimeDays(h.orderDate, h.deliveryDate),
+                  deliveryDate: addDaysToDate(orderDate, calculateLeadTimeDays(h.orderDate, h.deliveryDate)),
                 }));
               }}
               className="border border-slate-300 dark:border-slate-700 rounded-lg px-2 h-7 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-mono outline-none focus:border-indigo-500 text-xs"
@@ -3608,7 +3833,11 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             <input
               type="date"
               value={header.deliveryDate}
-              onChange={e => setHeader(h => ({ ...h, deliveryDate: e.target.value }))}
+              onChange={e => setHeader(h => ({
+                ...h,
+                deliveryDate: e.target.value,
+                leadTimeDays: calculateLeadTimeDays(h.orderDate, e.target.value),
+              }))}
               className="border border-slate-300 dark:border-slate-700 rounded-lg px-2 h-7 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-mono outline-none focus:border-indigo-500 text-xs"
             />
           </div>
@@ -3621,12 +3850,12 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                 min="0"
                 step="1"
                 list="sw-lead-time-opts"
-                value={header.leadTimeDays}
+                value={leadTimeDays}
                 onChange={e => {
                   const leadTimeDays = Math.max(0, parseInt(e.target.value, 10) || 0);
                   setHeader(h => ({ ...h, leadTimeDays, deliveryDate: addDaysToDate(h.orderDate, leadTimeDays) }));
                 }}
-                className="border border-slate-300 dark:border-slate-700 rounded-lg px-2 h-7 w-14 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-semibold font-mono outline-none focus:border-indigo-500 text-xs"
+                className="border border-slate-300 dark:border-slate-700 rounded-lg px-2 h-7 w-16 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-semibold font-mono outline-none focus:border-indigo-500 text-xs"
               />
               <datalist id="sw-lead-time-opts">
                 {LEAD_TIME_OPTIONS.map(d => <option key={d} value={d} />)}
@@ -3649,13 +3878,25 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               <kbd className="text-[9px] font-mono px-1 py-0.2 bg-indigo-200/60 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 rounded font-bold">Alt+C</kbd>
             </button>
           </div>
+          {canCollapseHeaderDetails && (
+            <button
+              type="button"
+              aria-expanded="true"
+              onClick={() => setHeaderDetailsCollapsed(true)}
+              className="h-7 whitespace-nowrap rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Header Details ▴
+            </button>
+          )}
         </div>
+        )}
 
         {/* Sub-tabs */}
-        <nav className="flex items-center gap-6 mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+        {activeTab !== "items" && (
+        <nav className="flex items-center gap-6 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
           {[
-            { id: "items", label: `1. Items (${lines.filter(l => Boolean(l.itemCode)).length})`, icon: "list_alt" },
-            { id: "visual", label: `2. Images & Articles (${lines.filter(l => Boolean(l.itemCode)).length})`, icon: "photo_library", isNew: true },
+            { id: "items", label: `1. Items (${activeLineCount})`, icon: "list_alt" },
+            { id: "visual", label: `2. Images & Articles (${activeLineCount})`, icon: "photo_library", isNew: true },
             { id: "delivery", label: "3. Delivery & Tax", icon: "local_shipping" },
             { id: "other", label: "4. Other Details", icon: "description" },
           ].map(tab => (
@@ -3683,16 +3924,50 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             </button>
           ))}
         </nav>
+        )}
       </header>
 
       {/* ── 2. ITEMS TAB ─────────────────────────────────────────────────── */}
       {activeTab === "items" && (
-        <div className="flex flex-col flex-1 min-h-0">
+        <div className="flex min-w-0 flex-1 flex-col min-h-0">
 
           {/* ── Toolbar (7-Action Budget) ── */}
           <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-2 flex flex-wrap items-center gap-2 shrink-0">
+            <nav className="flex shrink-0 items-center gap-3 border-r border-slate-200 pr-3 text-xs dark:border-slate-700">
+              {[
+                { id: "items", label: `1. Items (${activeLineCount})`, icon: "list_alt" },
+                { id: "visual", label: `2. Images & Articles (${activeLineCount})`, icon: "photo_library", isNew: true },
+                { id: "delivery", label: "3. Delivery & Tax", icon: "local_shipping" },
+                { id: "other", label: "4. Other Details", icon: "description" },
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  id={`sw-subtab-${tab.id}`}
+                  onClick={() => setActiveTab(tab.id as any)}
+                  className={`flex items-center gap-1 pb-1.5 font-semibold transition-all relative whitespace-nowrap ${
+                    activeTab === tab.id
+                      ? "text-indigo-600 dark:text-indigo-400"
+                      : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]">{tab.icon}</span>
+                  {tab.label}
+                  {tab.isNew && (
+                    <span className="ml-1 text-[9px] bg-rose-500 text-white font-extrabold px-1.5 py-0.2 rounded-full uppercase tracking-wider shadow-2xs">
+                      NEW
+                    </span>
+                  )}
+                  {activeTab === tab.id && (
+                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 rounded-full" />
+                  )}
+                </button>
+              ))}
+            </nav>
+
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {/* 1. Scan / Search Barcode (F2) */}
-            <div className="relative flex items-center min-w-[240px]">
+            <div className="relative flex min-w-[200px] max-w-[440px] flex-1 items-center">
               <span className="material-symbols-outlined absolute left-2.5 text-slate-400 text-[15px]">barcode_scanner</span>
               <input
                 ref={toolbarSearchRef}
@@ -3707,6 +3982,194 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               />
               {toolbarSearch && (
                 <button type="button" onClick={() => setToolbarSearch("")} className="absolute right-2 text-slate-400 hover:text-slate-600 text-sm">×</button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowBrowseModal(true)}
+              className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs transition shadow-xs"
+            >
+              <span className="material-symbols-outlined text-[16px]">manage_search</span>
+              Item Finder
+            </button>
+
+            {/* Grid options and secondary actions */}
+            <div className="relative order-last ml-auto" ref={moreMenuRef}>
+              <button
+                type="button"
+                id="sw-toolbar-more-btn"
+                onClick={() => setShowMoreActions(prev => !prev)}
+                className="flex items-center gap-1 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-bold px-2.5 py-1.5 rounded-lg text-xs transition shadow-2xs"
+                title="Grid options and actions"
+                aria-expanded={showMoreActions}
+              >
+                <span className="material-symbols-outlined text-[16px] text-slate-500">tune</span>
+                <span>Options</span>
+                <span className="material-symbols-outlined text-[14px]">expand_more</span>
+              </button>
+
+              {showMoreActions && (
+                <div className="absolute right-0 top-full z-40 mt-1.5 w-[min(94vw,760px)] rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-800 animate-in fade-in zoom-in-95 duration-100">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <section className="space-y-3">
+                      <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Entry settings</h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInitialImportText(undefined);
+                          setIsGlobalImportOpen(true);
+                          setShowMoreActions(false);
+                        }}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-700"
+                        title="Universal Grid Import (Excel Paste, CSV, PDT, Barcode Scanner)"
+                      >
+                        <span className="material-symbols-outlined text-[16px] text-emerald-600">table_view</span>
+                        Global Import
+                      </button>
+                      <input ref={excelInputRef} type="file" accept=".csv,.xlsx,.xls" onChange={handleExcelImport} className="hidden" />
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <label className="flex min-w-0 flex-col gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                          Size scale
+                          <select
+                            id="sw-size-scale-select"
+                            value={selectedScaleKey}
+                            onChange={e => handleScaleSelectChange(e.target.value)}
+                            className="h-8 min-w-0 rounded-lg border border-slate-300 bg-white px-2 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            {Object.entries(SIZE_SCALE_PRESETS).map(([key, preset]) => (
+                              <option key={key} value={key}>{preset.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="flex min-w-0 flex-col gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                          Price list
+                          <select
+                            value={header.priceList}
+                            onChange={e => setHeader(h => ({ ...h, priceList: e.target.value }))}
+                            className="h-8 min-w-0 rounded-lg border border-slate-300 bg-white px-2 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            {PRICE_LIST_OPTIONS.map(pl => (
+                              <option key={pl} value={pl}>{pl}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-700">
+                        <label
+                          title="Carry defaults forward for new lines in this PO"
+                          className="inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={carryForwardDefaults}
+                            onChange={event => setCarryForwardDefaults(event.target.checked)}
+                          />
+                          Carry defaults forward
+                        </label>
+                        <button
+                          type="button"
+                          aria-expanded={showArticleTemplates}
+                          onClick={() => {
+                            setShowArticleTemplates(value => !value);
+                            setShowMoreActions(false);
+                          }}
+                          className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                        >
+                          Templates {showArticleTemplates ? "▴" : "▾"}
+                        </button>
+                      </div>
+                    </section>
+
+                    <section className="space-y-3">
+                      <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Line actions</h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={lines.length === 0}
+                          onClick={() => {
+                            requestDeleteRow(activeRowIndex);
+                            setShowMoreActions(false);
+                          }}
+                          className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 font-bold text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-rose-950/40"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">delete_sweep</span>
+                          Delete Row
+                        </button>
+                        <div className="relative">
+                          <button
+                            type="button"
+                            id="sw-toolbar-recommend-btn"
+                            disabled={lines.length === 0}
+                            onClick={() => setBatchRecommendOpen(!batchRecommendOpen)}
+                            className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-40 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                            title="Recommend Size Assortment Curves"
+                          >
+                            <span className="material-symbols-outlined text-[16px] text-amber-600">auto_fix_high</span>
+                            Recommend Ratio
+                            <span className="material-symbols-outlined text-[14px]">expand_more</span>
+                          </button>
+                          {batchRecommendOpen && (
+                            <div className="absolute left-0 top-full z-50 mt-1.5 w-56 rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Select Curve Distribution</div>
+                              {(["bell", "core", "uniform"] as const).map(curve => (
+                                <button
+                                  key={curve}
+                                  type="button"
+                                  onClick={() => {
+                                    handleApplyBatchRecommendation(curve);
+                                    setShowMoreActions(false);
+                                  }}
+                                  className="w-full px-3 py-2 text-left font-medium text-slate-700 hover:bg-indigo-50 dark:text-slate-200 dark:hover:bg-indigo-950/50"
+                                >
+                                  {curve === "bell" ? "Bell Curve (Standard Retail)" : curve === "core" ? "Core Sizes (Mid-heavy)" : "Uniform (Equal per size)"}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 border-t border-slate-100 pt-2 dark:border-slate-700">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            requestCopyPreviousPO();
+                            setShowMoreActions(false);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left font-medium text-slate-700 hover:bg-indigo-50 dark:text-slate-200 dark:hover:bg-indigo-950/50"
+                        >
+                          <span className="material-symbols-outlined text-[16px] text-blue-500">content_copy</span>
+                          Copy Previous PO
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleExportMatrixCSV();
+                            setShowMoreActions(false);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left font-medium text-slate-700 hover:bg-indigo-50 dark:text-slate-200 dark:hover:bg-indigo-950/50"
+                        >
+                          <span className="material-symbols-outlined text-[16px] text-emerald-600">download</span>
+                          Export Matrix to CSV
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            requestClearAllLines();
+                            setShowMoreActions(false);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                        >
+                          <span className="material-symbols-outlined text-[16px] text-rose-500">clear_all</span>
+                          Clear All Rows
+                        </button>
+                      </div>
+                    </section>
+                  </div>
+                </div>
               )}
             </div>
 
@@ -3728,342 +4191,68 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             >
               Clone line
             </button>
-
-            {/* 3. Global Grid Import */}
-            <button
-              type="button"
-              onClick={() => {
-                setInitialImportText(undefined);
-                setIsGlobalImportOpen(true);
-              }}
-              className="flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-bold px-3 py-1.5 rounded-lg text-xs transition shadow-2xs cursor-pointer"
-              title="Universal Grid Import (Excel Paste, CSV, PDT, Barcode Scanner)"
-            >
-              <span className="material-symbols-outlined text-[16px] text-emerald-600">table_view</span>
-              Global Import
-            </button>
-            <input ref={excelInputRef} type="file" accept=".csv,.xlsx,.xls" onChange={handleExcelImport} className="hidden" />
-
-            {/* 4. Size Scale Selector */}
-            <div className="flex items-center gap-1.5 bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 px-2.5 py-1 rounded-lg">
-              <span className="material-symbols-outlined text-[15px] text-indigo-600">straighten</span>
-              <span className="text-slate-600 dark:text-slate-300 font-bold text-xs whitespace-nowrap">Size Scale:</span>
-              <select
-                id="sw-size-scale-select"
-                value={selectedScaleKey}
-                onChange={e => handleScaleSelectChange(e.target.value)}
-                className="bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-800 rounded px-2 py-0.5 text-xs font-bold text-indigo-900 dark:text-indigo-200 outline-none focus:border-indigo-500 shadow-2xs cursor-pointer"
-              >
-                {Object.entries(SIZE_SCALE_PRESETS).map(([key, preset]) => (
-                  <option key={key} value={key}>
-                    {preset.label}
-                  </option>
-                ))}
-              </select>
             </div>
 
-            {/* 5. Price List */}
-            <div className="flex items-center gap-2">
-              <span className="text-slate-500 font-medium whitespace-nowrap text-xs">Price List:</span>
-              <select
-                value={header.priceList}
-                onChange={e => setHeader(h => ({ ...h, priceList: e.target.value }))}
-                className="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-indigo-500 shadow-2xs"
-              >
-                {PRICE_LIST_OPTIONS.map(pl => (
-                  <option key={pl} value={pl}>{pl}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* 6. Delete Row */}
-            <button
-              type="button"
-              disabled={lines.length === 0}
-              onClick={() => requestDeleteRow(activeRowIndex)}
-              className="flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-300 dark:border-slate-600 hover:border-rose-300 dark:hover:border-rose-800 text-slate-700 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-400 font-bold px-3 py-1.5 rounded-lg text-xs transition shadow-2xs disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-700 dark:disabled:hover:text-slate-200 disabled:hover:border-slate-300 dark:disabled:hover:border-slate-600"
-            >
-              <span className="material-symbols-outlined text-[16px]">delete_sweep</span>
-              Delete Row
-            </button>
-
-            {/* 6b. Recommend Ratio Assortment */}
-            <div className="relative">
-              <button
-                type="button"
-                id="sw-toolbar-recommend-btn"
-                disabled={lines.length === 0}
-                onClick={() => setBatchRecommendOpen(!batchRecommendOpen)}
-                className="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-bold px-3 py-1.5 rounded-lg text-xs transition shadow-2xs disabled:opacity-40"
-                title="Recommend Size Assortment Curves"
-              >
-                <span className="material-symbols-outlined text-[16px] text-amber-600">auto_fix_high</span>
-                Recommend Ratio
-                <span className="material-symbols-outlined text-[14px]">expand_more</span>
-              </button>
-
-              {batchRecommendOpen && (
-                <div className="absolute left-0 top-full mt-1.5 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1.5 z-40 text-xs animate-in fade-in zoom-in-95 duration-100">
-                  <div className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Select Curve Distribution
-                  </div>
-                  <button
-                    type="button"
-                    id="sw-recommend-curve-bell-btn"
-                    onClick={() => handleApplyBatchRecommendation("bell")}
-                    className="w-full text-left px-3 py-2 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-2 font-medium transition cursor-pointer"
-                  >
-                    <span>🔔 Bell Curve (Standard Retail)</span>
-                  </button>
-                  <button
-                    type="button"
-                    id="sw-recommend-curve-core-btn"
-                    onClick={() => handleApplyBatchRecommendation("core")}
-                    className="w-full text-left px-3 py-2 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-2 font-medium transition cursor-pointer"
-                  >
-                    <span>🎯 Core Sizes (Mid-heavy)</span>
-                  </button>
-                  <button
-                    type="button"
-                    id="sw-recommend-curve-uniform-btn"
-                    onClick={() => handleApplyBatchRecommendation("uniform")}
-                    className="w-full text-left px-3 py-2 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-2 font-medium transition cursor-pointer"
-                  >
-                    <span>⚖️ Uniform (Equal per size)</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="flex-1" />
-
-            {/* View Mode Toggle: Article & Color vs Code & Desc */}
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
-              <button
-                type="button"
-                id="sw-grid-mode-article-color-btn"
-                onClick={() => setGridDisplayMode("article_color")}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
-                  gridDisplayMode === "article_color"
-                    ? "bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-2xs border border-indigo-100 dark:border-slate-700"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-                }`}
-                title="Fashion & Footwear Mode: Show Article/Style and Color/Shade alongside Sizes"
-              >
-                <span className="material-symbols-outlined text-[14px]">palette</span>
-                <span>Article &amp; Color</span>
-                <span className="text-[9px] bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 px-1 py-0.2 rounded font-extrabold uppercase tracking-wide">
-                  Recommended
-                </span>
-              </button>
-              <button
-                type="button"
-                id="sw-grid-mode-code-desc-btn"
-                onClick={() => setGridDisplayMode("item_code_desc")}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
-                  gridDisplayMode === "item_code_desc"
-                    ? "bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-2xs border border-indigo-100 dark:border-slate-700"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-                }`}
-                title="Standard SKU Mode: Show Item Code and Product Description"
-              >
-                <span className="material-symbols-outlined text-[14px]">qr_code_2</span>
-                <span>Code &amp; Desc</span>
-              </button>
-            </div>
-
-            {/* 7. More Actions Popover (Overflow Menu) */}
-            <div className="relative" ref={moreMenuRef}>
-              <button
-                type="button"
-                id="sw-toolbar-more-btn"
-                onClick={() => setShowMoreActions(prev => !prev)}
-                className="flex items-center gap-1 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-bold px-2.5 py-1.5 rounded-lg text-xs transition shadow-2xs"
-                title="More Actions"
-              >
-                <span className="material-symbols-outlined text-[16px] text-slate-500">more_vert</span>
-                <span>Actions</span>
-              </button>
-
-              {showMoreActions && (
-                <div className="absolute right-0 top-full mt-1.5 w-48 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1.5 z-30 text-xs animate-in fade-in zoom-in-95 duration-100">
-                  <button
-                    type="button"
-                    onClick={requestCopyPreviousPO}
-                    className="w-full text-left px-3 py-2 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-300 flex items-center gap-2 font-medium transition"
-                  >
-                    <span className="material-symbols-outlined text-[16px] text-blue-500">content_copy</span>
-                    Copy Previous PO
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportMatrixCSV}
-                    className="w-full text-left px-3 py-2 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-300 flex items-center gap-2 font-medium transition"
-                  >
-                    <span className="material-symbols-outlined text-[16px] text-emerald-600">download</span>
-                    Export Matrix to CSV
-                  </button>
-                  <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
-                  <button
-                    type="button"
-                    onClick={requestClearAllLines}
-                    className="w-full text-left px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2 font-medium transition"
-                  >
-                    <span className="material-symbols-outlined text-[16px] text-rose-500">clear_all</span>
-                    Clear All Rows
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Item Finder */}
-            <button
-              type="button"
-              onClick={() => setShowBrowseModal(true)}
-              className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs transition shadow-xs"
-            >
-              <span className="material-symbols-outlined text-[16px]">manage_search</span>
-              Item Finder
-            </button>
           </div>
 
-          <div className="space-y-2 border-b border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-slate-900">
-            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={carryForwardDefaults}
-                onChange={event => setCarryForwardDefaults(event.target.checked)}
+          <div hidden={!showArticleTemplates} className="border-b border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-slate-900">
+              <ArticleProfileControls
+                value={{
+                  product_name: lines[activeRowIndex]?.product || null,
+                  category: lines[activeRowIndex]?.provisionalCategory || null,
+                  brand: lines[activeRowIndex]?.brand || null,
+                  hsn_code: lines[activeRowIndex]?.provisionalHsnCode || null,
+                  gst_rate: lines[activeRowIndex]?.taxPercent ?? header.commonTaxPercent,
+                  uom: lines[activeRowIndex]?.unit || null,
+                  size_scale_key: selectedScaleKey,
+                  size_values: sizes,
+                  mrp_markup_percent: lines[activeRowIndex]?.provisionalMrpMarkupPercent
+                    ?? (lines[activeRowIndex]?.rate && lines[activeRowIndex]?.provisionalMrp
+                      ? Math.max(0, ((lines[activeRowIndex].provisionalMrp || 0) / lines[activeRowIndex].rate - 1) * 100)
+                      : null),
+                  mrp_margin_basis: lines[activeRowIndex]?.provisionalMrpMarginBasis || "markup_on_cost",
+                  mrp_rounding: lines[activeRowIndex]?.provisionalMrpRounding || "none",
+                  heel_type: lines[activeRowIndex]?.heelType || null,
+                  upper_material: lines[activeRowIndex]?.upperMaterial || null,
+                  outsole_material: lines[activeRowIndex]?.outsoleMaterial || null,
+                }}
+                onApply={applyArticleProfile}
+                applyDefaultOnLoad={!initialLines?.length}
+                onDefaultLoaded={setDefaultArticleProfile}
+                onNotification={onNotification}
               />
-              Carry defaults forward for new lines in this PO
-            </label>
-            <ArticleProfileControls
-              value={{
-                product_name: lines[activeRowIndex]?.product || null,
-                category: lines[activeRowIndex]?.provisionalCategory || null,
-                brand: lines[activeRowIndex]?.brand || null,
-                hsn_code: lines[activeRowIndex]?.provisionalHsnCode || null,
-                gst_rate: lines[activeRowIndex]?.taxPercent ?? header.commonTaxPercent,
-                uom: lines[activeRowIndex]?.unit || null,
-                size_scale_key: selectedScaleKey,
-                size_values: sizes,
-                mrp_markup_percent: lines[activeRowIndex]?.provisionalMrpMarkupPercent
-                  ?? (lines[activeRowIndex]?.rate && lines[activeRowIndex]?.provisionalMrp
-                    ? Math.max(0, ((lines[activeRowIndex].provisionalMrp || 0) / lines[activeRowIndex].rate - 1) * 100)
-                    : null),
-                mrp_margin_basis: lines[activeRowIndex]?.provisionalMrpMarginBasis || "markup_on_cost",
-                mrp_rounding: lines[activeRowIndex]?.provisionalMrpRounding || "none",
-                heel_type: lines[activeRowIndex]?.heelType || null,
-                upper_material: lines[activeRowIndex]?.upperMaterial || null,
-                outsole_material: lines[activeRowIndex]?.outsoleMaterial || null,
-              }}
-              onApply={applyArticleProfile}
-              applyDefaultOnLoad={lines.length === 0}
-              onDefaultLoaded={setDefaultArticleProfile}
-              onNotification={onNotification}
-            />
           </div>
 
-          {/* ── Grid / Empty State ── */}
+          {/* ── Editable Items Grid ── */}
           <div
             className="flex-1 overflow-auto relative focus:outline-none"
             tabIndex={0}
             onPaste={handleTableContainerPaste}
           >
-
-            {/* Phase 1: Empty state — shown when no items have been added */}
-            {lines.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-16 px-6 text-center select-none">
-                <div className="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-800 flex items-center justify-center mb-4 shadow-sm">
-                  <span className="material-symbols-outlined text-indigo-400 text-[36px]">inventory_2</span>
-                </div>
-                <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 mb-1">No items added yet</h3>
-                <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs">
-                  Scan a barcode, search for an item, or paste from Excel (Ctrl+V) to start adding products.
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={addBlankRow}
-                    className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-lg text-xs transition shadow-sm"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">add</span>
-                    Add Item
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInitialImportText(undefined);
-                      setIsGlobalImportOpen(true);
-                    }}
-                    className="flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-bold px-4 py-2 rounded-lg text-xs transition shadow-sm cursor-pointer"
-                    title="Universal Grid Import (Excel Paste, CSV, PDT, Barcode Scanner)"
-                  >
-                    <span className="material-symbols-outlined text-[16px] text-emerald-600">table_view</span>
-                    Global Import
-                  </button>
-                  <button
-                    type="button"
-                    id="sw-empty-f2-btn"
-                    onClick={() => {
-                      // Use the platform F2 dispatcher — same path as keyboard F2.
-                      // This ensures F2-button and F2-key share one code path.
-                      setActiveRowIndex(0);
-                      f2Dispatcher.openLookup("variant", f2Adapter);
-                    }}
-                    className="flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-bold px-4 py-2 rounded-lg text-xs transition shadow-sm"
-                  >
-                    <span className="material-symbols-outlined text-[16px] text-indigo-500">manage_search</span>
-                    F2 / Scan
-                  </button>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-3 flex items-center gap-1">
-                  <kbd className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-500 dark:text-slate-400 font-mono text-[10px]">F2</kbd>
-                  Press F2 on keyboard to open item search
-                </p>
-              </div>
-            )}
-
-            {/* Grid table — always rendered so rows can be added; hidden via CSS when empty */}
             <table
-              className={`w-full border-collapse text-xs min-w-[1100px] ${lines.length === 0 ? "hidden" : ""}`}
+            className="w-full border-collapse text-xs min-w-[1100px]"
               id="sw-items-grid"
             >
-              <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 uppercase text-[10px] font-bold tracking-wider border-b border-slate-300 dark:border-slate-700">
+              <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 uppercase text-[10px] font-bold leading-tight tracking-wider border-b border-slate-300 dark:border-slate-700">
                 <tr>
-                  <th className="p-2 w-8 text-center border-r border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">#</th>
-                  {gridDisplayMode === "article_color" ? (
-                    <>
-                      <th className="p-2 min-w-[120px] border-r border-slate-200 dark:border-slate-700">
-                        Article / Style
-                        <div className="text-[9px] text-slate-400 font-normal normal-case tracking-normal mt-0.5">Style / Model / SKU</div>
-                      </th>
-                      <th className="p-2 min-w-[150px] border-r border-slate-200 dark:border-slate-700">
-                        Color / Shade
-                        <div className="text-[9px] text-slate-400 font-normal normal-case tracking-normal mt-0.5">Colorway / Finish / UOM</div>
-                      </th>
-                    </>
-                  ) : (
-                    <>
-                      <th className="p-2 min-w-[100px] border-r border-slate-200 dark:border-slate-700">Item Code</th>
-                      <th className="p-2 min-w-[180px] border-r border-slate-200 dark:border-slate-700">
-                        Product Description
-                        <div className="text-[9px] text-slate-400 font-normal normal-case tracking-normal mt-0.5">Brand / Style / Shade</div>
-                      </th>
-                    </>
-                  )}
+                  <th className="px-2 py-1 w-8 text-center border-r border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">#</th>
+                  <th className="px-2 py-1 min-w-[170px] border-r border-slate-200 dark:border-slate-700">
+                    Article No.
+                  </th>
+                  <th className="px-2 py-1 min-w-[180px] border-r border-slate-200 dark:border-slate-700">Product Name</th>
+                  <th className="px-2 py-1 min-w-[120px] border-r border-slate-200 dark:border-slate-700">Color</th>
                   {/* Size columns group header */}
                   <th
                     colSpan={sizes.length + 1}
-                    className="p-1 text-center border-r border-slate-200 dark:border-slate-700 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
+                    className="px-1 py-0.5 text-center border-r border-slate-200 dark:border-slate-700 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
                   >
                     Size-wise Order Quantity
                   </th>
-                  <th className="p-2 min-w-[80px] text-right border-r border-slate-200 dark:border-slate-700">Rate (₹)</th>
-                  <th className="p-2 min-w-[70px] text-right border-r border-slate-200 dark:border-slate-700">Stock On Hand</th>
-                  <th className="p-2 min-w-[55px] text-right border-r border-slate-200 dark:border-slate-700">Tax %</th>
-                  <th className="p-2 min-w-[90px] text-right border-r border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 font-bold text-slate-800 dark:text-slate-100">Net Value (₹)</th>
-                  <th className="p-2 min-w-[110px] text-center border-r border-slate-200 dark:border-slate-700">Delivery Date</th>
-                  <th className="p-2 min-w-[95px] text-center">Action</th>
+                  <th className="px-2 py-1 min-w-[80px] text-right border-r border-slate-200 dark:border-slate-700">Rate (₹)</th>
+                  <th className="px-2 py-1 min-w-[75px] text-right border-r border-slate-200 dark:border-slate-700">MRP (₹)</th>
+                  <th className="px-2 py-1 min-w-[55px] text-right border-r border-slate-200 dark:border-slate-700">Tax %</th>
+                  <th className="px-2 py-1 min-w-[100px] text-right border-r border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 font-bold text-slate-800 dark:text-slate-100">Amount (₹)</th>
+                  <th className="px-2 py-1 min-w-[95px] text-center">Action</th>
                 </tr>
                 {/* Size sub-headers */}
                 <tr className="bg-indigo-50 dark:bg-indigo-950/40 border-b border-slate-200 dark:border-slate-700">
@@ -4071,13 +4260,14 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                   <td className="border-r border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-700" />
                   <td className="border-r border-slate-200 dark:border-slate-700" />
                   <td className="border-r border-slate-200 dark:border-slate-700" />
+                  <td className="border-r border-slate-200 dark:border-slate-700" />
                   {/* size labels */}
                   {sizes.map(sz => (
-                    <th key={sz} className="p-1.5 text-center font-bold font-mono text-indigo-800 dark:text-indigo-300 border-r border-slate-200 dark:border-slate-700 w-14 text-[11px]">
+                    <th key={sz} className="px-1.5 py-0.5 text-center font-bold font-mono text-indigo-800 dark:text-indigo-300 border-r border-slate-200 dark:border-slate-700 w-14 text-[11px]">
                       {sz}
                     </th>
                   ))}
-                  <th className="p-1.5 text-center font-bold text-indigo-800 dark:text-indigo-300 border-r border-slate-200 dark:border-slate-700 text-[11px] bg-indigo-100 dark:bg-indigo-900/60">
+                  <th className="px-1.5 py-0.5 text-center font-bold text-indigo-800 dark:text-indigo-300 border-r border-slate-200 dark:border-slate-700 text-[11px] bg-indigo-100 dark:bg-indigo-900/60">
                     Total
                   </th>
                   {/* spacers for right cols */}
@@ -4085,7 +4275,6 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                   <td className="border-r border-slate-200 dark:border-slate-700" />
                   <td className="border-r border-slate-200 dark:border-slate-700" />
                   <td className="border-r border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80" />
-                  <td className="border-r border-slate-200 dark:border-slate-700" />
                   <td />
                 </tr>
               </thead>
@@ -4095,8 +4284,8 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                   const hasItem = !!(group.itemCode || group.articleNo || group.style);
                   const isActive = group.memberLineIndices.includes(activeRowIndex);
                   return (
+                    <React.Fragment key={`sw-line-${group.primaryLineIndex}`}>
                     <tr
-                      key={group.groupKey}
                       onClick={() => setActiveRowIndex(group.primaryLineIndex)}
                       className={`transition-colors cursor-pointer ${
                         isActive
@@ -4111,199 +4300,71 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                         {group.sNo}
                       </td>
 
-                      {gridDisplayMode === "article_color" ? (
-                        <>
-                          {/* Col 2: Article / Style */}
-                          <td className="p-1 border-r border-slate-100 dark:border-slate-800">
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                title={group.imageUrl ? "Click to change/preview image" : "Attach image to article"}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openImageModal(group.primaryLineIndex);
-                                }}
-                                className="w-7 h-7 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-indigo-500 flex items-center justify-center shrink-0 overflow-hidden group/thumb transition shadow-2xs cursor-pointer"
-                              >
-                                {group.imageUrl ? (
-                                  <img
-                                    src={group.imageUrl}
-                                    alt={group.articleNo || group.itemCode}
-                                    className="w-full h-full object-cover"
-                                    onError={(e) => {
-                                      e.currentTarget.src = imageNotAvailablePlaceholder;
-                                      e.currentTarget.onerror = null;
-                                    }}
-                                  />
-                                ) : (
-                                  <span className="material-symbols-outlined text-[15px] text-slate-400 group-hover/thumb:text-indigo-600">
-                                    add_photo_alternate
-                                  </span>
-                                )}
-                              </button>
-                              <div className="flex-1 min-w-0">
-                                <input
-                                  type="text"
-                                  id={`sw-article-${idx}`}
-                                  list="sw-articles-datalist"
-                                  value={group.articleNo || group.style || group.itemCode}
-                                  placeholder="Article (e.g. SH-03)"
-                                  onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
-                                  onChange={e => handleGroupArticleChange(group, e.target.value)}
-                                  className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 rounded px-1.5 h-6 font-mono font-bold text-xs outline-none"
-                                />
-                                <div className="px-1 text-[9px] text-slate-400 font-mono truncate">
-                                  {group.itemCode && group.itemCode !== (group.articleNo || group.style)
-                                    ? group.itemCode
-                                    : (group.brand ? `${group.brand}` : "Article / SKU")}
-                                </div>
-                                {(group.articleNo || group.style || group.itemCode).trim() &&
-                                  (group.isNewArticle || !getArticleSummaryFromIndex(articleCatalogIndex, group.articleNo || group.style || group.itemCode)) && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openProvisionalArticleDrawer(
-                                          group.primaryLineIndex,
-                                          group.articleNo || group.style || group.itemCode
-                                        );
-                                      }}
-                                      className="px-1 text-[9px] font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
-                                    >
-                                      New Article (Pending Master Approval) · Add specs
-                                    </button>
-                                  )}
-                              </div>
-                            </div>
-                          </td>
+                      {/* Article / SKU */}
+                      <td className="p-1 border-r border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            id={`sw-article-${idx}`}
+                            ref={idx === 0 ? firstArticleInputRef : undefined}
+                            list="sw-articles-datalist"
+                            value={group.articleNo || group.style || group.itemCode}
+                            placeholder="Article / Code"
+                            onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
+                            onChange={e => handleGroupArticleChange(group, e.target.value)}
+                            className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 rounded px-1.5 h-7 font-mono font-bold text-xs outline-none"
+                          />
+                          {group.isNewArticle && (
+                            <span title="New Article (Pending Master Approval)" className="max-w-[68px] shrink-0 truncate rounded bg-amber-100 px-1 py-0.5 text-[8px] font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                              New Article
+                            </span>
+                          )}
+                        </div>
+                      </td>
 
-                          {/* Col 3: Color / Shade */}
-                          <td className="p-1 border-r border-slate-100 dark:border-slate-800">
-                            <div className="flex items-center gap-1.5 px-1">
-                              <span
-                                className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0 shadow-2xs"
-                                style={{ backgroundColor: getShadeHex(group.shade) }}
-                                title={group.shade ? `Color: ${group.shade}` : "Select color"}
-                              />
-                              <input
-                                type="text"
-                                id={`sw-shade-${idx}`}
-                                list={`sw-colors-list-${idx}`}
-                                value={group.shade || ""}
-                                placeholder="Color (e.g. CREAM)"
-                                onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
-                                onChange={e => handleGroupColorChange(group, e.target.value)}
-                                className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 rounded px-1.5 h-6 font-semibold text-xs outline-none uppercase"
-                              />
-                              <datalist id={`sw-colors-list-${idx}`}>
-                                {getAvailableColorsForArticle(articleCatalogIndex, group.articleNo || group.style).map(col => (
-                                  <option key={col} value={col} />
-                                ))}
-                              </datalist>
-                              {group.unit && (
-                                <span className="font-mono text-indigo-700 dark:text-indigo-300 font-bold uppercase text-[9px] bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-800 px-1 py-0.5 rounded shrink-0">
-                                  {group.unit}
-                                </span>
-                              )}
-                            </div>
-                            <div className="px-2 text-[10px] text-slate-400 leading-tight truncate">
-                              {group.product || `${group.articleNo || group.style || "Item"} - ${group.shade || "Standard"}`}
-                            </div>
-                          </td>
-                        </>
-                      ) : (
-                        <>
-                          {/* Col 2: Item Code */}
-                          <td className="p-1 border-r border-slate-100 dark:border-slate-800">
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                title={group.imageUrl ? "Click to change/preview image" : "Attach image to article"}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openImageModal(group.primaryLineIndex);
-                                }}
-                                className="w-7 h-7 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-indigo-500 flex items-center justify-center shrink-0 overflow-hidden group/thumb transition shadow-2xs cursor-pointer"
-                              >
-                                {group.imageUrl ? (
-                                  <img
-                                    src={group.imageUrl}
-                                    alt={group.itemCode}
-                                    className="w-full h-full object-cover"
-                                    onError={(e) => {
-                                      e.currentTarget.src = imageNotAvailablePlaceholder;
-                                      e.currentTarget.onerror = null;
-                                    }}
-                                  />
-                                ) : (
-                                  <span className="material-symbols-outlined text-[15px] text-slate-400 group-hover/thumb:text-indigo-600">
-                                    add_photo_alternate
-                                  </span>
-                                )}
-                              </button>
-                              <input
-                                type="text"
-                                id={`sw-itemcode-${idx}`}
-                                list="sw-articles-datalist"
-                                value={group.itemCode}
-                                placeholder="F2 / Scan"
-                                onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
-                                onChange={e => handleGroupArticleChange(group, e.target.value)}
-                                className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 rounded px-1.5 h-7 font-mono font-bold text-xs outline-none"
-                              />
-                              {(group.articleNo || group.style || group.itemCode).trim() &&
-                                (group.isNewArticle || !getArticleSummaryFromIndex(articleCatalogIndex, group.articleNo || group.style || group.itemCode)) && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openProvisionalArticleDrawer(
-                                        group.primaryLineIndex,
-                                        group.articleNo || group.style || group.itemCode
-                                      );
-                                    }}
-                                    className="shrink-0 text-[9px] font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
-                                  >
-                                    New Article · Add specs
-                                  </button>
-                                )}
-                            </div>
-                          </td>
+                      {/* Product Name */}
+                      <td className="p-1 border-r border-slate-100 dark:border-slate-800">
+                        <div className="flex min-w-0 items-center gap-1">
+                          <input
+                            type="text"
+                            list="sw-product-names-datalist"
+                            value={group.product}
+                            placeholder="Product name"
+                            onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
+                            onChange={e => handleGroupProductChange(group, e.target.value)}
+                            className="w-full min-w-0 bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 rounded px-2 h-7 font-medium text-xs outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => openArticleMappingReview(group)}
+                            title="Review product match or create a provisional article"
+                            aria-label={`Review product mapping for ${group.product || "this line"}`}
+                            className="shrink-0 rounded border border-indigo-200 px-1.5 py-1 text-[9px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                          >
+                            Map
+                          </button>
+                        </div>
+                      </td>
 
-                          {/* Col 3: Product Description */}
-                          <td className="p-1 border-r border-slate-100 dark:border-slate-800">
-                            <input
-                              type="text"
-                              value={group.product}
-                              placeholder="Product name"
-                              onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
-                              onChange={e => {
-                                const newProd = e.target.value;
-                                setLines(prev =>
-                                  prev.map((l, i) => group.memberLineIndices.includes(i) ? { ...l, product: newProd } : l)
-                                );
-                              }}
-                              className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 rounded px-2 h-6 font-medium text-xs outline-none"
-                            />
-                            <div className="px-2 text-[10px] text-slate-400 leading-tight truncate flex items-center justify-between">
-                              <span className="truncate flex items-center gap-1.5">
-                                {group.shade && (
-                                  <span className="inline-flex items-center gap-1 font-bold text-slate-700 dark:text-slate-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-1 py-0.2 rounded text-[9px]">
-                                    <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ backgroundColor: getShadeHex(group.shade) }} />
-                                    {group.shade}
-                                  </span>
-                                )}
-                                {[group.brand, group.style].filter(Boolean).join(" / ") || (!group.shade && <span className="italic">Brand / Style</span>)}
-                              </span>
-                              {group.unit && (
-                                <span className="font-mono text-indigo-700 dark:text-indigo-300 font-bold uppercase text-[9px] bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-800 px-1.5 py-0.5 rounded ml-1 shrink-0">
-                                  {group.unit}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                        </>
-                      )}
+                      {/* Color */}
+                      <td className="p-1 border-r border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center gap-1">
+                          <span className="w-3 h-3 rounded-full border border-slate-300 shrink-0" style={{ backgroundColor: getShadeHex(group.shade) }} />
+                          <input
+                            type="text"
+                            id={`sw-shade-${idx}`}
+                            list={`sw-colors-list-${idx}`}
+                            value={group.shade || ""}
+                            placeholder="Color"
+                            onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
+                            onChange={e => handleGroupColorChange(group, e.target.value)}
+                            className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 rounded px-1.5 h-7 text-xs outline-none uppercase"
+                          />
+                          <datalist id={`sw-colors-list-${idx}`}>
+                            {getAvailableColorsForArticle(articleCatalogIndex, group.articleNo || group.style).map(col => <option key={col} value={col} />)}
+                          </datalist>
+                        </div>
+                      </td>
 
                       {/* Size qty cells */}
                       {sizes.map(sz => {
@@ -4356,45 +4417,67 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                         />
                       </td>
 
-                      {/* Stock On Hand */}
-                      <td className="p-2 text-right font-mono text-slate-500 dark:text-slate-400 border-r border-slate-100 dark:border-slate-800 text-[11px]">
-                        {group.stockOnHand > 0 ? group.stockOnHand.toLocaleString("en-IN") : "–"}
+                      {/* MRP */}
+                      <td className="p-1 border-r border-slate-100 text-right">
+                        <input
+                          type="number"
+                          min="0"
+                          value={group.provisionalMrp || ""}
+                          placeholder="0.00"
+                          onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
+                          onChange={e => {
+                            const provisionalMrp = parseFloat(e.target.value) || 0;
+                            setLines(prev => prev.map((line, i) =>
+                              group.memberLineIndices.includes(i) ? { ...line, provisionalMrp } : line
+                            ));
+                          }}
+                          className="w-full bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 rounded px-2 h-7 font-mono text-xs text-right outline-none"
+                        />
                       </td>
 
                       {/* Tax % */}
                       <td className="p-1 border-r border-slate-100 text-right">
                         <input
                           type="number"
+                          id={`sw-tax-${idx}`}
                           min="0"
                           value={group.taxPercent ?? 18}
                           onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
+                          onKeyDown={e => {
+                            if (e.key === "Enter" && idx === groupedDisplayLines.length - 1) {
+                              e.preventDefault();
+                              appendBlankRowAndFocus();
+                            }
+                          }}
                           onChange={e => handleGroupTaxChange(group, parseFloat(e.target.value) || 0)}
                           className="w-full bg-transparent border-none text-right px-1 h-6 font-mono text-xs text-slate-800 dark:text-slate-100 outline-none"
                         />
                       </td>
 
-                      {/* Net Value */}
+                      {/* Amount */}
                       <td className="p-2 px-3 text-right font-mono font-bold text-slate-800 dark:text-slate-100 bg-slate-50/50 dark:bg-slate-800/40 border-r border-slate-100 dark:border-slate-800">
                         {group.netValue > 0
                           ? group.netValue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                           : "–"}
                       </td>
 
-                      {/* Delivery Date */}
-                      <td className="p-1 border-r border-slate-100 text-center">
-                        <input
-                          type="date"
-                          value={group.deliveryDate}
-                          onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
-                          onChange={e => handleGroupDeliveryDateChange(group, e.target.value)}
-                          className="w-full bg-transparent border-none text-center h-6 font-mono text-[10px] text-slate-800 dark:text-slate-100 outline-none focus:bg-indigo-50 dark:focus:bg-indigo-950/40 rounded"
-                        />
-                      </td>
-
-                      {/* Phase 1: Action — only show for populated rows */}
+                      {/* Actions */}
                       <td className="p-1.5 text-center">
                         {hasItem ? (
                           <div className="flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              title="Open item details and specifications"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setExpandedSpecsLineIndex(current =>
+                                  current === group.primaryLineIndex ? null : group.primaryLineIndex
+                                );
+                              }}
+                              className="px-1.5 py-1 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded"
+                            >
+                              Details
+                            </button>
                             <button
                               type="button"
                               id={`sw-row-recommend-${idx}`}
@@ -4432,6 +4515,47 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                         )}
                       </td>
                     </tr>
+                    {expandedSpecsLineIndex === group.primaryLineIndex && (
+                      <tr className="bg-slate-50 dark:bg-slate-900/70">
+                        <td colSpan={sizes.length + 10} className="border-b border-slate-200 dark:border-slate-700">
+                          <ArticleDetailsFields
+                            value={{
+                              brand: lines[group.primaryLineIndex]?.brand || "",
+                              category: lines[group.primaryLineIndex]?.provisionalCategory || "",
+                              hsnCode: lines[group.primaryLineIndex]?.provisionalHsnCode || "",
+                              heelType: lines[group.primaryLineIndex]?.heelType || "",
+                              upperMaterial: lines[group.primaryLineIndex]?.upperMaterial || "",
+                              outsoleMaterial: lines[group.primaryLineIndex]?.outsoleMaterial || "",
+                              imageUrl: lines[group.primaryLineIndex]?.imageUrl || "",
+                            }}
+                            onChange={(field, value) => {
+                              const updates: Partial<SizewisePOLine> = {};
+                              if (field === "brand") updates.brand = value;
+                              if (field === "category") updates.provisionalCategory = value;
+                              if (field === "hsnCode") updates.provisionalHsnCode = value;
+                              if (field === "heelType") updates.heelType = value;
+                              if (field === "upperMaterial") updates.upperMaterial = value;
+                              if (field === "outsoleMaterial") updates.outsoleMaterial = value;
+                              if (field === "imageUrl") updates.imageUrl = value;
+                              setLines(prev => prev.map((line, i) =>
+                                group.memberLineIndices.includes(i) ? { ...line, ...updates } : line
+                              ));
+                            }}
+                            onChooseImage={() => openImageModal(group.primaryLineIndex)}
+                          />
+                          <label className="mx-3 mb-3 inline-flex items-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                            Delivery date
+                            <input
+                              type="date"
+                              value={lines[group.primaryLineIndex]?.deliveryDate || ""}
+                              onChange={event => handleGroupDeliveryDateChange(group, event.target.value)}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-900"
+                            />
+                          </label>
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
                   );
                 })}
 
@@ -4460,21 +4584,35 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                   <td className="p-2 text-center font-mono font-extrabold text-indigo-900 dark:text-indigo-200 bg-indigo-200 dark:bg-indigo-900 border-r border-indigo-300 dark:border-indigo-700 text-base">
                     {grandTotalQty}
                   </td>
-                  <td colSpan={5} className="p-2 text-right text-indigo-700 dark:text-indigo-300 border-r border-indigo-200 dark:border-indigo-800 text-xs pr-3">
-                    Net Order Value:&nbsp;
-                    <span className="text-indigo-900 dark:text-indigo-200 font-extrabold text-base">
-                      ₹{netOrderValue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </td>
+                  <td colSpan={4} className="border-r border-indigo-200 dark:border-indigo-800" />
                   <td />
                 </tr>
               </tbody>
             </table>
           </div>
 
-          {/* ── Bottom panels ── */}
-          <div className="bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-5 py-4 shrink-0">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          {/* ── Compact totals and expandable summaries ── */}
+          <div className="bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 shrink-0">
+            <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                <span>Total Items <strong>{totalItems}</strong></span>
+                <span>Total Qty <strong>{grandTotalQty}</strong></span>
+                <span>Gross <strong>₹{grossValue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+                <span>Tax <strong>₹{totalTax.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+                <span className="text-indigo-700 dark:text-indigo-300">Net PO Value <strong>₹{netOrderValue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+              </div>
+              <button
+                type="button"
+                aria-expanded={showSizeBreakdown}
+                onClick={() => setShowSizeBreakdown(value => !value)}
+                className="rounded border border-slate-300 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Size Breakdown &amp; Summary {showSizeBreakdown ? "▾" : "▴"}
+              </button>
+            </div>
+            {showSizeBreakdown && (
+            <div className="bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-5 py-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
 
               {/* Panel 1: Size-wise Summary */}
               <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xs p-4">
@@ -4611,30 +4749,6 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                 </div>
               </div>
 
-              {/* Panel 3: Remarks */}
-              <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xs p-4 flex flex-col">
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-100 dark:border-slate-700">
-                  <span className="material-symbols-outlined text-indigo-600 text-[18px]">edit_note</span>
-                  <h3 className="font-bold text-slate-800 dark:text-slate-100 text-xs uppercase tracking-wider">Remarks</h3>
-                </div>
-                <textarea
-                  rows={3}
-                  value={header.remarks}
-                  onChange={e => setHeader(h => ({ ...h, remarks: e.target.value }))}
-                  placeholder="Add remarks for supplier (e.g. Regular Purchase for Q1 stock)"
-                  className="flex-1 border border-slate-200 dark:border-slate-700 rounded-lg p-2 bg-slate-50/50 dark:bg-slate-900/60 text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-500 text-xs resize-none"
-                />
-                <div className="mt-2">
-                  <label className="block text-[10px] text-slate-400 font-medium mb-1">Internal Notes (Not Printed)</label>
-                  <textarea
-                    rows={2}
-                    value={header.internalNotes}
-                    onChange={e => setHeader(h => ({ ...h, internalNotes: e.target.value }))}
-                    placeholder="Internal notes visible only to staff"
-                    className="w-full border border-slate-200 dark:border-slate-700 rounded-lg p-2 bg-slate-50/50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 outline-none focus:border-indigo-500 text-xs resize-none italic"
-                  />
-                </div>
-              </div>
             </div>
 
             {/* Attach Documents footer row */}
@@ -4652,6 +4766,8 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                 Item entry: By size
               </span>
             </div>
+            </div>
+            )}
           </div>
         </div>
       )}
@@ -4913,7 +5029,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
 
                   return (
                     <div
-                      key={group.groupKey || group.id || groupIdx}
+                      key={`sw-visual-card-${group.primaryLineIndex}`}
                       className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xs hover:shadow-md transition overflow-hidden flex flex-col justify-between"
                     >
                       {/* Card Content Top */}
@@ -5181,7 +5297,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                       if (!group.itemCode) return null;
                       const imgUrl = resolveLineImage(group, articleImageMap);
                       return (
-                        <tr key={group.groupKey || group.id || idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-700/50 transition">
+                        <tr key={`sw-visual-row-${group.primaryLineIndex}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-700/50 transition">
                           <td className="p-2 text-center text-slate-400 font-mono">{idx + 1}</td>
                           <td className="p-1 text-center">
                             <button
@@ -5475,6 +5591,28 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                 className="w-full border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-500 resize-none"
               />
             </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block font-medium text-slate-500 mb-1">Remarks</label>
+                <textarea
+                  rows={3}
+                  value={header.remarks}
+                  onChange={e => setHeader(h => ({ ...h, remarks: e.target.value }))}
+                  placeholder="Add remarks for supplier"
+                  className="w-full border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-500 resize-none"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-500 mb-1">Internal Notes (Not Printed)</label>
+                <textarea
+                  rows={3}
+                  value={header.internalNotes}
+                  onChange={e => setHeader(h => ({ ...h, internalNotes: e.target.value }))}
+                  placeholder="Internal notes visible only to staff"
+                  className="w-full border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 outline-none focus:border-indigo-500 resize-none italic"
+                />
+              </div>
+            </div>
           </div>
         </section>
       )}
@@ -5601,6 +5739,28 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       </footer>
 
       {/* ── Product Browse Modal ─────────────────────────────────────────── */}
+      <ArticleMappingReviewDialog
+        isOpen={Boolean(articleMappingTarget)}
+        initialValue={articleMappingTarget?.initialValue || {
+          articleNo: "",
+          productName: "",
+          category: "",
+          brand: "",
+          hsnCode: "",
+          gstRate: "",
+          unit: "Pcs",
+          rate: "",
+          mrp: "",
+          color: "",
+          heelType: "",
+          upperMaterial: "",
+          outsoleMaterial: "",
+          imageUrl: "",
+        }}
+        options={articleMappingOptions}
+        onClose={() => setArticleMappingTarget(null)}
+        onApply={applyArticleMapping}
+      />
       <PurchBrowseDlg
         products={products}
         isOpen={showBrowseModal}
@@ -6560,9 +6720,18 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
 
       {/* ── Indexed Articles Datalist for Fast Autocomplete ────────────────── */}
       <datalist id="sw-articles-datalist">
-        {articleCatalogIndex.articles.map(art => (
-          <option key={art} value={art} />
-        ))}
+        {articleCatalogIndex.articles.map(art => {
+          const label = getArticleDisplayLabelFromIndex(articleCatalogIndex, art);
+          return <option key={art} value={art} label={label}>{label}</option>;
+        })}
+      </datalist>
+      <datalist id="sw-product-names-datalist">
+        {articleCatalogIndex.articles.map(art => {
+          const summary = getArticleSummaryFromIndex(articleCatalogIndex, art);
+          if (!summary?.name) return null;
+          const label = `${summary.name} · ${art}`;
+          return <option key={art} value={summary.name} label={label}>{label}</option>;
+        })}
       </datalist>
 
       {/* ── Commercial & Delivery Slide-Over Drawer (Decision B) ─────────── */}

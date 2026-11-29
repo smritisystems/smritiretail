@@ -22,6 +22,11 @@ import {
   resolveVariantFromIndex,
   resolveByBarcodeOrSkuFromIndex,
   getArticleSummaryFromIndex,
+  getArticleDisplayLabelFromIndex,
+  getArticleMappingOptions,
+  recommendArticleCategory,
+  recommendArticleGstRate,
+  recommendArticleUom,
 } from "../components/purchase/articleFiltering.ts";
 import type { Product } from "../types.ts";
 
@@ -195,6 +200,40 @@ describe("Article-Based Auto-Filtering Engine", () => {
     expect(summary?.costPrice).toBe(500);
     expect(summary?.mrp).toBe(2499);
     expect(summary?.availableColors).toEqual(["BLACK", "BRONZE"]);
+  });
+
+  it("includes the product name and article code in the picker label", () => {
+    expect(getArticleDisplayLabelFromIndex(index, "CH-13-C")).toBe(
+      "TATLD ETHNIC CHAPPAL · CH-13-C"
+    );
+    expect(getArticleDisplayLabelFromIndex(index, "UNLISTED-1")).toBe("UNLISTED-1");
+  });
+
+  it("finds catalog mapping suggestions from a product name", () => {
+    const matches = getArticleMappingOptions(index, "ethnic chappal");
+    expect(matches.map(match => match.article)).toEqual(["CH-13-C"]);
+    expect(matches[0].values).toMatchObject({
+      productName: "TATLD ETHNIC CHAPPAL",
+      category: "Footwear",
+      brand: "Tattly",
+      articleNo: "CH-13-C",
+      color: "BLACK",
+    });
+  });
+
+  it("recommends category and UOM without replacing grid size entry", () => {
+    expect(recommendArticleCategory("Ladies Chappal")).toBe("Footwear");
+    expect(recommendArticleCategory("Generic product", "64039190")).toBe("Footwear");
+    expect(recommendArticleCategory("Generic product", "61051000")).toBe("Apparel");
+    expect(recommendArticleUom("Footwear", "Ladies Sandal", ["36", "37", "38"])).toBe("Pair");
+    expect(recommendArticleUom("Apparel", "Casual Shirt", ["S", "M", "L"])).toBe("Pcs");
+  });
+
+  it("suggests apparel and footwear GST by MRP, otherwise using an exact HSN rate", () => {
+    expect(recommendArticleGstRate("", "Footwear", "Sandal", "2500", 12)).toBe(5);
+    expect(recommendArticleGstRate("", "Apparel", "Shirt", "2501", 12)).toBe(18);
+    expect(recommendArticleGstRate("64039190", "", "Generic product", "", 12)).toBe(12);
+    expect(recommendArticleGstRate("", "Other", "Generic product", "", undefined)).toBeUndefined();
   });
 
   it("handles unknown or invalid inputs defensively without throwing", () => {

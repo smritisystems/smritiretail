@@ -16,6 +16,7 @@ import {
   calculateSizewiseSummaryTotals,
   buildBlankLine,
   addDaysToDate,
+  calculateLeadTimeDays,
   SizewisePOLine,
   SIZE_SCALE_PRESETS,
   getFootwearGstRate,
@@ -187,6 +188,18 @@ describe("SMRITI 9 Sizewise Purchase Order Matrix & Calculation Suite", () => {
     const deliveryDate = addDaysToDate(baseDate, leadTimeDays);
 
     expect(deliveryDate).toBe("2026-10-02");
+    expect(calculateLeadTimeDays(baseDate, deliveryDate)).toBe(7);
+    expect(calculateLeadTimeDays(deliveryDate, baseDate)).toBe(0);
+  });
+
+  it("counts identified article rows before size quantities are entered", () => {
+    const articleOnly = buildBlankLine(0, sizes, "2026-09-25", 18);
+    articleOnly.articleNo = "AUD1";
+
+    const summary = calculateSizewiseSummaryTotals([articleOnly], sizes);
+
+    expect(summary.totalItems).toBe(1);
+    expect(summary.grandTotalQty).toBe(0);
   });
 
   it("7. should ignore empty lines in calculation totals", () => {
