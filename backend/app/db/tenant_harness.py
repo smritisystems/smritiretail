@@ -243,7 +243,7 @@ class EphemeralTenantHarness:
         branch = Branch(
             id=branch_id,
             uuid=str(uuid.uuid4()),
-            code="MAIN",
+            code=f"MAIN-{company_id[-8:].upper()}",
             name=branch_name,
             company_id=company_id,
             is_active=True,

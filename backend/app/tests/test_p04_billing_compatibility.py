@@ -244,6 +244,22 @@ async def _bootstrap_p04_fixtures(session):
         mrp=Decimal("249.00"),
         sale_rate=Decimal("199.00"),
     ))
+    session.add(StockMovement(
+        id=f"sm-p04-gift-main-{s}",
+        company_id=comp.id,
+        branch_id=branch.id,
+        warehouse_id=wh.id,
+        product_id=gift_prod.id,
+        item_id=gift_item.id,
+        variant_id=gift_var.id,
+        product_name=gift_prod.name,
+        sku=gift_prod.code,
+        quantity=Decimal("50.00"),
+        movement_type="OPENING_STOCK",
+        reference_doc_type="OPENING_STOCK",
+        reference_doc_id=f"OPENING-GIFT-P04-{s}",
+        unit_cost=Decimal("100.00"),
+    ))
 
     await session.commit()
 
@@ -438,6 +454,20 @@ async def test_p04_unregistered_seller_retail_receipt_allowed(session_factory):
             damaged_quantity=Decimal("0.00"),
             mrp=Decimal("50.00"),
             sale_rate=Decimal("50.00"),
+        ))
+        session.add(StockMovement(
+            id=f"sm-p04-gift-{s}",
+            company_id=comp.id,
+            branch_id=branch.id,
+            warehouse_id=wh.id,
+            product_id=gift_prod.id,
+            product_name=gift_prod.name,
+            sku=gift_prod.code,
+            quantity=Decimal("100.00"),
+            movement_type="OPENING_STOCK",
+            reference_doc_type="OPENING_STOCK",
+            reference_doc_id=f"OPENING-GIFT-P04-{s}",
+            unit_cost=Decimal("10.00"),
         ))
         await session.commit()
 

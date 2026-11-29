@@ -59,7 +59,38 @@ async def seed_import_tenant_context(session_factory):
                 code="BR-MAIN-001",
                 is_active=True,
             ))
-            await session.commit()
+        master_values = {
+            "brand": ["SMRITI", "KORA", "CAMPUS"],
+            "color": ["Black", "BLUE", "Cream"],
+            "size": ["40", "36", "8"],
+            "gender": ["WOMEN", "MEN", "UNISEX"],
+            "department": ["Footwear"],
+            "product_type": ["CHAPPAL", "SANDAL", "HEEL"],
+            "heel_type": ["FLAT"],
+            "upper_material": ["SYNTHETIC"],
+            "uom": ["PAIR", "PCS"],
+            "gst_rate": ["5", "12", "18"],
+        }
+        for code, values in master_values.items():
+            master_type = await session.scalar(select(MasterType).where(MasterType.code == code))
+            if master_type is None:
+                master_type = MasterType(code=code, label=code.title(), field_schema={})
+                session.add(master_type)
+                await session.flush()
+            for value in values:
+                existing = await session.scalar(select(MasterValue).where(
+                    MasterValue.master_type_id == master_type.id,
+                    MasterValue.code == value,
+                ))
+                if existing is None:
+                    session.add(MasterValue(
+                        master_type_id=master_type.id,
+                        company_id="COMP-001",
+                        code=value,
+                        name=value,
+                        active=True,
+                    ))
+        await session.commit()
 
 
 @pytest.fixture(autouse=True)

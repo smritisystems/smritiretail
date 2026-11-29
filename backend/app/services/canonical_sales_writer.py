@@ -1735,6 +1735,7 @@ class CanonicalSalesPostingWriter:
                             reference_doc_id=db_invoice.id,
                             remarks=f"Stock deducted for sales invoice: {db_invoice.invoice_no}",
                             user=req.context.cashier_id,
+                            batch_id=next((db_item.batch_id for db_item in db_items_list if db_item.product_id == ded["product_id"]), None),
                             serial_id=ded.get("serial_id"),
                             location_id=ded.get("warehouse_location_id"),
                             mfg_date=allocation.get("mfg_date"),
