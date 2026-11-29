@@ -219,6 +219,12 @@ describe("Article-Based Auto-Filtering Engine", () => {
       articleNo: "CH-13-C",
       color: "BLACK",
     });
+    expect(matches[0].fieldOptions.color).toEqual(["BLACK", "BRONZE"]);
+  });
+
+  it("finds existing articles by article code and lists the catalog when no query is provided", () => {
+    expect(getArticleMappingOptions(index, "CH-01-A").map(option => option.article)).toEqual(["CH-01-A"]);
+    expect(getArticleMappingOptions(index).map(option => option.article)).toEqual(["CH-13-C", "CH-01-A"]);
   });
 
   it("recommends category and UOM without replacing grid size entry", () => {

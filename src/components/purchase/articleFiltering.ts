@@ -85,6 +85,7 @@ export interface ArticleMappingOption {
   article: string;
   label: string;
   values: ArticleMappingDraft;
+  fieldOptions: Partial<Record<keyof ArticleMappingDraft, string[]>>;
 }
 
 /**
@@ -470,14 +471,17 @@ export function recommendArticleGstRate(
 
 export function getArticleMappingOptions(
   index: ArticleCatalogIndex,
-  productName: string
+  productName = ""
 ): ArticleMappingOption[] {
   const query = normalizeKey(productName);
-  if (!query) return [];
 
   return index.articles.flatMap(article => {
     const summary = getArticleSummaryFromIndex(index, article);
-    if (!summary?.name || !normalizeKey(summary.name).includes(query)) return [];
+    if (!summary?.name || (
+      query &&
+      !normalizeKey(summary.name).includes(query) &&
+      !normalizeKey(article).includes(query)
+    )) return [];
 
     const firstColor = summary.availableColors[0] || "";
     const colorGroup = summary.colorVariantMap[normalizeKey(firstColor)];
@@ -485,19 +489,33 @@ export function getArticleMappingOptions(
     const firstVariant = firstSize
       ? colorGroup?.variantsBySize[normalizeKey(firstSize)]
       : undefined;
-    const product = firstVariant?.originalProduct as (Product & Record<string, unknown>) | undefined;
-    const attributes = product?.attributes || {};
-    const attributeValue = (...keys: string[]) => {
+    const variants = Object.values(summary.colorVariantMap)
+      .flatMap(group => Object.values(group.variantsBySize));
+    const products = variants.map(variant =>
+      variant.originalProduct as Product & Record<string, unknown>
+    );
+    const valuesFor = (read: (product: Product & Record<string, unknown>) => unknown) => {
+      const unique = new Map<string, string>();
+      for (const product of products) {
+        const value = read(product);
+        const text = value == null ? "" : String(value).trim();
+        if (text) unique.set(normalizeKey(text), text);
+      }
+      return [...unique.values()].sort((a, b) => a.localeCompare(b));
+    };
+    const attributeValues = (...keys: string[]) => valuesFor(product => {
       const direct = keys
-        .map(key => product?.[key] as string | undefined)
+        .map(key => product[key])
         .find(value => typeof value === "string" && value.trim());
       if (direct) return direct;
+      const attributes = product.attributes || {};
       const entry = Object.entries(attributes).find(([key, value]) =>
         keys.some(candidate => normalizeKey(key).includes(normalizeKey(candidate))) &&
         typeof value === "string" && value.trim()
       );
-      return entry ? String(entry[1]) : "";
-    };
+      return entry?.[1];
+    });
+    const firstAttributeValue = (...keys: string[]) => attributeValues(...keys)[0] || "";
 
     return [{
       article: summary.article,
@@ -513,10 +531,28 @@ export function getArticleMappingOptions(
         rate: summary.costPrice == null ? "" : String(summary.costPrice),
         mrp: summary.mrp == null ? "" : String(summary.mrp),
         color: firstColor,
-        heelType: attributeValue("heelType", "heel_type", "heel"),
-        upperMaterial: attributeValue("upperMaterial", "upper_material", "upper"),
-        outsoleMaterial: attributeValue("outsoleMaterial", "outsole_material", "outsole"),
+        heelType: firstAttributeValue("heelType", "heel_type", "heel"),
+        upperMaterial: firstAttributeValue("upperMaterial", "upper_material", "upper"),
+        outsoleMaterial: firstAttributeValue("outsoleMaterial", "outsole_material", "outsole"),
         imageUrl: summary.imageUrl || "",
+      },
+      fieldOptions: {
+        articleNo: [summary.article],
+        productName: [summary.name],
+        category: valuesFor(product => product.category),
+        brand: valuesFor(product => product.brand),
+        hsnCode: valuesFor(product => product.hsnCode || product.hsn_code),
+        gstRate: valuesFor(product => product.gstPercentage ?? product.gst_percentage),
+        unit: valuesFor(product => product.unit || product.uom),
+        rate: valuesFor(product => product.costPrice ?? product.cost_price),
+        mrp: valuesFor(product => product.mrp),
+        color: summary.availableColors,
+        heelType: attributeValues("heelType", "heel_type", "heel"),
+        upperMaterial: attributeValues("upperMaterial", "upper_material", "upper"),
+        outsoleMaterial: attributeValues("outsoleMaterial", "outsole_material", "outsole"),
+        imageUrl: valuesFor(product =>
+          product.primaryImageUrl || product.primary_image_url || product.image_url
+        ),
       },
     }];
   }).sort((a, b) => {
