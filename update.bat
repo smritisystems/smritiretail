@@ -23,12 +23,12 @@ echo =====================================================================
 echo.
 echo  This will:
 echo   1. Pull the latest code updates from GitHub (branch smritiNX)
-echo   2. Rebuild the frontend / backend containers
-echo   3. Apply any new database migrations automatically
-echo   4. Restart all services with full data preservation (NO DATA LOSS)
-echo   5. Verify system and container health
+echo   2. Preserve existing settings and recover missing credentials automatically
+echo   3. Rebuild the frontend / backend containers
+echo   4. Apply any new database migrations automatically
+echo   5. Restart services with full data preservation (NO DATA LOSS)
+echo   6. Verify system and container health
 echo.
-pause
 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\update.ps1"
 
@@ -45,4 +45,4 @@ echo.
 echo =====================================================================
 echo  System is updated and running at http://localhost:8101
 echo =====================================================================
-pause
+timeout /t 5 /nobreak >nul
