@@ -20,6 +20,7 @@ from sqlalchemy import select
 
 from app.models.tenant import Company, Branch
 from app.models.inventory import Product, Warehouse, ProductBatchStock
+from app.models.inventory import StockMovement
 from app.models.sales import SalesInvoice, SalesInvoiceItem
 from app.models.auth import User
 from app.models.item_master import Item, ItemVariant, ItemBarcode
@@ -160,6 +161,23 @@ async def _bootstrap_p04_fixtures(session):
         sale_rate=Decimal("2999.00"),
     )
     session.add(batch_stock)
+    session.add(StockMovement(
+        id=f"sm-p04-{s}",
+        company_id=comp.id,
+        branch_id=branch.id,
+        warehouse_id=wh.id,
+        product_id=legacy_prod.id,
+        item_id=item.id,
+        variant_id=variant.id,
+        product_name=legacy_prod.name,
+        sku=legacy_prod.code,
+        quantity=Decimal("100.00"),
+        movement_type="OPENING_STOCK",
+        reference_doc_type="OPENING_STOCK",
+        reference_doc_id=f"OPENING-P04-{s}",
+        batch="DEFAULT",
+        unit_cost=Decimal("200.00"),
+    ))
 
     # Second product for free gift / bundle testing
     gift_prod = Product(

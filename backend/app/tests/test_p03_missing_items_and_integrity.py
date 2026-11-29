@@ -200,6 +200,21 @@ async def _bootstrap_p03_fixtures(session):
         sale_rate=Decimal("2499.00"),
     )
     session.add(pbs)
+    session.add(StockMovement(
+        id=f"sm-p03-{s}",
+        company_id=company_id,
+        branch_id=branch_id,
+        warehouse_id=warehouse_id,
+        product_id=prod.id,
+        product_name=prod.name,
+        sku=prod.code,
+        quantity=Decimal("50.00"),
+        movement_type="OPENING_STOCK",
+        reference_doc_type="OPENING_STOCK",
+        reference_doc_id=f"OPENING-P03-{s}",
+        batch=pbs.batch_no,
+        unit_cost=Decimal("200.00"),
+    ))
     await session.commit()
 
     return {
