@@ -47,7 +47,7 @@ from ..models.purchase import (
 )
 from ..models.party import Party, SupplierProfile
 from ..models.inventory import Product, StockMovement
-from ..models.item_master import BarcodeRegistryAudit, ItemBarcode, ItemVariant
+from ..models.item_master import BarcodeRegistryAudit, Item, ItemBarcode, ItemVariant
 from ..models.workflow import WorkflowEvent
 from ..api.deps import TenantContext
 from ..schemas.purchase import (
@@ -131,6 +131,298 @@ class PurchaseService:
         if self.tenant.branch_id in ("BR-MAIN-001", "MAIN", "BR-001"):
             return or_(col.in_(["BR-MAIN-001", "MAIN", "BR-001"]), col.is_(None))
         return or_(col == self.tenant.branch_id, col.is_(None))
+
+    def _build_provisional_po_item(
+        self,
+        item: Any,
+        order_id: str,
+        branch_id: str,
+        line_no: int,
+    ) -> PurchaseOrderItem:
+        article_no = (getattr(item, "article_no", None) or item.code or "").strip()
+        product_name = (getattr(item, "product_name", None) or item.name or "").strip()
+        category = (getattr(item, "category", None) or "").strip()
+        uom = (getattr(item, "uom", None) or "").strip()
+        if not article_no or not product_name or not category or not uom:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "PROVISIONAL_ARTICLE_ATTRIBUTES_REQUIRED",
+                    "message": f"New article line {line_no} requires article number, product name, category, and UOM.",
+                    "line_no": line_no,
+                },
+            )
+        code = (item.code or article_no).strip()
+        if len(article_no) > 50 or len(code) > 50:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Article number and SKU on new article line {line_no} must be 50 characters or fewer.",
+            )
+        quantity = Decimal(str(item.quantity))
+        cost_price = Decimal(str(item.cost_price or 0))
+        gst_rate = Decimal(str(item.gst_rate))
+        mrp = Decimal(str(item.mrp or 0))
+        if quantity <= 0 or cost_price < 0 or mrp < 0 or gst_rate < 0 or gst_rate > 28:
+            raise HTTPException(
+                status_code=422,
+                detail=f"New article line {line_no} has an invalid quantity, cost, MRP, or GST rate.",
+            )
+        tax_amount = (cost_price * quantity * gst_rate / 100).quantize(Decimal("0.01"))
+        line_total = (cost_price * quantity + tax_amount).quantize(Decimal("0.01"))
+        return PurchaseOrderItem(
+            id=IdentityEngine.generate_technical_id(),
+            uuid=IdentityEngine.generate_technical_id(),
+            order_id=order_id,
+            product_id=None,
+            item_id=None,
+            variant_id=None,
+            code=code,
+            name=product_name,
+            is_new_article=True,
+            provisional_article_no=article_no,
+            provisional_category=category,
+            provisional_brand=(getattr(item, "brand", None) or "").strip() or None,
+            provisional_color=(getattr(item, "color", None) or "").strip() or None,
+            provisional_size=(getattr(item, "size", None) or "").strip() or None,
+            provisional_hsn_code=(getattr(item, "hsn_code", None) or "").strip() or None,
+            provisional_mrp=mrp,
+            provisional_uom=uom,
+            provisional_specs=getattr(item, "specifications", None) or {},
+            quantity=quantity,
+            cost_price=cost_price,
+            gst_rate=gst_rate,
+            tax_amount=tax_amount,
+            line_total=line_total,
+            company_id=self.tenant.company_id,
+            branch_id=branch_id,
+        )
+
+    async def _promote_provisional_po_items(
+        self,
+        order: PurchaseOrder,
+        confirmed_by: Optional[str],
+        finalized_at: datetime,
+    ) -> None:
+        lines_stmt = select(PurchaseOrderItem).where(
+            PurchaseOrderItem.order_id == order.id,
+            PurchaseOrderItem.is_new_article == True,
+            PurchaseOrderItem.is_deleted == False,
+        )
+        lines = (await self.db.execute(lines_stmt)).scalars().all()
+        if not lines:
+            return
+
+        item_by_article: Dict[str, Item] = {}
+        product_by_sku: Dict[tuple[str, str], Product] = {}
+        variant_by_sku: Dict[tuple[str, str], ItemVariant] = {}
+        details_by_article: Dict[str, dict[str, Any]] = {}
+        sku_owners: Dict[str, str] = {}
+
+        # Check the whole PO before adding any master rows so a collision cannot
+        # leave a partially promoted set of articles in the session.
+        for line in lines:
+            article_no = (line.provisional_article_no or line.code or "").strip()
+            if not article_no:
+                raise HTTPException(status_code=422, detail="A provisional PO line is missing its article number.")
+            article_key = article_no.casefold()
+            details_by_article.setdefault(
+                article_key,
+                {
+                    "article_no": article_no,
+                    "name": line.name,
+                    "category": line.provisional_category or "GENERAL",
+                    "brand": line.provisional_brand,
+                    "hsn_code": line.provisional_hsn_code,
+                    "mrp": Decimal(str(line.provisional_mrp or 0)),
+                    "uom": line.provisional_uom or "PCS",
+                    "cost_price": Decimal(str(line.cost_price or 0)),
+                },
+            )
+            candidate_sku = (line.code or article_no).strip()
+            sku_key = candidate_sku.casefold()
+            other_article = sku_owners.get(sku_key)
+            if other_article and other_article != article_key:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"SKU '{candidate_sku}' is assigned to multiple new articles on this PO.",
+                )
+            sku_owners[sku_key] = article_key
+
+        article_keys = list(details_by_article)
+        sku_keys = list(sku_owners)
+        existing_articles = (
+            await self.db.execute(
+                select(Item.item_code).where(
+                    Item.company_id == self.tenant.company_id,
+                    func.lower(Item.item_code).in_(article_keys),
+                )
+            )
+        ).scalars().all()
+        if existing_articles:
+            article_no = existing_articles[0]
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "DUPLICATE_ARTICLE_NO",
+                    "message": (
+                        f"Article number '{article_no}' is now present in Item Master. "
+                        "Resolve the catalog collision before approving this PO."
+                    ),
+                    "article_no": article_no,
+                    "order_no": order.order_no,
+                },
+            )
+
+        existing_products = (
+            await self.db.execute(
+                select(Product.code).where(func.lower(Product.code).in_(sku_keys))
+            )
+        ).scalars().all()
+        if existing_products:
+            sku = existing_products[0]
+            article_no = details_by_article[sku_owners[sku.casefold()]]["article_no"]
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "DUPLICATE_PRODUCT_CODE",
+                    "message": (
+                        f"SKU '{sku}' is already present in the product catalog. "
+                        "Resolve the collision before approving this PO."
+                    ),
+                    "article_no": article_no,
+                    "order_no": order.order_no,
+                },
+            )
+
+        existing_variants = (
+            await self.db.execute(
+                select(ItemVariant.variant_sku).where(
+                    ItemVariant.company_id == self.tenant.company_id,
+                    func.lower(ItemVariant.variant_sku).in_(sku_keys),
+                )
+            )
+        ).scalars().all()
+        if existing_variants:
+            sku = existing_variants[0]
+            article_no = details_by_article[sku_owners[sku.casefold()]]["article_no"]
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "DUPLICATE_VARIANT_SKU",
+                    "message": f"SKU '{sku}' is already assigned to an Item Master variant.",
+                    "article_no": article_no,
+                    "order_no": order.order_no,
+                },
+            )
+
+        for line in lines:
+            article_no = (line.provisional_article_no or line.code or "").strip()
+            article_key = article_no.casefold()
+            details = details_by_article[article_key]
+            item = item_by_article.get(article_key)
+            if item is None:
+                item_id = IdentityEngine.generate_technical_id()
+                item = Item(
+                    id=item_id,
+                    item_code=article_no,
+                    item_name=details["name"],
+                    item_type="FINISHED_GOOD",
+                    category=details["category"],
+                    brand=details["brand"],
+                    style_code=article_no,
+                    hsn_code=details["hsn_code"],
+                    tax_rate=line.gst_rate,
+                    primary_uom=details["uom"],
+                    uom=details["uom"],
+                    mrp=details["mrp"],
+                    selling_price=details["mrp"],
+                    cost_price=details["cost_price"],
+                    status="ACTIVE",
+                    company_id=self.tenant.company_id,
+                    branch_id=order.branch_id,
+                    metadata_json={
+                        "originating_purchase_order_id": order.id,
+                        "originating_purchase_order_no": order.order_no,
+                        "originating_purchase_order_line_id": line.id,
+                    },
+                )
+                self.db.add(item)
+                await self.db.flush()
+                item_by_article[article_key] = item
+
+            sku = (line.code or article_no).strip()
+            product_key = (article_key, sku.casefold())
+            product = product_by_sku.get(product_key)
+            if product is None:
+                variant_key = (item.id, sku.casefold())
+                variant = variant_by_sku.get(variant_key)
+                if variant is None:
+                    variant = ItemVariant(
+                        id=IdentityEngine.generate_technical_id(),
+                        item_id=item.id,
+                        variant_sku=sku,
+                        variant_name=(
+                            f"{line.name} ({line.provisional_color or line.provisional_size or 'Standard'})"
+                        )[:255],
+                        color=line.provisional_color,
+                        size=line.provisional_size,
+                        attributes_json=dict(line.provisional_specs or {}),
+                        hsn_code=line.provisional_hsn_code,
+                        tax_rate=line.gst_rate,
+                        mrp=line.provisional_mrp,
+                        selling_price=line.provisional_mrp,
+                        cost_price=line.cost_price,
+                        company_id=self.tenant.company_id,
+                        branch_id=order.branch_id,
+                    )
+                    self.db.add(variant)
+                    await self.db.flush()
+                    variant_by_sku[variant_key] = variant
+
+                product = Product(
+                    id=IdentityEngine.generate_technical_id(),
+                    item_id=item.id,
+                    item_variant_id=variant.id,
+                    code=sku,
+                    name=line.name,
+                    price=line.provisional_mrp or 0,
+                    stock=0,
+                    category=line.provisional_category or "GENERAL",
+                    brand=line.provisional_brand,
+                    color=line.provisional_color,
+                    size=line.provisional_size,
+                    mrp=line.provisional_mrp or 0,
+                    gst_percentage=line.gst_rate,
+                    style_code=article_no,
+                    buying_price=line.cost_price,
+                    cost_price=line.cost_price,
+                    hsn_code=line.provisional_hsn_code,
+                    attributes=dict(line.provisional_specs or {}),
+                    workflow_status="Approved",
+                    company_id=self.tenant.company_id,
+                    branch_id=order.branch_id,
+                )
+                self.db.add(product)
+                product_by_sku[product_key] = product
+
+            line.product_id = product.id
+            line.item_id = item.id
+            line.variant_id = product.item_variant_id
+            line.is_new_article = False
+            self.db.add(line)
+            self.db.add(WorkflowEvent(
+                doc_type="PurchaseOrder",
+                doc_id=order.id,
+                action="PROMOTE_NEW_ARTICLE",
+                from_status="SUBMITTED",
+                to_status="CONFIRMED",
+                performed_by_name=confirmed_by,
+                company_id=self.tenant.company_id,
+                branch_id=order.branch_id or self.tenant.branch_id or "BR-001",
+                notes=f"Promoted Item Master record {item.id} ({article_no}) from PO {order.order_no}.",
+                created_at=finalized_at,
+            ))
+        await self.db.flush()
 
     # ──────────────────────────────────────────────────────────────
     # Supplier helpers
@@ -583,6 +875,12 @@ class PurchaseService:
 
         for idx, item in enumerate(req.items):
             line_no = idx + 1
+            if item.is_new_article:
+                provisional = self._build_provisional_po_item(item, po_id, eff_branch_id, line_no)
+                item_rows.append(provisional)
+                subtotal += provisional.cost_price * provisional.quantity
+                tax_total += provisional.tax_amount
+                continue
             clean_item_code = (item.code or "").strip()
             clean_prod_id = (item.product_id or "").strip()
 
@@ -1307,6 +1605,11 @@ class PurchaseService:
                     status_code=400,
                     detail=f"Purchase Order '{linked_po.order_no or req.order_id}' is cancelled and cannot be received.",
                 )
+            if (linked_po.status or "").upper() not in ("CONFIRMED", "PARTIALLY_RECEIVED"):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Purchase Order '{linked_po.order_no or req.order_id}' must be approved before stock inward is allowed.",
+                )
 
         if not req.items:
             raise HTTPException(
@@ -1407,6 +1710,11 @@ class PurchaseService:
                     raise HTTPException(status_code=409, detail=f"Purchase Order '{target_po.order_no}' has already been fully received and closed.")
                 if (target_po.status or "").upper() == "CANCELLED":
                     raise HTTPException(status_code=400, detail=f"Purchase Order '{target_po.order_no}' is cancelled and cannot be received.")
+                if (target_po.status or "").upper() not in ("CONFIRMED", "PARTIALLY_RECEIVED"):
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Purchase Order '{target_po.order_no}' must be approved before stock inward is allowed.",
+                    )
 
                 canonical_variant_id = getattr(item, "variant_id", None) or getattr(product, "item_variant_id", None) or (str(product.variant_id) if getattr(product, "variant_id", None) else None)
                 po_line_stmt = select(PurchaseOrderItem).where(
@@ -2777,28 +3085,45 @@ class PurchaseService:
                 detail=f"Only SUBMITTED orders can be confirmed. Current status: {order.status}.",
             )
         now = datetime.now(timezone.utc)
-        order.status = "CONFIRMED"
-        order.confirmed_by = confirmed_by
-        order.confirmed_at = now
-        order.modified_at = now
-        if notes:
-            order.notes = f"{order.notes or ''} | Confirmed: {notes}".strip(" |")
-        self.db.add(order)
+        try:
+            await self._promote_provisional_po_items(order, confirmed_by, now)
+            order.status = "CONFIRMED"
+            order.confirmed_by = confirmed_by
+            order.confirmed_at = now
+            order.modified_at = now
+            if notes:
+                order.notes = f"{order.notes or ''} | Confirmed: {notes}".strip(" |")
+            self.db.add(order)
 
-        event = WorkflowEvent(
-            doc_type="PurchaseOrder",
-            doc_id=order.id,
-            action="CONFIRM",
-            from_status="SUBMITTED",
-            to_status="CONFIRMED",
-            performed_by_name=confirmed_by,
-            company_id=self.tenant.company_id,
-            branch_id=self.tenant.branch_id or "BR-001",
-            notes=notes,
-            created_at=now,
-        )
-        self.db.add(event)
-        await self.db.commit()
+            event = WorkflowEvent(
+                doc_type="PurchaseOrder",
+                doc_id=order.id,
+                action="CONFIRM",
+                from_status="SUBMITTED",
+                to_status="CONFIRMED",
+                performed_by_name=confirmed_by,
+                company_id=self.tenant.company_id,
+                branch_id=self.tenant.branch_id or "BR-001",
+                notes=notes,
+                created_at=now,
+            )
+            self.db.add(event)
+            await self.db.commit()
+        except IntegrityError as exc:
+            await self.db.rollback()
+            logger.warning(
+                "PO %s finalization conflicted with an existing master SKU/article: %s",
+                order.order_no,
+                getattr(exc, "orig", exc),
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "PO_ARTICLE_PROMOTION_CONFLICT",
+                    "message": "PO approval was not completed because one of its new article numbers or SKUs was added to the catalog concurrently.",
+                    "order_no": order.order_no,
+                },
+            ) from exc
         return {
             "success": True,
             "order_id": order.id,
@@ -2857,6 +3182,13 @@ class PurchaseService:
 
             for idx, item in enumerate(req.items):
                 line_no = idx + 1
+                if item.is_new_article:
+                    provisional = self._build_provisional_po_item(item, order.id, eff_branch_id, line_no)
+                    order.items.append(provisional)
+                    item_rows.append(provisional)
+                    subtotal += provisional.cost_price * provisional.quantity
+                    tax_total += provisional.tax_amount
+                    continue
                 clean_item_code = (item.code or "").strip()
                 clean_prod_id = (item.product_id or "").strip()
 

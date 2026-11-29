@@ -24,9 +24,22 @@ Founders
 Classification: Internal
 """
 
-from sqlalchemy import Column, String, Numeric, Integer, ForeignKey, Text, Date, DateTime, text, UniqueConstraint
-from sqlalchemy.orm import relationship
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import relationship
+
 from ..db.base import BaseEntity
 
 
@@ -107,11 +120,21 @@ class PurchaseOrderItem(BaseEntity):
     __tablename__ = "purchase_order_items"
 
     order_id   = Column(String(50),   ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False)
-    product_id = Column(String(50),   ForeignKey("products.id",        ondelete="RESTRICT"), nullable=False)
+    product_id = Column(String(50),   ForeignKey("products.id",        ondelete="RESTRICT"), nullable=True)
     item_id    = Column(String(50),   ForeignKey("items.id",            ondelete="SET NULL"), nullable=True, index=True)
     variant_id = Column(String(50),   nullable=True, index=True)
     code       = Column(String(50),   nullable=False)
     name       = Column(String(255),  nullable=False)
+    is_new_article = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    provisional_article_no = Column(String(100), nullable=True, index=True)
+    provisional_category = Column(String(100), nullable=True)
+    provisional_brand = Column(String(100), nullable=True)
+    provisional_color = Column(String(50), nullable=True)
+    provisional_size = Column(String(50), nullable=True)
+    provisional_hsn_code = Column(String(15), nullable=True)
+    provisional_mrp = Column(Numeric(15, 2), nullable=True)
+    provisional_uom = Column(String(50), nullable=True)
+    provisional_specs = Column(JSONB, server_default=text("'{}'::jsonb"), nullable=False, default=dict)
     quantity   = Column(Numeric(10, 2), nullable=False)
     cost_price = Column(Numeric(15, 2), nullable=False)  # agreed cost per unit
     gst_rate   = Column(Numeric(5, 2),  nullable=False, default=18.00)

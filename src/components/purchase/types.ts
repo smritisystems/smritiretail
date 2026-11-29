@@ -134,6 +134,12 @@ export interface PurchaseOrderLineItem {
   addOnAmount: number;
   totalValue: number; // value + taxAmount + addOnAmount
   originalProduct?: Product;
+  isNewArticle?: boolean;
+  provisionalCategory?: string;
+  provisionalHsnCode?: string;
+  provisionalMrpMarkupPercent?: number;
+  provisionalMrpMarginBasis?: "markup_on_cost" | "gross_margin_on_sale";
+  provisionalMrpRounding?: "none" | "nearest_1" | "nearest_10" | "ending_99";
   imageUrl?: string;
   photoUrl?: string;
   heelType?: string;
@@ -165,6 +171,10 @@ export interface PurchaseOrderSizePivotRow {
   totalValue: number; // totalQty * rate
   taxAmount?: number;
   originalProduct?: Product;
+  isNewArticle?: boolean;
+  provisionalCategory?: string;
+  provisionalHsnCode?: string;
+  provisionalMrp?: number;
   // Vendor policy decision fields (frontend-only)
   vendorDecision?: POProductDecision;
   isReadOnly?: boolean;

@@ -49,6 +49,8 @@ import {
   FIELD_TO_ELEMENT_ID,
 } from "../../services/itemMasterValidationMapper.ts";
 import { GovernedLookupCombobox } from "./GovernedLookupCombobox.tsx";
+import { ArticleProfileControls } from "../purchase/ArticleProfileControls.tsx";
+import type { ArticleCreationProfile } from "../purchase/articleCreationProfiles.ts";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -310,9 +312,10 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
         setHasTransactions(false);
       }
     } else if (actionType === "ADD") {
-      setSku("");
+      const prefilledSku = initialProduct?.sku || initialProduct?.code || "";
+      setSku(prefilledSku);
       setSimpleBarcode("");
-      setArticleCode("");
+      setArticleCode(initialProduct?.style_code || initialProduct?.article_code || "");
       setName("");
       setBrand("");
       setCategory("");
@@ -342,7 +345,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
       setPurchaseUom("");
       setStatusVal("ACTIVE");
       setHasTransactions(false);
-      setSkuSource("NONE");
+      setSkuSource(prefilledSku ? "USER" : "NONE");
       setProposedSku(null);
     }
   }, [isOpen, initialProduct, actionType]);
@@ -1020,6 +1023,42 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
     onClose();
   };
 
+  const applyArticleProfile = useCallback((profile: ArticleCreationProfile) => {
+    if (profile.product_name) setName(profile.product_name);
+    if (profile.brand) setBrand(profile.brand);
+    if (profile.category) setCategory(profile.category);
+    if (profile.size_scale_key) setSizeGroup(profile.size_scale_key);
+    if (profile.size_values?.length && !simpleSize) setSimpleSize(profile.size_values[0]);
+    if (profile.heel_type) setHeelType(profile.heel_type);
+    if (profile.upper_material) setUpperMaterial(profile.upper_material);
+    if (profile.outsole_material) setOutsoleMaterial(profile.outsole_material);
+    if (profile.hsn_code) setHsnCode(profile.hsn_code);
+    if (profile.tax_category) setTaxCategory(profile.tax_category);
+    if (profile.gst_rate != null) setGstRate(String(profile.gst_rate));
+    if (profile.uom) {
+      setStockUom(profile.uom);
+      setPurchaseUom(profile.uom);
+    }
+    if (profile.mrp_markup_percent != null && Number(baseCostPrice) > 0) {
+      const markup = Number(profile.mrp_markup_percent);
+      const calculatedMrp = profile.mrp_margin_basis === "gross_margin_on_sale"
+        ? (markup < 100 ? Number(baseCostPrice) / (1 - markup / 100) : null)
+        : Number(baseCostPrice) * (1 + markup / 100);
+      if (calculatedMrp != null && Number.isFinite(calculatedMrp)) {
+        const roundedMrp = profile.mrp_rounding === "nearest_10"
+          ? Math.round(calculatedMrp / 10) * 10
+          : profile.mrp_rounding === "nearest_1"
+            ? Math.round(calculatedMrp)
+            : calculatedMrp;
+        const finalMrp = profile.mrp_rounding === "ending_99"
+          ? Math.ceil(roundedMrp / 100) * 100 - 1
+          : roundedMrp;
+        setBaseMrp(finalMrp.toFixed(2));
+        setBaseSellingPrice(finalMrp.toFixed(2));
+      }
+    }
+  }, [baseCostPrice, simpleSize]);
+
   if (!isOpen) return null;
 
   return (
@@ -1170,6 +1209,38 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
             <button type="button" onClick={() => setFormError(null)} className="hover:text-red-900">
               <X size={14} />
             </button>
+          </div>
+        )}
+
+        {actionType === "ADD" && (
+          <div className="shrink-0 border-b border-slate-200 px-6 py-2 dark:border-slate-800">
+            <ArticleProfileControls
+              value={{
+                product_name: name || null,
+                category: category || null,
+                brand: brand || null,
+                hsn_code: hsnCode || null,
+                gst_rate: gstRate ? Number(gstRate) : null,
+                tax_category: taxCategory || null,
+                uom: purchaseUom || stockUom || null,
+                size_scale_key: sizeGroup || null,
+                size_values: Array.from(new Set([
+                  ...Object.values(variantMatrix).map(variant => variant.size),
+                  ...(simpleSize ? [simpleSize] : []),
+                ].filter(Boolean))),
+                heel_type: heelType || null,
+                upper_material: upperMaterial || null,
+                outsole_material: outsoleMaterial || null,
+                mrp_markup_percent: Number(baseCostPrice) > 0 && Number(baseMrp) > 0
+                  ? Math.max(0, ((Number(baseMrp) / Number(baseCostPrice)) - 1) * 100)
+                  : null,
+                mrp_margin_basis: "markup_on_cost",
+                mrp_rounding: "none",
+              }}
+              onApply={applyArticleProfile}
+              applyDefaultOnLoad
+              onNotification={onNotification}
+            />
           </div>
         )}
 

@@ -234,6 +234,7 @@ TABLE_OWNERSHIP: Dict[str, TableOwner] = {
     "size_groups":                           TableOwner.TENANT,
     "size_group_values":                     TableOwner.TENANT,
     "variant_templates":                     TableOwner.TENANT,
+    "article_creation_profiles":               TableOwner.TENANT,
     "vendor_product_assignments":            TableOwner.TENANT,
     "product_cost_valuations":               TableOwner.TENANT,
     "po_product_decision_log":               TableOwner.TENANT,
