@@ -196,7 +196,6 @@ async def _bootstrap_billing_fixtures(session):
         quantity=Decimal("50.00"),
         reason="Canonical billing fixture opening stock",
         warehouse_id=warehouse_id,
-        batch_no="BATCH-001",
     )
     await session.commit()
 
@@ -974,7 +973,7 @@ async def test_atomic_transaction_rollback_on_failure(session_factory):
                 authorized_transaction_mode_change=True,
             )
         assert exc.value.status_code == 400
-        assert "SMRITI-STOCK-001" in exc.value.detail
+        assert "INSUFFICIENT_STOCK" in exc.value.detail
 
         # Assert zero entity persistence in DB
         q_inv = select(func.count(SalesInvoice.id)).where(SalesInvoice.company_id == fx["company_id"])
