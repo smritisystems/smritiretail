@@ -194,10 +194,6 @@ async def test_scenario_a_basic_line_calculation(session_factory):
     """
     async with session_factory() as session:
         fx = await _bootstrap_fixtures(session)
-        monkeypatch.setattr(
-            "app.api.v1.billing.evaluate_action_permission",
-            AsyncMock(return_value=False),
-        )
         req = CanonicalPostingRequest(
             context=CanonicalPostingContext(
                 company_id=fx["company_id"],
@@ -858,6 +854,10 @@ async def test_scenario_p_preview_zero_financial_mutation(session_factory, monke
     """
     async with session_factory() as session:
         fx = await _bootstrap_fixtures(session)
+        monkeypatch.setattr(
+            "app.api.v1.billing.evaluate_action_permission",
+            AsyncMock(return_value=False),
+        )
 
         # Record counts and values before preview
         cnt_inv_before = await session.scalar(select(func.count()).select_from(SalesInvoice).where(SalesInvoice.company_id == fx["company_id"]))
