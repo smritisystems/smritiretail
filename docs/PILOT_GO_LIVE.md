@@ -42,6 +42,7 @@ Before launching services, verify that all mandatory environment variables are p
 |---|---|---|
 | `DATABASE_URL` | Backend / Alembic | `postgresql+asyncpg://postgres:<SECRET>@localhost:5432/smritisys` |
 | `FASTAPI_BASE_URL` | Frontend / Express Proxy | `http://localhost:8000` (or `http://python-core:8000` in Docker) |
+| `ALLOWED_ORIGINS` | Backend | JSON array of exact frontend origins, e.g. `["https://tattlythreads.smritisys.com"]` |
 | `JWT_SECRET_KEY` | Backend | High-entropy 256-bit cryptographic secret for token signing |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | Backend | `480` (8 hours for retail cashier shifts) |
 | `INTERNAL_SERVICE_KEY` | Backend & Gateway | Shared secret for internal service-to-service communication |

@@ -72,6 +72,7 @@ services:
       - "${BACKEND_API_BIND_ADDRESS:-127.0.0.1}:${BACKEND_API_PORT:-1981}:8000"
     environment:
       ENVIRONMENT: "${ENVIRONMENT:?Set ENVIRONMENT explicitly (use docker-compose.dev.yml for development)}"
+      ALLOWED_ORIGINS: '${ALLOWED_ORIGINS:-["https://tattlythreads.smritisys.com"]}'
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set a unique POSTGRES_PASSWORD in .env}"
       DATABASE_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set a unique POSTGRES_PASSWORD in .env}@smriti-db:5432/${POSTGRES_DB:-smritisys}"
       GEMINI_API_KEY: "${GEMINI_API_KEY}"

@@ -159,6 +159,7 @@ class Settings(BaseSettings):
     EDITION: str = "Enterprise Edition"
     ORGANIZATION: str = "AITDL NETWORKS"
     ALLOWED_ORIGINS: list[str] = [
+        "https://tattlythreads.smritisys.com",
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "http://localhost:8101",
