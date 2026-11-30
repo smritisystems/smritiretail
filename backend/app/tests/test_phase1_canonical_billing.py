@@ -27,6 +27,7 @@ from app.models.tenant import Company, Branch
 from app.models.auth import User
 from app.models.pos import CashRegister, Shift
 from app.models.inventory import Product, ProductBatchStock, StockMovement, Warehouse
+from app.services.stock_ledger import StockLedger
 from app.models.crm import Customer, CustomerGroup, CustomerCreditLedgerEntry, CustomerPolicy
 from app.models.sales import SalesInvoice, SalesInvoiceItem
 from app.models.accounting import JournalVoucher, GeneralLedgerEntry
@@ -187,6 +188,16 @@ async def _bootstrap_billing_fixtures(session):
         sale_rate=Decimal("1899.00"),
     )
     session.add(pbs)
+    await session.flush()
+    await StockLedger.post_admin_opening_stock(
+        session,
+        company_id=company_id,
+        product_id=product_id,
+        quantity=Decimal("50.00"),
+        reason="Canonical billing fixture opening stock",
+        warehouse_id=warehouse_id,
+        batch_no="BATCH-001",
+    )
     await session.commit()
 
     return {
@@ -250,6 +261,7 @@ async def test_canonical_writer_and_gst_round_half_up(session_factory):
             req=req,
             idempotency_key=idemp_key,
             commit=True,
+            authorized_price_override=True,
         )
 
         assert result.success is True
@@ -969,7 +981,10 @@ async def test_atomic_transaction_rollback_on_failure(session_factory):
         inv_count = (await session.execute(q_inv)).scalar()
         assert inv_count == 0
 
-        q_sm = select(func.count(StockMovement.id)).where(StockMovement.company_id == fx["company_id"])
+        q_sm = select(func.count(StockMovement.id)).where(
+            StockMovement.company_id == fx["company_id"],
+            StockMovement.movement_type == "OUTWARD_SALE",
+        )
         sm_count = (await session.execute(q_sm)).scalar()
         assert sm_count == 0
 

@@ -26,7 +26,7 @@ from app.core.gst_engine import round_currency, calculate_line_item_tax
 from app.models.tenant import Company, Branch
 from app.models.auth import User
 from app.models.inventory import Product, ProductBatchStock, StockMovement, Warehouse
-from app.models.crm import Customer, CustomerGroup, CustomerCreditLedgerEntry
+from app.models.crm import Customer, CustomerGroup, CustomerCreditLedgerEntry, CustomerPolicy
 from app.models.sales import SalesInvoice, SalesInvoiceItem
 from app.models.accounting import JournalVoucher, GeneralLedgerEntry
 from app.models.outbox import OutboxEvent
@@ -931,13 +931,17 @@ async def test_scenario_p_preview_zero_financial_mutation(session_factory, monke
 # Scenario Q: Preview / Submission Calculation Parity
 # =========================================================================
 @pytest.mark.asyncio
-async def test_scenario_q_preview_submission_calculation_parity(session_factory):
+async def test_scenario_q_preview_submission_calculation_parity(session_factory, monkeypatch):
     """
     Scenario Q: Strict calculation parity between POST /preview and POST /checkout.
     Every financial figure and line item computed during preview matches checkout exactly.
     """
     async with session_factory() as session:
         fx = await _bootstrap_fixtures(session)
+        monkeypatch.setattr(
+            "app.api.v1.billing.evaluate_action_permission",
+            AsyncMock(return_value=False),
+        )
         s = uuid.uuid4().hex[:6]
         idemp_key = f"IDEMP-PARITY-{s}"
 
@@ -966,11 +970,24 @@ async def test_scenario_q_preview_submission_calculation_parity(session_factory)
         )
 
         tenant = TenantContext(company_id=fx["company_id"], branch_id=fx["branch_id"])
+        session.add(CustomerPolicy(
+            id=f"CP-PARITY-{s}",
+            company_id=fx["company_id"],
+            branch_id=fx["branch_id"],
+            customer_id=fx["customer_id"],
+            payment_category="CREDIT",
+            allow_cash_bill=True,
+            allow_credit_invoice=True,
+            is_active=True,
+            is_deleted=False,
+        ))
+        await session.flush()
 
         # 1. Preview calculation
         preview_res = await preview(
             req=req,
             db=session,
+            control_db=session,
             tenant=tenant,
             current_user=fx["cashier"],
         )
@@ -980,6 +997,7 @@ async def test_scenario_q_preview_submission_calculation_parity(session_factory)
             req=req,
             idempotency_key_header=idemp_key,
             db=session,
+            control_db=session,
             tenant=tenant,
             current_user=fx["cashier"],
         )

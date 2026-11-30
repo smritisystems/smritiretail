@@ -357,6 +357,7 @@ async def test_get_active_shift(db_session):
 async def _make_product(db_session, suffix, comp_id, br_id, stock: int = 50):
     """Helper: create a minimal tracked product with given stock."""
     from app.models.inventory import Product
+    from app.services.stock_ledger import StockLedger
     p = Product(
         id=f"prod-{suffix}", name=f"Product {suffix}",
         code=f"SKU-{suffix}", barcode=f"BC-{suffix}",
@@ -366,6 +367,15 @@ async def _make_product(db_session, suffix, comp_id, br_id, stock: int = 50):
         company_id=comp_id, branch_id=br_id,
     )
     db_session.add(p)
+    await db_session.flush()
+    if stock > 0:
+        await StockLedger.post_admin_opening_stock(
+            db_session,
+            company_id=comp_id,
+            product_id=p.id,
+            quantity=Decimal(str(stock)),
+            reason="POS test fixture opening stock",
+        )
     await db_session.commit()
     return p
 
@@ -462,6 +472,9 @@ async def test_pos_checkout_idempotency(db_session):
     reg = await _make_register(db_session, s, comp.id, br.id)
     product = await _make_product(db_session, s, comp.id, br.id, stock=10)
     shift = await _make_open_shift(db_session, s, comp.id, br.id, cashier.id, reg.id)
+    company_id = comp.id
+    branch_id = br.id
+    product_id = product.id
     _set_tenant(db_session, comp.id, br.id)
 
     payload = {
@@ -482,10 +495,10 @@ async def test_pos_checkout_idempotency(db_session):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         r1 = await c.post("/api/v1/pos/checkout",
                           json=payload,
-                          headers=_bearer(cashier, comp.id, br.id))
+                          headers=_bearer(cashier, company_id, branch_id))
         r2 = await c.post("/api/v1/pos/checkout",
                           json=payload,
-                          headers=_bearer(cashier, comp.id, br.id))
+                          headers=_bearer(cashier, company_id, branch_id))
 
     assert r1.status_code == 200
     assert r1.json()["cached"] is False
@@ -498,7 +511,7 @@ async def test_pos_checkout_idempotency(db_session):
     from sqlalchemy.future import select as _select
     from app.models.inventory import Product as _Product
     res_db = await db_session.execute(
-        _select(_Product).where(_Product.id == product.id)
+        _select(_Product).where(_Product.id == product_id)
     )
     updated = res_db.scalars().first()
     assert updated.stock == 9   # 10 - 1, NOT 8
@@ -628,7 +641,10 @@ async def test_close_shift_contract_url(db_session):
         shift_id = open_r.json()["id"]
         close_r = await c.post(
             f"/api/v1/pos/shifts/close/{shift_id}",
-            json={"closing_balance": "150.00"},
+            json={
+                "closing_balance": "150.00",
+                "closing_notes": "Cash count is 50.00 above expected.",
+            },
             headers=hdrs,
         )
     assert close_r.status_code == 200, close_r.text
