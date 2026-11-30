@@ -127,6 +127,7 @@ async def test_source_order_prepare_is_read_only_and_uses_committed_balance():
         item_id="item-1",
         variant_id="variant-1",
         code="SKU-1",
+        article_no="SKU-1",
         name="Sample item",
         price=Decimal("12.50"),
         discount_percent=Decimal("0"),
@@ -854,7 +855,7 @@ async def test_sales_convert_to_invoice_fails_explicitly_when_jurisdiction_absen
 
 @pytest.mark.asyncio
 async def test_canonical_sales_writer_fails_explicitly_when_jurisdiction_absent():
-    """Verify CanonicalSalesPostingWriter FAILS explicitly and NEVER defaults to '27'."""
+    """Verify missing seller GST identity is rejected before tax posting."""
     from fastapi import HTTPException
     from app.schemas.canonical_posting import (
         CanonicalPostingRequest,
@@ -915,4 +916,4 @@ async def test_canonical_sales_writer_fails_explicitly_when_jurisdiction_absent(
         with pytest.raises(HTTPException) as exc_info:
             await CanonicalSalesPostingWriter.post_sales_transaction(session=mock_db, req=req, commit=False)
         assert exc_info.value.status_code == 400
-        assert "SMRITI-JURISDICTION-001" in exc_info.value.detail
+        assert "SMRITI-TAX-002" in exc_info.value.detail

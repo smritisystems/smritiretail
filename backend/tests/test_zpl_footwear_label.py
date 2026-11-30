@@ -223,6 +223,8 @@ class TestZplFootwearLabelValidation:
         pure_zpl = runtime_zpl[xa_idx : xz_idx + 3]
 
         resp = httpx.post("http://api.labelary.com/v1/printers/8dpmm/labels/3.95x2/0/", data=pure_zpl.encode("utf-8"), timeout=15.0)
+        if resp.status_code == 429:
+            pytest.skip("Labelary rate limit prevented external label rendering")
         assert resp.status_code == 200, f"Labelary render failed: {resp.text}"
 
         import io

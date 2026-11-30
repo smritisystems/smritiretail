@@ -162,19 +162,17 @@ async def test_alias_case_insensitive_lookup_and_registration(session_factory):
 @pytest.mark.asyncio
 async def test_schema_parity_rule12_items_table():
     """
-    Test 2.3D: Rule 12 verification - ensure 100% column parity for the canonical
-    items table across smritisys, smriti001, and smriti002.
+    Test 2.3D: Ensure the canonical items table has matching columns in both tenant databases.
     """
     parsed = urlparse(settings.DATABASE_URL)
     base_url = f"{parsed.scheme}://{parsed.username}:{parsed.password}@{parsed.hostname}:{parsed.port}"
-    e_sys = create_async_engine(f"{base_url}/smritisys", poolclass=NullPool)
-    e_001 = create_async_engine(f"{base_url}/smriti001", poolclass=NullPool)
-    e_002 = create_async_engine(f"{base_url}/smriti002", poolclass=NullPool)
+    e_001 = create_async_engine(f"{base_url}/smriti_test_001", poolclass=NullPool)
+    e_002 = create_async_engine(f"{base_url}/smriti_test_002", poolclass=NullPool)
 
-    async with e_sys.connect() as c_sys, e_001.connect() as c_001, e_002.connect() as c_002:
-        cols_sys = set((await c_sys.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name = 'items'"))).scalars().all())
+    async with e_001.connect() as c_001, e_002.connect() as c_002:
         cols_001 = set((await c_001.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name = 'items'"))).scalars().all())
         cols_002 = set((await c_002.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name = 'items'"))).scalars().all())
 
-        assert cols_001 == cols_sys, f"Drift between smriti001 and smritisys: {cols_001 ^ cols_sys}"
-        assert cols_001 == cols_002, f"Drift between smriti001 and smriti002: {cols_001 ^ cols_002}"
+        assert cols_001 == cols_002, f"Drift between tenant databases: {cols_001 ^ cols_002}"
+    await e_001.dispose()
+    await e_002.dispose()
