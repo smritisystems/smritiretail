@@ -31,12 +31,13 @@ except ImportError:
         return func
 
 from app.db.session import async_session
-from app.models.localization import CountryRef, StateRef
 from app.services.localization_svc import INDIAN_STATE_CODE_TO_ZONE, GlobalReferenceService
-from sqlalchemy import select
 
 
 async def _ensure_maharashtra_state(db):
+    from app.models.localization import CountryRef, StateRef
+    from sqlalchemy import select
+
     country = (
         await db.execute(select(CountryRef).where(CountryRef.code == "IN"))
     ).scalars().first()
