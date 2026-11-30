@@ -51,7 +51,11 @@ async def _make_tenant(db_session, suffix: str):
         is_active=True,
         is_deleted=False,
     )
-    db_session.add_all([comp, branch, warehouse])
+    db_session.add(comp)
+    await db_session.flush()
+    db_session.add(branch)
+    await db_session.flush()
+    db_session.add(warehouse)
     await db_session.commit()
     return comp, branch
 

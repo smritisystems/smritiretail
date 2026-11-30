@@ -47,6 +47,7 @@ async def _seed_product_catalog_values():
         "upper_material": ["SYNTHETIC"],
         "uom": ["PAIR"],
         "gst_rate": ["18"],
+        "style_article": ["SERVICE-TEST-STYLE"],
     }
     async with async_session() as control_db:
         for code, codes in values.items():
@@ -158,6 +159,7 @@ async def test_crm_and_inventory_services(db_session):
         ProductCreate(
             id=f"prod-{suffix}",
             code=f"CODE{suffix}",
+            style_code="SERVICE-TEST-STYLE",
             name="Test Product",
             price=Decimal("100.00"),
             mrp=Decimal("120.00"),
@@ -225,6 +227,7 @@ async def test_sales_invoice_service(db_session):
         ProductCreate(
             id=f"prod-s-{suffix}",
             code=f"CODES{suffix}",
+            style_code="SERVICE-TEST-STYLE",
             name="Sales Product",
             price=Decimal("100.00"),
             mrp=Decimal("120.00"),

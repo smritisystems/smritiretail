@@ -31,7 +31,6 @@ except ImportError:
     def asyncio_mark(func):
         return func
 
-from app.db.session import async_session
 from app.services.localization_svc import INDIAN_STATE_CODE_TO_ZONE, GlobalReferenceService
 
 
@@ -131,54 +130,73 @@ async def test_indian_state_code_to_zone_definitions():
 
 
 @asyncio_mark
-async def test_postal_code_direct_resolution_with_zone(monkeypatch):
+async def test_postal_code_direct_resolution_with_zone(monkeypatch, db_session):
     """Verify that get_postal_code directly populates state_name, gst_state_code and zone."""
-    async with async_session() as db:
-        await _ensure_maharashtra_state(db)
-        _mock_india_postal_api(monkeypatch)
-        svc = GlobalReferenceService(db)
-        record = await svc.get_postal_code("400067", country_code="IN")
-        assert record is not None
-        assert record.postal_code == "400067"
-        assert record.state_code == "MH"
-        assert record.state_name == "Maharashtra"
-        assert record.gst_state_code == "27"
-        assert record.zone == "West"
+    await _ensure_maharashtra_state(db_session)
+    _mock_india_postal_api(monkeypatch)
+    svc = GlobalReferenceService(db_session)
+    record = await svc.get_postal_code("400067", country_code="IN")
+    assert record is not None
+    assert record.postal_code == "400067"
+    assert record.state_code == "MH"
+    assert record.state_name == "Maharashtra"
+    assert record.gst_state_code == "27"
+    assert record.zone == "West"
 
 
 @asyncio_mark
-async def test_postal_code_validation_service(monkeypatch):
+async def test_postal_code_validation_service(db_session):
     """Verify validate_postal_location handles valid match, state/zone mismatch, and not found."""
-    async with async_session() as db:
-        await _ensure_maharashtra_state(db)
-        _mock_india_postal_api(monkeypatch)
-        svc = GlobalReferenceService(db)
+    await _ensure_maharashtra_state(db_session)
+    from app.models.localization import PostalCodeRef
+    from sqlalchemy import select
 
-        # 1. Valid match (400067 in MH, West zone)
-        res_valid = await svc.validate_postal_location("400067", state_code="MH", zone="West")
-        assert res_valid["valid"] is True
-        assert res_valid["status"] == "VALID"
-        assert res_valid["expected_state"] == "Maharashtra"
-        assert res_valid["expected_zone"] == "West"
-        assert res_valid["state_matches"] is True
-        assert res_valid["zone_matches"] is True
+    postal_ref = (
+        await db_session.execute(
+            select(PostalCodeRef).where(
+                PostalCodeRef.country_code == "IN",
+                PostalCodeRef.postal_code == "400067",
+            )
+        )
+    ).scalars().first()
+    if postal_ref is None:
+        db_session.add(
+            PostalCodeRef(
+                id=f"postal-test-{uuid.uuid4().hex[:12]}",
+                country_code="IN",
+                state_code="MH",
+                postal_code="400067",
+                locality="Mumbai North",
+                city="Mumbai",
+            )
+        )
+        await db_session.flush()
+    svc = GlobalReferenceService(db_session)
 
-        # 2. Mismatch (400067 passed with UP and North zone)
-        res_mismatch = await svc.validate_postal_location("400067", state_code="UP", zone="North")
-        assert res_mismatch["valid"] is False
-        assert res_mismatch["status"] == "MISMATCH"
-        assert res_mismatch["expected_state"] == "Maharashtra"
-        assert res_mismatch["expected_zone"] == "West"
-        assert res_mismatch["state_matches"] is False
-        assert res_mismatch["zone_matches"] is False
+    # 1. Valid match (400067 in MH, West zone)
+    res_valid = await svc.validate_postal_location("400067", state_code="MH", zone="West")
+    assert res_valid["valid"] is True
+    assert res_valid["status"] == "VALID"
+    assert res_valid["expected_state"] == "Maharashtra"
+    assert res_valid["expected_zone"] == "West"
+    assert res_valid["state_matches"] is True
+    assert res_valid["zone_matches"] is True
 
-        # Use a unique PIN so an unrelated reference row cannot mask the mocked not-found response.
-        unknown_pin = f"{uuid.uuid4().int % 1_000_000:06d}"
-        if unknown_pin == "400067":
-            unknown_pin = "400068"
-        res_not_found = await svc.validate_postal_location(unknown_pin)
-        assert res_not_found["valid"] is False
-        assert res_not_found["status"] == "NOT_FOUND"
+    # 2. Mismatch (400067 passed with UP and North zone)
+    res_mismatch = await svc.validate_postal_location("400067", state_code="UP", zone="North")
+    assert res_mismatch["valid"] is False
+    assert res_mismatch["status"] == "MISMATCH"
+    assert res_mismatch["expected_state"] == "Maharashtra"
+    assert res_mismatch["expected_zone"] == "West"
+    assert res_mismatch["state_matches"] is False
+    assert res_mismatch["zone_matches"] is False
+
+    unknown_pin = f"{uuid.uuid4().int % 1_000_000:06d}"
+    if unknown_pin == "400067":
+        unknown_pin = "400068"
+    res_not_found = await svc.validate_postal_location(unknown_pin)
+    assert res_not_found["valid"] is False
+    assert res_not_found["status"] == "NOT_FOUND"
 
 
 async def main():

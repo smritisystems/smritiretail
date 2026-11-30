@@ -16,12 +16,12 @@ import uuid
 import pytest
 from decimal import Decimal
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.pool import NullPool
 
-from app.core.config import settings
 from app.api.deps import TenantContext
+from app.db.session import async_session
 from app.api.v1.universal_import import (
     commit_universal_import,
     preview_universal_import,
@@ -30,14 +30,90 @@ from app.api.v1.universal_import import (
 )
 from app.models.item_master import Item, ItemVariant, ItemBarcode
 from app.models.inventory import Product
+from app.models.master_lookup import MasterType, MasterValue
 from app.models.purchase import Supplier
+from app.models.tenant import Branch, Company
 
 
 @pytest.fixture(scope="function")
-def session_factory():
-    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+async def session_factory(disposable_company_database):
+    engine = create_async_engine(disposable_company_database, poolclass=NullPool)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False)
-    yield factory
+    try:
+        yield factory
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+async def seed_smart_import_context(session_factory):
+    master_values = {
+        "brand": ["SMRITI", "TATTLY THREADS"],
+        "category": ["Footwear"],
+        "color": ["BLACK", "CREAM"],
+        "size": ["8", "9", "36", "40", "42"],
+        "gender": ["LADIES"],
+        "department": ["Footwear", "FOOTWEAR", "LADIES FTW"],
+        "product_type": ["CHAPPAL"],
+        "heel_type": ["FLAT"],
+        "upper_material": ["SYNTHETIC"],
+        "outsole_material": ["PU"],
+        "purchase_class": ["SIS"],
+        "design_attribute": ["CROSS"],
+        "gst_rate": ["5", "18"],
+    }
+
+    async def seed_values(session):
+        for code, values in master_values.items():
+            master_type = await session.scalar(
+                select(MasterType).where(MasterType.code == code)
+            )
+            if master_type is None:
+                master_type = MasterType(code=code, label=code.title(), field_schema={})
+                session.add(master_type)
+                await session.flush()
+            for value in values:
+                existing = await session.scalar(
+                    select(MasterValue).where(
+                        MasterValue.master_type_id == master_type.id,
+                        func.lower(MasterValue.code) == value.lower(),
+                    )
+                )
+                if existing is None:
+                    session.add(
+                        MasterValue(
+                            master_type_id=master_type.id,
+                            company_id="COMP-001",
+                            code=value,
+                            name=value,
+                            active=True,
+                        )
+                    )
+
+    async with session_factory() as session:
+        company = await session.get(Company, "COMP-001")
+        if company is None:
+            session.add(Company(id="COMP-001", name="Smart Import Test Company", is_active=True))
+            await session.flush()
+        for branch_id in ("BR-001", "BR-MAIN-001"):
+            branch = await session.get(Branch, branch_id)
+            if branch is None:
+                session.add(
+                    Branch(
+                        id=branch_id,
+                        company_id="COMP-001",
+                        name="Smart Import Test Branch",
+                        code=branch_id,
+                        is_active=True,
+                    )
+                )
+                await session.flush()
+        await seed_values(session)
+        await session.commit()
+
+    async with async_session() as control_session:
+        await seed_values(control_session)
+        await control_session.commit()
 
 
 @pytest.mark.asyncio
