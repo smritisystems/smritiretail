@@ -44,6 +44,7 @@ from app.main import app
 from app.models.auth import User, UserRole
 from app.models.tenant import Company, Branch
 from app.models.inventory import Product, Warehouse, StockMovement
+from app.models.item_master import Item, ItemVariant
 from app.models.purchase import (
     Supplier, PurchaseOrder, PurchaseOrderItem,
     PurchaseReceipt, PurchaseReceiptItem, PurchaseBill,
@@ -169,7 +170,62 @@ async def test_full_procurement_cycle_po_to_grn_to_ap_gl_audit(db_session):
     db_session.add(supplier)
     await db_session.flush()
 
-    # 4. Product Catalog: Item A (Classic Cotton Shirt - L), Item B (Classic Cotton Shirt - M)
+    # 4. Canonical item and variant catalog for the two received products.
+    item_a = Item(
+        id=f"item_a_{test_id}",
+        item_code=f"SHIRT-L-{test_id.upper()[:4]}",
+        item_name="Classic Cotton Shirt - Navy Blue - L",
+        item_type="FINISHED_GOOD",
+        category="Apparel",
+        hsn_code="6205",
+        tax_rate=Decimal("12.00"),
+        primary_uom="PCS",
+        company_id=company.id,
+        branch_id=branch.id,
+    )
+    item_b = Item(
+        id=f"item_b_{test_id}",
+        item_code=f"SHIRT-M-{test_id.upper()[:4]}",
+        item_name="Classic Cotton Shirt - Navy Blue - M",
+        item_type="FINISHED_GOOD",
+        category="Apparel",
+        hsn_code="6205",
+        tax_rate=Decimal("12.00"),
+        primary_uom="PCS",
+        company_id=company.id,
+        branch_id=branch.id,
+    )
+    db_session.add_all([item_a, item_b])
+    await db_session.flush()
+
+    variant_a = ItemVariant(
+        id=f"var_a_{test_id}",
+        item_id=item_a.id,
+        variant_sku=f"SHIRT-L-{test_id.upper()[:4]}",
+        variant_name=item_a.item_name,
+        size="L",
+        company_id=company.id,
+        mrp=Decimal("1299.00"),
+        selling_price=Decimal("500.00"),
+        cost_price=Decimal("500.00"),
+        is_active=True,
+    )
+    variant_b = ItemVariant(
+        id=f"var_b_{test_id}",
+        item_id=item_b.id,
+        variant_sku=f"SHIRT-M-{test_id.upper()[:4]}",
+        variant_name=item_b.item_name,
+        size="M",
+        company_id=company.id,
+        mrp=Decimal("1299.00"),
+        selling_price=Decimal("480.00"),
+        cost_price=Decimal("480.00"),
+        is_active=True,
+    )
+    db_session.add_all([variant_a, variant_b])
+    await db_session.flush()
+
+    # 5. Legacy product records link to canonical items and variants.
     prod_a = Product(
         id=f"prod_a_{test_id}",
         code=f"SHIRT-L-{test_id.upper()[:4]}",
@@ -182,6 +238,8 @@ async def test_full_procurement_cycle_po_to_grn_to_ap_gl_audit(db_session):
         stock=0,
         category="Apparel",
         barcode=f"890100{test_id[:6]}1",
+        item_id=item_a.id,
+        item_variant_id=variant_a.id,
         company_id=company.id,
         branch_id=branch.id,
     )
@@ -197,6 +255,8 @@ async def test_full_procurement_cycle_po_to_grn_to_ap_gl_audit(db_session):
         stock=0,
         category="Apparel",
         barcode=f"890100{test_id[:6]}2",
+        item_id=item_b.id,
+        item_variant_id=variant_b.id,
         company_id=company.id,
         branch_id=branch.id,
     )
@@ -217,7 +277,8 @@ async def test_full_procurement_cycle_po_to_grn_to_ap_gl_audit(db_session):
             "items": [
                 {
                     "product_id": prod_a.id,
-                    "item_id": prod_a.id,
+                    "item_id": item_a.id,
+                    "variant_id": variant_a.id,
                     "code": prod_a.code,
                     "name": prod_a.name,
                     "quantity": 50,
@@ -227,7 +288,8 @@ async def test_full_procurement_cycle_po_to_grn_to_ap_gl_audit(db_session):
                 },
                 {
                     "product_id": prod_b.id,
-                    "item_id": prod_b.id,
+                    "item_id": item_b.id,
+                    "variant_id": variant_b.id,
                     "code": prod_b.code,
                     "name": prod_b.name,
                     "quantity": 50,
@@ -286,7 +348,8 @@ async def test_full_procurement_cycle_po_to_grn_to_ap_gl_audit(db_session):
                 {
                     "po_item_id": po_item_a_id,
                     "product_id": prod_a.id,
-                    "item_id": prod_a.id,
+                    "item_id": item_a.id,
+                    "variant_id": variant_a.id,
                     "code": prod_a.code,
                     "name": prod_a.name,
                     "quantity_ordered": 50,
@@ -301,7 +364,8 @@ async def test_full_procurement_cycle_po_to_grn_to_ap_gl_audit(db_session):
                 {
                     "po_item_id": po_item_b_id,
                     "product_id": prod_b.id,
-                    "item_id": prod_b.id,
+                    "item_id": item_b.id,
+                    "variant_id": variant_b.id,
                     "code": prod_b.code,
                     "name": prod_b.name,
                     "quantity_ordered": 50,
