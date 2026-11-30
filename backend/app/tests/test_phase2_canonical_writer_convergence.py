@@ -35,6 +35,7 @@ from app.schemas.canonical_posting import (
 )
 from app.services.canonical_sales_writer import CanonicalSalesPostingWriter
 from app.services.identity.engine import IdentityEngine
+from app.services.stock_ledger import StockLedger
 
 
 @pytest.fixture(scope="function")
@@ -144,6 +145,16 @@ async def _bootstrap_tenant_fixtures(session):
         is_active=True,
     )
     session.add(prod)
+    await session.flush()
+    await StockLedger.post_admin_opening_stock(
+        session,
+        company_id=company_id,
+        product_id=prod_id,
+        quantity=Decimal("50.00"),
+        reason="Canonical writer test fixture opening stock",
+        warehouse_id=warehouse.id,
+        user_id=user_id,
+    )
     await session.commit()
 
     return {
@@ -152,6 +163,7 @@ async def _bootstrap_tenant_fixtures(session):
         "user_id": user_id,
         "register_id": reg_id,
         "shift_id": shift_id,
+        "warehouse_id": warehouse.id,
         "product_id": prod_id,
         "product": prod,
     }
@@ -173,6 +185,7 @@ async def test_canonical_writer_happy_path_with_ledger_boundaries(session_factor
             context=CanonicalPostingContext(
                 company_id=fx["company_id"],
                 branch_id=fx["branch_id"],
+                warehouse_id=fx["warehouse_id"],
                 shift_id=fx["shift_id"],
                 cashier_id=fx["user_id"],
                 source_channel="POS_RETAIL",
@@ -258,6 +271,7 @@ async def test_canonical_writer_idempotency_replay(session_factory):
             context=CanonicalPostingContext(
                 company_id=fx["company_id"],
                 branch_id=fx["branch_id"],
+                warehouse_id=fx["warehouse_id"],
                 shift_id=fx["shift_id"],
                 cashier_id=fx["user_id"],
                 source_channel="POS_RETAIL",
@@ -320,6 +334,7 @@ async def test_canonical_writer_insufficient_stock_atomic_rollback(session_facto
             context=CanonicalPostingContext(
                 company_id=fx["company_id"],
                 branch_id=fx["branch_id"],
+                warehouse_id=fx["warehouse_id"],
                 shift_id=fx["shift_id"],
                 cashier_id=fx["user_id"],
                 source_channel="POS_RETAIL",

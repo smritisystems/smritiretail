@@ -27,7 +27,7 @@ from app.models.tenant import Company, Branch
 from app.models.auth import User
 from app.models.pos import CashRegister, Shift
 from app.models.inventory import Product, ProductBatchStock, StockMovement, Warehouse
-from app.models.crm import Customer, CustomerGroup, CustomerCreditLedgerEntry
+from app.models.crm import Customer, CustomerGroup, CustomerCreditLedgerEntry, CustomerPolicy
 from app.models.sales import SalesInvoice, SalesInvoiceItem
 from app.models.accounting import JournalVoucher, GeneralLedgerEntry
 from app.models.outbox import OutboxEvent
@@ -158,6 +158,18 @@ async def _bootstrap_billing_fixtures(session):
     )
     session.add(customer)
     await session.flush()
+
+    session.add(CustomerPolicy(
+        id=f"CP-{s}",
+        company_id=company_id,
+        branch_id=branch_id,
+        customer_id=customer_id,
+        payment_category="CREDIT",
+        allow_cash_bill=True,
+        allow_credit_invoice=True,
+        is_active=True,
+        is_deleted=False,
+    ))
 
     # Batch Stock in Warehouse
     pbs = ProductBatchStock(
@@ -584,7 +596,7 @@ async def test_credit_validation_pipeline(session_factory):
     1. Walk-in customer credit rejected with SMRITI-CREDIT-001.
     2. Customer group credit hold rejected with SMRITI-CREDIT-002.
     3. Credit limit exceeded rejected without supervisor override with SMRITI-CREDIT-003.
-    4. Credit limit exceeded approved with valid supervisor override code.
+    4. Credit limit exceeded approved with authorized permission and justification.
     """
     async with session_factory() as session:
         fx = await _bootstrap_billing_fixtures(session)
@@ -617,8 +629,8 @@ async def test_credit_validation_pipeline(session_factory):
                 idempotency_key=f"IDEMP-WALKIN-{s}",
                 commit=True,
             )
-        assert exc_walkin.value.status_code == 400
-        assert "SMRITI-CREDIT-001" in exc_walkin.value.detail
+        assert exc_walkin.value.status_code == 403
+        assert "not permitted" in exc_walkin.value.detail
 
         # 2. Credit Hold Rejection
         cg = await session.get(CustomerGroup, fx["customer_group_id"])
@@ -697,7 +709,6 @@ async def test_credit_validation_pipeline(session_factory):
                 branch_id=fx["branch_id"],
                 warehouse_id=fx["warehouse_id"],
                 idempotency_key=f"IDEMP-APPROVED-{s}",
-                supervisor_override_code="SUP-AUTH-9999",  # Authorized override
             ),
             items=[
                 CanonicalPostingLineItem(
@@ -709,6 +720,7 @@ async def test_credit_validation_pipeline(session_factory):
             ],
             customer_id=fx["customer_id"],
             payment_mode="CREDIT",
+            credit_override_reason="Approved test credit-limit exception",
         )
 
         res_approved = await CanonicalSalesPostingWriter.post_sales_transaction(
@@ -716,6 +728,8 @@ async def test_credit_validation_pipeline(session_factory):
             req=req_approved,
             idempotency_key=f"IDEMP-APPROVED-{s}",
             commit=True,
+            authorized_credit_override=True,
+            credit_override_actor=fx["user_id"],
         )
         assert res_approved.success is True
 
@@ -945,6 +959,7 @@ async def test_atomic_transaction_rollback_on_failure(session_factory):
                 req=req,
                 idempotency_key=idemp_key,
                 commit=True,
+                authorized_transaction_mode_change=True,
             )
         assert exc.value.status_code == 400
         assert "SMRITI-STOCK-001" in exc.value.detail
