@@ -59,7 +59,7 @@ from app.services.lifecycle import (
 )
 from app.services.unified_ledger import UnifiedAccountingLedgerService
 from app.services.payments_engine import PaymentsEngine
-from app.services.stock_ledger import StockLedger
+from app.services.stock_ledger import StockLedger  # noqa: E402
 from app.schemas.payments import (
     ProcessPaymentRequest,
     PaymentTenderItem,
