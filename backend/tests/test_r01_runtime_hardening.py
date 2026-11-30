@@ -38,10 +38,11 @@ from sqlalchemy import select
 
 from app.api.deps import TenantContext
 from app.api.v1.master_lookup import list_master_entities
-from app.db.session import get_company_sessionmaker
+from app.db.session import async_session, get_company_sessionmaker
 from app.models.auth import User, UserRole
 from app.models.inventory import Product, StockMovement, Warehouse
 from app.models.item_master import Item, ItemBatch, ItemVariant
+from app.models.master_lookup import MasterType, MasterValue
 from app.models.purchase import (
     PurchaseReceiptItem,
     Supplier,
@@ -74,6 +75,50 @@ def _get_mock_user(company_id: str = "COMP-001", role: UserRole = UserRole.MANAG
         is_active=True,
     )
     return user
+
+
+@pytest.fixture(scope="module", autouse=True)
+async def seed_runtime_department_master_value():
+    async with async_session() as session:
+        master_values = {
+            "brand": ["SMRITI"],
+            "category": ["Footwear"],
+            "color": ["RED", "BLACK"],
+            "size": ["M", "40"],
+            "gender": ["WOMEN"],
+            "department": ["FOOTWEAR"],
+            "product_type": ["SHOE"],
+            "heel_type": ["WEDGE"],
+            "upper_material": ["FABRIC"],
+            "uom": ["PAIR"],
+        }
+        for code, values in master_values.items():
+            master_type = await session.scalar(
+                select(MasterType).where(MasterType.code == code)
+            )
+            if master_type is None:
+                master_type = MasterType(code=code, label=code.title(), field_schema={})
+                session.add(master_type)
+                await session.flush()
+
+            for value in values:
+                master_value = await session.scalar(
+                    select(MasterValue).where(
+                        MasterValue.master_type_id == master_type.id,
+                        MasterValue.code == value,
+                    )
+                )
+                if master_value is None:
+                    session.add(
+                        MasterValue(
+                            master_type_id=master_type.id,
+                            company_id="COMP-001",
+                            code=value,
+                            name=value,
+                            active=True,
+                        )
+                    )
+        await session.commit()
 
 
 # ============================================================================
@@ -315,6 +360,7 @@ async def test_c_and_d_purchase_receipt_and_stock_movement_variant_propagation()
         # 1. Create Purchase Order with explicit variant_id
         po_req = PurchaseOrderCreate(
             supplier_id=supplier.id,
+            warehouse_id=wh.id,
             items=[
                 PurchaseOrderItemCreate(
                     product_id=product.id,
@@ -331,6 +377,8 @@ async def test_c_and_d_purchase_receipt_and_stock_movement_variant_propagation()
         assert po is not None
         assert len(po.items) == 1
         assert po.items[0].variant_id == variant.id
+        await svc.submit_purchase_order(po.id, submitted_by="ci-test")
+        await svc.confirm_purchase_order(po.id, confirmed_by="ci-test")
 
         # 2. Create Purchase Receipt (GRN) linked to PO
         grn_req = PurchaseReceiptCreate(

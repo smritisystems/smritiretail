@@ -407,6 +407,28 @@ async def test_untransacted_variant_identity_edit(db_session):
         name=style_req.style_code,
         active=True,
     ))
+    for type_code, value in (("color", "BLUE"), ("color", "NAVY"), ("size", "UK-7"), ("size", "6")):
+        dimension_type = await db_session.scalar(
+            select(MasterType).where(MasterType.code == type_code)
+        )
+        if dimension_type is None:
+            dimension_type = MasterType(code=type_code, label=type_code.title(), field_schema={})
+            db_session.add(dimension_type)
+            await db_session.flush()
+        existing_value = await db_session.scalar(
+            select(MasterValue).where(
+                MasterValue.master_type_id == dimension_type.id,
+                MasterValue.code == value,
+            )
+        )
+        if existing_value is None:
+            db_session.add(MasterValue(
+                master_type_id=dimension_type.id,
+                company_id=comp.id,
+                code=value,
+                name=value,
+                active=True,
+            ))
     await db_session.commit()
 
     old_sku = f"OLD-SKU-{uuid.uuid4().hex[:6].upper()}"

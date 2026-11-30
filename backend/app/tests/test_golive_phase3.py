@@ -234,6 +234,18 @@ async def test_grn_receipt_flow(db_session):
     po_data = po_res.json()
     order_id = po_data["id"]
 
+    submit_res = await client.post(
+        f"/api/v1/purchase/orders/{order_id}/submit",
+        headers=headers,
+    )
+    assert submit_res.status_code == 200, submit_res.text
+    confirm_res = await client.post(
+        f"/api/v1/purchase/orders/{order_id}/confirm",
+        headers=headers,
+        json={"notes": "Approved for GRN regression test"},
+    )
+    assert confirm_res.status_code == 200, confirm_res.text
+
     # 4. Post GRN: Ordered=50, Received=48, Damaged=0, Short=2
     grn_res = await client.post(
         "/api/v1/purchase/receipts/",

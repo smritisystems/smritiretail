@@ -885,6 +885,8 @@ async def test_16_grn_variant_propagation_from_po():
             ],
         )
         po = await po_svc.create_purchase_order(po_in)
+        await po_svc.submit_purchase_order(po.id, submitted_by="ci-test")
+        await po_svc.confirm_purchase_order(po.id, confirmed_by="ci-test")
         po_item = po.items[0]
 
         # Create GRN linking to this PO line
@@ -975,6 +977,7 @@ async def test_17_stock_movement_variant_propagation_from_grn():
 
         po_in = PurchaseOrderCreate(
             supplier_id=supplier.id,
+            warehouse_id=warehouse.id,
             lines=[
                 PurchaseOrderItemCreate(
                     product_id=item.id,
@@ -985,6 +988,8 @@ async def test_17_stock_movement_variant_propagation_from_grn():
             ],
         )
         po = await po_svc.create_purchase_order(po_in)
+        await po_svc.submit_purchase_order(po.id, submitted_by="ci-test")
+        await po_svc.confirm_purchase_order(po.id, confirmed_by="ci-test")
         po_item = po.items[0]
 
         grn_in = PurchaseReceiptCreate(

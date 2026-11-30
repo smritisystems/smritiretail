@@ -400,6 +400,11 @@ class InventoryWmsService:
             reference_doc_id=reference_doc_id,
             warehouse_id=warehouse_id,
             batch_no=batch_no,
+            batch_id=batch_id,
+            serial_id=serial_id,
+            location_id=location_id,
+            item_id=item_id or product.item_id,
+            variant_id=variant_id or product.item_variant_id,
             internal_cost=InternalCost(
                 unit_cost=Decimal(str(unit_cost or purchase_rate or 0)),
                 cost_source="WMS_CALLER",

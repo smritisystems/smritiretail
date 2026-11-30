@@ -16,12 +16,13 @@ import uuid
 import pytest
 from decimal import Decimal
 from fastapi import HTTPException
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.api.deps import TenantContext
+from app.db.session import async_session
 from app.api.v1.universal_import import (
     commit_universal_import,
     preview_universal_import,
@@ -60,14 +61,17 @@ async def seed_import_tenant_context(session_factory):
                 is_active=True,
             ))
         master_values = {
-            "brand": ["SMRITI", "KORA", "CAMPUS"],
-            "color": ["Black", "BLUE", "Cream"],
-            "size": ["40", "36", "8"],
+            "brand": ["SMRITI", "KORA", "CAMPUS", "SND"],
+            "category": ["Footwear"],
+            "color": ["BLACK", "BLUE", "CREAM"],
+            "size": ["35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "UK-6", "UK-7", "UK-8", "8"],
+            "size_group": ["Footwear"],
             "gender": ["WOMEN", "MEN", "UNISEX"],
-            "department": ["Footwear"],
-            "product_type": ["CHAPPAL", "SANDAL", "HEEL"],
+            "department": ["FOOTWEAR"],
+            "product_type": ["SHOE", "CHAPPAL", "SANDAL", "HEEL"],
             "heel_type": ["FLAT"],
-            "upper_material": ["SYNTHETIC"],
+            "upper_material": ["SYNTHETIC", "Mesh"],
+            "outsole_material": ["Phylon", "PU"],
             "uom": ["PAIR", "PCS"],
             "gst_rate": ["5", "12", "18"],
         }
@@ -80,7 +84,7 @@ async def seed_import_tenant_context(session_factory):
             for value in values:
                 existing = await session.scalar(select(MasterValue).where(
                     MasterValue.master_type_id == master_type.id,
-                    MasterValue.code == value,
+                    func.lower(MasterValue.code) == value.lower(),
                 ))
                 if existing is None:
                     session.add(MasterValue(
@@ -90,7 +94,42 @@ async def seed_import_tenant_context(session_factory):
                         name=value,
                         active=True,
                     ))
+                else:
+                    existing.code = value
+                    existing.name = value
         await session.commit()
+
+    async with async_session() as control_session:
+        for code, values in master_values.items():
+            master_type = await control_session.scalar(
+                select(MasterType).where(MasterType.code == code)
+            )
+            if master_type is None:
+                master_type = MasterType(code=code, label=code.title(), field_schema={})
+                control_session.add(master_type)
+                await control_session.flush()
+
+            for value in values:
+                master_value = await control_session.scalar(
+                    select(MasterValue).where(
+                        MasterValue.master_type_id == master_type.id,
+                        func.lower(MasterValue.code) == value.lower(),
+                    )
+                )
+                if master_value is None:
+                    control_session.add(
+                        MasterValue(
+                            master_type_id=master_type.id,
+                            company_id="COMP-001",
+                            code=value,
+                            name=value,
+                            active=True,
+                        )
+                    )
+                else:
+                    master_value.code = value
+                    master_value.name = value
+        await control_session.commit()
 
 
 @pytest.fixture(autouse=True)
@@ -131,6 +170,13 @@ async def test_import_item_pricing_routes_to_authoritative_price_book_entry(sess
         "brand": "SMRITI",
         "color": "Black",
         "size": "40",
+        "gender": "UNISEX",
+        "product_type": "SHOE",
+        "heel_type": "FLAT",
+        "upper_material": "SYNTHETIC",
+        "uom": "PAIR",
+        "hsn_code": "64041990",
+        "tax_rate": 18,
         "mrp": 1899,
         "sellingPrice": 1899,
         "costPrice": 950,
@@ -221,6 +267,15 @@ async def test_import_item_vendor_code_linkage_success(session_factory):
             "category": "Footwear",
             "department": "Footwear",
             "brand": "SMRITI",
+            "color": "Black",
+            "size": "40",
+            "gender": "UNISEX",
+            "product_type": "SHOE",
+            "heel_type": "FLAT",
+            "upper_material": "SYNTHETIC",
+            "uom": "PAIR",
+            "hsn_code": "64041990",
+            "tax_rate": 18,
             "mrp": 1200,
             "sellingPrice": 1200,
         }
@@ -271,6 +326,16 @@ async def test_import_item_vendor_code_linkage_unregistered_supplier_rejected(se
         "vendor_code": f"NONEXISTENT_{token}",
         "category": "Footwear",
         "department": "Footwear",
+        "brand": "SMRITI",
+        "color": "Black",
+        "size": "40",
+        "gender": "UNISEX",
+        "product_type": "SHOE",
+        "heel_type": "FLAT",
+        "upper_material": "SYNTHETIC",
+        "uom": "PAIR",
+        "hsn_code": "64041990",
+        "tax_rate": 18,
         "mrp": 1500,
         "sellingPrice": 1500,
     }
@@ -346,6 +411,8 @@ async def test_import_footwear_attributes_routing_to_attributes_json(session_fac
             "mrp": 2499,
             "sellingPrice": 2499,
             "costPrice": 1200,
+            "product_type": "SHOE",
+            "uom": "PAIR",
             # Footwear-specific attributes for attributes_json:
             "gender": "Men",
             "heel_type": "Flat",
@@ -432,6 +499,13 @@ async def test_style_code_consistency_validation_flags_snd_row_bug(session_facto
             "brand": "SND",
             "category": "Footwear",
             "department": "FOOTWEAR",
+            "gender": "UNISEX",
+            "product_type": "SHOE",
+            "heel_type": "FLAT",
+            "upper_material": "SYNTHETIC",
+            "uom": "PAIR",
+            "hsn_code": "64041990",
+            "tax_rate": 18,
             "mrp": 1999,
             "sellingPrice": 1999,
             "vendor_code": supplier_code,
@@ -447,24 +521,6 @@ async def test_style_code_consistency_validation_flags_snd_row_bug(session_facto
     assert shared_image_url in snd_warning
 
     async with session_factory() as session:
-        # Register brand SND in Master Lookup if not already present
-        brand_type = (await session.execute(select(MasterType).where(MasterType.code == "brand"))).scalar_one_or_none()
-        if brand_type:
-            snd_brand = (await session.execute(
-                select(MasterValue).where(MasterValue.master_type_id == brand_type.id, MasterValue.code == "SND")
-            )).scalar_one_or_none()
-            if not snd_brand:
-                session.add(MasterValue(
-                    id=uuid.uuid4(),
-                    master_type_id=brand_type.id,
-                    code="SND",
-                    name="SND",
-                    data={},
-                    active=True,
-                    is_deleted=False,
-                ))
-                await session.commit()
-
         # Create registered supplier so foreign key lookup succeeds
         supplier = Supplier(
             id=f"sup_{uuid.uuid4().hex[:12]}",
@@ -477,6 +533,7 @@ async def test_style_code_consistency_validation_flags_snd_row_bug(session_facto
         session.add(supplier)
         await session.commit()
 
+    async with session_factory() as session:
         # 2. Preview endpoint assertion: warns (not blocks)
         preview_req = ImportPreviewRequest(target="ITEM_MASTER", rows=snd_rows)
         preview_res = await preview_universal_import(
@@ -488,7 +545,7 @@ async def test_style_code_consistency_validation_flags_snd_row_bug(session_facto
         assert preview_res["summary"]["warning_rows"] == 14
         assert any("SND pattern detected" in w for w in preview_res["summary"]["warnings"])
         # Crucial invariant: import is NOT blocked
-        assert preview_res["summary"]["status"] == "READY_FOR_IMPORT"
+        assert preview_res["summary"]["status"] == "READY_FOR_IMPORT", preview_res
 
         # 3. Commit endpoint assertion: warns, imports successfully, reports warnings
         commit_req = ImportCommitRequest(
@@ -548,6 +605,10 @@ async def test_hsn_material_mismatch_flags_requires_review(session_factory):
         "tax_rate": 18,
         "mrp": 2199,
         "sellingPrice": 2199,
+        "gender": "UNISEX",
+        "product_type": "SHOE",
+        "heel_type": "FLAT",
+        "uom": "PAIR",
         "upper_material": "SYNTHETIC",  # Synthetic material!
         "outsole": "PU",
     }
@@ -629,6 +690,11 @@ async def test_gst_rate_slab_mismatch_flags_requires_review(session_factory):
         "size": "40",
         "vendor_code": supplier_code,
         "hsn_code": "64041990",
+        "gender": "UNISEX",
+        "product_type": "SHOE",
+        "heel_type": "FLAT",
+        "upper_material": "SYNTHETIC",
+        "uom": "PAIR",
         "tax_rate": 5,      # 5% for Rs. 3500 footwear -> Slab violation
         "mrp": 3500,
         "sellingPrice": 3500,
@@ -647,6 +713,11 @@ async def test_gst_rate_slab_mismatch_flags_requires_review(session_factory):
         "size": "39",
         "vendor_code": supplier_code,
         "hsn_code": "64041990",
+        "gender": "UNISEX",
+        "product_type": "SHOE",
+        "heel_type": "FLAT",
+        "upper_material": "SYNTHETIC",
+        "uom": "PAIR",
         "tax_rate": 18,     # 18% for Rs. 999 footwear -> Slab violation
         "mrp": 999,
         "sellingPrice": 999,

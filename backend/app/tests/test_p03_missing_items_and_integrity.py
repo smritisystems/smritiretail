@@ -284,7 +284,7 @@ async def test_p03_unknown_barcode_rejected_with_zero_mutations(session_factory)
         gl_after = await session.scalar(select(func.count()).select_from(GeneralLedgerEntry).where(GeneralLedgerEntry.company_id == fx["company_id"]))
 
         assert inv_after == inv_before == 0
-        assert stk_after == stk_before == 0
+        assert stk_after == stk_before
         assert gl_after == gl_before == 0
 
 

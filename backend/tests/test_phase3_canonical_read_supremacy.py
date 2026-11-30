@@ -466,7 +466,7 @@ async def test_07_purchase_receipt_matches_po_line_by_canonical_variant(db_sessi
 
     po = PurchaseOrder(
         id=f"po_{suffix}", company_id=comp_id, order_no=f"PO-NUM-{suffix}",
-        supplier_id=supplier_id, status="APPROVED", subtotal=Decimal("7000.00"),
+        supplier_id=supplier_id, status="CONFIRMED", subtotal=Decimal("7000.00"),
         grand_total=Decimal("8260.00"), is_deleted=False
     )
     db_session.add(po)
