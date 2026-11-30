@@ -34,6 +34,7 @@ from app.core.config import settings
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.pool import NullPool
 from app.services.canonical_sales_writer import CanonicalSalesPostingWriter
+from app.services.stock_ledger import StockLedger
 
 
 @pytest.fixture(scope="function")
@@ -450,12 +451,23 @@ async def test_p04_unregistered_seller_retail_receipt_allowed(session_factory):
             warehouse_id=unreg_wh.id,
             product_id=unreg_prod.id,
             batch_no="DEFAULT",
-            quantity=Decimal("100.00"),
+            quantity=Decimal("0.00"),
             reserved_quantity=Decimal("0.00"),
             damaged_quantity=Decimal("0.00"),
             mrp=Decimal("50.00"),
             sale_rate=Decimal("50.00"),
         ))
+        await session.flush()
+        await StockLedger.post_admin_opening_stock(
+            session,
+            company_id=unreg_comp.id,
+            product_id=unreg_prod.id,
+            quantity=Decimal("100.00"),
+            reason="P04 unregistered retail receipt fixture opening stock",
+            warehouse_id=unreg_wh.id,
+            batch_no="DEFAULT",
+            user_id="TEST",
+        )
         await session.commit()
 
         req = CanonicalPostingRequest(
@@ -474,6 +486,7 @@ async def test_p04_unregistered_seller_retail_receipt_allowed(session_factory):
                     quantity=Decimal("2.00"),
                     unit_price=Decimal("50.00"),
                     gst_rate=Decimal("0.00"),  # No GST charged by unregistered seller
+                    batch_no="DEFAULT",
                 )
             ],
             tenders=[

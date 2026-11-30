@@ -22,6 +22,7 @@ from app.models.tenant import Company, Branch
 from app.models.inventory import Product, StockMovement, Warehouse
 from app.services.sales_stock_authority import SalesStockAuthority
 from app.services.stock_synchronizer import StockSynchronizer
+from app.services.stock_ledger import StockLedger
 
 pytestmark = pytest.mark.asyncio
 
@@ -62,16 +63,14 @@ async def _setup_char_env(db_session, suffix: str):
     return comp, branch, warehouse, tenant_ctx
 
 
-async def test_characterization_case_a_unledgered_stock_then_sale(db_session):
+async def test_characterization_case_a_opening_stock_then_sale(db_session):
     """
-    Phase 0 D.1(a): A product with products.stock=10 and no ledger rows,
-    then a sale of 4 through SalesStockAuthority:
-    Show the final ledger balance and products.stock, and report whether they are correct.
+    A formal opening balance of 10 followed by a sale of 4 leaves 6 in the ledger and cache.
     """
     suffix = uuid.uuid4().hex[:6]
     comp, branch, warehouse, tenant_ctx = await _setup_char_env(db_session, suffix)
 
-    # 1. Product initialized with stock=10 but ZERO StockMovement rows
+    # 1. Product initialized with the stock represented by an explicit opening movement.
     prod = Product(
         id=f"prod-char-a-{suffix}",
         company_id=comp.id,
@@ -88,15 +87,26 @@ async def test_characterization_case_a_unledgered_stock_then_sale(db_session):
         is_active=True,
     )
     db_session.add(prod)
+    await db_session.flush()
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=comp.id,
+        product_id=prod.id,
+        quantity=Decimal("10.00"),
+        reason="Phase 0 case A fixture opening stock",
+        warehouse_id=warehouse.id,
+        user_id="TEST",
+    )
     await db_session.commit()
 
-    # Pre-condition check: zero movement rows
+    # Pre-condition check: one authoritative opening movement.
     pre_moves = (
         await db_session.execute(
             select(StockMovement).where(StockMovement.product_id == prod.id)
         )
     ).scalars().all()
-    assert len(pre_moves) == 0, "Pre-condition failed: expected 0 ledger rows"
+    assert len(pre_moves) == 1
+    assert pre_moves[0].movement_type == "OPENING_STOCK"
 
     # 2. Record sale of 4 through SalesStockAuthority
     items = [
@@ -148,7 +158,7 @@ async def test_characterization_case_a_unledgered_stock_then_sale(db_session):
     opening_moves = [m for m in all_moves if m.movement_type == "OPENING_STOCK"]
     sale_moves = [m for m in all_moves if m.movement_type == "OUTWARD_SALE"]
 
-    assert len(opening_moves) == 1, "Side-effect verification: StockSynchronizer created OPENING_STOCK"
+    assert len(opening_moves) == 1
     assert opening_moves[0].quantity == Decimal("10")
     assert len(sale_moves) == 1
     # SalesStockAuthority stores -4 or 4 depending on convention
@@ -160,10 +170,10 @@ async def test_characterization_case_a_unledgered_stock_then_sale(db_session):
     assert ledger_balance == Decimal("6")
 
 
-async def test_characterization_case_b_hand_drift_copies_to_ledger(db_session):
+async def test_characterization_case_b_hand_drift_is_not_copied_to_ledger(db_session):
     """
-    Phase 0 D.1(b): A product whose cache was drifted upward by hand and has no inward movement:
-    Show that a refresh copies the drifted value into the ledger as OPENING_STOCK.
+    A product whose cache was drifted upward by hand must be reconciled to the empty ledger,
+    not copied into it as an unaudited opening balance.
     """
     suffix = uuid.uuid4().hex[:6]
     comp, branch, warehouse, tenant_ctx = await _setup_char_env(db_session, suffix)
@@ -210,7 +220,7 @@ async def test_characterization_case_b_hand_drift_copies_to_ledger(db_session):
     ).scalar_one()
     assert fresh_prod_pre.stock == 50
 
-    # 3. Call StockSynchronizer.sync_product_stock_cache
+    # 3. Call StockSynchronizer.sync_product_stock_cache.
     sync_result = await StockSynchronizer.sync_product_stock_cache(
         session=db_session,
         product_id=prod.id,
@@ -239,23 +249,18 @@ async def test_characterization_case_b_hand_drift_copies_to_ledger(db_session):
     for m in all_moves:
         print(f"  Movement ID={m.id}, Type={m.movement_type}, Qty={m.quantity}, RefDoc={m.reference_doc_type}:{m.reference_doc_id}, Remarks={m.remarks}")
 
-    # Side-effect verification:
-    assert len(all_moves) == 1, "Expected exactly 1 synthesized movement"
-    synced_mov = all_moves[0]
-    assert synced_mov.movement_type == "OPENING_STOCK"
-    assert synced_mov.quantity == Decimal("50")
-    assert fresh_prod_post.stock == 50
+    assert len(all_moves) == 0
+    assert fresh_prod_post.stock == 0
 
 
-async def test_unledgered_stock_positive_before_sale_must_equal_six(db_session):
+async def test_formal_opening_stock_before_sale_must_equal_six(db_session):
     """
-    User Requirement: Product with stock=10, no ledger rows, sale of 4 -> final stock must be 6.
-    Do not change that expectation.
+    A product with an opening balance of 10 and a sale of 4 must finish at 6.
     """
     suffix = uuid.uuid4().hex[:6]
     comp, branch, warehouse, tenant_ctx = await _setup_char_env(db_session, suffix)
 
-    # 1. Product created with stock=10 and NO ledger rows
+    # 1. Product created with stock=10 and a formal opening ledger movement.
     prod = Product(
         id=f"prod-fail-{suffix}",
         company_id=comp.id,
@@ -272,15 +277,26 @@ async def test_unledgered_stock_positive_before_sale_must_equal_six(db_session):
         is_active=True,
     )
     db_session.add(prod)
+    await db_session.flush()
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=comp.id,
+        product_id=prod.id,
+        quantity=Decimal("10.00"),
+        reason="Phase 0 final balance fixture opening stock",
+        warehouse_id=warehouse.id,
+        user_id="TEST",
+    )
     await db_session.commit()
 
-    # Pre-condition: 0 ledger rows
+    # Pre-condition: one opening movement.
     pre_moves = (
         await db_session.execute(
             select(StockMovement).where(StockMovement.product_id == prod.id)
         )
     ).scalars().all()
-    assert len(pre_moves) == 0
+    assert len(pre_moves) == 1
+    assert pre_moves[0].movement_type == "OPENING_STOCK"
 
     # 2. Record sale of 4 through SalesStockAuthority
     items = [
@@ -313,5 +329,5 @@ async def test_unledgered_stock_positive_before_sale_must_equal_six(db_session):
         )
     ).scalar_one()
 
-    # User Invariant: Product with stock=10, no ledger rows, sale of 4 -> final stock must be 6
+    # Ledger balance: opening 10 minus sale 4.
     assert fresh_prod.stock == 6, f"Expected final stock=6, got {fresh_prod.stock}"

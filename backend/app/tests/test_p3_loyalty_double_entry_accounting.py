@@ -48,6 +48,7 @@ from app.api.deps import TenantContext
 from app.services.unified_ledger import UnifiedAccountingLedgerService
 from app.services.payments_engine import PaymentsEngine
 from app.services.pos import POSService
+from app.services.stock_ledger import StockLedger
 from app.schemas.payments import (
     ProcessPaymentRequest,
     PaymentTenderItem,
@@ -83,6 +84,7 @@ async def _setup_test_environment(db, suffix: str):
         code=f"B{code_part}",
         company_id=cid,
         name=f"P3 Loyalty Branch {suffix}",
+        state_code="27",
         is_active=True,
         is_deleted=False,
     )
@@ -627,6 +629,15 @@ async def test_p3_pos_service_loyalty_balance_and_checkout(db_session):
         is_deleted=False,
     )
     db_session.add_all([reg, shift, prod, pcv])
+    await db_session.flush()
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=company.id,
+        product_id=prod.id,
+        quantity=Decimal("100.00"),
+        reason="P3 loyalty checkout fixture opening stock",
+        user_id="TEST",
+    )
     await db_session.commit()
 
     # 5. Over-redemption in pos_checkout should raise HTTPException(400)

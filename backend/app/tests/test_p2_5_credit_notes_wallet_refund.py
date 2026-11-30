@@ -59,6 +59,7 @@ from app.services.lifecycle import (
 )
 from app.services.unified_ledger import UnifiedAccountingLedgerService
 from app.services.payments_engine import PaymentsEngine
+from app.services.stock_ledger import StockLedger
 from app.schemas.payments import (
     ProcessPaymentRequest,
     PaymentTenderItem,
@@ -141,6 +142,15 @@ async def _setup_product(db, suffix: str, company_id: str, branch_id: str, stock
         is_deleted=False,
     )
     db.add(prod)
+    await db.flush()
+    await StockLedger.post_admin_opening_stock(
+        db,
+        company_id=company_id,
+        product_id=prod.id,
+        quantity=Decimal(str(stock)),
+        reason="P2.5 sales invoice fixture opening stock",
+        user_id="TEST",
+    )
     await db.commit()
     return prod
 
