@@ -546,7 +546,7 @@ async def test_canonical_sales_posting_persists_sales_channel(db_session):
         mrp=Decimal("1000.00"),
         price=Decimal("1000.00"),
         gst_percentage=Decimal("18.00"),
-        stock=Decimal("100.00"),
+        stock=Decimal("0.00"),
         is_active=True,
     )
     db_session.add(prod)
@@ -560,13 +560,25 @@ async def test_canonical_sales_posting_persists_sales_channel(db_session):
         product_id=prod.id,
         warehouse_id=warehouse.id,
         batch_no="BATCH-001",
-        quantity=Decimal("100.00"),
+        quantity=Decimal("0.00"),
         reserved_quantity=Decimal("0.00"),
         damaged_quantity=Decimal("0.00"),
         mrp=Decimal("1000.00"),
         sale_rate=Decimal("1000.00"),
     )
     db_session.add(pbs)
+    await db_session.commit()
+    from app.services.stock_ledger import StockLedger
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=company.id,
+        product_id=prod.id,
+        quantity=Decimal("100.00"),
+        reason="PSV sales-channel test opening stock",
+        warehouse_id=warehouse.id,
+        batch_no="BATCH-001",
+        user_id=user.id,
+    )
     await db_session.commit()
 
     idemp_key = f"IDEMP-MT-{s}"
@@ -629,6 +641,7 @@ async def test_parent_child_store_pos_invoice_projects_to_correct_psv_party(db_s
 
     from app.models.inventory import Product, ProductBatchStock, StockMovement, Warehouse
     from app.models.item_master import Item, ItemVariant
+    from app.models.crm import CustomerBillingLocation
     from app.models.sales import SalesInvoice
     from app.schemas.canonical_posting import (
         CanonicalPostingContext,
@@ -687,6 +700,22 @@ async def test_parent_child_store_pos_invoice_projects_to_correct_psv_party(db_s
         db_session.add(location)
         children.append(child)
         locations.append(location)
+    billing_location = CustomerBillingLocation(
+        id=f"cbl-{suffix.lower()}-1",
+        company_id=company.id,
+        customer_id=children[0].id,
+        billing_store_code=f"B{suffix[:4]}1",
+        location_name=f"Lifecycle Billing Office {suffix}",
+        address_line1="1 Corporate Road",
+        city="Gorakhpur",
+        state="Uttar Pradesh",
+        state_code="09",
+        pincode="273001",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+    )
+    db_session.add(billing_location)
     await db_session.commit()
 
     assert original_customer.is_dependant is False
@@ -787,7 +816,7 @@ async def test_parent_child_store_pos_invoice_projects_to_correct_psv_party(db_s
         mrp=Decimal("1000.00"),
         price=Decimal("1000.00"),
         gst_percentage=Decimal("0.00"),
-        stock=Decimal("10.00"),
+        stock=Decimal("0.00"),
         is_active=True,
     )
     db_session.add(product)
@@ -800,13 +829,25 @@ async def test_parent_child_store_pos_invoice_projects_to_correct_psv_party(db_s
         product_id=product.id,
         warehouse_id=warehouse.id,
         batch_no=f"B-{suffix}",
-        quantity=Decimal("10.00"),
+        quantity=Decimal("0.00"),
         reserved_quantity=Decimal("0.00"),
         damaged_quantity=Decimal("0.00"),
         mrp=Decimal("1000.00"),
         sale_rate=Decimal("1000.00"),
     )
     db_session.add(batch)
+    await db_session.commit()
+    from app.services.stock_ledger import StockLedger
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=company.id,
+        product_id=product.id,
+        quantity=Decimal("10.00"),
+        reason="PSV child-store test opening stock",
+        warehouse_id=warehouse.id,
+        batch_no=batch.batch_no,
+        user_id=user.id,
+    )
     await db_session.commit()
 
     idempotency_key = f"LIFECYCLE-{suffix}"
@@ -821,6 +862,7 @@ async def test_parent_child_store_pos_invoice_projects_to_correct_psv_party(db_s
         ),
         customer_id=children[0].id,
         customer_name=children[0].name,
+        billing_location_id=billing_location.id,
         delivery_location_id=locations[0].id,
         items=[CanonicalPostingLineItem(
             product_id=product.id,
@@ -972,7 +1014,7 @@ async def test_canonical_sales_posting_defaults_sales_channel_to_b2b_wholesale(d
         mrp=Decimal("500.00"),
         price=Decimal("500.00"),
         gst_percentage=Decimal("5.00"),
-        stock=Decimal("100.00"),
+        stock=Decimal("0.00"),
         is_active=True,
     )
     db_session.add(prod)
@@ -986,13 +1028,25 @@ async def test_canonical_sales_posting_defaults_sales_channel_to_b2b_wholesale(d
         product_id=prod.id,
         warehouse_id=warehouse.id,
         batch_no="BATCH-DEFAULT",
-        quantity=Decimal("100.00"),
+        quantity=Decimal("0.00"),
         reserved_quantity=Decimal("0.00"),
         damaged_quantity=Decimal("0.00"),
         mrp=Decimal("500.00"),
         sale_rate=Decimal("500.00"),
     )
     db_session.add(pbs)
+    await db_session.commit()
+    from app.services.stock_ledger import StockLedger
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=company.id,
+        product_id=prod.id,
+        quantity=Decimal("100.00"),
+        reason="PSV default-channel test opening stock",
+        warehouse_id=warehouse.id,
+        batch_no="BATCH-DEFAULT",
+        user_id=user.id,
+    )
     await db_session.commit()
 
     idemp_key = f"IDEMP-DEF-{s}"

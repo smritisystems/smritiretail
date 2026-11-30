@@ -31,7 +31,87 @@ except ImportError:
         return func
 
 from app.db.session import async_session
+from app.models.localization import CountryRef, StateRef
 from app.services.localization_svc import INDIAN_STATE_CODE_TO_ZONE, GlobalReferenceService
+from sqlalchemy import select
+
+
+async def _ensure_maharashtra_state(db):
+    country = (
+        await db.execute(select(CountryRef).where(CountryRef.code == "IN"))
+    ).scalars().first()
+    if not country:
+        country = CountryRef(
+            id="postal-test-country-in",
+            code="IN",
+            iso3="IND",
+            numeric_code="356",
+            name="India",
+            phone_code="+91",
+            default_currency="INR",
+        )
+        db.add(country)
+        await db.flush()
+
+    state = (
+        await db.execute(
+            select(StateRef).where(
+                StateRef.country_code == "IN",
+                StateRef.state_code == "MH",
+            )
+        )
+    ).scalars().first()
+    if not state:
+        db.add(
+            StateRef(
+                id="postal-test-state-mh",
+                country_id=country.id,
+                country_code="IN",
+                state_code="MH",
+                name="Maharashtra",
+                gst_state_code="27",
+                state_type="STATE",
+            )
+        )
+        await db.flush()
+
+
+def _mock_india_postal_api(monkeypatch):
+    class Response:
+        def __init__(self, postal_code):
+            self.postal_code = postal_code
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            if self.postal_code != "400067":
+                return [{"Status": "Error", "PostOffice": None}]
+            return [{
+                "Status": "Success",
+                "PostOffice": [{
+                    "Pincode": "400067",
+                    "State": "Maharashtra",
+                    "Region": "Mumbai",
+                    "Division": "Mumbai North",
+                    "District": "Mumbai",
+                }],
+            }]
+
+    class AsyncClient:
+        def __init__(self, timeout=None):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+        async def get(self, url):
+            return Response(url.rstrip("/").rsplit("/", 1)[-1])
+
+    monkeypatch.setattr("app.services.localization_svc.httpx.AsyncClient", AsyncClient)
 
 
 @asyncio_mark
@@ -49,9 +129,11 @@ async def test_indian_state_code_to_zone_definitions():
 
 
 @asyncio_mark
-async def test_postal_code_direct_resolution_with_zone():
+async def test_postal_code_direct_resolution_with_zone(monkeypatch):
     """Verify that get_postal_code directly populates state_name, gst_state_code and zone."""
     async with async_session() as db:
+        await _ensure_maharashtra_state(db)
+        _mock_india_postal_api(monkeypatch)
         svc = GlobalReferenceService(db)
         record = await svc.get_postal_code("400067", country_code="IN")
         assert record is not None
@@ -63,9 +145,11 @@ async def test_postal_code_direct_resolution_with_zone():
 
 
 @asyncio_mark
-async def test_postal_code_validation_service():
+async def test_postal_code_validation_service(monkeypatch):
     """Verify validate_postal_location handles valid match, state/zone mismatch, and not found."""
     async with async_session() as db:
+        await _ensure_maharashtra_state(db)
+        _mock_india_postal_api(monkeypatch)
         svc = GlobalReferenceService(db)
 
         # 1. Valid match (400067 in MH, West zone)

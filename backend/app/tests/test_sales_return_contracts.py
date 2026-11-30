@@ -512,6 +512,17 @@ async def test_sr_concurrency_001(db_session, db_engine):
     cashier = await _make_cashier(db_session, s, comp.id, br.id)
     customer = await _make_customer(db_session, s, comp.id, br.id)
     product = await _make_product(db_session, s, comp.id, br.id, stock=10)
+    from app.services.stock_ledger import StockLedger
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=comp.id,
+        product_id=product.id,
+        quantity=Decimal("10.00"),
+        reason="Sales return concurrency test opening balance",
+        warehouse_id=f"wh-central-{s}",
+        user_id=cashier.id,
+    )
+    await db_session.commit()
     invoice = await _make_invoice(db_session, s, comp.id, br.id, product.id, customer.id, qty=Decimal("5.00"))
     _set_tenant(comp.id, br.id)
 

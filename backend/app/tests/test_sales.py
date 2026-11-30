@@ -377,7 +377,6 @@ async def test_create_sales_order_as_cashier(db_session):
     headers = _bearer(user, company.id, branch.id)
 
     payload = {
-        "id": f"so-{suffix}",
         "order_no": f"ORD-{suffix}",
         "customer_name": "Order Customer",
         "status": "confirmed",
@@ -414,7 +413,6 @@ async def test_create_sales_order_duplicate_rejected(db_session):
     headers = _bearer(user, company.id, branch.id)
 
     payload = {
-        "id": f"so-dup1-{suffix}",
         "order_no": f"ORD-DUP-{suffix}",
         "customer_name": "Dup Customer",
         "status": "confirmed",
@@ -435,7 +433,6 @@ async def test_create_sales_order_duplicate_rejected(db_session):
         r1 = await client.post("/api/v1/sales/orders/", json=payload, headers=headers)
         assert r1.status_code == 201, r1.text
 
-        payload["id"] = f"so-dup2-{suffix}"
         r2 = await client.post("/api/v1/sales/orders/", json=payload, headers=headers)
 
     assert r2.status_code == 400
@@ -450,7 +447,6 @@ async def test_create_sales_order_rejects_missing_or_invalid_item(db_session):
     headers = _bearer(user, company.id, branch.id)
 
     payload = {
-        "id": f"so-invalid-{suffix}",
         "order_no": f"ORD-INVALID-{suffix}",
         "customer_name": "Invalid Item Customer",
         "status": "confirmed",
@@ -486,7 +482,6 @@ async def test_list_sales_orders(db_session):
     headers = _bearer(user, company.id, branch.id)
 
     payload = {
-        "id": f"so-list-{suffix}",
         "order_no": f"ORD-LIST-{suffix}",
         "customer_name": "List Customer",
         "status": "pending",
@@ -504,7 +499,8 @@ async def test_list_sales_orders(db_session):
     }
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        await client.post("/api/v1/sales/orders/", json=payload, headers=headers)
+        create_res = await client.post("/api/v1/sales/orders/", json=payload, headers=headers)
+        assert create_res.status_code == 201, create_res.text
         resp = await client.get("/api/v1/sales/orders/", headers=headers)
 
     assert resp.status_code == 200
@@ -540,9 +536,7 @@ async def test_get_sales_order_by_id(db_session):
     _set_tenant(company.id, branch.id)
     headers = _bearer(user, company.id, branch.id)
 
-    soid = f"so-get-{suffix}"
     payload = {
-        "id": soid,
         "order_no": f"ORD-GET-{suffix}",
         "customer_name": "Get Customer",
         "status": "confirmed",
@@ -560,7 +554,9 @@ async def test_get_sales_order_by_id(db_session):
     }
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        await client.post("/api/v1/sales/orders/", json=payload, headers=headers)
+        create_res = await client.post("/api/v1/sales/orders/", json=payload, headers=headers)
+        assert create_res.status_code == 201, create_res.text
+        soid = create_res.json()["id"]
         resp = await client.get(f"/api/v1/sales/orders/{soid}", headers=headers)
 
     assert resp.status_code == 200
@@ -864,6 +860,17 @@ async def test_sales_return_increments_stock(db_session):
     user = await _make_cashier(db_session, suffix, company.id, branch.id)
     customer = await _make_customer(db_session, suffix, company.id, branch.id)
     product = await _make_product(db_session, suffix, company.id, branch.id, stock=5)
+    from app.services.stock_ledger import StockLedger
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=company.id,
+        product_id=product.id,
+        quantity=Decimal("5.00"),
+        reason="Sales return stock test opening balance",
+        warehouse_id=f"wh-central-{suffix}",
+        user_id=user.id,
+    )
+    await db_session.commit()
     invoice = await _make_invoice(
         db_session, suffix, company.id, branch.id, product.id, customer.id
     )
@@ -904,7 +911,7 @@ async def test_sales_return_increments_stock(db_session):
     assert movement is not None
     assert Decimal(movement.quantity) == Decimal("1.00")
     assert movement.movement_type == "RETURN_INWARD"
-    assert movement.reference_doc_type == "Sales Return"
+    assert movement.reference_doc_type == "SALES_RETURN"
     assert movement.source_module == "Sales"
 
 
@@ -1150,15 +1157,15 @@ async def test_update_and_delete_sales_order(db_session):
     mgr = await _make_manager(db_session, s, comp.id, br.id)
     product = await _make_product(db_session, s, comp.id, br.id)
     _set_tenant(comp.id, br.id)
-    so_id = f"so-{s}"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         r = await c.post("/api/v1/sales/orders/",
-            json={"id": so_id, "order_no": f"SO-{s}", "customer_name": "OC", "status": "Draft",
+            json={"order_no": f"SO-{s}", "customer_name": "OC", "status": "Draft",
                   "items": [{"product_id": product.id, "code": product.code, "name": product.name,
                               "quantity": "2", "price": "50.00", "gst_rate": "0.00",
                               "tax_amount": "0.00", "total_amount": "100.00"}]},
             headers=_bearer(cashier, comp.id, br.id))
         assert r.status_code == 201
+        so_id = r.json()["id"]
         put_res = await c.put(f"/api/v1/sales/orders/{so_id}",
             json={"status": "Confirmed"}, headers=_bearer(mgr, comp.id, br.id))
         assert put_res.status_code == 200

@@ -1483,6 +1483,7 @@ class SalesService:
             invoice_items_by_id = {str(item.id): item for item in orig_invoice.items} if orig_invoice and orig_invoice.items else {}
             requested_quantities_by_line = {}
             requested_quantities_by_product = {}
+            inventory_return_lines = []
 
             for item in sr_in.items:
                 # Check product
@@ -1583,6 +1584,7 @@ class SalesService:
                     tax_amount=item_tax,
                     total_amount=item_total
                 ))
+                inventory_return_lines.append((item, invoice_item))
 
             # Check supervisor authorization threshold if applicable
             auth_policy = policy.values.get("authorization_policy")
@@ -1730,6 +1732,33 @@ class SalesService:
 
             self.db.add(db_sr)
             await self.db.flush()
+
+            if str(db_sr.status or "").strip().upper() in {"APPROVED", "PROCESSED", "COMPLETED"}:
+                from .stock_ledger import MovementRequest, StockLedger
+
+                for line_no, (return_item, invoice_item) in enumerate(inventory_return_lines, start=1):
+                    await StockLedger.post(
+                        self.db,
+                        MovementRequest(
+                            company_id=self.tenant_ctx.company_id,
+                            branch_id=self.tenant_ctx.branch_id,
+                            product_id=return_item.product_id,
+                            item_id=invoice_item.item_id,
+                            variant_id=invoice_item.variant_id,
+                            movement_type="RETURN_INWARD",
+                            quantity=Decimal(str(return_item.quantity)),
+                            reference_doc_type="SALES_RETURN",
+                            reference_doc_id=db_sr.id,
+                            warehouse_id=orig_invoice.warehouse_id,
+                            batch_no=invoice_item.batch_no,
+                            line_ref=f"return-line-{line_no}",
+                            remarks=f"Restock from sales return {db_sr.return_no}",
+                            user=_ret_creator,
+                            source_module="Sales",
+                            business_date=db_sr.date,
+                        ),
+                    )
+
             guard.complete(
                 document_id=db_sr.id,
                 document_no=db_sr.return_no,
