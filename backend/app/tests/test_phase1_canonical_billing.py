@@ -973,7 +973,7 @@ async def test_atomic_transaction_rollback_on_failure(session_factory):
                 authorized_transaction_mode_change=True,
             )
         assert exc.value.status_code == 400
-        assert "INSUFFICIENT_STOCK" in exc.value.detail
+        assert "SMRITI-STOCK-001" in exc.value.detail
 
         # Assert zero entity persistence in DB
         q_inv = select(func.count(SalesInvoice.id)).where(SalesInvoice.company_id == fx["company_id"])

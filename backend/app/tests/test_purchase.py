@@ -300,6 +300,7 @@ async def test_create_purchase_order(db_session):
                 "id": f"po-{suffix}",
                 "order_no": f"PO-{suffix}",
                 "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
                 "items": [{
                     "product_id": product.id,
                     "code": product.code,
@@ -341,6 +342,7 @@ async def test_create_po_invalid_supplier_returns_404(db_session):
             json={
                 "id": f"po-{suffix}", "order_no": f"PO-{suffix}",
                 "supplier_id": "nonexistent",
+                "warehouse_id": f"wh-central-{suffix}",
                 "items": [{"product_id": product.id, "code": product.code,
                            "name": product.name, "quantity": "1", "cost_price": "10.00"}],
             },
@@ -365,7 +367,9 @@ async def test_create_po_empty_items_returns_400(db_session):
         res = await client.post(
             "/api/v1/purchase/orders/",
             json={"id": f"po-{suffix}", "order_no": f"PO-{suffix}",
-                  "supplier_id": supplier.id, "items": []},
+                  "supplier_id": supplier.id,
+                  "warehouse_id": f"wh-central-{suffix}",
+                  "items": []},
             headers=_bearer(mgr, comp.id, br.id),
         )
     assert res.status_code == 400
@@ -396,6 +400,7 @@ async def test_grn_increments_product_stock(db_session):
                 "id": f"gr-{suffix}",
                 "receipt_no": f"GRN-{suffix}",
                 "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
                 "items": [{
                     "product_id": product.id,
                     "code": product.code,
@@ -449,6 +454,7 @@ async def test_grn_updates_supplier_outstanding(db_session):
             json={
                 "id": f"gr-{suffix}", "receipt_no": f"GRN-{suffix}",
                 "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
                 "items": [{
                     "product_id": product.id, "code": product.code,
                     "name": product.name, "quantity_received": "10",
@@ -482,6 +488,7 @@ async def test_grn_zero_quantity_returns_400(db_session):
             json={
                 "id": f"gr-{suffix}", "receipt_no": f"GRN-{suffix}",
                 "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
                 "items": [{
                     "product_id": product.id, "code": product.code,
                     "name": product.name, "quantity_received": "0",
@@ -515,6 +522,7 @@ async def test_grn_links_to_po(db_session):
                 # NOTE: 'id' is stripped by normalize_po_create; IdentityEngine allocates server id.
                 "order_no": f"PO-{suffix}",
                 "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
                 "items": [{"product_id": product.id, "code": product.code,
                            "name": product.name, "quantity": "5", "cost_price": "100.00"}],
             },
@@ -530,6 +538,7 @@ async def test_grn_links_to_po(db_session):
             json={
                 "receipt_no": f"GRN-{suffix}",
                 "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
                 "order_id": server_po_id,
                 "items": [{"product_id": product.id, "code": product.code,
                            "name": product.name, "quantity_received": "5",
@@ -563,6 +572,7 @@ async def test_grn_tracks_multiple_po_allocations_by_line(db_session):
             json={
                 "order_no": f"PO-{suffix}-A",
                 "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
                 "items": [{"product_id": product.id, "code": product.code, "name": product.name, "quantity": "10", "cost_price": "100.00"}],
             },
             headers=_bearer(mgr, comp.id, br.id),
@@ -572,6 +582,7 @@ async def test_grn_tracks_multiple_po_allocations_by_line(db_session):
             json={
                 "order_no": f"PO-{suffix}-B",
                 "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
                 "items": [{"product_id": product.id, "code": product.code, "name": product.name, "quantity": "6", "cost_price": "110.00"}],
             },
             headers=_bearer(mgr, comp.id, br.id),
@@ -589,6 +600,7 @@ async def test_grn_tracks_multiple_po_allocations_by_line(db_session):
             json={
                 "receipt_no": f"GRN-{suffix}-MULTI",
                 "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
                 "items": [
                     {
                         "product_id": product.id,
@@ -638,7 +650,7 @@ async def _make_po(db_session, suffix, company_id, branch_id, product, supplier)
     from decimal import Decimal
     po = PurchaseOrder(
         id=f"po-{suffix}", order_no=f"PO-{suffix}",
-        supplier_id=supplier.id, status="CONFIRMED",
+        supplier_id=supplier.id, warehouse_id=f"wh-central-{suffix}", status="CONFIRMED",
         subtotal=Decimal("1000.00"), tax_total=Decimal("180.00"),
         grand_total=Decimal("1180.00"),
         company_id=company_id, branch_id=branch_id,
@@ -972,7 +984,7 @@ async def test_submit_purchase_order(db_session):
     # Insert DRAFT PO directly to DB
     po = PurchaseOrder(
         id=f"draftpo-{s}", order_no=f"DRAFT-{s}",
-        supplier_id=supplier.id, status="DRAFT",
+        supplier_id=supplier.id, warehouse_id=f"wh-central-{s}", status="DRAFT",
         subtotal=Decimal("500.00"), tax_total=Decimal("90.00"),
         grand_total=Decimal("590.00"),
         company_id=comp.id, branch_id=br.id,
@@ -1123,6 +1135,7 @@ async def _make_draft_po_via_api(client, mgr, comp_id, br_id, supplier_id, produ
         json={
             "order_no": f"PO-DRAFT-{suffix}",
             "supplier_id": supplier_id,
+            "warehouse_id": f"wh-central-{suffix}",
             "status": "DRAFT",
             "items": [{
                 "product_id": product.id,
