@@ -322,9 +322,9 @@ try:
         INSERT INTO stock_movements (
             id, uuid, company_id, branch_id, product_id, sku, product_name,
             quantity, movement_type, reference_doc_type, reference_doc_id, unit_cost, is_active,
-            warehouse_id, item_id, variant_id, batch
+            warehouse_id, item_id, variant_id, batch, is_deleted
         )
-        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, 'INWARD_GRN', 'GOODS_RECEIPT', %s, %s, true, %s, %s, %s, %s);
+        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, 'INWARD_GRN', 'GOODS_RECEIPT', %s, %s, true, %s, %s, %s, %s, false);
     """, (f"SM-GRN-{TEST_GRN_NO}", f"uuid-sm-grn-{TEST_GRN_NO}", product_id, variant_sku, f"Dry-Fit Performance Polo {RUN_ID}",
           po_qty, TEST_GRN_NO, po_rate, warehouse_id, item_id, variant_id, TEST_BATCH_NO))
 
