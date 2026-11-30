@@ -508,7 +508,7 @@ async def test_concurrent_stock_deduction_fails_when_insufficient(db_session):
         )
 
     assert exc_info.value.status_code == 400
-    assert "Insufficient physical stock" in exc_info.value.detail
+    assert "INSUFFICIENT_STOCK" in exc_info.value.detail
 
     await db_session.refresh(prod)
     assert prod.stock == 0

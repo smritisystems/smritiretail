@@ -61,6 +61,7 @@ async def seed_smart_import_context(session_factory):
         "purchase_class": ["SIS"],
         "design_attribute": ["CROSS"],
         "gst_rate": ["5", "18"],
+        "uom": ["PAIR"],
     }
 
     async def seed_values(session):
@@ -149,6 +150,7 @@ async def test_smart_import_preview_structured_errors(session_factory):
                 "product_type": "CHAPPAL",
                 "heel_type": "FLAT",
                 "upper_material": "SYNTHETIC",
+                "uom": "PAIR",
                 "mrp": 2500,
                 "sellingPrice": 2200,
                 "tax_rate": 18,
@@ -267,6 +269,7 @@ async def test_smart_import_partial_commit_strategy(session_factory):
                 "product_type": "CHAPPAL",
                 "heel_type": "FLAT",
                 "upper_material": "SYNTHETIC",
+                "uom": "PAIR",
                 "mrp": 1999,
                 "sellingPrice": 1699,
                 "costPrice": 900,
@@ -458,6 +461,7 @@ async def test_smart_import_style_and_sku_disambiguation(session_factory):
                 "design_attribute": "CROSS",
                 "heel_type": "FLAT",
                 "upper_material": "SYNTHETIC",
+                "uom": "PAIR",
                 "outsole": "PU",
                 "image_url": style_code_val,
             }
