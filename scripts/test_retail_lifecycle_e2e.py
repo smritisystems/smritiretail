@@ -252,12 +252,35 @@ try:
     sup_id = sup_row["id"] if sup_row else "SUP-DEFAULT"
 
     cur.execute("""
+        SELECT id FROM warehouses
+        WHERE company_id = %s AND branch_id = %s
+          AND is_active = true AND is_deleted = false
+        ORDER BY is_default_for_branch DESC, created_at ASC
+        LIMIT 1;
+    """, ("COMP-001", "MAIN"))
+    warehouse_row = cur.fetchone()
+    if warehouse_row:
+        warehouse_id = warehouse_row["id"]
+    else:
+        warehouse_id = f"WH-E2E-{RUN_ID}"
+        cur.execute("""
+            INSERT INTO warehouses (
+                id, uuid, company_id, branch_id, code, name, is_transit,
+                is_central_godown, is_default_for_branch, is_active, is_deleted,
+                created_at, modified_at, version
+            )
+            VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, false,
+                    false, false, true, false, NOW(), NOW(), 1);
+        """, (warehouse_id, f"uuid-{warehouse_id}", f"E2E-{RUN_ID}", "E2E Lifecycle Warehouse"))
+
+    cur.execute("""
         INSERT INTO purchase_orders (
-            id, uuid, company_id, branch_id, order_no, supplier_id,
+            id, uuid, company_id, branch_id, order_no, supplier_id, warehouse_id,
             subtotal, tax_total, grand_total, status, is_active
         )
-        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, %s, 'Approved', true);
-    """, (TEST_PO_NO, f"uuid-{TEST_PO_NO}", TEST_PO_NO, sup_id, po_qty * po_rate, po_tax, po_grand))
+        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, %s, %s, 'Approved', true);
+    """, (TEST_PO_NO, f"uuid-{TEST_PO_NO}", TEST_PO_NO, sup_id, warehouse_id,
+          po_qty * po_rate, po_tax, po_grand))
 
     cur.execute("""
         INSERT INTO purchase_order_items (
@@ -276,11 +299,12 @@ try:
     print("\n[STEP 3] Inwarding 20 units via Goods Receipt Note (GRN)...")
     cur.execute("""
         INSERT INTO purchase_receipts (
-            id, uuid, company_id, branch_id, receipt_no, order_id, supplier_id,
+            id, uuid, company_id, branch_id, receipt_no, order_id, supplier_id, warehouse_id,
             subtotal, tax_total, grand_total, status, is_active
         )
-        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, %s, %s, 'POSTED', true);
-    """, (TEST_GRN_NO, f"uuid-{TEST_GRN_NO}", TEST_GRN_NO, TEST_PO_NO, sup_id, po_qty * po_rate, po_tax, po_grand))
+        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, %s, %s, %s, 'POSTED', true);
+    """, (TEST_GRN_NO, f"uuid-{TEST_GRN_NO}", TEST_GRN_NO, TEST_PO_NO, sup_id, warehouse_id,
+          po_qty * po_rate, po_tax, po_grand))
 
     cur.execute("""
         INSERT INTO purchase_receipt_items (
@@ -297,11 +321,11 @@ try:
         INSERT INTO stock_movements (
             id, uuid, company_id, branch_id, product_id, sku, product_name,
             quantity, movement_type, reference_doc_type, reference_doc_id, unit_cost, is_active,
-            item_id, variant_id
+            warehouse_id, item_id, variant_id
         )
-        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, 'PURCHASE_RECEIPT', 'GRN', %s, %s, true, %s, %s);
+        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, 'PURCHASE_RECEIPT', 'GRN', %s, %s, true, %s, %s, %s);
     """, (f"SM-GRN-{TEST_GRN_NO}", f"uuid-sm-grn-{TEST_GRN_NO}", product_id, variant_sku, f"Dry-Fit Performance Polo {RUN_ID}",
-          po_qty, TEST_GRN_NO, po_rate, item_id, variant_id))
+          po_qty, TEST_GRN_NO, po_rate, warehouse_id, item_id, variant_id))
 
     # Update product cached stock
     cur.execute("UPDATE products SET stock = stock + %s WHERE id = %s RETURNING stock;", (po_qty, product_id))
@@ -476,6 +500,7 @@ try:
 finally:
     # Clean up non-immutable test entities (respecting UTMIH stock movement immutability)
     print("\n[Teardown] Cleaning up operational test entities...")
+    conn.rollback()
     cur.execute("DELETE FROM sales_invoice_items WHERE invoice_id IN (SELECT id FROM sales_invoices WHERE invoice_no = %s);", (TEST_INVOICE_NO,))
     cur.execute("DELETE FROM sales_invoices WHERE invoice_no = %s;", (TEST_INVOICE_NO,))
     cur.execute("DELETE FROM purchase_receipt_items WHERE receipt_id = %s;", (TEST_GRN_NO,))
