@@ -526,6 +526,12 @@ class HeadlessBillingCore:
                     },
                 )
 
+            if item.gst_rate is not None and Decimal(str(item.gst_rate)) < Decimal("0.00"):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"SMRITI-TAX-004: Line item '{item.code}' has negative GST tax rate ({item.gst_rate}). Valid tax classification required.",
+                )
+
             # Authoritative Backend Price Resolution & Statutory Verification
             # Route strictly through PricingEngine.calculate_effective_price (Single Authoritative Resolver)
             from .pricing_engine import PricingEngine

@@ -1725,6 +1725,24 @@ class CanonicalSalesPostingWriter:
 
                 for allocation in allocations:
                     try:
+                        tracking_item = next(
+                            (
+                                db_item
+                                for db_item in db_items_list
+                                if db_item.product_id == ded["product_id"]
+                                and db_item.line_no == ded.get("line_no")
+                            ),
+                            None,
+                        )
+                        if tracking_item is None:
+                            tracking_item = next(
+                                (
+                                    db_item
+                                    for db_item in db_items_list
+                                    if db_item.product_id == ded["product_id"]
+                                ),
+                                None,
+                            )
                         await wms_svc.atomic_mutate_batch_stock(
                             product_id=ded["product_id"],
                             warehouse_id=warehouse_id,
@@ -1735,9 +1753,11 @@ class CanonicalSalesPostingWriter:
                             reference_doc_id=db_invoice.id,
                             remarks=f"Stock deducted for sales invoice: {db_invoice.invoice_no}",
                             user=req.context.cashier_id,
-                            batch_id=next((db_item.batch_id for db_item in db_items_list if db_item.product_id == ded["product_id"]), None),
-                            serial_id=ded.get("serial_id"),
-                            location_id=ded.get("warehouse_location_id"),
+                            batch_id=tracking_item.batch_id if tracking_item else None,
+                            serial_id=tracking_item.serial_id if tracking_item else None,
+                            location_id=tracking_item.warehouse_location_id if tracking_item else None,
+                            item_id=tracking_item.item_id if tracking_item else None,
+                            variant_id=tracking_item.variant_id if tracking_item else None,
                             mfg_date=allocation.get("mfg_date"),
                             expiry_date=allocation.get("expiry_date"),
                             mrp=Decimal(str(allocation["mrp"])) if allocation.get("mrp") is not None else None,

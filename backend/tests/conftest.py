@@ -97,6 +97,51 @@ def seed_company_reference_data():
     from app.db.seed_ctrl_ref import seed_control_reference_data
 
     seed_control_reference_data("smriti_test_001", port=int(_PG_PORT))
+    connection = psycopg2.connect(
+        host=os.getenv("POSTGRES_HOST", "localhost"),
+        port=int(_PG_PORT),
+        dbname="smriti_test_001",
+        user=os.getenv("POSTGRES_USER", "postgres"),
+        password=os.getenv("POSTGRES_PASSWORD", "postgres"),
+    )
+    try:
+        with connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO companies (
+                        id, uuid, name, is_active, is_deleted, created_at, modified_at
+                    )
+                    VALUES (
+                        'COMP-001', %s, 'Tattly Threads', true, false, NOW(), NOW()
+                    )
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (str(uuid.uuid4()),),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO branches (
+                        id, uuid, company_id, name, code, is_active, is_deleted,
+                        is_default, created_at, modified_at
+                    )
+                    VALUES (
+                        'BR-MAIN-001', %s, 'COMP-001', 'Main Branch',
+                        'BR-MAIN-001', true, false, false, NOW(), NOW()
+                    )
+                    ON CONFLICT (id) DO UPDATE SET
+                        company_id = EXCLUDED.company_id,
+                        name = EXCLUDED.name,
+                        code = EXCLUDED.code,
+                        is_active = true,
+                        is_deleted = false,
+                        is_default = false,
+                        modified_at = NOW()
+                    """,
+                    (str(uuid.uuid4()),),
+                )
+    finally:
+        connection.close()
 
 
 @pytest.fixture(scope="session", autouse=True)

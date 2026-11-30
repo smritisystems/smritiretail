@@ -61,6 +61,11 @@ class MovementRequest:
     branch_id: Optional[str] = None
     warehouse_id: Optional[str] = None
     batch_no: Optional[str] = None
+    batch_id: Optional[str] = None
+    serial_id: Optional[str] = None
+    location_id: Optional[str] = None
+    item_id: Optional[str] = None
+    variant_id: Optional[str] = None
     bin_no: Optional[str] = None
     line_ref: Optional[str] = None
     remarks: Optional[str] = None
@@ -555,8 +560,8 @@ class StockLedger:
                 company_id=company_id,
                 branch_id=req.branch_id or prod.branch_id,
                 product_id=prod.id,
-                item_id=prod.item_id,
-                variant_id=prod.item_variant_id,
+                item_id=req.item_id or prod.item_id,
+                variant_id=req.variant_id or prod.item_variant_id,
                 product_name=prod.name,
                 sku=prod.sku or prod.code,
                 quantity=qty,
@@ -565,6 +570,9 @@ class StockLedger:
                 reference_doc_id=req.reference_doc_id,
                 warehouse_id=req.warehouse_id,
                 batch=req.batch_no,
+                batch_id=req.batch_id,
+                serial_id=req.serial_id,
+                location_id=req.location_id,
                 bin=req.bin_no,
                 unit_cost=resolved_cost,
                 cost_source=val_source,
