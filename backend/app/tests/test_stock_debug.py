@@ -15,6 +15,7 @@ from app.models.crm import Customer, CustomerGroup
 from app.models.governed_logic import PolicyDefinition
 from app.api.deps import get_tenant_context, TenantContext
 from app.core.security import hash_password, create_access_token
+from app.services.stock_ledger import StockLedger
 from app.tests.conftest import clear_db
 
 pytestmark = pytest.mark.asyncio
@@ -97,6 +98,17 @@ async def test_stock_debug(db_session):
     )
     db_session.add(product)
     await db_session.commit()
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=company.id,
+        product_id=product.id,
+        quantity=Decimal("5"),
+        reason="Stock debug test opening balance",
+        warehouse_id=warehouse.id,
+        user_id="TEST",
+    )
+    await db_session.commit()
+    await db_session.refresh(product)
     
     print(f"[DEBUG] Product created: id={product.id}, stock={product.stock}")
     

@@ -27,6 +27,7 @@ from app.compliance.schemas.compliance import (
 from app.compliance.services.ewaybill_service import EWayBillService
 from app.models.distribution import EWayBill
 from app.models.tenant import Company, Branch
+from app.models.identity_registry import SmritiIdentityAlias
 
 pytestmark = pytest.mark.asyncio
 
@@ -179,6 +180,8 @@ async def test_canonical_ewaybill_generation_and_persistence(db_session):
     # Clean up test rows
     await db_session.execute(delete(EWayBill).where(EWayBill.eway_bill_no == response.eway_bill_no))
     await db_session.execute(delete(ComplianceAuditLog).where(ComplianceAuditLog.company_id == comp.id))
+    await db_session.execute(delete(SmritiIdentityAlias).where(SmritiIdentityAlias.branch_id == br.id))
+    await db_session.execute(delete(SmritiIdentityAlias).where(SmritiIdentityAlias.company_id == comp.id))
     await db_session.execute(delete(Branch).where(Branch.company_id == comp.id))
     await db_session.execute(delete(Company).where(Company.id == comp.id))
     await db_session.commit()

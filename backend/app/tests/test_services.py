@@ -29,6 +29,7 @@ from app.services.crm import CrmService
 from app.services.inventory import InventoryService
 from app.services.sales import SalesService
 from app.services.stock_ledger import StockLedger
+from app.services.billing_profile_service import BillingProfileService
 from app.api.deps import TenantContext
 
 pytestmark = pytest.mark.asyncio
@@ -100,7 +101,7 @@ async def test_crm_and_inventory_services(db_session):
     await db_session.flush()
     db_session.add(Warehouse(
         id=f"wh-{suffix}", company_id=company.id, branch_id=branch.id,
-        code=f"WH-{suffix}", name="Test Warehouse", is_active=True,
+        code=f"WH-{suffix}", name="Test Warehouse", pincode="440001", state="Maharashtra", is_active=True,
     ))
     await db_session.commit()
 
@@ -189,13 +190,18 @@ async def test_crm_and_inventory_services(db_session):
 
 async def test_sales_invoice_service(db_session):
     suffix = uuid.uuid4().hex[:8]
-    company = Company(id=f"comp-{suffix}", name="Sales Company", is_active=True)
+    company = Company(
+        id=f"comp-{suffix}",
+        name="Sales Company",
+        gst_number="27AABCU9603R1ZM",
+        is_active=True,
+    )
     branch = Branch(id=f"br-{suffix}", company_id=company.id, name="Sales Branch", code=f"BR-{suffix}", is_active=True)
     db_session.add_all([company, branch])
     await db_session.flush()
     db_session.add(Warehouse(
         id=f"wh-{suffix}", company_id=company.id, branch_id=branch.id,
-        code=f"WH-{suffix}", name="Sales Warehouse", is_active=True,
+        code=f"WH-{suffix}", name="Sales Warehouse", pincode="440001", state="Maharashtra", is_active=True,
     ))
     await db_session.commit()
 
@@ -211,7 +217,8 @@ async def test_sales_invoice_service(db_session):
             name=f"Sales Group {suffix}",
             credit_limit=Decimal("500.00"),
             auto_block_sales=True,
-            tax_inclusive=False
+            tax_inclusive=False,
+            can_purchase_on_credit=True,
         )
     )
     await crm_serv.create_customer(
@@ -248,11 +255,28 @@ async def test_sales_invoice_service(db_session):
     )
     await _post_opening_stock(db_session, product, company.id, f"wh-{suffix}", 5)
 
+    await BillingProfileService.setup_initial_profile(
+        session=db_session,
+        company_id=company.id,
+        profile="B2C_ONLY",
+        updated_by="test",
+    )
+    await BillingProfileService.update_configuration_overrides(
+        session=db_session,
+        company_id=company.id,
+        overrides={
+            "allowed_transactions": ["CASH", "CREDIT"],
+            "default_transaction": "CREDIT",
+        },
+        updated_by="test",
+    )
+
     # 1. Successful invoice creation
     invoice_in = SalesInvoiceCreate(
         invoice_no=f"INVS{suffix}",
         customer_id=f"cust-s-{suffix}",
         status="Settled",
+        payment_mode="CREDIT",
         items=[
             SalesInvoiceItemCreate(
                 product_id=product.id,
@@ -280,6 +304,7 @@ async def test_sales_invoice_service(db_session):
         invoice_no=f"INVF{suffix}",
         customer_id=f"cust-s-{suffix}",
         status="Settled",
+        payment_mode="CREDIT",
         items=[
             SalesInvoiceItemCreate(
                 product_id=product.id,
@@ -293,15 +318,14 @@ async def test_sales_invoice_service(db_session):
         ]
     )
     
-    # Update customer outstanding to mimic outstanding check (since it checks customer.outstanding + new_amount)
+    # The first credit invoice should have raised outstanding to 236.00.
     customer_db = await db_session.get(Customer, f"cust-s-{suffix}")
-    customer_db.outstanding = Decimal("236.00")
-    await db_session.flush()
+    assert customer_db.outstanding == Decimal("236.00")
 
     with pytest.raises(HTTPException) as exc:
         await sales_serv.create_sales_invoice(invoice_in_fail)
-    assert "credit limit" in exc.value.detail.lower()
-    assert "exceeded" in exc.value.detail.lower()
+    assert "SMRITI-CREDIT-003" in exc.value.detail
+    assert "exceeds available credit" in exc.value.detail.lower()
 
 
 async def test_number_to_indian_words_sub_rupee_and_units():
