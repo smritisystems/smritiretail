@@ -26,10 +26,105 @@ from playwright.sync_api import sync_playwright
 
 WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
 DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@localhost:2781/smriti001")
+CONTROL_DB_URL = os.environ.get("CONTROL_DATABASE_URL")
 API_BASE = os.environ.get("BACKEND_API_URL", "http://127.0.0.1:1981")
 FRONTEND_BASE = os.environ.get("FRONTEND_BASE_URL", "http://localhost:3000")
 OUTPUT_DIR = WORKSPACE_ROOT / "scratch" / "visual-audit-temp" / "e2e_parity"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def seed_e2e_catalog_values(style_code):
+    if not CONTROL_DB_URL:
+        raise RuntimeError("CONTROL_DATABASE_URL must point to the disposable CI control database.")
+
+    conn = psycopg2.connect(CONTROL_DB_URL)
+    try:
+        with conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT marker_value FROM public.smriti_test_database_marker "
+                "WHERE marker_name = 'environment'"
+            )
+            marker = cur.fetchone()
+            if not marker or marker[0] != "disposable-local-test-database":
+                raise RuntimeError(
+                    "Refusing to seed E2E catalog values into an unmarked control database."
+                )
+
+            dimensions = {
+                "brand": ("Brand", ["SMRITI"]),
+                "category": ("Category", ["APPAREL"]),
+                "color": ("Color", ["BLUE"]),
+                "size": ("Size", ["M"]),
+                "style_article": ("Style / Article", [style_code]),
+                "gender": ("Gender", ["MEN"]),
+                "department": ("Department", ["APPAREL"]),
+                "product_type": ("Product Type", ["POLO SHIRT"]),
+                "heel_type": ("Heel Type", ["FLAT"]),
+                "upper_material": ("Upper Material", ["FABRIC"]),
+                "uom": ("Unit of Measure (UOM)", ["Pcs"]),
+                "gst_rate": ("GST Rate (%)", ["12"]),
+            }
+
+            for type_code, (label, values) in dimensions.items():
+                cur.execute("SELECT id FROM master_types WHERE code = %s", (type_code,))
+                master_type = cur.fetchone()
+                if master_type:
+                    master_type_id = master_type[0]
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO master_types (
+                            id, code, label, field_schema, ui_schema,
+                            used_in_modules, version, evidence_level, created_by, created_at
+                        )
+                        VALUES (
+                            gen_random_uuid(), %s, %s, '{}'::jsonb, '{}'::jsonb,
+                            ARRAY['item_master'], 1, 'D', 'ci-e2e', NOW()
+                        )
+                        RETURNING id
+                        """,
+                        (type_code, label),
+                    )
+                    master_type_id = cur.fetchone()[0]
+
+                for value in values:
+                    cur.execute(
+                        """
+                        SELECT id FROM master_values
+                        WHERE master_type_id = %s AND LOWER(code) = LOWER(%s)
+                        ORDER BY is_deleted ASC, active DESC
+                        LIMIT 1
+                        """,
+                        (master_type_id, value),
+                    )
+                    existing = cur.fetchone()
+                    if existing:
+                        cur.execute(
+                            """
+                            UPDATE master_values
+                            SET active = TRUE, is_deleted = FALSE, updated_at = NOW()
+                            WHERE id = %s
+                            """,
+                            (existing[0],),
+                        )
+                    else:
+                        cur.execute(
+                            """
+                            INSERT INTO master_values (
+                                id, master_type_id, company_id, branch_id, code, name,
+                                data, active, sort_order, updated_at, is_deleted
+                            )
+                            VALUES (
+                                gen_random_uuid(), %s, NULL, NULL, %s, %s,
+                                '{}'::jsonb, TRUE, 0, NOW(), FALSE
+                            )
+                            """,
+                            (master_type_id, value, value),
+                        )
+    finally:
+        conn.close()
+
 
 print("=" * 80)
 print("SMRITI RETAIL OS: FULL TRANSACTIONAL LIFECYCLE E2E VERIFICATION SUITE")
@@ -65,6 +160,7 @@ TEST_GRN_NO = f"GRN/26-27/{RUN_ID}"
 print(f"\n[Test Identifiers] Code={TEST_CODE}, Barcode={TEST_BARCODE}, Invoice={TEST_INVOICE_NO}, PO={TEST_PO_NO}, GRN={TEST_GRN_NO}")
 
 try:
+    seed_e2e_catalog_values(f"STYLE-{TEST_CODE}")
     # =========================================================================
     # STEP 1: Article Master Creation via Canonical Inventory API
     # =========================================================================
@@ -76,6 +172,11 @@ try:
         "brand": "SMRITI",
         "category": "Apparel",
         "gender": "Men",
+        "product_type": "POLO SHIRT",
+        "heel_type": "FLAT",
+        "upper_material": "FABRIC",
+        "color": "BLUE",
+        "size": "M",
         "hsn_code": "61091000",
         "tax_rate": 12.0,
         "gst_percentage": 12.0,
@@ -85,7 +186,9 @@ try:
         "style_code": f"STYLE-{TEST_CODE}",
         "attributes": {
             "style_no": f"STYLE-{TEST_CODE}",
-            "article_no": TEST_CODE
+            "article_no": TEST_CODE,
+            "department": "APPAREL",
+            "uom": "Pcs",
         },
         "company_id": "COMP-001",
         "branch_id": "MAIN"
@@ -101,10 +204,14 @@ try:
         method="POST"
     )
 
-    with urllib.request.urlopen(inv_req) as resp:
-        created_data = json.loads(resp.read().decode())
-        print("  --> Response HTTP Status:", resp.status)
-        print("  --> Created Product ID:", created_data.get("id"), "| Code:", created_data.get("code"))
+    try:
+        with urllib.request.urlopen(inv_req) as resp:
+            created_data = json.loads(resp.read().decode())
+            print("  --> Response HTTP Status:", resp.status)
+            print("  --> Created Product ID:", created_data.get("id"), "| Code:", created_data.get("code"))
+    except urllib.error.HTTPError as exc:
+        print(f"  --> Product creation failed: HTTP {exc.code}: {exc.read().decode(errors='replace')}")
+        raise
 
     product_id = created_data["id"]
 

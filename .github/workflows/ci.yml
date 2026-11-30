@@ -266,6 +266,8 @@ jobs:
 
       - name: Run Retail Transaction Lifecycle E2E Suite (Cross-Workspace Parity)
         # Executes the full retail transactional lifecycle: Article Creation -> PO -> GRN -> POS Sale -> Stock Ledger
+        env:
+          CONTROL_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/smritisys"
         run: |
           uvicorn app.main:app --host 127.0.0.1 --port 1981 &
           UVICORN_PID=$!
