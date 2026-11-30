@@ -59,6 +59,7 @@ async def _create_test_tenant(db_session, suffix: str, enable_bin_locations: boo
         company_id=co_id,
         name=f"Location Test Br {uid}",
         code=f"LBR-{uid}",
+        is_default=True,
         is_active=True,
     )
     warehouse = Warehouse(

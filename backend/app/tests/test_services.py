@@ -179,7 +179,7 @@ async def test_crm_and_inventory_services(db_session):
         )
     )
     await _post_opening_stock(db_session, product, company.id, f"wh-{suffix}", 10)
-    assert product.code == f"CODE{suffix}"
+    assert product.code == f"CODE{suffix.upper()}"
     assert product.stock == 10
 
     # Test stock availability checks
@@ -250,7 +250,6 @@ async def test_sales_invoice_service(db_session):
 
     # 1. Successful invoice creation
     invoice_in = SalesInvoiceCreate(
-        id=f"inv-{suffix}",
         invoice_no=f"INVS{suffix}",
         customer_id=f"cust-s-{suffix}",
         status="Settled",
@@ -278,7 +277,6 @@ async def test_sales_invoice_service(db_session):
 
     # 2. Exceed Credit Limit (Outstanding is still checked during invoice creation)
     invoice_in_fail = SalesInvoiceCreate(
-        id=f"inv-f-{suffix}",
         invoice_no=f"INVF{suffix}",
         customer_id=f"cust-s-{suffix}",
         status="Settled",

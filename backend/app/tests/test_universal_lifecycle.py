@@ -429,7 +429,7 @@ async def test_universal_lifecycle_api_endpoints(db_session):
         assert events_data[0]["to_status"] == "SUBMITTED"
 
 
-async def test_architectural_acceptance_pluggable_handler_coexistence(db_session):
+async def test_architectural_acceptance_pluggable_handler_coexistence(db_session, monkeypatch):
     """
     ARCHITECTURAL ACCEPTANCE TEST:
     Proves that UniversalLifecycleEngine can process a new document family
@@ -438,7 +438,8 @@ async def test_architectural_acceptance_pluggable_handler_coexistence(db_session
     inside UniversalLifecycleEngine.
     """
     from app.services.lifecycle.contracts import BaseDocumentLifecycleHandler
-    from app.services.lifecycle.registry import register_lifecycle_handler
+    from app.services.lifecycle.registry import LifecycleRegistry, register_lifecycle_handler
+    monkeypatch.setattr(LifecycleRegistry, "_handlers", LifecycleRegistry._handlers.copy())
 
     # Mock in-memory document representing a future Sales Order
     class MockSalesOrder:

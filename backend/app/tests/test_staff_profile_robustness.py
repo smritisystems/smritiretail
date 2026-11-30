@@ -76,6 +76,7 @@ async def _setup_test_context(db_session, company_id="COMP-001", branch_id="BR-M
         company_id=comp.id,
         code="MAIN",
         name="Main Store Branch",
+        is_default=True,
         is_active=True,
         is_deleted=False,
     )

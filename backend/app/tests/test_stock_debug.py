@@ -12,6 +12,7 @@ from app.models.tenant import Company, Branch
 from app.models.inventory import Product, StockMovement, Warehouse
 from app.models.sales import SalesInvoice, SalesInvoiceItem
 from app.models.crm import Customer, CustomerGroup
+from app.models.governed_logic import PolicyDefinition
 from app.api.deps import get_tenant_context, TenantContext
 from app.core.security import hash_password, create_access_token
 from app.tests.conftest import clear_db
@@ -44,6 +45,30 @@ async def test_stock_debug(db_session):
     
     warehouse = Warehouse(id=f"wh-{suffix}", company_id=company.id, branch_id=branch.id, code=f"WH-{suffix}", name="WH", is_active=True)
     db_session.add(warehouse)
+    await db_session.commit()
+
+    db_session.add(
+        PolicyDefinition(
+            id=f"pol-return-{suffix}",
+            code="POLICY_RETURN_STANDARD",
+            version=1,
+            name="Standard Sales Return Policy",
+            policy_type="RETURN_POLICY",
+            parameters={
+                "scope": "GLOBAL",
+                "return_window_days": 30,
+                "return_types": ["REFUND", "EXCHANGE", "CREDIT_NOTE"],
+                "return_reasons": ["DEFECTIVE", "SIZE_FIT", "CUSTOMER_CHANGED_MIND"],
+                "refund_modes": ["ORIGINAL_PAYMENT", "CASH", "STORE_CREDIT", "CREDIT_NOTE"],
+                "credit_note_policy": {"required": True, "auto_generate": True},
+                "inventory_policy": {"restock_destination": "RETURN_INWARD", "auto_increment": True},
+                "authorization_policy": {"supervisor_threshold": 5000.00, "blind_return_requires_auth": True},
+                "is_blind_return_allowed": False,
+            },
+            is_active=True,
+            status="ACTIVE",
+        )
+    )
     await db_session.commit()
     
     # Create customer

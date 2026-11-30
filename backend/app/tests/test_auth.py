@@ -34,6 +34,7 @@ from app.main import app
 from app.models.auth import User, RefreshTokenBlacklist, UserRole
 from app.models.tenant import Company, Branch
 from app.api.deps import get_db
+from app.core.config import settings
 from app.core.security import hash_password, create_access_token, create_refresh_token
 
 from app.tests.conftest import clear_db
@@ -146,11 +147,13 @@ async def test_login_returns_password_reset_required_for_bootstrap_user(db_sessi
         assert login_data.get("refresh_token")
 
 
-async def test_cookie_login_uses_httponly_tokens_and_requires_csrf_for_logout(db_session):
+async def test_cookie_login_uses_httponly_tokens_and_requires_csrf_for_logout(db_session, monkeypatch):
     suffix = uuid.uuid4().hex[:6]
     await _make_user(db_session, suffix, UserRole.SYSADMIN)
+    test_origin = "http://localhost:3000"
+    monkeypatch.setattr(settings, "ALLOWED_ORIGINS", [test_origin])
     browser_headers = {
-        "Origin": "http://localhost:3000",
+        "Origin": test_origin,
         "X-Auth-Transport": "cookie",
     }
 

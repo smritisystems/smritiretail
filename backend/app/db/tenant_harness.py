@@ -57,6 +57,8 @@ class EphemeralTenantHarness:
         Generates a 9-character compliant tenant database name matching the regex ^smriti[a-z0-9]{3}$.
         """
         suffix = uuid.uuid4().hex[:3].lower()
+        while suffix == "000":
+            suffix = uuid.uuid4().hex[:3].lower()
         return f"smriti{suffix}"
 
     @classmethod
