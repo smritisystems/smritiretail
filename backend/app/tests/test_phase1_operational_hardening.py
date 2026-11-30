@@ -128,6 +128,8 @@ async def test_source_order_prepare_is_read_only_and_uses_committed_balance():
         variant_id="variant-1",
         code="SKU-1",
         article_no="SKU-1",
+        color=None,
+        size=None,
         name="Sample item",
         price=Decimal("12.50"),
         discount_percent=Decimal("0"),

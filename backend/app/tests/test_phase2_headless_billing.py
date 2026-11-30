@@ -15,6 +15,7 @@ Classification: Phase 2 Headless Billing Core & GST Parity Test Suite
 import uuid
 import pytest
 from decimal import Decimal
+from unittest.mock import AsyncMock
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.pool import NullPool
@@ -193,6 +194,10 @@ async def test_scenario_a_basic_line_calculation(session_factory):
     """
     async with session_factory() as session:
         fx = await _bootstrap_fixtures(session)
+        monkeypatch.setattr(
+            "app.api.v1.billing.evaluate_action_permission",
+            AsyncMock(return_value=False),
+        )
         req = CanonicalPostingRequest(
             context=CanonicalPostingContext(
                 company_id=fx["company_id"],
@@ -213,7 +218,11 @@ async def test_scenario_a_basic_line_calculation(session_factory):
             customer_id=fx["customer_id"],
         )
 
-        res = await HeadlessBillingCore.calculate_billing(session=session, req=req)
+        res = await HeadlessBillingCore.calculate_billing(
+            session=session,
+            req=req,
+            authorized_price_override=True,
+        )
 
         assert res.gross_amount == Decimal("1000.00")
         assert res.discount_amount == Decimal("0.00")
@@ -259,7 +268,11 @@ async def test_scenario_b_multiple_quantities(session_factory):
             customer_id=fx["customer_id"],
         )
 
-        res = await HeadlessBillingCore.calculate_billing(session=session, req=req)
+        res = await HeadlessBillingCore.calculate_billing(
+            session=session,
+            req=req,
+            authorized_price_override=True,
+        )
 
         assert res.total_quantity == Decimal("5.00")
         assert res.gross_amount == Decimal("1000.00")
@@ -301,7 +314,11 @@ async def test_scenario_c_percentage_discount(session_factory):
             customer_id=fx["customer_id"],
         )
 
-        res = await HeadlessBillingCore.calculate_billing(session=session, req=req)
+        res = await HeadlessBillingCore.calculate_billing(
+            session=session,
+            req=req,
+            authorized_price_override=True,
+        )
 
         # Gross: 2000.00, Disc (10%): 200.00, Taxable: 1800.00, Tax (18%): 324.00, Net: 2124.00
         assert res.gross_amount == Decimal("2000.00")
@@ -345,7 +362,11 @@ async def test_scenario_d_fixed_discount(session_factory):
             customer_id=fx["customer_id"],
         )
 
-        res = await HeadlessBillingCore.calculate_billing(session=session, req=req)
+        res = await HeadlessBillingCore.calculate_billing(
+            session=session,
+            req=req,
+            authorized_price_override=True,
+        )
 
         # Gross: 2000.00, Disc: 150.00, Taxable: 1850.00, Tax (18%): 333.00, Net: 2183.00
         assert res.gross_amount == Decimal("2000.00")
@@ -390,7 +411,11 @@ async def test_scenario_e_zero_discount(session_factory):
             customer_id=fx["customer_id"],
         )
 
-        res = await HeadlessBillingCore.calculate_billing(session=session, req=req)
+        res = await HeadlessBillingCore.calculate_billing(
+            session=session,
+            req=req,
+            authorized_price_override=True,
+        )
 
         assert res.discount_amount == Decimal("0.00")
         assert res.gross_amount == res.discounted_base == res.taxable_amount == Decimal("500.00")
@@ -504,7 +529,11 @@ async def test_scenario_g_intra_state_gst(session_factory):
             customer_id=fx["customer_id"],
         )
 
-        res = await HeadlessBillingCore.calculate_billing(session=session, req=req)
+        res = await HeadlessBillingCore.calculate_billing(
+            session=session,
+            req=req,
+            authorized_price_override=True,
+        )
 
         assert res.is_interstate is False
         assert res.igst_amount == Decimal("0.00")
@@ -544,7 +573,11 @@ async def test_scenario_h_inter_state_gst(session_factory):
             place_of_supply="29",
         )
 
-        res = await HeadlessBillingCore.calculate_billing(session=session, req=req)
+        res = await HeadlessBillingCore.calculate_billing(
+            session=session,
+            req=req,
+            authorized_price_override=True,
+        )
 
         assert res.is_interstate is True
         assert res.cgst_amount == Decimal("0.00")
@@ -793,7 +826,11 @@ async def test_scenario_n_o_round_off_and_final_net(session_factory):
             customer_id=fx["customer_id"],
         )
 
-        res = await HeadlessBillingCore.calculate_billing(session=session, req=req)
+        res = await HeadlessBillingCore.calculate_billing(
+            session=session,
+            req=req,
+            authorized_price_override=True,
+        )
 
         # Taxable: 333.33, Tax (18%): 60.00 (CGST 30.00, SGST 30.00), Subtotal: 393.33
         assert res.taxable_amount == Decimal("333.33")
@@ -807,7 +844,7 @@ async def test_scenario_n_o_round_off_and_final_net(session_factory):
 # Scenario P: Preview Has Zero Financial Mutation (Genuinely Read-Only)
 # =========================================================================
 @pytest.mark.asyncio
-async def test_scenario_p_preview_zero_financial_mutation(session_factory):
+async def test_scenario_p_preview_zero_financial_mutation(session_factory, monkeypatch):
     """
     Scenario P: POST /api/v1/billing/preview performs ZERO mutations:
     - 0 Invoices created
@@ -862,6 +899,7 @@ async def test_scenario_p_preview_zero_financial_mutation(session_factory):
         preview_res = await preview(
             req=req,
             db=session,
+            control_db=session,
             tenant=tenant,
             current_user=fx["cashier"],
         )
@@ -1005,7 +1043,11 @@ async def test_scenario_r_decimal_precision(session_factory):
             customer_id=fx["customer_id"],
         )
 
-        res = await HeadlessBillingCore.calculate_billing(session=session, req=req)
+        res = await HeadlessBillingCore.calculate_billing(
+            session=session,
+            req=req,
+            authorized_price_override=True,
+        )
 
         assert isinstance(res.gross_amount, Decimal)
         assert isinstance(res.taxable_amount, Decimal)
