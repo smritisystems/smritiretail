@@ -54,6 +54,7 @@ async def _bootstrap_tenant(session):
         is_active=True,
     )
     session.add(branch)
+    await session.flush()
 
     tenant_ctx = TenantContext(
         company_id=company_id,

@@ -31,6 +31,7 @@ from app.models.sales import SalesInvoice, SalesInvoiceItem
 from app.models.accounting import JournalVoucher, GeneralLedgerEntry
 from app.models.outbox import OutboxEvent
 from app.models.transaction_integrity import TransactionIdempotencyRecord
+from app.services.stock_ledger import StockLedger
 from app.schemas.canonical_posting import (
     CanonicalPostingRequest,
     CanonicalPostingContext,
@@ -941,6 +942,14 @@ async def test_scenario_q_preview_submission_calculation_parity(session_factory,
         monkeypatch.setattr(
             "app.api.v1.billing.evaluate_action_permission",
             AsyncMock(return_value=False),
+        )
+        await StockLedger.post_admin_opening_stock(
+            session=session,
+            company_id=fx["company_id"],
+            product_id=fx["product"].id,
+            quantity=Decimal("100.00"),
+            reason="Scenario Q fixture opening stock",
+            warehouse_id=fx["warehouse_id"],
         )
         s = uuid.uuid4().hex[:6]
         idemp_key = f"IDEMP-PARITY-{s}"
