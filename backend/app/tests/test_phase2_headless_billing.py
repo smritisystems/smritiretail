@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.pool import NullPool
 from fastapi import HTTPException
 
-from app.core.config import settings
 from app.api.deps import TenantContext
 from app.core.gst_engine import round_currency, calculate_line_item_tax
 from app.models.tenant import Company, Branch
@@ -43,8 +42,8 @@ from app.api.v1.billing import preview, checkout
 
 
 @pytest.fixture(scope="function")
-def session_factory():
-    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+def session_factory(disposable_company_database):
+    engine = create_async_engine(disposable_company_database, poolclass=NullPool)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False)
     yield factory
 
