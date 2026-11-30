@@ -48,7 +48,7 @@ from app.api.deps import TenantContext
 from app.services.unified_ledger import UnifiedAccountingLedgerService
 from app.services.payments_engine import PaymentsEngine
 from app.services.pos import POSService
-from app.services.stock_ledger import StockLedger
+from app.services.stock_ledger import StockLedger  # noqa: E402
 from app.schemas.payments import (
     ProcessPaymentRequest,
     PaymentTenderItem,
