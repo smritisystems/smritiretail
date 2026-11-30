@@ -21,9 +21,10 @@ from fastapi import HTTPException
 
 from app.api.deps import TenantContext
 from app.models.tenant import Company, Branch
-from app.models.inventory import Product, StockMovement
+from app.models.inventory import Product, StockMovement, Warehouse
 from app.models.fulfillment import Dispatch, PackingSlip
 from app.services.sales_stock_authority import SalesStockAuthority
+from app.services.stock_ledger import StockLedger
 
 
 async def _make_tenant(db_session, suffix: str):
@@ -41,8 +42,16 @@ async def _make_tenant(db_session, suffix: str):
         is_active=True,
         is_deleted=False,
     )
-    db_session.add(comp)
-    db_session.add(branch)
+    warehouse = Warehouse(
+        id=f"WH-STK-{suffix}",
+        code=f"WH-{suffix}",
+        name=f"Stock Warehouse {suffix}",
+        company_id=comp.id,
+        branch_id=branch.id,
+        is_active=True,
+        is_deleted=False,
+    )
+    db_session.add_all([comp, branch, warehouse])
     await db_session.commit()
     return comp, branch
 
@@ -64,6 +73,16 @@ async def _make_product(db_session, suffix: str, comp_id: str, br_id: str, stock
         is_deleted=False,
     )
     db_session.add(prod)
+    await db_session.flush()
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=comp_id,
+        product_id=prod.id,
+        quantity=Decimal(str(stock)),
+        reason="Sales stock authority test opening balance",
+        warehouse_id=f"WH-STK-{suffix}",
+        user_id="TEST",
+    )
     await db_session.commit()
     return prod
 

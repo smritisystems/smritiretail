@@ -16,6 +16,7 @@ Test Suite   : Postal Code Reference, Commercial Zone Resolution & Cross-Locatio
 import sys
 import os
 import asyncio
+import uuid
 from pathlib import Path
 
 # Add backend directory to path if run standalone
@@ -171,8 +172,11 @@ async def test_postal_code_validation_service(monkeypatch):
         assert res_mismatch["state_matches"] is False
         assert res_mismatch["zone_matches"] is False
 
-        # 3. Not found (400000 does not exist in India Post registry)
-        res_not_found = await svc.validate_postal_location("400000")
+        # Use a unique PIN so an unrelated reference row cannot mask the mocked not-found response.
+        unknown_pin = f"{uuid.uuid4().int % 1_000_000:06d}"
+        if unknown_pin == "400067":
+            unknown_pin = "400068"
+        res_not_found = await svc.validate_postal_location(unknown_pin)
         assert res_not_found["valid"] is False
         assert res_not_found["status"] == "NOT_FOUND"
 

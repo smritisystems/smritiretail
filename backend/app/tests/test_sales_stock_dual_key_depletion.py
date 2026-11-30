@@ -30,6 +30,7 @@ from app.schemas.canonical_posting import (
 from app.services.canonical_sales_writer import CanonicalSalesPostingWriter
 from app.services.canonical_transaction_writer import CanonicalTransactionWriter
 from app.services.product_resolution_service import ProductResolutionService
+from app.services.stock_ledger import StockLedger
 from app.schemas.product_resolution import TransactionLineItemInput
 
 
@@ -135,13 +136,24 @@ async def _create_test_environment(db_session, suffix: str):
         warehouse_id=wid,
         product_id=prod_id,
         batch_no="DEFAULT",
-        quantity=Decimal("100.00"),
+        quantity=Decimal("0.00"),
         reserved_quantity=Decimal("0.00"),
         damaged_quantity=Decimal("0.00"),
         is_active=True,
         is_deleted=False,
     )
     db_session.add(pbs)
+    await db_session.flush()
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=cid,
+        product_id=prod_id,
+        quantity=Decimal("100.00"),
+        reason="Dual-key depletion test opening balance",
+        warehouse_id=wid,
+        batch_no="DEFAULT",
+        user_id="TEST",
+    )
     await db_session.commit()
 
     return cid, bid, wid, prod_id, variant_id, sku

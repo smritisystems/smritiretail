@@ -15,9 +15,12 @@ import uuid
 from decimal import Decimal
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import func, select
+from app.db.session import async_session
 from app.models.crm import Customer
 from app.models.inventory import Product
 from app.models.inventory import Warehouse
+from app.models.master_lookup import MasterType, MasterValue
 from app.models.tenant import Company, Branch
 from app.schemas.crm import CustomerCreate, CustomerGroupCreate
 from app.schemas.inventory import ProductCreate
@@ -25,9 +28,68 @@ from app.schemas.sales import SalesInvoiceCreate, SalesInvoiceItemCreate
 from app.services.crm import CrmService
 from app.services.inventory import InventoryService
 from app.services.sales import SalesService
+from app.services.stock_ledger import StockLedger
 from app.api.deps import TenantContext
 
 pytestmark = pytest.mark.asyncio
+
+
+async def _seed_product_catalog_values():
+    values = {
+        "brand": ["SMRITI"],
+        "category": ["FOOTWEAR"],
+        "color": ["BLACK"],
+        "size": ["40"],
+        "gender": ["UNISEX"],
+        "department": ["FOOTWEAR"],
+        "product_type": ["CHAPPAL"],
+        "heel_type": ["FLAT"],
+        "upper_material": ["SYNTHETIC"],
+        "uom": ["PAIR"],
+        "gst_rate": ["18"],
+    }
+    async with async_session() as control_db:
+        for code, codes in values.items():
+            master_type = await control_db.scalar(
+                select(MasterType).where(MasterType.code == code)
+            )
+            if master_type is None:
+                master_type = MasterType(code=code, label=code.title(), field_schema={})
+                control_db.add(master_type)
+                await control_db.flush()
+            for value in codes:
+                existing = await control_db.scalar(
+                    select(MasterValue).where(
+                        MasterValue.master_type_id == master_type.id,
+                        func.lower(MasterValue.code) == value.lower(),
+                    )
+                )
+                if existing is None:
+                    control_db.add(
+                        MasterValue(
+                            master_type_id=master_type.id,
+                            code=value,
+                            name=value,
+                            active=True,
+                            is_deleted=False,
+                        )
+                    )
+        await control_db.commit()
+
+
+async def _post_opening_stock(db_session, product, company_id: str, warehouse_id: str, quantity: int):
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=company_id,
+        product_id=product.id,
+        quantity=Decimal(str(quantity)),
+        reason="Service test opening stock",
+        warehouse_id=warehouse_id,
+        user_id="TEST",
+    )
+    await db_session.commit()
+    await db_session.refresh(product)
+
 
 async def test_crm_and_inventory_services(db_session):
     suffix = uuid.uuid4().hex[:8]
@@ -88,9 +150,10 @@ async def test_crm_and_inventory_services(db_session):
                 mobile=mobile_num
             )
         )
-    assert exc.value.status_code == 400
+    assert exc.value.status_code == 409
 
     # 3. Create product
+    await _seed_product_catalog_values()
     product = await inv_serv.create_product(
         ProductCreate(
             id=f"prod-{suffix}",
@@ -100,17 +163,26 @@ async def test_crm_and_inventory_services(db_session):
             mrp=Decimal("120.00"),
             gst_percentage=Decimal("18.00"),
             hsn_code="6403",
-            category="General",
+            category="FOOTWEAR",
             barcode=f"BC{suffix}",
-            stock=10
+            stock=10,
+            brand="SMRITI",
+            color="BLACK",
+            size="40",
+            gender="UNISEX",
+            product_type="CHAPPAL",
+            heel_type="FLAT",
+            upper_material="SYNTHETIC",
+            attributes={"department": "FOOTWEAR", "uom": "PAIR"},
         )
     )
+    await _post_opening_stock(db_session, product, company.id, f"wh-{suffix}", 10)
     assert product.code == f"CODE{suffix}"
     assert product.stock == 10
 
     # Test stock availability checks
-    assert await inv_serv.check_stock_availability(f"prod-{suffix}", 5) is True
-    assert await inv_serv.check_stock_availability(f"prod-{suffix}", 15) is False
+    assert await inv_serv.check_stock_availability(product.id, 5) is True
+    assert await inv_serv.check_stock_availability(product.id, 15) is False
 
 
 async def test_sales_invoice_service(db_session):
@@ -148,7 +220,8 @@ async def test_sales_invoice_service(db_session):
             outstanding=Decimal("0.00")
         )
     )
-    await inv_serv.create_product(
+    await _seed_product_catalog_values()
+    product = await inv_serv.create_product(
         ProductCreate(
             id=f"prod-s-{suffix}",
             code=f"CODES{suffix}",
@@ -157,11 +230,20 @@ async def test_sales_invoice_service(db_session):
             mrp=Decimal("120.00"),
             gst_percentage=Decimal("18.00"),
             hsn_code="6403",
-            category="General",
+            category="FOOTWEAR",
             barcode=f"BCS{suffix}",
-            stock=5
+            stock=5,
+            brand="SMRITI",
+            color="BLACK",
+            size="40",
+            gender="UNISEX",
+            product_type="CHAPPAL",
+            heel_type="FLAT",
+            upper_material="SYNTHETIC",
+            attributes={"department": "FOOTWEAR", "uom": "PAIR"},
         )
     )
+    await _post_opening_stock(db_session, product, company.id, f"wh-{suffix}", 5)
 
     # 1. Successful invoice creation
     invoice_in = SalesInvoiceCreate(
@@ -171,7 +253,7 @@ async def test_sales_invoice_service(db_session):
         status="Settled",
         items=[
             SalesInvoiceItemCreate(
-                product_id=f"prod-s-{suffix}",
+                product_id=product.id,
                 code=f"CODES{suffix}",
                 name="Sales Product",
                 quantity=Decimal("2.00"),
@@ -188,7 +270,7 @@ async def test_sales_invoice_service(db_session):
     assert invoice.grand_total == Decimal("236.00")
 
     # Check product stock deduction (5 - 2 = 3)
-    product_after = await db_session.get(Product, f"prod-s-{suffix}")
+    product_after = await db_session.get(Product, product.id)
     assert product_after.stock == 3
 
     # 2. Exceed Credit Limit (Outstanding is still checked during invoice creation)
@@ -199,7 +281,7 @@ async def test_sales_invoice_service(db_session):
         status="Settled",
         items=[
             SalesInvoiceItemCreate(
-                product_id=f"prod-s-{suffix}",
+                product_id=product.id,
                 code=f"CODES{suffix}",
                 name="Sales Product",
                 quantity=Decimal("3.00"),
