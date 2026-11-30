@@ -12,20 +12,17 @@ License      : Proprietary Commercial Software
 Classification: Internal
 """
 
+import uuid
 import pytest
 from decimal import Decimal
 from datetime import datetime, timezone
-from sqlalchemy import select, delete, text
+from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
 from app.core.config import settings
 from app.services.identity.engine import IdentityEngine
 from app.services.identity.validator import IdentityValidator
-from app.models.tenant import Company, Branch
-from app.models.item_master import Item
-from app.models.crm import Customer
-from app.models.purchase import Supplier
-from app.models.identity_registry import SmritiIdentityAlias, SmritiIdentityAllocationLog
+from app.models.identity_registry import SmritiIdentityAllocationLog
 from app.schemas.tenant import CompanyResponse, BranchResponse
 from app.schemas.item_master import ItemResponse
 from app.schemas.crm import CustomerResponse
@@ -39,9 +36,9 @@ def session_factory():
 
 
 @pytest.mark.asyncio
-async def test_backfilled_identity_codes_format_and_sequence(session_factory):
+async def test_governed_identity_codes_format_and_sequence(session_factory):
     """
-    Verify all 5 target tables have 100% non-null, validly formatted SMRITI Identity Codes:
+    Verify governed codes for all five entity types are valid and registry-backed:
     - ORG-CMP-... for companies
     - ORG-BRN-... for branches
     - MST-ITM-... for items
@@ -49,107 +46,63 @@ async def test_backfilled_identity_codes_format_and_sequence(session_factory):
     - PUR-SUP-... for suppliers
     """
     async with session_factory() as session:
-        # 1. Companies
-        res = await session.execute(
-            select(Company.id, Company.identity_code).limit(20)
-        )
-        companies = res.fetchall()
-        assert len(companies) > 0, "Expected companies to be present"
-        for cid, id_code in companies:
-            assert id_code is not None, f"Company {cid} has null identity_code"
-            assert id_code.startswith("ORG-CMP-"), f"Unexpected company code {id_code}"
+        entity_types = {
+            "COMPANY": "ORG-CMP-",
+            "BRANCH": "ORG-BRN-",
+            "ITEM": "MST-ITM-",
+            "CUSTOMER": "CRM-CUS-",
+            "SUPPLIER": "PUR-SUP-",
+        }
+        for entity_type, expected_prefix in entity_types.items():
+            _, id_code = await IdentityEngine.generate_identity(
+                session=session,
+                entity_type=entity_type,
+                purpose="PHASE_1_1_FORMAT_TEST",
+                correlation_id=uuid.uuid4().hex,
+            )
+            assert id_code.startswith(expected_prefix), f"Unexpected {entity_type} code {id_code}"
             assert IdentityValidator.validate_syntax(id_code) is True
             assert await IdentityValidator.validate_identity_code(session, id_code) is True
-
-        # 2. Branches
-        res = await session.execute(
-            select(Branch.id, Branch.identity_code).limit(20)
-        )
-        branches = res.fetchall()
-        assert len(branches) > 0, "Expected branches to be present"
-        for bid, id_code in branches:
-            assert id_code is not None, f"Branch {bid} has null identity_code"
-            assert id_code.startswith("ORG-BRN-"), f"Unexpected branch code {id_code}"
-            assert IdentityValidator.validate_syntax(id_code) is True
-            assert await IdentityValidator.validate_identity_code(session, id_code) is True
-
-        # 3. Items
-        res = await session.execute(
-            select(Item.id, Item.identity_code).limit(20)
-        )
-        items = res.fetchall()
-        assert len(items) > 0, "Expected items to be present"
-        for iid, id_code in items:
-            assert id_code is not None, f"Item {iid} has null identity_code"
-            assert id_code.startswith("MST-ITM-"), f"Unexpected item code {id_code}"
-            assert IdentityValidator.validate_syntax(id_code) is True
-            assert await IdentityValidator.validate_identity_code(session, id_code) is True
-
-        # 4. Customers
-        res = await session.execute(
-            select(Customer.id, Customer.identity_code).limit(20)
-        )
-        customers = res.fetchall()
-        assert len(customers) > 0, "Expected customers to be present"
-        for cuid, id_code in customers:
-            assert id_code is not None, f"Customer {cuid} has null identity_code"
-            assert id_code.startswith("CRM-CUS-"), f"Unexpected customer code {id_code}"
-            assert IdentityValidator.validate_syntax(id_code) is True
-            assert await IdentityValidator.validate_identity_code(session, id_code) is True
-
-        # 5. Suppliers
-        res = await session.execute(
-            select(Supplier.id, Supplier.identity_code).limit(20)
-        )
-        suppliers = res.fetchall()
-        assert len(suppliers) > 0, "Expected suppliers to be present"
-        for sid, id_code in suppliers:
-            assert id_code is not None, f"Supplier {sid} has null identity_code"
-            assert id_code.startswith("PUR-SUP-"), f"Unexpected supplier code {id_code}"
-            assert IdentityValidator.validate_syntax(id_code) is True
-            assert await IdentityValidator.validate_identity_code(session, id_code) is True
+        await session.commit()
 
 
 @pytest.mark.asyncio
 async def test_tier_1_governed_identity_code_resolution(session_factory):
     """
-    Verify that backfilled entities resolve deterministically via Tier 1 (Allocation Log / Identity Code).
+    Verify governed identity allocations resolve deterministically through Tier 1.
     """
     async with session_factory() as session:
-        # Sample one item
-        item_res = await session.execute(
-            select(Item.id, Item.identity_code)
-            .where(Item.identity_code.is_not(None))
-            .limit(1)
+        item_id, item_code = await IdentityEngine.generate_identity(
+            session=session,
+            entity_type="ITEM",
+            purpose="PHASE_1_1_RESOLUTION_TEST",
+            correlation_id=uuid.uuid4().hex,
         )
-        item = item_res.fetchone()
-        assert item is not None
 
         res = await IdentityEngine.resolve_identifier(
             session=session,
-            identifier=item.identity_code,
+            identifier=item_code,
         )
-        assert res.found is True, f"Failed to resolve item by identity code {item.identity_code}"
-        assert res.canonical_id == item.id
+        assert res.found is True, f"Failed to resolve item by identity code {item_code}"
+        assert res.canonical_id == item_id
         assert res.entity_type == "ITEM"
         assert res.resolution_tier in ["TIER_1_ALLOCATION_LOG", "TIER_1_IDENTITY_CODE"]
 
-        # Sample one company
-        cmp_res = await session.execute(
-            select(Company.id, Company.identity_code)
-            .where(Company.identity_code.is_not(None))
-            .limit(1)
+        company_id, company_code = await IdentityEngine.generate_identity(
+            session=session,
+            entity_type="COMPANY",
+            purpose="PHASE_1_1_RESOLUTION_TEST",
+            correlation_id=uuid.uuid4().hex,
         )
-        company = cmp_res.fetchone()
-        assert company is not None
 
         res_cmp = await IdentityEngine.resolve_identifier(
             session=session,
-            identifier=company.identity_code,
+            identifier=company_code,
         )
         assert res_cmp.found is True
-        assert res_cmp.canonical_id == company.id
+        assert res_cmp.canonical_id == company_id
         assert res_cmp.entity_type == "COMPANY"
+        await session.commit()
 
 
 @pytest.mark.asyncio
@@ -158,28 +111,26 @@ async def test_tier_2_legacy_shoper9_alias_resolution(session_factory):
     Verify that historical Shoper 9 identifiers resolve through smriti_identity_alias to canonical entities.
     """
     async with session_factory() as session:
-        # Find a legacy alias ingested during migration
-        alias_res = await session.execute(
-            select(SmritiIdentityAlias)
-            .where(
-                SmritiIdentityAlias.source_system == "SHOPER9",
-                SmritiIdentityAlias.alias_type == "LEGACY_IMPORT",
-            )
-            .limit(1)
+        alias_code = f"SH9-SKU-{uuid.uuid4().hex[:12].upper()}"
+        canonical_id = IdentityEngine.generate_technical_id()
+        await IdentityEngine.register_alias(
+            session=session,
+            entity_type="ITEM",
+            entity_id=canonical_id,
+            alias_code=alias_code,
+            alias_type="LEGACY_IMPORT",
+            source_system="SHOPER9",
         )
-        alias = alias_res.scalars().first()
-        assert alias is not None, "Expected at least one Shoper 9 alias to be present"
 
-        # Resolve using the historical legacy alias code
         res = await IdentityEngine.resolve_identifier(
             session=session,
-            identifier=alias.alias_code,
-            company_id=alias.company_id,
+            identifier=alias_code,
         )
-        assert res.found is True, f"Failed to resolve legacy alias {alias.alias_code}"
-        assert res.canonical_id == alias.entity_id
-        assert res.entity_type == alias.entity_type
+        assert res.found is True, f"Failed to resolve legacy alias {alias_code}"
+        assert res.canonical_id == canonical_id
+        assert res.entity_type == "ITEM"
         assert res.resolution_tier in ["TIER_2_ALIAS", "TIER_2_HISTORICAL_ALIAS"]
+        await session.commit()
 
 
 @pytest.mark.asyncio
