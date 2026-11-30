@@ -455,20 +455,6 @@ async def test_p04_unregistered_seller_retail_receipt_allowed(session_factory):
             mrp=Decimal("50.00"),
             sale_rate=Decimal("50.00"),
         ))
-        session.add(StockMovement(
-            id=f"sm-p04-gift-{s}",
-            company_id=comp.id,
-            branch_id=branch.id,
-            warehouse_id=wh.id,
-            product_id=gift_prod.id,
-            product_name=gift_prod.name,
-            sku=gift_prod.code,
-            quantity=Decimal("100.00"),
-            movement_type="OPENING_STOCK",
-            reference_doc_type="OPENING_STOCK",
-            reference_doc_id=f"OPENING-GIFT-P04-{s}",
-            unit_cost=Decimal("10.00"),
-        ))
         await session.commit()
 
         req = CanonicalPostingRequest(
