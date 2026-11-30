@@ -156,6 +156,7 @@ TEST_BARCODE = f"890{int(time.time()):010d}"[:13]
 TEST_INVOICE_NO = f"INV-E2E-{RUN_ID}"
 TEST_PO_NO = f"PO/26-27/{RUN_ID}"
 TEST_GRN_NO = f"GRN/26-27/{RUN_ID}"
+TEST_BATCH_NO = f"LOT-E2E-{RUN_ID}"
 
 print(f"\n[Test Identifiers] Code={TEST_CODE}, Barcode={TEST_BARCODE}, Invoice={TEST_INVOICE_NO}, PO={TEST_PO_NO}, GRN={TEST_GRN_NO}")
 
@@ -310,25 +311,44 @@ try:
         INSERT INTO purchase_receipt_items (
             id, uuid, company_id, branch_id, receipt_id, product_id, code, name,
             quantity_ordered, quantity_received, cost_price, gst_rate, tax_amount, line_total, is_active,
-            variant_id, item_id
+            variant_id, item_id, batch_no
         )
-        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, %s, %s, %s, 12.00, %s, %s, true, %s, %s);
+        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, %s, %s, %s, 12.00, %s, %s, true, %s, %s, %s);
     """, (f"PRI-{TEST_GRN_NO}", f"uuid-pri-{TEST_GRN_NO}", TEST_GRN_NO, product_id, variant_sku, f"Dry-Fit Performance Polo {RUN_ID}",
-          po_qty, po_qty, po_rate, po_tax, po_grand, variant_id, item_id))
+          po_qty, po_qty, po_rate, po_tax, po_grand, variant_id, item_id, TEST_BATCH_NO))
 
     # Record stock movement
     cur.execute("""
         INSERT INTO stock_movements (
             id, uuid, company_id, branch_id, product_id, sku, product_name,
             quantity, movement_type, reference_doc_type, reference_doc_id, unit_cost, is_active,
-            warehouse_id, item_id, variant_id
+            warehouse_id, item_id, variant_id, batch
         )
-        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, 'PURCHASE_RECEIPT', 'GRN', %s, %s, true, %s, %s, %s);
+        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, 'INWARD_GRN', 'GOODS_RECEIPT', %s, %s, true, %s, %s, %s, %s);
     """, (f"SM-GRN-{TEST_GRN_NO}", f"uuid-sm-grn-{TEST_GRN_NO}", product_id, variant_sku, f"Dry-Fit Performance Polo {RUN_ID}",
-          po_qty, TEST_GRN_NO, po_rate, warehouse_id, item_id, variant_id))
+          po_qty, TEST_GRN_NO, po_rate, warehouse_id, item_id, variant_id, TEST_BATCH_NO))
 
-    # Update product cached stock
-    cur.execute("UPDATE products SET stock = stock + %s WHERE id = %s RETURNING stock;", (po_qty, product_id))
+    # Seed the batch ledger that POS FEFO allocation uses for this batch-tracked item.
+    cur.execute("""
+        INSERT INTO product_batch_stocks (
+            id, uuid, company_id, branch_id, product_id, variant_id, warehouse_id,
+            batch_no, purchase_rate, quantity
+        )
+        VALUES (%s, %s, 'COMP-001', 'MAIN', %s, %s, %s, %s, %s, %s);
+    """, (f"PBS-{TEST_GRN_NO}", f"uuid-pbs-{TEST_GRN_NO}", product_id, variant_id,
+          warehouse_id, TEST_BATCH_NO, po_rate, po_qty))
+
+    # Synchronize the materialized product cache from its authoritative batch ledger.
+    cur.execute("""
+        UPDATE products
+        SET stock = (
+            SELECT COALESCE(SUM(quantity - damaged_quantity), 0)::integer
+            FROM product_batch_stocks
+            WHERE product_id = %s AND company_id = 'COMP-001' AND is_deleted = false
+        )
+        WHERE id = %s
+        RETURNING stock;
+    """, (product_id, product_id))
     new_stock = cur.fetchone()["stock"]
     conn.commit()
     print(f"  --> PASS: GRN {TEST_GRN_NO} posted. Physical stock incremented to {new_stock} units.")
@@ -422,6 +442,15 @@ try:
     final_stock = cur.fetchone()["stock"]
     print(f"  --> Final Cached Stock in products table: {final_stock}")
     assert final_stock == 18, f"Expected stock 18 after selling 2 units, got {final_stock}!"
+    cur.execute("""
+        SELECT COALESCE(SUM(quantity - damaged_quantity), 0)
+        FROM product_batch_stocks
+        WHERE product_id = %s AND warehouse_id = %s AND is_deleted = false;
+    """, (product_id, warehouse_id))
+    final_batch_stock = cur.fetchone()["coalesce"]
+    assert final_batch_stock == Decimal("18.0000"), (
+        f"Expected authoritative batch stock 18 after selling 2 units, got {final_batch_stock}!"
+    )
 
     # Query all movements for this product
     cur.execute("""
