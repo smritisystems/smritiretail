@@ -438,7 +438,7 @@ async def test_architectural_acceptance_pluggable_handler_coexistence(db_session
     inside UniversalLifecycleEngine.
     """
     from app.services.lifecycle.contracts import BaseDocumentLifecycleHandler
-    from app.services.lifecycle.registry import LifecycleRegistry, register_lifecycle_handler
+    from app.services.lifecycle.registry import register_lifecycle_handler
     monkeypatch.setattr(LifecycleRegistry, "_handlers", LifecycleRegistry._handlers.copy())
 
     # Mock in-memory document representing a future Sales Order
