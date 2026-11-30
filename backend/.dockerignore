@@ -1,0 +1,4 @@
+backups/
+app/certs/
+.env
+.env.*
