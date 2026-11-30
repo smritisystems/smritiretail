@@ -19,16 +19,16 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.pool import NullPool
 from fastapi import HTTPException
 
-from app.core.config import settings
 from app.api.deps import TenantContext
 from app.models.tenant import Company, Branch
 from app.models.auth import User
+from app.models.crm import Customer, CustomerGroup
 from app.api.v1.billing import list_billing_products, scan_barcode, list_billing_customers
 
 
 @pytest.fixture(scope="function")
-def session_factory():
-    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+def session_factory(disposable_company_database):
+    engine = create_async_engine(disposable_company_database, poolclass=NullPool)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False)
     yield factory
 
@@ -38,6 +38,22 @@ async def _bootstrap_tenant(session):
     company_id = f"CMP-{s}"
     branch_id = f"BR-{s}"
     user_id = f"USR-{s}"
+
+    company = Company(
+        id=company_id,
+        name=f"Billing catalog test company {s}",
+        is_active=True,
+    )
+    session.add(company)
+    await session.flush()
+    branch = Branch(
+        id=branch_id,
+        company_id=company_id,
+        name=f"Billing catalog test branch {s}",
+        code=f"BC{s}".upper(),
+        is_active=True,
+    )
+    session.add(branch)
 
     tenant_ctx = TenantContext(
         company_id=company_id,
@@ -50,6 +66,36 @@ async def _bootstrap_tenant(session):
         username=f"cashier_{s}",
         role="CASHIER",
     )
+    group = CustomerGroup(
+        id=f"CG-{s}",
+        company_id=company_id,
+        branch_id=branch_id,
+        name=f"Billing catalog test group {s}",
+        credit_limit=Decimal("200000.00"),
+        is_active=True,
+        is_deleted=False,
+    )
+    session.add(group)
+    for code, name, balance in (
+        ("CUST-001", "ABC Footwear", Decimal("64800.00")),
+        ("CUST-002", "Mumbai Traders", Decimal("10000.00")),
+        ("CUST-003", "Pune Retail", Decimal("0.00")),
+        ("CUST-004", "Nagpur Stores", Decimal("500.00")),
+    ):
+        session.add(Customer(
+            id=f"{code}-{s}",
+            company_id=company_id,
+            branch_id=branch_id,
+            customer_group_id=group.id,
+            code=code,
+            name=name,
+            outstanding=balance,
+            status="Active",
+            is_active=True,
+            is_deleted=False,
+            is_dependant=False,
+        ))
+    await session.flush()
     return tenant_ctx, user
 
 
@@ -147,7 +193,7 @@ async def test_billing_scan_barcode_not_found(session_factory):
                 current_user=user,
             )
         assert exc_info.value.status_code == 404
-        assert "SMRITI-BC-001" in exc_info.value.detail
+        assert exc_info.value.detail["code"] == "PRODUCT_NOT_FOUND"
 
 
 @pytest.mark.asyncio
