@@ -432,7 +432,7 @@ async def test_grn_increments_product_stock(db_session):
     movement = movement_res.scalars().first()
     assert movement is not None
     assert movement.movement_type in ("IN", "INWARD_GRN")
-    assert movement.reference_doc_type == "Purchase Receipt"
+    assert movement.reference_doc_type == "PURCHASE_RECEIPT"
 
 
 async def test_grn_updates_supplier_outstanding(db_session):
@@ -532,6 +532,17 @@ async def test_grn_links_to_po(db_session):
         # Use the server-generated PO id from the response (NOT the client-supplied id)
         server_po_id = po_res.json()["id"]
 
+        submit_res = await client.post(
+            f"/api/v1/purchase/orders/{server_po_id}/submit",
+            headers=_bearer(mgr, comp.id, br.id),
+        )
+        assert submit_res.status_code == 200, submit_res.text
+        confirm_res = await client.post(
+            f"/api/v1/purchase/orders/{server_po_id}/confirm",
+            headers=_bearer(mgr, comp.id, br.id),
+        )
+        assert confirm_res.status_code == 200, confirm_res.text
+
         # Post GRN linked to PO using the server-generated PO id
         grn_res = await client.post(
             "/api/v1/purchase-receipts/",
@@ -594,6 +605,18 @@ async def test_grn_tracks_multiple_po_allocations_by_line(db_session):
         po2_id = po2.json()["id"]
         po1_no = po1.json()["order_no"]
         po2_no = po2.json()["order_no"]
+
+        for po_id in (po1_id, po2_id):
+            submit_res = await client.post(
+                f"/api/v1/purchase/orders/{po_id}/submit",
+                headers=_bearer(mgr, comp.id, br.id),
+            )
+            assert submit_res.status_code == 200, submit_res.text
+            confirm_res = await client.post(
+                f"/api/v1/purchase/orders/{po_id}/confirm",
+                headers=_bearer(mgr, comp.id, br.id),
+            )
+            assert confirm_res.status_code == 200, confirm_res.text
 
         grn_res = await client.post(
             "/api/v1/purchase-receipts/",
@@ -1961,7 +1984,7 @@ async def test_phaseD_29_amend_confirmed_po_creates_new_revision(db_session):
     # Create and confirm original PO
     original = PurchaseOrder(
         id=f"phd-t29-orig-{s}", order_no=f"PHD-T29-{s}",
-        supplier_id=supplier.id, status="CONFIRMED",
+        supplier_id=supplier.id, warehouse_id=f"wh-central-{s}", status="CONFIRMED",
         subtotal=Decimal("100.00"), tax_total=Decimal("18.00"),
         grand_total=Decimal("118.00"),
         company_id=comp.id, branch_id=br.id,
@@ -2012,7 +2035,7 @@ async def test_phaseD_30_amendment_sets_parent_order_id_and_revision(db_session)
 
     original = PurchaseOrder(
         id=f"phd-t30-orig-{s}", order_no=f"PHD-T30-{s}",
-        supplier_id=supplier.id, status="CONFIRMED",
+        supplier_id=supplier.id, warehouse_id=f"wh-central-{s}", status="CONFIRMED",
         subtotal=Decimal("200.00"), tax_total=Decimal("36.00"),
         grand_total=Decimal("236.00"),
         company_id=comp.id, branch_id=br.id,
@@ -2064,7 +2087,7 @@ async def test_phaseD_31_cannot_amend_non_confirmed_po(db_session):
 
     draft_po = PurchaseOrder(
         id=f"phd-t31-{s}", order_no=f"PHD-T31-{s}",
-        supplier_id=supplier.id, status="DRAFT",
+        supplier_id=supplier.id, warehouse_id=f"wh-central-{s}", status="DRAFT",
         subtotal=Decimal("100.00"), tax_total=Decimal("18.00"),
         grand_total=Decimal("118.00"),
         company_id=comp.id, branch_id=br.id,
@@ -2108,7 +2131,7 @@ async def test_phaseD_32_amendment_history_returns_chain(db_session):
 
     original = PurchaseOrder(
         id=f"phd-t32-orig-{s}", order_no=f"PHD-T32-{s}",
-        supplier_id=supplier.id, status="CONFIRMED",
+        supplier_id=supplier.id, warehouse_id=f"wh-central-{s}", status="CONFIRMED",
         subtotal=Decimal("100.00"), tax_total=Decimal("18.00"),
         grand_total=Decimal("118.00"),
         company_id=comp.id, branch_id=br.id,
@@ -2171,7 +2194,7 @@ async def test_phaseD_33_original_notes_marked_superseded(db_session):
 
     original = PurchaseOrder(
         id=f"phd-t33-orig-{s}", order_no=f"PHD-T33-{s}",
-        supplier_id=supplier.id, status="CONFIRMED",
+        supplier_id=supplier.id, warehouse_id=f"wh-central-{s}", status="CONFIRMED",
         subtotal=Decimal("300.00"), tax_total=Decimal("54.00"),
         grand_total=Decimal("354.00"),
         company_id=comp.id, branch_id=br.id,
