@@ -255,7 +255,7 @@ class CanonicalSalesPostingWriter:
                     Customer.company_id == company_id,
                     (Customer.branch_id.in_(pricing_branch_candidates))
                     | Customer.branch_id.is_(None),
-                    Customer.is_deleted == False,
+                    Customer.is_deleted.is_(False),
                 )
             )
 
