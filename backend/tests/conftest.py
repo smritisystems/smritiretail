@@ -110,12 +110,19 @@ def seed_company_reference_data():
                 cursor.execute(
                     """
                     INSERT INTO companies (
-                        id, uuid, name, is_active, is_deleted, created_at, modified_at
+                        id, uuid, name, gst_number, state_code, is_active, is_deleted,
+                        created_at, modified_at
                     )
                     VALUES (
-                        'COMP-001', %s, 'Tattly Threads', true, false, NOW(), NOW()
+                        'COMP-001', %s, 'Tattly Threads', '27AAAAA0000A1Z5',
+                        '27', true, false, NOW(), NOW()
                     )
-                    ON CONFLICT (id) DO NOTHING
+                    ON CONFLICT (id) DO UPDATE SET
+                        gst_number = EXCLUDED.gst_number,
+                        state_code = EXCLUDED.state_code,
+                        is_active = true,
+                        is_deleted = false,
+                        modified_at = NOW()
                     """,
                     (str(uuid.uuid4()),),
                 )
