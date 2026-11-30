@@ -945,8 +945,8 @@ async def test_parent_child_store_pos_invoice_projects_to_correct_psv_party(db_s
 
 
 @pytest.mark.asyncio
-async def test_canonical_sales_posting_defaults_sales_channel_to_b2b_wholesale(db_session):
-    """Verify that posting a transaction without sales_channel defaults to B2B_WHOLESALE."""
+async def test_canonical_sales_posting_defaults_sales_channel_to_source_channel(db_session):
+    """Verify the sales channel defaults to the context's POS_RETAIL source channel."""
     from decimal import Decimal
     from app.models.inventory import Product, ProductBatchStock, Warehouse
     from app.models.sales import SalesInvoice
@@ -1094,4 +1094,4 @@ async def test_canonical_sales_posting_defaults_sales_channel_to_b2b_wholesale(d
     )
     invoice = inv_res.scalars().first()
     assert invoice is not None
-    assert invoice.sales_channel == "B2B_WHOLESALE"
+    assert invoice.sales_channel == "POS_RETAIL"

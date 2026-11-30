@@ -41,6 +41,7 @@ from app.services.inventory_warehouse_resolver import InventoryWarehouseResolver
 from app.services.sales_return_policy import resolve_sales_return_policy, SalesReturnPolicyResolver
 from app.services.documents_engine import DocumentsEngine
 from app.services.compliance_audit import ComplianceAuditService
+from app.services.stock_ledger import StockLedger
 
 pytestmark = pytest.mark.asyncio
 
@@ -165,6 +166,25 @@ async def _make_product(db_session, suffix: str, company_id: str, branch_id: str
         is_active=True,
     )
     db_session.add(prod)
+    await db_session.flush()
+    warehouse_id = await db_session.scalar(
+        select(Warehouse.id).where(
+            Warehouse.company_id == company_id,
+            Warehouse.branch_id == branch_id,
+            Warehouse.is_deleted.is_(False),
+        ).limit(1)
+    )
+    if not warehouse_id:
+        raise AssertionError(f"No test warehouse found for company {company_id}")
+    await StockLedger.post_admin_opening_stock(
+        db_session,
+        company_id=company_id,
+        product_id=prod.id,
+        quantity=Decimal(str(stock)),
+        reason="Sales return contract test opening balance",
+        warehouse_id=warehouse_id,
+        user_id="TEST",
+    )
     await db_session.commit()
     return prod
 
@@ -176,10 +196,18 @@ async def _make_invoice(
     product_id: str, customer_id: str, qty: Decimal = Decimal("2.00"),
     inv_date: Optional[date] = None,
 ) -> SalesInvoice:
+    warehouse_id = await db_session.scalar(
+        select(Warehouse.id).where(
+            Warehouse.company_id == company_id,
+            Warehouse.branch_id == branch_id,
+            Warehouse.is_deleted.is_(False),
+        ).limit(1)
+    )
     inv = SalesInvoice(
         id=f"inv-sal-{suffix}",
         company_id=company_id,
         branch_id=branch_id,
+        warehouse_id=warehouse_id,
         customer_id=customer_id,
         invoice_no=f"INV-SAL-{suffix}",
         date=inv_date or date.today(),
@@ -512,17 +540,6 @@ async def test_sr_concurrency_001(db_session, db_engine):
     cashier = await _make_cashier(db_session, s, comp.id, br.id)
     customer = await _make_customer(db_session, s, comp.id, br.id)
     product = await _make_product(db_session, s, comp.id, br.id, stock=10)
-    from app.services.stock_ledger import StockLedger
-    await StockLedger.post_admin_opening_stock(
-        db_session,
-        company_id=comp.id,
-        product_id=product.id,
-        quantity=Decimal("10.00"),
-        reason="Sales return concurrency test opening balance",
-        warehouse_id=f"wh-central-{s}",
-        user_id=cashier.id,
-    )
-    await db_session.commit()
     invoice = await _make_invoice(db_session, s, comp.id, br.id, product.id, customer.id, qty=Decimal("5.00"))
     _set_tenant(comp.id, br.id)
 
@@ -950,6 +967,7 @@ async def test_sr_inventory_001(db_session):
         "id": sr_id,
         "return_no": f"RET-INV-{s}",
         "original_invoice_id": invoice.id,
+        "status": "processed",
         "items": [
             {
                 "product_id": product.id,
@@ -1749,6 +1767,7 @@ async def test_sr_e2e_001(db_session):
             "return_no": f"RET-E2E-{s}",
             "original_invoice_id": invoice.id,
             "refund_mode": "CREDIT_NOTE",
+            "status": "processed",
             "items": [
                 {
                     "product_id": product.id,
