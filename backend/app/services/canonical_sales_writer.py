@@ -241,6 +241,24 @@ class CanonicalSalesPostingWriter:
                     detail=f"SMRITI-TAX-003: Authoritative seller GSTIN '{seller_gstin}' is invalid. Statutory tax invoice issuance blocked.",
                 )
 
+        # Customer pricing basis is needed before full customer validation below.
+        customer_pricing_basis = None
+        if req.customer_id:
+            pricing_branch_candidates = (
+                {branch_id, "MAIN", "BR-MAIN-001", "BR-001"}
+                if branch_id in ("MAIN", "BR-MAIN-001", "BR-001")
+                else {branch_id}
+            )
+            customer_pricing_basis = await session.scalar(
+                select(Customer.pricing_basis).where(
+                    Customer.id == req.customer_id,
+                    Customer.company_id == company_id,
+                    (Customer.branch_id.in_(pricing_branch_candidates))
+                    | Customer.branch_id.is_(None),
+                    Customer.is_deleted == False,
+                )
+            )
+
         # 0B. Authoritative Company Billing Profile Policy Verification
         from .billing_profile_service import BillingProfileService
         prof_res = await BillingProfileService.get_effective_profile(session, company_id, branch_id)
@@ -271,9 +289,6 @@ class CanonicalSalesPostingWriter:
 
             # 0C. Price Level Resolution & Authoritative Per-Line Price Enforcement
             # ── Tier resolution ────────────────────────────────────────────────
-            customer_pricing_basis = None
-            if db_customer:
-                customer_pricing_basis = getattr(db_customer, "pricing_basis", None)
             # Rec 6: cashier_price_level_override is now a typed Literal on CanonicalPostingContext
             cashier_override_level = req.context.cashier_price_level_override  # None | MRP | SELLING_PRICE | WHOLESALE_PRICE | PRICE_BOOK
 
