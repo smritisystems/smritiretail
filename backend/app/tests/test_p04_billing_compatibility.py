@@ -403,6 +403,7 @@ async def test_p04_unregistered_seller_retail_receipt_allowed(session_factory):
             company_id=unreg_comp.id,
             name=f"Corner Shop Branch {s}",
             code=f"BR_UN_{s}".upper()[:16],
+            state_code="27",
             is_active=True,
         )
         session.add(unreg_branch)

@@ -140,6 +140,23 @@ async def _setup_product(db, suffix: str, company_id: str, branch_id: str, stock
         is_deleted=False,
     )
     db.add(prod)
+    if stock > 0:
+        db.add(
+            StockMovement(
+                id=f"stock-open-p23-{suffix}",
+                company_id=company_id,
+                branch_id=branch_id,
+                product_id=prod.id,
+                product_name=prod.name,
+                sku=prod.sku or prod.code,
+                quantity=Decimal(str(stock)),
+                movement_type="OPENING_STOCK",
+                reference_doc_type="OPENING_STOCK",
+                reference_doc_id=f"OPENING-P23-{suffix}",
+                unit_cost=Decimal(str(cost_price)),
+                is_deleted=False,
+            )
+        )
     await db.commit()
     return prod
 
