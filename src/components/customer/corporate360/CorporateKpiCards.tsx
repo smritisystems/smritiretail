@@ -90,10 +90,10 @@ export const CorporateKpiCards: React.FC<CorporateKpiCardsProps> = ({ kpis }) =>
     },
     {
       id: "psv_stock",
-      label: "Total Store Stock (PSV)",
+      label: "Partner Stock Value (PSV)",
       value: formatCurrency(kpis.total_psv_value),
-      trend: "Live Visibility",
-      subtext: `${(kpis.psv_stores_count ?? 0).toLocaleString("en-IN")} stores`,
+      trend: "Estimate",
+      subtext: `${(kpis.psv_stores_count ?? 0).toLocaleString("en-IN")} reporting stores`,
       icon: Package,
       iconBg: "bg-amber-100 text-amber-600 dark:bg-amber-950/80 dark:text-amber-400",
     },

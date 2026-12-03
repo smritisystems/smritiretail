@@ -12,10 +12,10 @@ License      : Proprietary Commercial Software
 Classification: Internal
 """
 
-from typing import List, Optional, Dict, Any, Union
+from typing import List, Optional, Dict, Any, Union, Literal
 from decimal import Decimal
-from datetime import datetime
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from datetime import date, datetime
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
 
 class PSVSkuTrackingResponse(BaseModel):
@@ -176,8 +176,13 @@ class PSVQuantityReconciliationItem(BaseModel):
     size: Optional[str] = None
     mrp: Optional[Decimal] = None
     unit_price: Optional[Decimal] = None
+    gst_rate: Optional[Decimal] = None
+    tax_amount: Optional[Decimal] = None
+    taxable_value: Optional[Decimal] = None
+    total_amount: Optional[Decimal] = None
     document_qty: Decimal = Decimal("0.0000")
     received_qty: Decimal = Decimal("0.0000")
+    counted_qty: Decimal = Decimal("0.0000")
     pending_approval_qty: Decimal = Decimal("0.0000")
     approved_qty: Decimal = Decimal("0.0000")
     short_qty: Decimal = Decimal("0.0000")
@@ -187,6 +192,7 @@ class PSVQuantityReconciliationItem(BaseModel):
     workflow_status: str = "Ready for Receiving"
     events_count: int = 0
     pending_event_ids: List[str] = Field(default_factory=list)
+    pending_receipt_ids: List[str] = Field(default_factory=list)
 
 
 class PSVQuantityReconciliationSummary(BaseModel):
@@ -195,6 +201,7 @@ class PSVQuantityReconciliationSummary(BaseModel):
     total_items: int = 0
     total_document_qty: Decimal = Decimal("0.0000")
     total_received_qty: Decimal = Decimal("0.0000")
+    total_counted_qty: Decimal = Decimal("0.0000")
     total_pending_approval_qty: Decimal = Decimal("0.0000")
     total_approved_qty: Decimal = Decimal("0.0000")
     total_short_qty: Decimal = Decimal("0.0000")
@@ -205,11 +212,297 @@ class PSVQuantityReconciliationSummary(BaseModel):
     pending_approval_count: int = 0
 
 
+class PSVInvoiceReconciliationPage(BaseModel):
+    total_invoices: int
+    invoice_offset: int
+    invoice_limit: int
+    invoice_count: int
+    has_more: bool
+
+
 class PSVQuantityReconciliationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     summary: PSVQuantityReconciliationSummary
     items: List[PSVQuantityReconciliationItem] = Field(default_factory=list)
+    pagination: Optional[PSVInvoiceReconciliationPage] = None
+    require_barcode_scan: bool = False
+
+
+class PSVReceiptLineRecord(BaseModel):
+    invoice_line_id: str
+    sku: str
+    product_name: str
+    style_code: Optional[str] = None
+    color: Optional[str] = None
+    size: Optional[str] = None
+    expected_qty: Decimal
+    good_qty: Decimal
+    damaged_qty: Decimal
+    counted_qty: Decimal
+    short_qty: Decimal
+    excess_qty: Decimal
+    damaged_reason: Optional[str] = None
+    scanned_barcode_counts: Dict[str, int] = Field(default_factory=dict)
+    prefilled_barcode_counts: Dict[str, int] = Field(default_factory=dict)
+
+
+class PSVReceiptRecord(BaseModel):
+    receipt_id: str
+    receipt_number: str
+    invoice_id: str
+    invoice_no: str
+    party_id: str
+    party_name: str
+    receipt_reference: Optional[str] = None
+    status: Literal["AWAITING_APPROVAL", "APPROVED", "RETURNED"]
+    remarks: Optional[str] = None
+    submitted_by: str
+    submitted_at: datetime
+    reviewed_by: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    review_remarks: Optional[str] = None
+    revision_of_receipt_id: Optional[str] = None
+    expected_qty: Decimal = Decimal("0.0000")
+    good_qty: Decimal = Decimal("0.0000")
+    damaged_qty: Decimal = Decimal("0.0000")
+    counted_qty: Decimal = Decimal("0.0000")
+    short_qty: Decimal = Decimal("0.0000")
+    excess_qty: Decimal = Decimal("0.0000")
+    lines: List[PSVReceiptLineRecord] = Field(default_factory=list)
+
+
+class PSVPartnerSalesReportInputLine(BaseModel):
+    barcode: str = Field(..., min_length=1, max_length=100)
+    quantity: Decimal = Field(..., gt=Decimal("0"), max_digits=12, decimal_places=4)
+    reported_sales_amount: Decimal = Field(..., ge=Decimal("0"), max_digits=15, decimal_places=2)
+
+
+class PSVPartnerSalesReportCreateReq(BaseModel):
+    party_id: str = Field(..., min_length=1, max_length=50)
+    period_start: date
+    period_end: date
+    rows: List[PSVPartnerSalesReportInputLine] = Field(..., min_length=1, max_length=5000)
+    revision_of_report_id: Optional[str] = Field(None, max_length=50)
+
+
+class PSVPartnerSalesReportPreviewLine(BaseModel):
+    barcode: str
+    quantity: Decimal
+    reported_sales_amount: Decimal
+    source_row_count: int
+    resolution_status: Literal["MATCHED", "UNMATCHED", "AMBIGUOUS"]
+    sku: Optional[str] = None
+    product_name: Optional[str] = None
+    available_qty: Decimal = Decimal("0.0000")
+    stock_warning: bool = False
+
+
+class PSVPartnerSalesReportPreviewResponse(BaseModel):
+    party_id: str
+    period_start: date
+    period_end: date
+    lines: List[PSVPartnerSalesReportPreviewLine] = Field(default_factory=list)
+    total_quantity: Decimal = Decimal("0.0000")
+    total_reported_sales_amount: Decimal = Decimal("0.00")
+    is_duplicate: bool = False
+    duplicate_report_id: Optional[str] = None
+    period_conflict_report_id: Optional[str] = None
+    can_submit: bool = False
+
+
+class PSVPartnerSalesReportLineRecord(BaseModel):
+    line_id: str
+    barcode: str
+    sku: str
+    product_name_snapshot: str
+    quantity: Decimal
+    reported_sales_amount: Decimal
+    source_row_count: int
+
+
+class PSVPartnerSalesReportRecord(BaseModel):
+    report_id: str
+    party_id: str
+    party_name: str
+    period_start: date
+    period_end: date
+    status: Literal["AWAITING_APPROVAL", "APPROVED", "RETURNED"]
+    revision_no: int
+    revision_of_report_id: Optional[str] = None
+    submitted_by: str
+    submitted_at: datetime
+    reviewed_by: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    review_remarks: Optional[str] = None
+    total_quantity: Decimal = Decimal("0.0000")
+    total_reported_sales_amount: Decimal = Decimal("0.00")
+    lines: List[PSVPartnerSalesReportLineRecord] = Field(default_factory=list)
+
+
+class PSVPartnerSalesReportListResponse(BaseModel):
+    items: List[PSVPartnerSalesReportRecord] = Field(default_factory=list)
+    total: int = 0
+    limit: int = 50
+    offset: int = 0
+
+
+class PSVDailySaleLineReq(BaseModel):
+    barcode: Optional[str] = Field(None, max_length=100)
+    sku: Optional[str] = Field(None, max_length=100)
+    sold_qty: Decimal = Field(..., gt=Decimal("0"), max_digits=12, decimal_places=4)
+    sales_amount: Decimal = Field(..., ge=Decimal("0"), max_digits=15, decimal_places=2)
+
+    @model_validator(mode="after")
+    def require_item_identifier(self):
+        if not (self.barcode or self.sku):
+            raise ValueError("A barcode or SKU is required for every sale line.")
+        return self
+
+
+class PSVDailySaleReq(BaseModel):
+    party_id: str = Field(..., min_length=1, max_length=50)
+    sale_date: date
+    pos_bill_number: Optional[str] = Field(None, max_length=50)
+    client_idempotency_key: str = Field(..., min_length=16, max_length=100)
+    lines: List[PSVDailySaleLineReq] = Field(..., min_length=1, max_length=500)
+
+
+class PSVDailySaleWarning(BaseModel):
+    sku: str
+    sold_qty: Decimal
+    on_hand_qty: Decimal
+    oversold_qty: Decimal
+
+
+class PSVDailySaleResp(BaseModel):
+    sale_id: str
+    party_id: str
+    pos_bill_number: Optional[str] = None
+    sold_units: Decimal
+    sales_amount: Decimal
+    event_ids: List[str] = Field(default_factory=list)
+    over_sell_warnings: List[PSVDailySaleWarning] = Field(default_factory=list)
+    idempotent_replay: bool = False
+
+
+class PSVFloorVariant(BaseModel):
+    product_id: str
+    sku: str
+    barcode: Optional[str] = None
+    product_name: str
+    style_code: Optional[str] = None
+    color: Optional[str] = None
+    size: Optional[str] = None
+    mrp: Decimal = Decimal("0.00")
+    on_hand_qty: Decimal = Decimal("0.0000")
+    total_pan_india_qty: Decimal = Decimal("0.0000")
+
+
+class PSVFloorLocation(BaseModel):
+    party_id: Optional[str] = None
+    location_id: Optional[str] = None
+    location_type: Literal["PARTNER_STORE", "WAREHOUSE"] = "PARTNER_STORE"
+    name: str
+    code: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    available_qty: Decimal = Decimal("0.0000")
+    in_transit_qty: Decimal = Decimal("0.0000")
+    mrp: Decimal = Decimal("0.00")
+
+
+class PSVStockLookupResponse(BaseModel):
+    own_party_id: Optional[str] = None
+    own_store: Optional[PSVFloorLocation] = None
+    query: Optional[str] = None
+    product_name: Optional[str] = None
+    style_code: Optional[str] = None
+    selected_variant: Optional[PSVFloorVariant] = None
+    variants: List[PSVFloorVariant] = Field(default_factory=list)
+    variant_matrix: List[PSVFloorVariant] = Field(default_factory=list)
+    locations: List[PSVFloorLocation] = Field(default_factory=list)
+    total_pan_india_qty: Decimal = Decimal("0.0000")
+    location_count: int = 0
+    same_city_count: int = 0
+
+
+class PSVDailySaleCloseReq(BaseModel):
+    party_id: str = Field(..., min_length=1, max_length=50)
+    close_date: date
+    client_idempotency_key: str = Field(..., min_length=16, max_length=100)
+    open_draft_count: int = Field(0, ge=0, le=100)
+    close_as_nil_sales_day: bool = False
+    remarks: Optional[str] = Field(None, max_length=1000)
+
+
+class PSVDailySaleCloseResp(BaseModel):
+    close_id: str
+    party_id: str
+    close_date: date
+    finalized_bills: int
+    sold_units: Decimal
+    net_billed_sales: Decimal
+    commission_earned: Decimal
+    opening_stock: Decimal
+    closing_stock: Decimal
+    close_as_nil_sales_day: bool
+    remarks: Optional[str] = None
+    idempotent_replay: bool = False
+
+
+class PSVCommissionPayoutReq(BaseModel):
+    party_id: str = Field(..., min_length=1, max_length=50)
+    staff_user_id: str = Field(..., min_length=1, max_length=50)
+    amount: Optional[Decimal] = Field(None, gt=Decimal("0"), max_digits=15, decimal_places=2)
+    payment_mode: Literal["CASH", "UPI", "BANK_TRANSFER", "CHEQUE"] = "CASH"
+    client_idempotency_key: str = Field(..., min_length=16, max_length=100)
+    notes: Optional[str] = Field(None, max_length=500)
+
+
+class PSVCommissionPayoutRecord(BaseModel):
+    payout_id: str
+    amount: Decimal
+    payment_mode: str
+    paid_at: datetime
+    notes: Optional[str] = None
+
+
+class PSVCommissionStaffSummary(BaseModel):
+    staff_user_id: str
+    staff_name: str
+    today_earned: Decimal = Decimal("0.00")
+    mtd_cycle_earned: Decimal = Decimal("0.00")
+    already_paid_out: Decimal = Decimal("0.00")
+    balance_payable: Decimal = Decimal("0.00")
+    payout_history: List[PSVCommissionPayoutRecord] = Field(default_factory=list)
+
+
+class PSVCommissionSummaryResponse(BaseModel):
+    party_id: Optional[str] = None
+    staff: List[PSVCommissionStaffSummary] = Field(default_factory=list)
+
+
+class PSVFloorLedgerEvent(BaseModel):
+    event_id: str
+    movement_type: str
+    source_document_type: str
+    source_document_id: str
+    event_date: datetime
+    sku: str
+    quantity: Decimal
+    approval_reason: Optional[str] = None
+
+
+class PSVReceiptListResponse(BaseModel):
+    items: List[PSVReceiptRecord] = Field(default_factory=list)
+    total: int = 0
+    limit: int = 50
+    offset: int = 0
+
+
+class PSVReceiptActionReq(BaseModel):
+    remarks: Optional[str] = Field(None, max_length=1000)
 
 
 class PSVReceiveInvoiceLineReq(BaseModel):
@@ -250,7 +543,9 @@ class PSVReceiveInvoiceLineReq(BaseModel):
 
 class PSVReceiveInvoiceReq(BaseModel):
     invoice_id: str
+    client_idempotency_key: str = Field(..., min_length=16, max_length=100)
     party_id: Optional[str] = None
+    revision_of_receipt_id: Optional[str] = None
     receipt_reference: Optional[str] = None
     receipt_date: Optional[datetime] = None
     remarks: Optional[str] = Field(None, max_length=1000, description="Receiving notes retained in the receipt event audit reason.")
@@ -262,6 +557,8 @@ class PSVReceiveInvoiceResp(BaseModel):
     status: str
     invoice_id: str
     party_id: str
+    receipt_id: Optional[str] = None
+    receipt_number: Optional[str] = None
     events_created: int
     approved_count: int
     pending_count: int

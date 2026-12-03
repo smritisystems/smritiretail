@@ -17,19 +17,27 @@
 
 import React, { useState } from "react";
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from "recharts";
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { CorporatePsvSummary } from "./types.ts";
+
+type PsvMetricUnit = "VALUE" | "UNITS";
 
 interface CorporatePsvWidgetProps {
   psvSummary: CorporatePsvSummary;
   onNavigatePsv?: () => void;
 }
 
+export const selectPsvMetricValue = (
+  value: number,
+  stores: number,
+  metricUnit: PsvMetricUnit,
+) => (metricUnit === "VALUE" ? value : stores);
+
 export const CorporatePsvWidget: React.FC<CorporatePsvWidgetProps> = ({
   psvSummary,
   onNavigatePsv,
 }) => {
-  const [metricUnit, setMetricUnit] = useState<"VALUE" | "UNITS">("VALUE");
+  const [metricUnit, setMetricUnit] = useState<PsvMetricUnit>("VALUE");
 
   const formatCurrency = (val: number) => {
     if (val >= 10000000) {
@@ -41,26 +49,57 @@ export const CorporatePsvWidget: React.FC<CorporatePsvWidgetProps> = ({
     return `₹ ${val.toLocaleString("en-IN")}`;
   };
 
+  const formatMetricValue = (value: number | null | undefined) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      return "Unavailable";
+    }
+
+    return metricUnit === "VALUE"
+      ? formatCurrency(value)
+      : value.toLocaleString("en-IN");
+  };
+
   const chartData = [
     {
       name: "In Stock",
-      value: psvSummary.in_stock_value ?? 0,
+      value: selectPsvMetricValue(
+        psvSummary.in_stock_value,
+        psvSummary.in_stock_stores,
+        metricUnit,
+      ),
       stores: psvSummary.in_stock_stores ?? 0,
       color: "#0284c7",
     },
     {
       name: "Low Stock",
-      value: psvSummary.low_stock_value ?? 0,
+      value: selectPsvMetricValue(
+        psvSummary.low_stock_value,
+        psvSummary.low_stock_stores,
+        metricUnit,
+      ),
       stores: psvSummary.low_stock_stores ?? 0,
       color: "#f59e0b",
     },
     {
       name: "Out of Stock",
-      value: psvSummary.out_of_stock_value ?? 0,
+      value: selectPsvMetricValue(
+        psvSummary.out_of_stock_value,
+        psvSummary.out_of_stock_stores,
+        metricUnit,
+      ),
       stores: psvSummary.out_of_stock_stores ?? 0,
       color: "#ef4444",
     },
   ];
+  const reportingStoreCount = chartData.reduce(
+    (total, item) => total + item.stores,
+    0,
+  );
+  const centerValue = selectPsvMetricValue(
+    psvSummary.total_value,
+    reportingStoreCount,
+    metricUnit,
+  );
 
   return (
     <div className="bg-white dark:bg-[#1e222d] border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex flex-col justify-between">
@@ -72,7 +111,12 @@ export const CorporatePsvWidget: React.FC<CorporatePsvWidgetProps> = ({
           </h2>
           <select
             value={metricUnit}
-            onChange={(e) => setMetricUnit(e.target.value as any)}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === "VALUE" || value === "UNITS") {
+                setMetricUnit(value);
+              }
+            }}
             className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-slate-700 dark:text-slate-300 text-xs focus:outline-none focus:border-[#0284c7]"
           >
             <option value="VALUE">Value (₹)</option>
@@ -118,7 +162,9 @@ export const CorporatePsvWidget: React.FC<CorporatePsvWidgetProps> = ({
                   ))}
                 </Pie>
                 <Tooltip
-                  formatter={(val: any) => formatCurrency(Number(val))}
+                  formatter={(value) =>
+                    `${formatMetricValue(Number(value))}${metricUnit === "UNITS" ? " stores" : ""}`
+                  }
                   contentStyle={{
                     backgroundColor: "#0f172a",
                     borderRadius: "8px",
@@ -133,10 +179,10 @@ export const CorporatePsvWidget: React.FC<CorporatePsvWidgetProps> = ({
             {/* Center Label */}
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-1">
               <span className="text-xs sm:text-sm font-extrabold font-mono text-slate-900 dark:text-white leading-tight">
-                {formatCurrency(psvSummary.total_value || 1867000000)}
+                {formatMetricValue(centerValue)}
               </span>
               <span className="text-[9px] font-medium text-slate-400 dark:text-slate-500 mt-0.5">
-                Total Store Stock
+                {metricUnit === "VALUE" ? "Total stock value" : "Reporting stores"}
               </span>
             </div>
           </div>
@@ -149,10 +195,12 @@ export const CorporatePsvWidget: React.FC<CorporatePsvWidgetProps> = ({
                   <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
                   <div>
                     <span className="font-bold text-slate-900 dark:text-white block font-mono">
-                      {formatCurrency(item.value)}
+                      {formatMetricValue(item.value)}
                     </span>
                     <span className="text-[10px] text-slate-400">
-                      {item.name} ({item.stores.toLocaleString("en-IN")} stores)
+                      {item.name}
+                      {metricUnit === "VALUE" &&
+                        ` (${item.stores.toLocaleString("en-IN")} stores)`}
                     </span>
                   </div>
                 </div>
@@ -166,7 +214,7 @@ export const CorporatePsvWidget: React.FC<CorporatePsvWidgetProps> = ({
       {/* Footer Navigation Link */}
       <div className="pt-3 mt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs">
         <span className="text-slate-400 text-[11px]">
-          Live consignment audit
+          Partner stock estimate
         </span>
         <button
           type="button"

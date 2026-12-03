@@ -249,22 +249,29 @@ export interface PSVQuantityReconciliationItem {
   size?: string | null;
   mrp?: number | null;
   unit_price?: number | null;
+  gst_rate?: number | null;
+  tax_amount?: number | null;
+  taxable_value?: number | null;
+  total_amount?: number | null;
   document_qty: number;
   received_qty: number;
+  counted_qty: number;
   pending_approval_qty: number;
   approved_qty: number;
   short_qty: number;
   excess_qty: number;
   rejected_qty: number;
-  reconciliation_status: "RECONCILED" | "SHORTAGE" | "EXCESS" | "PENDING_APPROVAL" | "UNRECEIVED" | "HAS_REJECTIONS";
+  reconciliation_status: "RECONCILED" | "SHORTAGE" | "EXCESS" | "PENDING_APPROVAL" | "UNRECEIVED" | "READY_FOR_RECEIVING" | "HAS_REJECTIONS";
   events_count: number;
   pending_event_ids: string[];
+  pending_receipt_ids: string[];
 }
 
 export interface PSVQuantityReconciliationSummary {
   total_items: number;
   total_document_qty: number;
   total_received_qty: number;
+  total_counted_qty: number;
   total_pending_approval_qty: number;
   total_approved_qty: number;
   total_short_qty: number;
@@ -275,9 +282,246 @@ export interface PSVQuantityReconciliationSummary {
   pending_approval_count: number;
 }
 
+export interface PSVInvoiceReconciliationPage {
+  total_invoices: number;
+  invoice_offset: number;
+  invoice_limit: number;
+  invoice_count: number;
+  has_more: boolean;
+}
+
 export interface PSVQuantityReconciliationResponse {
   summary: PSVQuantityReconciliationSummary;
   items: PSVQuantityReconciliationItem[];
+  pagination?: PSVInvoiceReconciliationPage | null;
+  require_barcode_scan?: boolean;
+}
+
+export interface PSVReceiptLineRecord {
+  invoice_line_id: string;
+  sku: string;
+  product_name: string;
+  style_code?: string | null;
+  color?: string | null;
+  size?: string | null;
+  expected_qty: number;
+  good_qty: number;
+  damaged_qty: number;
+  counted_qty: number;
+  short_qty: number;
+  excess_qty: number;
+  damaged_reason?: string | null;
+  scanned_barcode_counts: Record<string, number>;
+  prefilled_barcode_counts: Record<string, number>;
+}
+
+export interface PSVReceiptRecord {
+  receipt_id: string;
+  receipt_number: string;
+  invoice_id: string;
+  invoice_no: string;
+  party_id: string;
+  party_name: string;
+  receipt_reference?: string | null;
+  status: "AWAITING_APPROVAL" | "APPROVED" | "RETURNED";
+  remarks?: string | null;
+  submitted_by: string;
+  submitted_at: string;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  review_remarks?: string | null;
+  revision_of_receipt_id?: string | null;
+  expected_qty: number;
+  good_qty: number;
+  damaged_qty: number;
+  counted_qty: number;
+  short_qty: number;
+  excess_qty: number;
+  lines: PSVReceiptLineRecord[];
+}
+
+export interface PSVReceiptListResponse {
+  items: PSVReceiptRecord[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface PSVPartnerSalesReportInputLine {
+  barcode: string;
+  quantity: number;
+  reported_sales_amount: number;
+}
+
+export interface PSVPartnerSalesReportPreviewLine extends PSVPartnerSalesReportInputLine {
+  source_row_count: number;
+  resolution_status: "MATCHED" | "UNMATCHED" | "AMBIGUOUS";
+  sku?: string | null;
+  product_name?: string | null;
+  available_qty: number;
+  stock_warning: boolean;
+}
+
+export interface PSVPartnerSalesReportPreview {
+  party_id: string;
+  period_start: string;
+  period_end: string;
+  lines: PSVPartnerSalesReportPreviewLine[];
+  total_quantity: number;
+  total_reported_sales_amount: number;
+  is_duplicate: boolean;
+  duplicate_report_id?: string | null;
+  period_conflict_report_id?: string | null;
+  can_submit: boolean;
+}
+
+export interface PSVPartnerSalesReportLine {
+  line_id: string;
+  barcode: string;
+  sku: string;
+  product_name_snapshot: string;
+  quantity: number;
+  reported_sales_amount: number;
+  source_row_count: number;
+}
+
+export interface PSVPartnerSalesReport {
+  report_id: string;
+  party_id: string;
+  party_name: string;
+  period_start: string;
+  period_end: string;
+  status: "AWAITING_APPROVAL" | "APPROVED" | "RETURNED";
+  revision_no: number;
+  revision_of_report_id?: string | null;
+  submitted_by: string;
+  submitted_at: string;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  review_remarks?: string | null;
+  total_quantity: number;
+  total_reported_sales_amount: number;
+  lines: PSVPartnerSalesReportLine[];
+}
+
+export interface PSVPartnerSalesReportListResponse {
+  items: PSVPartnerSalesReport[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface PSVFloorVariant {
+  product_id: string;
+  sku: string;
+  barcode?: string | null;
+  product_name: string;
+  style_code?: string | null;
+  color?: string | null;
+  size?: string | null;
+  mrp: number;
+  on_hand_qty: number;
+  total_pan_india_qty: number;
+}
+
+export interface PSVFloorLocation {
+  party_id?: string | null;
+  location_id?: string | null;
+  location_type?: "PARTNER_STORE" | "WAREHOUSE";
+  name: string;
+  code?: string | null;
+  city?: string | null;
+  state?: string | null;
+  available_qty: number;
+  in_transit_qty?: number;
+  mrp: number;
+}
+
+export interface PSVStockLookupResponse {
+  own_party_id?: string | null;
+  own_store?: PSVFloorLocation | null;
+  query?: string | null;
+  product_name?: string | null;
+  style_code?: string | null;
+  selected_variant?: PSVFloorVariant | null;
+  variants: PSVFloorVariant[];
+  variant_matrix: PSVFloorVariant[];
+  locations: PSVFloorLocation[];
+  total_pan_india_qty: number;
+  location_count: number;
+  same_city_count: number;
+}
+
+export interface PSVDailySaleLine {
+  barcode?: string;
+  sku?: string;
+  sold_qty: number;
+  sales_amount: number;
+}
+
+export interface PSVDailySaleResponse {
+  sale_id: string;
+  party_id: string;
+  pos_bill_number?: string | null;
+  sold_units: number;
+  sales_amount: number;
+  event_ids: string[];
+  over_sell_warnings: Array<{
+    sku: string;
+    sold_qty: number;
+    on_hand_qty: number;
+    oversold_qty: number;
+  }>;
+  idempotent_replay: boolean;
+}
+
+export interface PSVDailySaleCloseResponse {
+  close_id: string;
+  party_id: string;
+  close_date: string;
+  finalized_bills: number;
+  sold_units: number;
+  net_billed_sales: number;
+  commission_earned: number;
+  opening_stock: number;
+  closing_stock: number;
+  close_as_nil_sales_day: boolean;
+  remarks?: string | null;
+  idempotent_replay: boolean;
+}
+
+export interface PSVCommissionPayoutRecord {
+  payout_id: string;
+  amount: number;
+  payment_mode: string;
+  paid_at: string;
+  notes?: string | null;
+}
+
+export interface PSVCommissionStaffSummary {
+  staff_user_id: string;
+  staff_name: string;
+  today_earned: number;
+  mtd_cycle_earned: number;
+  already_paid_out: number;
+  balance_payable: number;
+  payout_history: PSVCommissionPayoutRecord[];
+}
+
+export interface PSVCommissionSummaryResponse {
+  party_id?: string | null;
+  staff: PSVCommissionStaffSummary[];
+}
+
+export interface PSVFloorLedgerEvent {
+  event_id: string;
+  movement_type: string;
+  source_document_type: string;
+  source_document_id: string;
+  event_date: string;
+  sku: string;
+  quantity: number;
+  approval_reason?: string | null;
 }
 
 export interface Bill {

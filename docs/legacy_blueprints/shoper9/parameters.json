@@ -1,5 +1,5 @@
 {
-  "totalParameters": 831,
+  "totalParameters": 832,
   "profileVariancesCount": 26,
   "parameters": [
     {
@@ -584,6 +584,71 @@
       "smritiMapping": {
         "targetSystem": "smritisys.system_parameters",
         "storageKey": "sysparam_acceptcolvatdetailsingirgor",
+        "isConfigurable": true
+      }
+    },
+    {
+      "id": "PSV-RECEIVING-001",
+      "paramCode": "PSV_REQUIRE_BARCODE_SCAN",
+      "description": "Require physical barcode scans when receiving PSV invoice items",
+      "category": "09. Inwards",
+      "categoryDescription": "This Gives Inwards Parameters",
+      "displayOrder": 999,
+      "type": "B",
+      "inRetail": true,
+      "inDistributor": true,
+      "retailDefaults": {
+        "Id": "PSV-RECEIVING-001",
+        "Descr": "Require physical barcode scans when receiving PSV invoice items",
+        "ParamCode": "PSV_REQUIRE_BARCODE_SCAN",
+        "Boolean": "0",
+        "Intg": "0",
+        "Txt": "0",
+        "Dt": "",
+        "Sng": "0.00",
+        "Cur": "0.00",
+        "Opt": "B",
+        "VAUid": "Super",
+        "VActr": "1",
+        "VATermId": ".",
+        "VACompCode": "",
+        "Fixed": "Variable",
+        "Changed": "7",
+        "Category": "09. Inwards",
+        "CatDescr": "This Gives Inwards Parameters",
+        "DispOrder": "999",
+        "WZ": "0",
+        "WZType": "09. Inwards",
+        "WZOrder": "0"
+      },
+      "distributorDefaults": {
+        "Id": "PSV-RECEIVING-001",
+        "Descr": "Require physical barcode scans when receiving PSV invoice items",
+        "ParamCode": "PSV_REQUIRE_BARCODE_SCAN",
+        "Boolean": "0",
+        "Intg": "0",
+        "Txt": "0",
+        "Dt": "",
+        "Sng": "0.00",
+        "Cur": "0.00",
+        "Opt": "B",
+        "VAUid": "Super",
+        "VActr": "1",
+        "VATermId": ".",
+        "VACompCode": "",
+        "Fixed": "Variable",
+        "Changed": "7",
+        "Category": "09. Inwards",
+        "CatDescr": "This Gives Inwards Parameters",
+        "DispOrder": "999",
+        "WZ": "0",
+        "WZType": "09. Inwards",
+        "WZOrder": "0"
+      },
+      "hasProfileVariance": false,
+      "smritiMapping": {
+        "targetSystem": "smritisys.system_parameters",
+        "storageKey": "sysparam_psv_require_barcode_scan",
         "isConfigurable": true
       }
     },

@@ -19,7 +19,10 @@ import { CorporateAccountHeader } from "../components/customer/corporate360/Corp
 import { CorporateCustomerTabs } from "../components/customer/corporate360/CorporateCustomerTabs";
 import { CorporateKpiCards } from "../components/customer/corporate360/CorporateKpiCards";
 import { CorporateStoreNetwork } from "../components/customer/corporate360/CorporateStoreNetwork";
-import { CorporatePsvWidget } from "../components/customer/corporate360/CorporatePsvWidget";
+import {
+  CorporatePsvWidget,
+  selectPsvMetricValue,
+} from "../components/customer/corporate360/CorporatePsvWidget";
 import { CorporateStoreTypeWidget } from "../components/customer/corporate360/CorporateStoreTypeWidget";
 import { CorporateRecentOrdersWidget } from "../components/customer/corporate360/CorporateRecentOrdersWidget";
 import { CorporateTopCategoriesWidget } from "../components/customer/corporate360/CorporateTopCategoriesWidget";
@@ -146,6 +149,7 @@ const mockPayload: CorporateCustomer360Data = {
     },
   ],
   psv_summary: {
+    total_value: 1867000000,
     total_stock_value: 1867000000,
     total_stock_value_formatted: "₹ 186.70 Cr",
     in_stock_value: 1624000000,
@@ -376,9 +380,10 @@ describe("Corporate Customer 360 Dashboard Components", () => {
     expect(markup).toContain("2,318 / 2,456");
     expect(markup).toContain("94% active");
 
-    // KPI 6: Total Store Stock (PSV)
+    // KPI 6: Estimated Partner Stock (PSV)
     expect(markup).toContain("₹ 186.70 Cr");
-    expect(markup).toContain("Live Visibility");
+    expect(markup).toContain("Partner Stock Value (PSV)");
+    expect(markup).toContain("Estimate");
   });
 
   it("renders Corporate Store Network table with canonical store codes and filters", () => {
@@ -424,7 +429,8 @@ describe("Corporate Customer 360 Dashboard Components", () => {
 
     expect(markup).toContain("PSV (Party Stock Visibility)");
     expect(markup).toContain("₹ 186.70 Cr");
-    expect(markup).toContain("Total Store Stock");
+    expect(markup).toContain("Total stock value");
+    expect(markup).toContain("Partner stock estimate");
     expect(markup).toContain("₹ 162.40 Cr");
     expect(markup).toContain("In Stock (2,012 stores)");
     expect(markup).toContain("₹ 18.60 Cr");
@@ -432,6 +438,20 @@ describe("Corporate Customer 360 Dashboard Components", () => {
     expect(markup).toContain("₹ 5.70 Cr");
     expect(markup).toContain("Out of Stock (75 stores)");
     expect(markup).toContain("View PSV Dashboard");
+  });
+
+  it("uses the selected PSV metric and does not invent a stock value when the total is zero", () => {
+    expect(selectPsvMetricValue(125000, 12, "VALUE")).toBe(125000);
+    expect(selectPsvMetricValue(125000, 12, "UNITS")).toBe(12);
+
+    const markup = renderToStaticMarkup(
+      <CorporatePsvWidget
+        psvSummary={{ ...mockPayload.psv_summary, total_value: 0 }}
+      />
+    );
+
+    expect(markup).toContain("₹ 0");
+    expect(markup).not.toContain("186.70 Cr");
   });
 
   it("renders Store Type Distribution widget with counts and percentages", () => {

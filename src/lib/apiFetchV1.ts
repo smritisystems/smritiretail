@@ -109,6 +109,26 @@ export function persistTenantContext(params: {
   window.dispatchEvent(new CustomEvent("smriti_tenant_context_updated", { detail: params }));
 }
 
+export function clearTenantContext(): void {
+  if (typeof window === "undefined") return;
+  for (const key of [
+    "smriti_company_id",
+    "smriti_company_code",
+    "smriti_branch_id",
+    "smriti_branch_code",
+    "smriti_company_name",
+    "smriti_branch_name",
+    "smriti_company_address",
+    "smriti_company_gstin",
+    "smriti_company_phone",
+    "smriti_company_email",
+    "smriti_company_logo_url",
+  ]) {
+    localStorage.removeItem(key);
+  }
+  window.dispatchEvent(new CustomEvent("smriti_tenant_context_updated", { detail: null }));
+}
+
 export function getTenantCompanyContext(): {
   companyId: string;
   companyCode: string;
@@ -356,7 +376,7 @@ export async function apiFetchV1<T = any>(endpoint: string, options: ApiRequestO
   // ── Silent Token Refresh on 401 ──────────────────────────────────────────────
   // One-shot: attempt to silently refresh the access token, then retry the request.
   // If refresh fails too, clear auth storage so the app cleanly routes to login.
-  if (response.status === 401) {
+  if (response.status === 401 && hasAuthSession()) {
     const refreshed = await _attemptSilentRefresh();
     if (refreshed) {
       // The refreshed HttpOnly cookie is sent automatically on retry.

@@ -88,6 +88,8 @@ from .outbox import IntegrationOutboxEvent
 from .psv import (
     PSVParty,
     PSVPartySkuTracking,
+    PSVPartnerSalesReport,
+    PSVPartnerSalesReportLine,
     PSVStockEvent,
     PSVStockBalance,
 )

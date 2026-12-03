@@ -13,6 +13,7 @@ Classification: Internal
 """
 
 from typing import Dict, Any, List, Optional
+from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, case, cast, Date, and_
@@ -25,7 +26,7 @@ from app.models.psv import (
 )
 from app.models.inventory import Product
 from app.models.crm import Customer, CustomerDeliveryLocation
-from app.services.psv_projection import PSVProjectionService
+from app.services.psv_projection import PSVProjectionService, PSVFloorSuiteService
 from app.schemas.psv import (
     PSVEventProjectionReq,
     PSVVisibilityPolicyCreateReq,
@@ -38,7 +39,23 @@ from app.schemas.psv import (
     PSVQuantityReconciliationResponse,
     PSVReceiveInvoiceReq,
     PSVReceiveInvoiceResp,
+    PSVReceiptActionReq,
+    PSVReceiptListResponse,
+    PSVReceiptRecord,
+    PSVPartnerSalesReportCreateReq,
+    PSVPartnerSalesReportListResponse,
+    PSVPartnerSalesReportPreviewResponse,
+    PSVPartnerSalesReportRecord,
+    PSVStockLookupResponse,
+    PSVDailySaleReq,
+    PSVDailySaleResp,
+    PSVDailySaleCloseReq,
+    PSVDailySaleCloseResp,
+    PSVCommissionPayoutReq,
+    PSVCommissionSummaryResponse,
+    PSVFloorLedgerEvent,
 )
+from app.services.psv_partner_sales_reports import PSVPartnerSalesReportService
 
 router = APIRouter(prefix="/psv", tags=["Projected Stock Visibility (PSV)"])
 
@@ -107,7 +124,7 @@ async def list_psv_parties(
             cast(PSVStockEvent.event_date, Date).label("day"),
             func.sum(
                 case(
-                    (PSVStockEvent.movement_type.in_(["SOLD", "SOLD_THROUGH", "OUTWARD_SALE", "POS_SALE"]), PSVStockEvent.quantity),
+                    (PSVStockEvent.movement_type.in_(["SOLD", "SOLD_THROUGH", "OUTWARD_SALE", "POS_SALE", "PARTNER_SALE"]), PSVStockEvent.quantity),
                     else_=0,
                 )
             ).label("sales"),
@@ -390,6 +407,8 @@ async def get_psv_quantity_reconciliation(
     has_discrepancy: Optional[bool] = Query(None, description="Filter for items with quantity discrepancies or pending approvals"),
     limit: int = Query(200, ge=1, le=1000),
     offset: int = Query(0, ge=0),
+    invoice_limit: Optional[int] = Query(None, ge=1, le=50, description="Optional number of invoices to load per page"),
+    invoice_offset: int = Query(0, ge=0, description="Optional invoice page offset"),
     session: AsyncSession = Depends(get_company_db),
     current_user: User = Depends(get_current_user),
     company_id: str = Header(default="COMP-001", alias="X-Company-ID"),
@@ -426,6 +445,8 @@ async def get_psv_quantity_reconciliation(
         has_discrepancy=has_discrepancy,
         limit=limit,
         offset=offset,
+        invoice_limit=invoice_limit,
+        invoice_offset=invoice_offset,
     )
     return res
 
@@ -450,15 +471,360 @@ async def record_psv_invoice_receipt(
     user_role_str = getattr(current_user, "role", "STAFF")
     if hasattr(user_role_str, "value"):
         user_role_str = user_role_str.value
+    effective_company_id = session.info.get("company_id") or current_user.company_id or company_id
     resp = await PSVProjectionService.record_invoice_receipt(
         session=session,
-        company_id=company_id,
+        company_id=effective_company_id,
         user_id=str(current_user.id),
         user_role=str(user_role_str),
         req=req,
         commit=True,
     )
     return resp
+
+
+@router.get("/receipts", response_model=PSVReceiptListResponse)
+async def list_psv_receipts(
+    status: Optional[str] = Query(None, description="Optional receipt status filter"),
+    invoice_no: Optional[str] = Query(None, description="Optional invoice number search"),
+    party_id: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+    company_id: str = Header(default="COMP-001", alias="X-Company-ID"),
+) -> PSVReceiptListResponse:
+    effective_company_id = session.info.get("company_id") or current_user.company_id or company_id
+    return await PSVProjectionService.get_receipts(
+        session=session,
+        company_id=effective_company_id,
+        status=status,
+        invoice_no=invoice_no,
+        party_id=party_id,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/receipts/{receipt_id}", response_model=PSVReceiptRecord)
+async def get_psv_receipt(
+    receipt_id: str,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+    company_id: str = Header(default="COMP-001", alias="X-Company-ID"),
+) -> PSVReceiptRecord:
+    effective_company_id = session.info.get("company_id") or current_user.company_id or company_id
+    return await PSVProjectionService.get_receipt(
+        session=session,
+        company_id=effective_company_id,
+        receipt_id=receipt_id,
+    )
+
+
+@router.patch("/receipts/{receipt_id}/approve", response_model=PSVReceiptRecord)
+async def approve_psv_receipt(
+    receipt_id: str,
+    req: PSVReceiptActionReq,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+    company_id: str = Header(default="COMP-001", alias="X-Company-ID"),
+) -> PSVReceiptRecord:
+    allowed_roles = {"MANAGER", "ADMIN", "manager", "admin"}
+    role = getattr(current_user, "role", None)
+    if role not in allowed_roles and getattr(role, "value", None) not in allowed_roles:
+        raise HTTPException(status_code=403, detail="MANAGER or ADMIN role required to approve receipts.")
+    effective_company_id = session.info.get("company_id") or current_user.company_id or company_id
+    return await PSVProjectionService.approve_receipt(
+        session=session,
+        company_id=effective_company_id,
+        receipt_id=receipt_id,
+        reviewed_by=str(current_user.id),
+        review_remarks=req.remarks,
+    )
+
+
+@router.patch("/receipts/{receipt_id}/return", response_model=PSVReceiptRecord)
+async def return_psv_receipt(
+    receipt_id: str,
+    req: PSVReceiptActionReq,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+    company_id: str = Header(default="COMP-001", alias="X-Company-ID"),
+) -> PSVReceiptRecord:
+    allowed_roles = {"MANAGER", "ADMIN", "manager", "admin"}
+    role = getattr(current_user, "role", None)
+    if role not in allowed_roles and getattr(role, "value", None) not in allowed_roles:
+        raise HTTPException(status_code=403, detail="MANAGER or ADMIN role required to return receipts.")
+    if not (req.remarks or "").strip():
+        raise HTTPException(status_code=422, detail="Manager remarks are required when returning a receipt.")
+    effective_company_id = session.info.get("company_id") or current_user.company_id or company_id
+    return await PSVProjectionService.return_receipt(
+        session=session,
+        company_id=effective_company_id,
+        receipt_id=receipt_id,
+        reviewed_by=str(current_user.id),
+        review_remarks=req.remarks,
+    )
+
+
+@router.post(
+    "/sales-reports/preview",
+    response_model=PSVPartnerSalesReportPreviewResponse,
+)
+async def preview_psv_partner_sales_report(
+    req: PSVPartnerSalesReportCreateReq,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> PSVPartnerSalesReportPreviewResponse:
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required for PSV sales reports.")
+    return await PSVPartnerSalesReportService.preview(session, effective_company_id, req)
+
+
+@router.post(
+    "/sales-reports",
+    response_model=PSVPartnerSalesReportRecord,
+    status_code=201,
+)
+async def submit_psv_partner_sales_report(
+    req: PSVPartnerSalesReportCreateReq,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> PSVPartnerSalesReportRecord:
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required for PSV sales reports.")
+    return await PSVPartnerSalesReportService.submit(
+        session,
+        effective_company_id,
+        str(current_user.id),
+        req,
+    )
+
+
+@router.get("/sales-reports", response_model=PSVPartnerSalesReportListResponse)
+async def list_psv_partner_sales_reports(
+    status: Optional[str] = Query(None),
+    party_id: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> PSVPartnerSalesReportListResponse:
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required for PSV sales reports.")
+    items, total = await PSVPartnerSalesReportService.list_reports(
+        session,
+        effective_company_id,
+        status,
+        party_id,
+        limit,
+        offset,
+    )
+    return PSVPartnerSalesReportListResponse(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.get("/sales-reports/{report_id}", response_model=PSVPartnerSalesReportRecord)
+async def get_psv_partner_sales_report(
+    report_id: str,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> PSVPartnerSalesReportRecord:
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required for PSV sales reports.")
+    return await PSVPartnerSalesReportService.get_report(session, effective_company_id, report_id)
+
+
+@router.patch(
+    "/sales-reports/{report_id}/approve",
+    response_model=PSVPartnerSalesReportRecord,
+)
+async def approve_psv_partner_sales_report(
+    report_id: str,
+    req: PSVReceiptActionReq,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> PSVPartnerSalesReportRecord:
+    allowed_roles = {"MANAGER", "ADMIN", "manager", "admin"}
+    role = getattr(current_user, "role", None)
+    if role not in allowed_roles and getattr(role, "value", None) not in allowed_roles:
+        raise HTTPException(status_code=403, detail="MANAGER or ADMIN role required to approve sales reports.")
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required for PSV sales reports.")
+    return await PSVPartnerSalesReportService.review_report(
+        session,
+        effective_company_id,
+        report_id,
+        str(current_user.id),
+        "approve",
+        req.remarks,
+    )
+
+
+@router.patch(
+    "/sales-reports/{report_id}/return",
+    response_model=PSVPartnerSalesReportRecord,
+)
+async def return_psv_partner_sales_report(
+    report_id: str,
+    req: PSVReceiptActionReq,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> PSVPartnerSalesReportRecord:
+    allowed_roles = {"MANAGER", "ADMIN", "manager", "admin"}
+    role = getattr(current_user, "role", None)
+    if role not in allowed_roles and getattr(role, "value", None) not in allowed_roles:
+        raise HTTPException(status_code=403, detail="MANAGER or ADMIN role required to return sales reports.")
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required for PSV sales reports.")
+    return await PSVPartnerSalesReportService.review_report(
+        session,
+        effective_company_id,
+        report_id,
+        str(current_user.id),
+        "return",
+        req.remarks,
+    )
+
+
+@router.get("/stock-lookup", response_model=PSVStockLookupResponse)
+async def lookup_psv_floor_stock(
+    barcode: Optional[str] = Query(None, max_length=100),
+    q: Optional[str] = Query(None, max_length=100),
+    color: Optional[str] = Query(None, max_length=50),
+    size: Optional[str] = Query(None, max_length=50),
+    scope: str = Query("ALL_INDIA", pattern="^(ALL_INDIA|SAME_CITY|IN_STOCK_ONLY)$"),
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> PSVStockLookupResponse:
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required for stock lookup.")
+    if not barcode and not q:
+        return await PSVFloorSuiteService.get_stock_lookup(
+            session, effective_company_id, str(current_user.id), scope=scope
+        )
+    return await PSVFloorSuiteService.get_stock_lookup(
+        session,
+        effective_company_id,
+        str(current_user.id),
+        barcode=barcode,
+        query=q,
+        color=color,
+        size=size,
+        scope=scope,
+    )
+
+
+@router.post("/daily-sales", response_model=PSVDailySaleResp, status_code=201)
+async def finalize_psv_daily_sale(
+    req: PSVDailySaleReq,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> PSVDailySaleResp:
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required to finalize a floor sale.")
+    company_code = session.info.get("company_code") or effective_company_id
+    return await PSVFloorSuiteService.record_daily_sale(
+        session,
+        effective_company_id,
+        current_user,
+        str(company_code),
+        req,
+    )
+
+
+@router.post(
+    "/daily-sales/close-day",
+    response_model=PSVDailySaleCloseResp,
+    status_code=201,
+)
+async def close_psv_floor_day(
+    req: PSVDailySaleCloseReq,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> PSVDailySaleCloseResp:
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required to close the floor day.")
+    company_code = session.info.get("company_code") or effective_company_id
+    return await PSVFloorSuiteService.close_floor_day(
+        session,
+        effective_company_id,
+        current_user,
+        str(company_code),
+        req,
+    )
+
+
+@router.get("/commissions/summary", response_model=PSVCommissionSummaryResponse)
+async def get_psv_commission_summary(
+    party_id: Optional[str] = Query(None, max_length=50),
+    staff_user_id: Optional[str] = Query(None, max_length=50),
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> PSVCommissionSummaryResponse:
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required for commission summary.")
+    return await PSVFloorSuiteService.get_commission_summary(
+        session,
+        effective_company_id,
+        current_user,
+        party_id,
+        staff_user_id,
+    )
+
+
+@router.post("/commissions/payouts", status_code=201)
+async def create_psv_commission_payout(
+    req: PSVCommissionPayoutReq,
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    role = getattr(current_user.role, "value", current_user.role)
+    if role not in {"MANAGER", "ADMIN", "SYSADMIN"}:
+        raise HTTPException(status_code=403, detail="MANAGER or ADMIN role required to record commission payouts.")
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required for commission payout.")
+    return await PSVFloorSuiteService.record_commission_payout(
+        session,
+        effective_company_id,
+        current_user,
+        req,
+    )
+
+
+@router.get("/floor-ledger", response_model=List[PSVFloorLedgerEvent])
+async def list_psv_floor_ledger_events(
+    party_id: str = Query(..., min_length=1, max_length=50),
+    limit: int = Query(100, ge=1, le=500),
+    session: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+) -> List[PSVFloorLedgerEvent]:
+    effective_company_id = session.info.get("company_id") or current_user.company_id
+    if not effective_company_id:
+        raise HTTPException(status_code=400, detail="A company context is required for floor ledger history.")
+    role = getattr(current_user.role, "value", current_user.role)
+    if role not in {"MANAGER", "ADMIN", "SYSADMIN"}:
+        placement = await PSVFloorSuiteService._active_placement(
+            session, effective_company_id, str(current_user.id), date.today()
+        )
+        party = await PSVFloorSuiteService._party_for_placement(
+            session, effective_company_id, placement
+        )
+        if not party or party.id != party_id:
+            raise HTTPException(status_code=403, detail="Floor ledger is limited to your assigned store.")
+    return await PSVFloorSuiteService.list_floor_ledger_events(
+        session, effective_company_id, party_id, limit
+    )
 
 
 @router.post("/invoices/{invoice_id}/project")

@@ -17,6 +17,8 @@ import {
   clearLegacyAuthTokens,
   getAuthenticatedDocumentUrl,
   clearAuthSession,
+  hasAuthSession,
+  setAuthSessionPresent,
 } from "../lib/apiFetchV1.ts";
 
 describe("Authenticated Document URL & Cookie Protection Suite (SMRITI-AUTH-001 Guard)", () => {
@@ -24,6 +26,7 @@ describe("Authenticated Document URL & Cookie Protection Suite (SMRITI-AUTH-001 
   let mockCookies = "";
 
   beforeEach(() => {
+    vi.restoreAllMocks();
     Object.keys(mockStorage).forEach((k) => delete mockStorage[k]);
     mockCookies = "";
 
@@ -47,6 +50,7 @@ describe("Authenticated Document URL & Cookie Protection Suite (SMRITI-AUTH-001 
         origin: "http://localhost:3000",
         hostname: "localhost",
       },
+      localStorage: (global as any).localStorage,
       dispatchEvent: vi.fn(),
     };
 
@@ -120,6 +124,40 @@ describe("Authenticated Document URL & Cookie Protection Suite (SMRITI-AUTH-001 
     expect(headers.get("Authorization")).toBeNull();
     expect(headers.get("X-Auth-Transport")).toBe("cookie");
     expect(requestInit.credentials).toBe("same-origin");
+  });
+
+  it("does not treat an unauthenticated 401 as an expired session", async () => {
+    expect(hasAuthSession()).toBe(false);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Not authenticated" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      })
+    );
+
+    await expect(apiFetchV1("/auth/me")).rejects.toThrow("Not authenticated");
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(window.dispatchEvent).not.toHaveBeenCalled();
+  });
+
+  it("still attempts refresh and reports expiry for a recorded session", async () => {
+    setAuthSessionPresent(true);
+    expect(hasAuthSession()).toBe(true);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Token expired" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      })
+    );
+
+    await expect(apiFetchV1("/auth/me")).rejects.toThrow("Token is invalid or has expired");
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const clearedReasons = vi.mocked(window.dispatchEvent).mock.calls.map(
+      ([event]) => (event as CustomEvent<{ reason?: string }>).detail.reason
+    );
+    expect(clearedReasons).toContain("token_expired");
   });
 
   it("clears cookies and localStorage on clearAuthSession", () => {
