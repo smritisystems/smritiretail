@@ -157,9 +157,23 @@ async def lifespan(_app: FastAPI):
     print(SMRITI_BANNER)
     logger.info(f"[SMRITI] Starting FastAPI Python Core on port {settings.PORT}...")
     logger.info(f"[SMRITI] Mode: {settings.EDITION} | Version: {settings.VERSION}")
-    
+
+    skip_startup_mutations = os.environ.get("SKIP_STARTUP_MUTATIONS", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    if skip_startup_mutations:
+        logger.warning(
+            "[SMRITI Startup] SKIP_STARTUP_MUTATIONS enabled; skipping seed, reconciliation, and scheduler startup."
+        )
+
     # Auto-seed baseline users and company registries idempotently on container startup
-    if "pytest" not in sys.modules and not os.environ.get("PYTEST_CURRENT_TEST"):
+    if (
+        not skip_startup_mutations
+        and "pytest" not in sys.modules
+        and not os.environ.get("PYTEST_CURRENT_TEST")
+    ):
         try:
             from .db.seed_baseline_users import seed as seed_baseline_users
             await seed_baseline_users()
@@ -269,7 +283,7 @@ async def lifespan(_app: FastAPI):
     yield
 
     # Graceful shutdown: stop schedulers
-    if settings.REPORT_SCHEDULER_ENABLED:
+    if not skip_startup_mutations and settings.REPORT_SCHEDULER_ENABLED:
         try:
             from .core.scheduler import stop_scheduler
             await stop_scheduler()
@@ -277,7 +291,7 @@ async def lifespan(_app: FastAPI):
         except Exception as stop_exc:
             logger.warning(f"[SMRITI Shutdown] Error stopping Report Scheduler Daemon: {stop_exc}")
 
-    if getattr(settings, "BACKUP_SCHEDULER_ENABLED", True):
+    if not skip_startup_mutations and getattr(settings, "BACKUP_SCHEDULER_ENABLED", True):
         try:
             from .core.backup_scheduler import stop_backup_scheduler
             await stop_backup_scheduler()

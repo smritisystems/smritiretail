@@ -53,6 +53,7 @@ import { ShortcutProvider } from "./contexts/ShortcutContext.tsx";
 import { ShortcutPalette } from "./components/ShortcutPalette.tsx";
 import { SmritiErrorBoundary } from "./components/ErrorBoundary.tsx";
 import {
+  clearTenantContext,
   clearAuthSession,
   hasAuthSession,
   normalizeBranchId,
@@ -80,6 +81,23 @@ interface AppNotification {
   title: string;
   message: string;
   type: "success" | "error" | "info" | "warning";
+}
+
+const PRODUCT_CATALOG_TABS = new Set([
+  "barcode",
+  "billing-workspace",
+  "credit-billing",
+  "credit-note",
+  "day-close",
+  "enterprise-billing-suite",
+  "item-create-grid",
+  "item-master",
+  "purchase",
+  "sales",
+]);
+
+function tabNeedsProductCatalog(tabId: string, uxMode: string): boolean {
+  return PRODUCT_CATALOG_TABS.has(tabId) || (tabId === "dashboard" && uxMode === "classic");
 }
 
 function normalizePsvParty(p: any): PSVParty {
@@ -149,17 +167,18 @@ const AppContent: React.FC = () => {
       const data = await apiFetchV1("/auth/me");
       if (data) {
         setAuthSessionPresent(true);
-        const normalizedCompanyId = normalizeCompanyId(data.company_id ?? localStorage.getItem("smriti_company_id"));
-        const normalizedBranchId = normalizeBranchId(data.branch_id ?? localStorage.getItem("smriti_branch_id"));
+        const hasAuthoritativeTenantContext = Boolean(data.company_id && data.branch_id);
+        const normalizedCompanyId = data.company_id ? normalizeCompanyId(data.company_id) : undefined;
+        const normalizedBranchId = data.branch_id ? normalizeBranchId(data.branch_id) : undefined;
 
-        if (data.company_id) {
+        if (hasAuthoritativeTenantContext) {
           persistTenantContext({
             companyId: data.company_id,
-            companyCode: data.company_code ?? undefined,
-            branchId: data.branch_id ?? localStorage.getItem("smriti_branch_id"),
-            branchCode: data.branch_code ?? undefined,
-            companyName: data.company_name ?? undefined,
-            branchName: data.branch_name ?? undefined,
+            companyCode: data.company_code ?? null,
+            branchId: data.branch_id,
+            branchCode: data.branch_code ?? null,
+            companyName: data.company_name ?? null,
+            branchName: data.branch_name ?? null,
           });
 
           // Proactively synchronize authoritative corporate profile into tenant context cache
@@ -188,6 +207,8 @@ const AppContent: React.FC = () => {
           } catch {
             // Non-blocking background sync fallback
           }
+        } else {
+          clearTenantContext();
         }
 
         setCurrentUser({
@@ -198,7 +219,7 @@ const AppContent: React.FC = () => {
           branchId: normalizedBranchId,
           passwordResetRequired: data.password_reset_required ?? false,
         });
-        setCompanyContextResolved(Boolean(normalizedCompanyId && normalizedBranchId && localStorage.getItem("smriti_company_id") && localStorage.getItem("smriti_branch_id")));
+        setCompanyContextResolved(hasAuthoritativeTenantContext);
       } else {
         setCurrentUser(null);
         setCompanyContextResolved(false);
@@ -334,11 +355,6 @@ const AppContent: React.FC = () => {
     setActiveTabState(safeLastWorkspace || "dashboard");
   }, [safeLastWorkspace]);
 
-  const setActiveTab = (tab: string) => {
-    setActiveTabState(tab);
-    addToRecentlyUsed(tab);
-  };
-
   useEffect(() => {
     if (preferences.lastWorkspace === "company-setup") {
       addToRecentlyUsed("dashboard");
@@ -352,6 +368,84 @@ const AppContent: React.FC = () => {
   const [formulas, setFormulas] = useState<Formula[]>([]);
   const [psvParties, setPsvParties] = useState<PSVParty[]>([]);
   const [selectedFormula, setSelectedFormula] = useState<Formula | null>(null);
+  const productFetchPromiseRef = useRef<Promise<void> | null>(null);
+  const productsLoadedRef = useRef(false);
+
+  const fetchProducts = useCallback((): Promise<void> => {
+    if (productFetchPromiseRef.current) return productFetchPromiseRef.current;
+
+    const request = (async () => {
+      try {
+        const prodData = await apiFetchV1("/inventory/?page=1&page_size=5000&sort=created_at&order=desc");
+        const rawList = Array.isArray(prodData) ? prodData : (Array.isArray(prodData?.items) ? prodData.items : []);
+        const mappedProducts = rawList.map((p: any) => {
+          const secBarcodes = Array.isArray(p.secondary_barcodes) ? p.secondary_barcodes : [];
+          return {
+            id: p.id,
+            code: p.code,
+            name: p.name,
+            price: parseFloat(p.price || 0),
+            stock: Number(p.stock || 0),
+            category: p.category,
+            isFavorite: Boolean(p.is_favorite),
+            barcode: p.barcode,
+            secondaryBarcodes: secBarcodes,
+            barcodes: [
+              { type: "Code128", value: p.barcode, isPrimary: true },
+              ...secBarcodes.map((val: string) => ({ type: "Code128", value: val, isPrimary: false }))
+            ],
+            brand: p.brand,
+            color: p.color,
+            size: p.size,
+            mrp: p.mrp ? parseFloat(p.mrp) : undefined,
+            gstPercentage: p.gst_percentage ? parseFloat(p.gst_percentage) : 18,
+            styleCode: p.style_code,
+            costPrice: p.cost_price ? parseFloat(p.cost_price) : 0,
+            sku: p.sku,
+            hsnCode: p.hsn_code,
+            attributes: p.attributes || {},
+            pricingMode: p.pricing_mode,
+            trackingMode: p.tracking_mode,
+            variantTemplateId: p.variant_template_id,
+            weightGrams: p.weight_grams ? parseFloat(p.weight_grams) : 0,
+            primaryImageUrl: p.primary_image_url || undefined,
+            buyingPrice: p.buying_price ? parseFloat(p.buying_price) : undefined,
+            isActive: p.is_active !== false,
+            createdAt: p.created_at || undefined,
+            created_at: p.created_at || undefined,
+            modifiedAt: p.modified_at || undefined,
+            modified_at: p.modified_at || undefined,
+          };
+        });
+
+        setProducts(mappedProducts);
+        productsLoadedRef.current = true;
+      } catch (err) {
+        console.error("Failed to load products from FastAPI:", err);
+      }
+    })();
+
+    productFetchPromiseRef.current = request;
+    void request.finally(() => {
+      if (productFetchPromiseRef.current === request) {
+        productFetchPromiseRef.current = null;
+      }
+    });
+    return request;
+  }, []);
+
+  const setActiveTab = (tab: string) => {
+    const mappedTab = mapModuleId(tab);
+    setActiveTabState(tab);
+    addToRecentlyUsed(tab);
+    if (
+      currentUser &&
+      tabNeedsProductCatalog(mappedTab, uxMode) &&
+      !productsLoadedRef.current
+    ) {
+      void fetchProducts();
+    }
+  };
 
   // Print Preview Dialog State
   const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(() => {
@@ -437,55 +531,8 @@ const AppContent: React.FC = () => {
       setFormulas([]);
       setPsvParties([]);
 
-      // Fetch products from FastAPI backend
-      try {
-        const prodData = await apiFetchV1("/inventory/?page=1&page_size=5000&sort=created_at&order=desc");
-        const rawList = Array.isArray(prodData) ? prodData : (Array.isArray(prodData?.items) ? prodData.items : []);
-        const mappedProducts = rawList.map((p: any) => {
-          const secBarcodes = Array.isArray(p.secondary_barcodes) ? p.secondary_barcodes : [];
-          return {
-            id: p.id,
-            code: p.code,
-            name: p.name,
-            price: parseFloat(p.price || 0),
-            stock: Number(p.stock || 0),
-            category: p.category,
-            isFavorite: Boolean(p.is_favorite),
-            barcode: p.barcode,
-            secondaryBarcodes: secBarcodes,
-            barcodes: [
-              { type: "Code128", value: p.barcode, isPrimary: true },
-              ...secBarcodes.map((val: string) => ({ type: "Code128", value: val, isPrimary: false }))
-            ],
-            brand: p.brand,
-            color: p.color,
-            size: p.size,
-            mrp: p.mrp ? parseFloat(p.mrp) : undefined,
-            gstPercentage: p.gst_percentage ? parseFloat(p.gst_percentage) : 18,
-            styleCode: p.style_code,
-            costPrice: p.cost_price ? parseFloat(p.cost_price) : 0,
-            sku: p.sku,
-            hsnCode: p.hsn_code,
-            attributes: p.attributes || {},
-            pricingMode: p.pricing_mode,
-            trackingMode: p.tracking_mode,
-            variantTemplateId: p.variant_template_id,
-            weightGrams: p.weight_grams ? parseFloat(p.weight_grams) : 0,
-            // ── Issue 3 fix: map primary_image_url ──
-            primaryImageUrl: p.primary_image_url || undefined,
-            // ── Issue 4 fix: map buying_price and is_active ──
-            buyingPrice: p.buying_price ? parseFloat(p.buying_price) : undefined,
-            isActive: p.is_active !== false,
-            createdAt: p.created_at || undefined,
-            created_at: p.created_at || undefined,
-            modifiedAt: p.modified_at || undefined,
-            modified_at: p.modified_at || undefined,
-          };
-        });
-
-        setProducts(mappedProducts);
-      } catch (err) {
-        console.error("Failed to load products from FastAPI:", err);
+      if (tabNeedsProductCatalog(activeTab, uxMode)) {
+        await fetchProducts();
       }
 
       try {
@@ -792,35 +839,37 @@ const AppContent: React.FC = () => {
 
 const App: React.FC = () => {
   return (
-    <PrintProvider>
-      <NotificationProvider>
-        <DrillDownProvider>
-          {/* ActiveFieldProvider must be inside F2DispatcherProvider so that
-              inferFieldCategory (tier-4 heuristic fallback) remains accessible
-              to the dispatcher without circular dependency. */}
-          <ActiveFieldProvider>
-            {/* F2DispatcherProvider — single authoritative F2 keyboard listener.
-                Must wrap all screens so useF2Screen() registrations reach the dispatcher. */}
-            <F2DispatcherProvider>
-              <LayoutEngineProvider>
-                <WorkspaceProvider>
-                  <ShortcutProvider>
-                    <ContextProvider>
-                      <AppContent />
-                      <ContextRenderer />
-                      <GlobalSearch />
-                      <ContextualInspectorHUD />
-                      <DrillDownSidePanel />
-                      <ShortcutPalette />
-                    </ContextProvider>
-                  </ShortcutProvider>
-                </WorkspaceProvider>
-              </LayoutEngineProvider>
-            </F2DispatcherProvider>
-          </ActiveFieldProvider>
-        </DrillDownProvider>
-      </NotificationProvider>
-    </PrintProvider>
+    <SmritiErrorBoundary>
+      <PrintProvider>
+        <NotificationProvider>
+          <DrillDownProvider>
+            {/* ActiveFieldProvider must be inside F2DispatcherProvider so that
+                inferFieldCategory (tier-4 heuristic fallback) remains accessible
+                to the dispatcher without circular dependency. */}
+            <ActiveFieldProvider>
+              {/* F2DispatcherProvider — single authoritative F2 keyboard listener.
+                  Must wrap all screens so useF2Screen() registrations reach the dispatcher. */}
+              <F2DispatcherProvider>
+                <LayoutEngineProvider>
+                  <WorkspaceProvider>
+                    <ShortcutProvider>
+                      <ContextProvider>
+                        <AppContent />
+                        <ContextRenderer />
+                        <GlobalSearch />
+                        <ContextualInspectorHUD />
+                        <DrillDownSidePanel />
+                        <ShortcutPalette />
+                      </ContextProvider>
+                    </ShortcutProvider>
+                  </WorkspaceProvider>
+                </LayoutEngineProvider>
+              </F2DispatcherProvider>
+            </ActiveFieldProvider>
+          </DrillDownProvider>
+        </NotificationProvider>
+      </PrintProvider>
+    </SmritiErrorBoundary>
   );
 };
 

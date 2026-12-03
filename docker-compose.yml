@@ -63,6 +63,7 @@ services:
       start_period: 30s
 
   smriti-api:
+    image: smritrretailnx-smriti-api-current
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -82,11 +83,10 @@ services:
       SDIC_REPOSITORY_ROOT: "/workspace"
       # Run Alembic migrations on startup by default. Set SKIP_MIGRATIONS=true to disable.
       SKIP_MIGRATIONS: "${SKIP_MIGRATIONS:-false}"
+      # Skip startup seeding, reconciliation, and schedulers when database records must remain untouched.
+      SKIP_STARTUP_MUTATIONS: "${SKIP_STARTUP_MUTATIONS:-false}"
     volumes:
-      - ./backend/app:/app/app
-      - ./backend/tools:/app/tools
-      - ./backend/alembic:/app/alembic
-      - ./backend/backups:/app/backups
+      - smriti_backup_volume:/app/backups
       - ./:/workspace
       - ./CHANGELOG.md:/app/CHANGELOG.md
     depends_on:
@@ -123,3 +123,6 @@ volumes:
     name: ${POSTGRES_VOLUME_NAME:-smriti_db_volume}
   smriti_mssql_volume:
     name: ${MSSQL_VOLUME_NAME:-smriti_mssql_volume}
+  smriti_backup_volume:
+    external: true
+    name: ${BACKUP_VOLUME_NAME:-smriti_backup_volume}
