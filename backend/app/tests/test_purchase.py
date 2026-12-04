@@ -647,6 +647,78 @@ async def test_grn_tracks_multiple_po_allocations_by_line(db_session):
             },
             headers=_bearer(mgr, comp.id, br.id),
         )
+        assert grn_res.status_code == 201, grn_res.text
+
+        po1_progress = await client.get(
+            f"/api/v1/purchase/orders/{po1_id}",
+            headers=_bearer(mgr, comp.id, br.id),
+        )
+        po2_progress = await client.get(
+            f"/api/v1/purchase/orders/{po2_id}",
+            headers=_bearer(mgr, comp.id, br.id),
+        )
+        assert po1_progress.status_code == 200, po1_progress.text
+        assert po2_progress.status_code == 200, po2_progress.text
+        assert po1_progress.json()["status"] == "PARTIALLY_RECEIVED"
+        assert po2_progress.json()["status"] == "PARTIALLY_RECEIVED"
+        assert po1_progress.json()["items"][0]["received_qty"] == "7.00"
+        assert po1_progress.json()["items"][0]["pending_qty"] == "3.00"
+        assert po1_progress.json()["items"][0]["billed_qty"] == "0.00"
+        assert po1_progress.json()["items"][0]["is_billed"] is False
+
+        po1_line_id = po1_progress.json()["items"][0]["id"]
+        over_receipt_res = await client.post(
+            "/api/v1/purchase-receipts/",
+            json={
+                "receipt_no": f"GRN-{suffix}-OVER",
+                "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
+                "order_id": po1_id,
+                "items": [{
+                    "product_id": product.id,
+                    "code": product.code,
+                    "name": product.name,
+                    "quantity_received": "4",
+                    "cost_price": "100.00",
+                    "purchase_order_line_id": po1_line_id,
+                }],
+            },
+            headers=_bearer(mgr, comp.id, br.id),
+        )
+        assert over_receipt_res.status_code == 400
+
+        final_partial_res = await client.post(
+            "/api/v1/purchase-receipts/",
+            json={
+                "receipt_no": f"GRN-{suffix}-FINAL",
+                "supplier_id": supplier.id,
+                "warehouse_id": f"wh-central-{suffix}",
+                "order_id": po1_id,
+                "items": [{
+                    "product_id": product.id,
+                    "code": product.code,
+                    "name": product.name,
+                    "quantity_received": "3",
+                    "cost_price": "100.00",
+                    "purchase_order_line_id": po1_line_id,
+                }],
+            },
+            headers=_bearer(mgr, comp.id, br.id),
+        )
+        assert final_partial_res.status_code == 201, final_partial_res.text
+
+        po1_final = await client.get(
+            f"/api/v1/purchase/orders/{po1_id}",
+            headers=_bearer(mgr, comp.id, br.id),
+        )
+        po2_final = await client.get(
+            f"/api/v1/purchase/orders/{po2_id}",
+            headers=_bearer(mgr, comp.id, br.id),
+        )
+        assert po1_final.json()["status"] == "RECEIVED"
+        assert po1_final.json()["items"][0]["received_qty"] == "10.00"
+        assert po1_final.json()["items"][0]["pending_qty"] == "0.00"
+        assert po2_final.json()["status"] == "PARTIALLY_RECEIVED"
 
     assert grn_res.status_code == 201, grn_res.text
     data = grn_res.json()

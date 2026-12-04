@@ -25,6 +25,8 @@ export interface PoItemLike {
   name?: string;
   description?: string;
   quantity?: number;
+  received_qty?: number | string;
+  pending_qty?: number | string;
   cost_price?: number;
   unit_price?: number;
   gst_rate?: number;
@@ -46,6 +48,9 @@ export interface PurchaseOrderLike {
 }
 
 export interface ReceiptItemLike {
+  purchase_order_id?: string;
+  purchase_order_no?: string;
+  purchase_order_line_id?: string;
   product_id?: string;
   item_id?: string;
   variant_id?: string;
@@ -118,8 +123,7 @@ const INWARD_BLOCKED_STATUSES = new Set([
  */
 export function calculatePoPendingInward(
   order: PurchaseOrderLike,
-  receipts: ReceiptLike[] = [],
-  overReceivingTolerancePct: number = 5
+  receipts: ReceiptLike[] = []
 ): PoPendingInwardMetrics {
   const orderId = order.id;
   const orderNo = order.order_no || order.order_number || order.id;
@@ -129,6 +133,11 @@ export function calculatePoPendingInward(
 
   const originalValue = Number(order.grand_total ?? order.total_amount ?? order.subtotal ?? 0);
   const items = Array.isArray(order.items) ? order.items : [];
+  const itemKeyCounts = new Map<string, number>();
+  items.forEach((item) => {
+    const key = (item.variant_id || item.code || item.product_id || item.item_id || "").trim().toLowerCase();
+    if (key) itemKeyCounts.set(key, (itemKeyCounts.get(key) || 0) + 1);
+  });
 
   // Check status eligibility
   const isStatusBlocked = INWARD_BLOCKED_STATUSES.has(status);
@@ -137,25 +146,43 @@ export function calculatePoPendingInward(
   // Aggregate previously received quantities for this PO across all prior receipts
   const priorInwardMap = new Map<string, number>();
 
-  receipts
-    .filter((r) => {
-      if (!r || r.is_deleted) return false;
-      const rOrderId = r.order_id;
-      return (
-        rOrderId === orderId ||
-        rOrderId === orderNo ||
-        (r.receipt_no && rOrderId === order.order_no)
-      );
-    })
-    .forEach((r) => {
-      (r.items || []).forEach((it) => {
+  receipts.forEach((r) => {
+    if (
+      !r ||
+      r.is_deleted ||
+      !["RECEIVED", "COMPLETED"].includes(String(r.status || "").toUpperCase())
+    ) {
+      return;
+    }
+
+    const headerMatchesOrder = r.order_id === orderId || r.order_id === orderNo;
+    (r.items || [])
+      .filter((it) => {
+        const lineOrderId = String(it.purchase_order_id || "").trim();
+        const lineOrderNo = String(it.purchase_order_no || "").trim();
+        if (lineOrderId || lineOrderNo) {
+          return lineOrderId === orderId || lineOrderNo === orderNo;
+        }
+        return headerMatchesOrder;
+      })
+      .forEach((it) => {
+        const lineId = String(it.purchase_order_line_id || "").trim();
+        if (lineId) {
+          const lineKey = `line:${lineId}`;
+          priorInwardMap.set(
+            lineKey,
+            (priorInwardMap.get(lineKey) || 0) + Math.max(0, Number(it.quantity_received || 0))
+          );
+          return;
+        }
+
         const key = (it.variant_id || it.code || it.product_id || it.item_id || "").trim().toLowerCase();
-        if (key) {
+        if (key && itemKeyCounts.get(key) === 1) {
           const prev = priorInwardMap.get(key) || 0;
           priorInwardMap.set(key, prev + Math.max(0, Number(it.quantity_received || 0)));
         }
       });
-    });
+  });
 
   let orderedQtyTotal = 0;
   let pendingQtyTotal = 0;
@@ -167,19 +194,21 @@ export function calculatePoPendingInward(
 
   items.forEach((item) => {
     const qtyOrdered = Math.max(0, Number(item.quantity || 0));
-    const toleranceQty = Math.floor(qtyOrdered * (overReceivingTolerancePct / 100));
-    const maxAllowedQty = qtyOrdered + toleranceQty;
     const rate = Math.max(0, Number(item.cost_price ?? item.unit_price ?? 0));
     orderedQtyTotal += qtyOrdered;
-    overReceivingAllowedQty += toleranceQty;
 
     const key = (item.variant_id || item.code || item.product_id || item.item_id || "").trim().toLowerCase();
-    const previouslyReceived = key ? priorInwardMap.get(key) || 0 : 0;
+    const lineKey = item.id ? `line:${item.id}` : "";
+    const previouslyReceived = item.received_qty != null
+      ? Math.max(0, Number(item.received_qty))
+      : (lineKey && priorInwardMap.has(lineKey)
+        ? priorInwardMap.get(lineKey) || 0
+        : key ? priorInwardMap.get(key) || 0 : 0);
 
-    if (previouslyReceived > maxAllowedQty && !overReceivingDetected) {
-      const excessQty = previouslyReceived - maxAllowedQty;
+    if (previouslyReceived > qtyOrdered && !overReceivingDetected) {
+      const excessQty = previouslyReceived - qtyOrdered;
       overReceivingDetected = true;
-      overReceivingWarning = `Over-receiving detected: ${excessQty} units exceed PO qty + ${overReceivingTolerancePct}% tolerance on ${item.variant_id || item.code || item.product_id || item.item_id || "line"}`;
+      overReceivingWarning = `Over-receiving detected: ${excessQty} units exceed the PO quantity on ${item.variant_id || item.code || item.product_id || item.item_id || "line"}`;
     }
 
     const linePendingQty = Math.max(0, qtyOrdered - previouslyReceived);
@@ -245,12 +274,11 @@ export function calculatePoPendingInward(
 
 export function getOverReceivingWarning(
   receivedQty: number,
-  poQty: number,
-  tolerancePct: number = 5
+  remainingQty: number
 ): string | null {
-  const max = poQty + Math.floor(poQty * (tolerancePct / 100));
-  if (receivedQty <= max) return null;
-  return `Received ${receivedQty} exceeds PO qty ${poQty} + ${tolerancePct}% tolerance (max ${max}). Supervisor authorization required.`;
+  const remaining = Math.max(0, Number(remainingQty) || 0);
+  if (receivedQty <= remaining) return null;
+  return `Received ${receivedQty} exceeds the remaining PO quantity of ${remaining}.`;
 }
 
 /**

@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   calculatePoPendingInward,
   filterEligibleOrders,
+  getOverReceivingWarning,
   PurchaseOrderLike,
   ReceiptLike,
 } from "../components/purchase/grnPoEligibility";
@@ -185,6 +186,58 @@ describe("GRN Studio — PO Eligibility, Supplier Scoping & Final Post Confirmat
     // 15 units pending * ₹300 = ₹4,500 (original PO total was ₹12,000)
     expect(metrics.pending_value).toBe(4500);
     expect(metrics.original_value).toBe(12000);
+  });
+
+  it("counts only receipt lines allocated to the selected PO", () => {
+    const metrics = calculatePoPendingInward(samplePoPartiallyReceived, [
+      {
+        order_id: "po-102",
+        status: "RECEIVED",
+        items: [
+          { purchase_order_id: "another-po", code: "SH-RUN-02", quantity_received: 40 },
+          { purchase_order_id: "po-102", code: "SH-RUN-02", quantity_received: 25 },
+        ],
+      },
+    ]);
+
+    expect(metrics.pending_quantity).toBe(15);
+  });
+
+  it("tracks receipts against their exact PO line when the same item appears more than once", () => {
+    const order: PurchaseOrderLike = {
+      ...samplePoPartiallyReceived,
+      items: [
+        { id: "line-1", code: "DUPLICATE-SKU", quantity: 10, cost_price: 5 },
+        { id: "line-2", code: "DUPLICATE-SKU", quantity: 10, cost_price: 5 },
+      ],
+    };
+    const metrics = calculatePoPendingInward(order, [{
+      order_id: order.id,
+      status: "RECEIVED",
+      items: [
+        { purchase_order_id: order.id, purchase_order_line_id: "line-1", quantity_received: 8 },
+        { purchase_order_id: order.id, purchase_order_line_id: "line-2", quantity_received: 2 },
+      ],
+    }]);
+
+    expect(metrics.pending_quantity).toBe(10);
+    expect(metrics.pending_items_count).toBe(2);
+  });
+
+  it("does not count draft or pending receipt quantities as posted inward", () => {
+    const metrics = calculatePoPendingInward(samplePoConfirmed, [{
+      order_id: samplePoConfirmed.id,
+      status: "DRAFT",
+      items: [{ code: "SH-RUN-01", quantity_received: 50 }],
+    }]);
+
+    expect(metrics.pending_quantity).toBe(50);
+  });
+
+  it("uses the backend's strict remaining-quantity limit", () => {
+    expect(getOverReceivingWarning(5, 5)).toBeNull();
+    expect(getOverReceivingWarning(6, 5)).toContain("remaining PO quantity of 5");
+    expect(getOverReceivingWarning(1, 0)).not.toBeNull();
   });
 
   // 6. No supplier selected -> shows all eligible POs across suppliers

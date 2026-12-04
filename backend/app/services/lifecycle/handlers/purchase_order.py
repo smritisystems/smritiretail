@@ -34,6 +34,12 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import TenantContext
 from app.models.auth import User
 from app.models.purchase import PurchaseOrder, PurchaseOrderItem
+from app.models.approval import ApprovalRequest
+from app.schemas.approval import (
+    ApprovalEnforcementCheckRequest,
+    ApprovalRequestCreateRequest,
+)
+from app.services.approval_engine import ApprovalEngine
 from app.models.workflow import WorkflowEvent
 from ..contracts import BaseDocumentLifecycleHandler
 from ..registry import register_lifecycle_handler
@@ -69,7 +75,7 @@ class PurchaseOrderLifecycleHandler(BaseDocumentLifecycleHandler):
             "version": 1,
             "doc_type": "PurchaseOrder",
             "initial_state": "DRAFT",
-            "states": ["DRAFT", "SUBMITTED", "CONFIRMED", "RECEIVED", "COMPLETED", "CANCELLED"],
+            "states": ["DRAFT", "SUBMITTED", "CONFIRMED", "PARTIALLY_RECEIVED", "RECEIVED", "COMPLETED", "CANCELLED"],
             "transitions": [
                 {"from": "DRAFT", "to": "SUBMITTED", "action": "SUBMIT", "required_roles": ["STORE_MANAGER", "MANAGER", "SYSADMIN"]},
                 {"from": "DRAFT", "to": "CANCELLED", "action": "CANCEL", "required_roles": ["STORE_MANAGER", "MANAGER", "SYSADMIN"]},
@@ -79,7 +85,9 @@ class PurchaseOrderLifecycleHandler(BaseDocumentLifecycleHandler):
                 {"from": "SUBMITTED", "to": "CANCELLED", "action": "CANCEL", "required_roles": ["MANAGER", "SYSADMIN"]},
                 {"from": "CONFIRMED", "to": "CANCELLED", "action": "CANCEL", "required_roles": ["MANAGER", "SYSADMIN"]},
                 {"from": "CONFIRMED", "to": "CONFIRMED", "action": "AMEND", "required_roles": ["MANAGER", "SYSADMIN"]},
+                {"from": "CONFIRMED", "to": "PARTIALLY_RECEIVED", "action": "RECEIVE_PARTIAL", "required_roles": ["STORE_MANAGER", "SYSADMIN"]},
                 {"from": "CONFIRMED", "to": "RECEIVED", "action": "RECEIVE", "required_roles": ["STORE_MANAGER", "SYSADMIN"]},
+                {"from": "PARTIALLY_RECEIVED", "to": "RECEIVED", "action": "RECEIVE", "required_roles": ["STORE_MANAGER", "SYSADMIN"]},
                 {"from": "RECEIVED", "to": "COMPLETED", "action": "COMPLETE", "required_roles": ["ACCOUNTANT", "MANAGER", "SYSADMIN"]},
             ],
         }
@@ -140,11 +148,71 @@ class PurchaseOrderLifecycleHandler(BaseDocumentLifecycleHandler):
             if not items and not getattr(doc, "items", None) and (doc.grand_total or Decimal("0")) <= Decimal("0"):
                 raise HandlerValidationException("Cannot submit a purchase order with zero line items.")
 
+            caller_role = getattr(user.role, "value", None) or str(getattr(user, "role", "MANAGER")).upper()
+            enforcement = await ApprovalEngine.check_transaction_enforcement(
+                session=db,
+                company_id=tenant_ctx.company_id,
+                req=ApprovalEnforcementCheckRequest(
+                    document_type="PURCHASE_ORDER",
+                    document_amount=Decimal(str(doc.grand_total or "0")),
+                    caller_role=str(caller_role).upper(),
+                ),
+            )
+            if enforcement.requires_approval:
+                actor_name = (
+                    getattr(user, "username", None)
+                    or getattr(user, "email", None)
+                    or getattr(user, "name", None)
+                    or str(getattr(user, "id", ""))
+                )
+                await ApprovalEngine.submit_approval_request(
+                    session=db,
+                    company_id=tenant_ctx.company_id,
+                    req=ApprovalRequestCreateRequest(
+                        reference_doc_type="PURCHASE_ORDER",
+                        reference_doc_id=doc.id,
+                        document_amount=Decimal(str(doc.grand_total or "0")),
+                        notes=enforcement.reason,
+                    ),
+                    requested_by=actor_name,
+                )
+
         elif act in ("CONFIRM", "APPROVE"):
             if curr_state != "SUBMITTED":
                 raise HandlerValidationException(
                     f"Only SUBMITTED purchase orders can be confirmed. Current status: {curr_state}."
                 )
+            caller_role = getattr(user.role, "value", None) or str(getattr(user, "role", "MANAGER")).upper()
+            enforcement = await ApprovalEngine.check_transaction_enforcement(
+                session=db,
+                company_id=tenant_ctx.company_id,
+                req=ApprovalEnforcementCheckRequest(
+                    document_type="PURCHASE_ORDER",
+                    document_amount=Decimal(str(doc.grand_total or "0")),
+                    caller_role=str(caller_role).upper(),
+                ),
+            )
+            if enforcement.requires_approval:
+                stmt = (
+                    select(ApprovalRequest)
+                    .where(
+                        ApprovalRequest.company_id == tenant_ctx.company_id,
+                        ApprovalRequest.reference_doc_type == "PURCHASE_ORDER",
+                        ApprovalRequest.reference_doc_id == doc.id,
+                        ApprovalRequest.is_deleted == False,
+                    )
+                    .order_by(ApprovalRequest.created_at.desc())
+                )
+                approval = (await db.execute(stmt)).scalars().first()
+                if not approval:
+                    raise HandlerValidationException(
+                        f"Purchase order approval is required from {enforcement.required_role}, but no approval request exists."
+                    )
+                if approval.status != "APPROVED":
+                    raise HandlerValidationException(
+                        f"Purchase order approval is required. Current approval status: {approval.status}. "
+                        f"Required role: {approval.current_assigned_role}."
+                    )
 
         elif act == "REJECT":
             if curr_state != "SUBMITTED":
@@ -155,9 +223,10 @@ class PurchaseOrderLifecycleHandler(BaseDocumentLifecycleHandler):
         elif act == "CANCEL":
             if curr_state == "CANCELLED":
                 raise HandlerValidationException("This purchase order is already cancelled.")
-            if curr_state in ("RECEIVED", "COMPLETED"):
+            if curr_state in ("PARTIALLY_RECEIVED", "RECEIVED", "COMPLETED"):
                 raise HandlerValidationException(
-                    "A received or completed purchase order cannot be cancelled. Please raise a return/debit note instead."
+                    "A partially received, received, or completed purchase order cannot be cancelled. "
+                    "Use a return/debit note for received goods; closing an outstanding balance requires an approved short-close."
                 )
 
         elif act == "AMEND":

@@ -105,7 +105,7 @@ npx tsc --noEmit
 
 ## 10. Known Limitations
 - General Ledger double-entry posting (`gl_entries`) for purchase bills remains deferred until General Ledger journal posting services are connected.
-- Numeric approval threshold policies remain pending business management confirmation.
+- Numeric approval threshold policies are tenant-configurable through `ApprovalPolicy` records. Production limits still require authorized business management confirmation and seeding.
 
 ## 11. Future Work
 - Connect `PurchaseBillLifecycleHandler` to the General Ledger double-entry voucher engine.

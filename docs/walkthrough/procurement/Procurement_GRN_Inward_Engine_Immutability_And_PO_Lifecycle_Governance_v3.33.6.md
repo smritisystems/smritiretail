@@ -30,8 +30,8 @@
 This document records the completion of transactional immutability and Purchase Order lifecycle synchronization across the SMRITI Retail OS Inward Engine, establishing 100% parity with Tally Shoper 9 (`GIR` / `PO` Governance). It eliminates the duplicate inwarding vulnerability where operators could re-submit already posted Goods Receipt Notes or re-receive already fulfilled purchase orders.
 
 ## 2. Scope
-- **Backend Inward Engine (`purchase.py`):** Pre-flight duplicate check on `receipt_no`, pre-flight validation on linked `PurchaseOrder.status` (rejection of `RECEIVED`, `COMPLETED`, `CANCELLED` with HTTP 409 Conflict), and atomic transition of linked `PurchaseOrder.status = "RECEIVED"` upon GRN commit.
-- **Frontend GRN Studio (`GrnReceiptTab.tsx`):** Filtering of `loadOrders` to exclude `RECEIVED`, `COMPLETED`, `CANCELLED`, and `DRAFT` orders; complete post-commit workspace reset hygiene (clearing lines, active PO, supplier, transport, and E-Way Bill details, and advancing the sequence counter); automatic navigation to read-only history view upon dismiss.
+- **Backend Inward Engine (`purchase.py`):** Pre-flight duplicate check on `receipt_no`, line-level PO allocation and remaining-quantity validation, and atomic synchronization of each affected PO to `PARTIALLY_RECEIVED` or `RECEIVED` after the GRN commit.
+- **Frontend GRN Studio (`GrnReceiptTab.tsx`):** Allows confirmed and partially received orders, loads remaining quantities per PO line, and blocks over-receipt before submission. Fulfilled, cancelled, and draft orders remain excluded; post-commit workspace reset hygiene is preserved.
 - **Automated Verification:** Comprehensive test suite (`src/tests/grnImmutability.test.ts`) validating 6 immutability scenarios, expanding the overall GRN suite to 58 green tests.
 
 ## 3. Files Created
@@ -46,7 +46,7 @@ This document records the completion of transactional immutability and Purchase 
 
 ## 5. Architecture Decisions
 - **Pre-Flight Domain Rejection over DB Unique Key Collisions:** Duplicate receipt numbers and fulfilled POs are checked proactively at the domain service layer before invoking WMS stock batches, providing clean, human-readable HTTP 409 error responses rather than unhandled database constraint exceptions.
-- **Atomic Two-Phase Document State Synchronization:** The linked Purchase Order's status transition (`po.status = "RECEIVED"`, `po.modified_at = utc_now`) occurs within the exact same database transaction as the `PurchaseReceipt` and `StockMovement` creation, ensuring zero partial-commit or out-of-sync states.
+- **Atomic Line-Level Document State Synchronization:** Each receipt line is tied to its selected PO line. PO completion is calculated from active receipts per line, and affected PO statuses are updated in the same transaction as the GRN and stock movements. A partial receipt leaves the PO open with its remaining quantity visible; only full receipt sets `RECEIVED`.
 - **Fail-Safe Workspace Reset Hygiene:** Dismissing the post-inward confirmation modal unconditionally purges in-memory line state and generates a fresh sequence key, preventing double-click or accidental re-submission by receiving dock operators.
 
 ## 6. Design Rationale
@@ -56,8 +56,9 @@ This document records the completion of transactional immutability and Purchase 
 ## 7. Implementation Summary
 1. **Backend Pre-Flight Guards (`backend/app/services/purchase.py`):**
    - Verified pre-flight check on `receipt_no` across company tenant scope rejecting existing receipts with HTTP 409 Conflict.
-   - Enforced status gate on linked PO rejecting `RECEIVED`, `COMPLETED`, and `CANCELLED` orders.
-   - Implemented atomic `linked_po.status = "RECEIVED"` on receipt save.
+   - Enforced status gates allowing `CONFIRMED` and `PARTIALLY_RECEIVED` POs while rejecting `RECEIVED`, `COMPLETED`, and `CANCELLED` orders.
+   - Validated receipts against the exact PO line and its strictly remaining ordered quantity; ambiguous duplicate-product lines require explicit line selection.
+   - Synchronized each affected PO to `PARTIALLY_RECEIVED` or `RECEIVED` from line-level receipt progress.
 2. **Frontend Post-Commit Hygiene (`src/components/purchase/GrnReceiptTab.tsx`):**
    - Updated `handleClearLines` to clear `ewayBillNumber` and `ewayBillDate` along with lines, supplier, and PO state.
    - Enhanced `handleSubmitGRN` to re-fetch `loadOrders(effSupplier)` immediately after commit to flush fulfilled POs from the UI cache.
@@ -119,12 +120,13 @@ npm run lint
 - Fulfilled POs verified to be excluded from pending inward selection.
 
 ## 10. Known Limitations
-- Partial inwarding where a PO is partially received across multiple consignments requires secondary PO line quantity re-calculation before final completion.
+- Closing the outstanding balance of a partially received PO requires an approved short-close workflow, which is not yet implemented. Partial POs cannot be cancelled through the standard cancellation flow.
 - Automated reverse-transition from `RECEIVED` back to `CONFIRMED` upon Debit Note cancellation requires supervisory PIN approval.
 
 ## 11. Future Work
-- Implement partial inward milestone tracking with remaining line balance reconciliation.
-- Add supervisory override for multi-delivery partial shipment workflows.
+- Implement an audited short-close action for supplier short shipments and other approved outstanding balances.
+- Add invoice-line billing progress independently from GRN receipt quantities.
+- Add supervisory override policy for configured over-receipt tolerances if the business approves such a control.
 
 ## 12. Related ADRs
 - `ADR-018`: SMRITI Enterprise Inward & Landed Cost Engine.

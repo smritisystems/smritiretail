@@ -15,6 +15,10 @@
 import { describe, it, expect } from "vitest";
 import {
   normalizePurchaseStatus,
+  normalizePOStatus,
+  formatPOStatusLabel,
+  isPOSubmittable,
+  isPOCancellable,
   buildPurchaseOrderDetailUrl,
   buildVendor360SelectionKey,
 } from "../components/purchase/poLifecycle.ts";
@@ -23,6 +27,13 @@ describe("purchase lifecycle remediation", () => {
   it("interprets the persisted backend status as confirmed/submitted lifecycle state", () => {
     expect(normalizePurchaseStatus("CONFIRMED")).toBe("Confirmed");
     expect(normalizePurchaseStatus("Draft")).toBe("Draft");
+  });
+
+  it("keeps partially received orders open and out of draft-only actions", () => {
+    expect(normalizePOStatus("PARTIALLY_RECEIVED")).toBe("PARTIALLY_RECEIVED");
+    expect(formatPOStatusLabel("PARTIALLY_RECEIVED")).toBe("Partially received");
+    expect(isPOSubmittable("PARTIALLY_RECEIVED")).toBe(false);
+    expect(isPOCancellable("PARTIALLY_RECEIVED")).toBe(false);
   });
 
   it("builds a persisted PO lookup route from the order number", () => {

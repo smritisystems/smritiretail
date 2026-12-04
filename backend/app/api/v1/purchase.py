@@ -127,7 +127,7 @@ async def get_supplier(
 async def list_purchase_orders_contract(
     pending_only: bool = Query(default=False, description="Filter only pending/open POs (exclude RECEIVED and CANCELLED)"),
     supplier_id: Optional[str] = Query(default=None, description="Filter by supplier ID"),
-    status: Optional[str] = Query(default=None, description="Filter by status: DRAFT, SUBMITTED, CONFIRMED, RECEIVED, COMPLETED, CANCELLED (comma-separated for multiple)"),
+    status: Optional[str] = Query(default=None, description="Filter by status: DRAFT, SUBMITTED, CONFIRMED, PARTIALLY_RECEIVED, RECEIVED, COMPLETED, CANCELLED (comma-separated for multiple)"),
     page: Optional[int] = Query(default=None, ge=1, description="Page number"),
     page_size: Optional[int] = Query(default=None, ge=1, le=500, description="Page size"),
     sort: Optional[str] = Query(default=None, description="Sort field"),
@@ -311,9 +311,11 @@ async def get_purchase_order_contract(
 
     if items:
         from ...models.purchase import PurchaseReceipt, PurchaseReceiptItem
-        from sqlalchemy import func
+        from sqlalchemy import and_, func, or_
+        order_line_ids = [it.id for it in items]
         rec_stmt = (
             select(
+                PurchaseReceiptItem.purchase_order_line_id,
                 PurchaseReceiptItem.product_id,
                 PurchaseReceiptItem.variant_id,
                 PurchaseReceiptItem.code,
@@ -321,40 +323,58 @@ async def get_purchase_order_contract(
             )
             .join(PurchaseReceipt, PurchaseReceipt.id == PurchaseReceiptItem.receipt_id)
             .where(
-                PurchaseReceipt.order_id == order.id,
+                or_(
+                    PurchaseReceiptItem.purchase_order_id == order.id,
+                    PurchaseReceiptItem.purchase_order_line_id.in_(order_line_ids),
+                    and_(
+                        PurchaseReceiptItem.purchase_order_id.is_(None),
+                        PurchaseReceipt.order_id == order.id,
+                    ),
+                ),
                 PurchaseReceipt.is_deleted == False,
                 PurchaseReceiptItem.is_deleted == False,
+                func.upper(PurchaseReceipt.status).in_(["RECEIVED", "COMPLETED"]),
             )
             .group_by(
+                PurchaseReceiptItem.purchase_order_line_id,
                 PurchaseReceiptItem.product_id,
                 PurchaseReceiptItem.variant_id,
                 PurchaseReceiptItem.code,
             )
         )
         rec_res = await db.execute(rec_stmt)
-        rec_map = {}
+        received_by_line: Dict[str, Decimal] = {}
         for r_row in rec_res.all():
-            p_id, v_id, c_code, r_qty = r_row
+            po_line_id, p_id, v_id, c_code, r_qty = r_row
             q_val = Decimal(str(r_qty or "0.00"))
-            if v_id:
-                rec_map[f"v:{v_id}"] = rec_map.get(f"v:{v_id}", Decimal("0.00")) + q_val
-            if p_id:
-                rec_map[f"p:{p_id}"] = rec_map.get(f"p:{p_id}", Decimal("0.00")) + q_val
-            if c_code:
-                rec_map[f"c:{c_code}"] = rec_map.get(f"c:{c_code}", Decimal("0.00")) + q_val
+            if po_line_id:
+                if po_line_id in order_line_ids:
+                    received_by_line[po_line_id] = (
+                        received_by_line.get(po_line_id, Decimal("0.00")) + q_val
+                    )
+                continue
+
+            candidates = [
+                line for line in items
+                if (
+                    v_id and line.variant_id == v_id
+                ) or (
+                    not v_id and p_id and line.product_id == p_id
+                ) or (
+                    not v_id and not p_id and c_code and line.code == c_code
+                )
+            ]
+            if len(candidates) == 1:
+                line_id = candidates[0].id
+                received_by_line[line_id] = (
+                    received_by_line.get(line_id, Decimal("0.00")) + q_val
+                )
 
         for it in items:
-            rec_qty = (
-                rec_map.get(f"v:{it.variant_id}")
-                or rec_map.get(f"p:{it.product_id}")
-                or rec_map.get(f"c:{it.code}")
-                or Decimal("0.00")
-            )
+            rec_qty = received_by_line.get(it.id, Decimal("0.00"))
             it.received_qty = rec_qty
-            it.billed_qty = rec_qty
             it_ordered = Decimal(str(it.quantity or "0.00"))
             it.pending_qty = max(Decimal("0.00"), it_ordered - rec_qty)
-            it.is_billed = (it.pending_qty <= Decimal("0.00") and it_ordered > Decimal("0.00"))
 
     order.items = items
     resp = PurchaseOrderResponse.model_validate(order)
@@ -363,7 +383,6 @@ async def get_purchase_order_contract(
         pending_items_count = sum(1 for it in items if it.pending_qty > Decimal("0.00"))
         resp.pending_qty = total_pending
         resp.pending_items_count = pending_items_count
-        resp.is_fully_billed = (total_pending <= Decimal("0.00") and len(items) > 0)
 
     if order.supplier_id:
         sup_stmt = select(Supplier.name).where(
@@ -1021,7 +1040,14 @@ async def submit_purchase_order(
         or getattr(current_user, "email", None)
         or str(getattr(current_user, "id", ""))
     )
-    return await PurchaseService(db, tenant_ctx).submit_purchase_order(order_id, submitted_by=submitted_by)
+    submitted_by_role = getattr(current_user, "role", None)
+    if hasattr(submitted_by_role, "value"):
+        submitted_by_role = submitted_by_role.value
+    return await PurchaseService(db, tenant_ctx).submit_purchase_order(
+        order_id,
+        submitted_by=submitted_by,
+        submitted_by_role=str(submitted_by_role or "MANAGER").upper(),
+    )
 
 
 # ─────────────────────────── Phase A: Confirm PO (SUBMITTED → CONFIRMED) ─────────────────────────
@@ -1045,11 +1071,15 @@ async def confirm_purchase_order(
         or getattr(current_user, "email", None)
         or str(getattr(current_user, "id", ""))
     )
+    confirmed_by_role = getattr(current_user, "role", None)
+    if hasattr(confirmed_by_role, "value"):
+        confirmed_by_role = confirmed_by_role.value
     notes = req.notes if req else None
     return await PurchaseService(db, tenant_ctx).confirm_purchase_order(
         order_id,
         confirmed_by=confirmed_by,
         notes=notes,
+        confirmed_by_role=str(confirmed_by_role or "MANAGER").upper(),
     )
 
 

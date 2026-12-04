@@ -19,6 +19,7 @@ export type POStatus =
   | "DRAFT"
   | "SUBMITTED"
   | "CONFIRMED"
+  | "PARTIALLY_RECEIVED"
   | "RECEIVED"
   | "COMPLETED"
   | "CANCELLED";
@@ -29,6 +30,7 @@ export function normalizePOStatus(status?: string | null): POStatus {
   if (upper === "DRAFT" || upper === "D") return "DRAFT";
   if (upper === "SUBMITTED") return "SUBMITTED";
   if (upper === "CONFIRMED" || upper === "OPEN") return "CONFIRMED";
+  if (upper === "PARTIALLY_RECEIVED" || upper === "PARTIALLY RECEIVED") return "PARTIALLY_RECEIVED";
   if (upper === "RECEIVED") return "RECEIVED";
   if (upper === "COMPLETED") return "COMPLETED";
   if (upper === "CANCELLED") return "CANCELLED";
@@ -44,6 +46,7 @@ export function formatPOStatusLabel(status?: string | null): string {
     case "DRAFT":     return "Draft";
     case "SUBMITTED": return "Submitted";
     case "CONFIRMED": return "Confirmed";
+    case "PARTIALLY_RECEIVED": return "Partially received";
     case "RECEIVED":  return "Received";
     case "COMPLETED": return "Completed";
     case "CANCELLED": return "Cancelled";
