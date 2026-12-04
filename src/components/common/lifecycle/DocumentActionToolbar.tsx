@@ -107,12 +107,12 @@ export const DocumentActionToolbar: React.FC<DocumentActionToolbarProps> = ({
       )}
 
       {/* RECEIVE IN GRN */}
-      {normStatus === "CONFIRMED" && onReceive && (
+      {["CONFIRMED", "PARTIALLY_RECEIVED"].includes(normStatus) && onReceive && (
         <button
           type="button"
           onClick={onReceive}
           disabled={busy}
-          title="Create Goods Receipt Note (GRN) against this confirmed PO"
+          title="Create Goods Receipt Note (GRN) against this open PO"
           className={`inline-flex items-center gap-1 rounded-md bg-indigo-700 hover:bg-indigo-600 text-white font-semibold transition disabled:opacity-50 ${btnPadding}`}
         >
           <span className={`material-symbols-outlined ${iconSize}`}>inventory_2</span>

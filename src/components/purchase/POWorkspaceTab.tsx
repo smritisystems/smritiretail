@@ -143,6 +143,15 @@ const STATUS_TABS: StatusTabDef[] = [
     badgeText: "text-emerald-800 dark:text-emerald-300",
   },
   {
+    id: "PARTIALLY_RECEIVED",
+    label: "Partially received",
+    icon: "inventory",
+    color: "text-cyan-700 dark:text-cyan-300",
+    borderColor: "border-cyan-500 dark:border-cyan-400",
+    badgeBg: "bg-cyan-100 dark:bg-cyan-900/60",
+    badgeText: "text-cyan-800 dark:text-cyan-300",
+  },
+  {
     id: "RECEIVED",
     label: "Received",
     icon: "inventory_2",

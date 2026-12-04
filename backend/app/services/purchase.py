@@ -34,7 +34,7 @@ from datetime import date, datetime, timezone
 logger = logging.getLogger(__name__)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import or_, func
+from sqlalchemy import and_, or_, func
 from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
@@ -58,6 +58,12 @@ from ..schemas.purchase import (
     PurchaseReceiptCreate,
     DebitNoteCreate, PurchaseBillCreate,
 )
+from ..models.approval import ApprovalRequest
+from ..schemas.approval import (
+    ApprovalEnforcementCheckRequest,
+    ApprovalRequestCreateRequest,
+)
+from .approval_engine import ApprovalEngine
 from .identity.engine import IdentityEngine
 
 
@@ -65,6 +71,92 @@ class PurchaseService:
     def __init__(self, db: AsyncSession, tenant: TenantContext):
         self.db = db
         self.tenant = tenant
+
+    async def _sync_purchase_order_receipt_status(self, order: PurchaseOrder) -> None:
+        lines_res = await self.db.execute(
+            select(PurchaseOrderItem).where(
+                PurchaseOrderItem.order_id == order.id,
+                PurchaseOrderItem.is_deleted == False,
+            )
+        )
+        lines = lines_res.scalars().all()
+        if not lines:
+            return
+
+        lines_by_id = {line.id: line for line in lines}
+        line_ids = list(lines_by_id)
+        receipt_items_stmt = (
+            select(PurchaseReceiptItem)
+            .join(PurchaseReceipt, PurchaseReceipt.id == PurchaseReceiptItem.receipt_id)
+            .where(
+                or_(
+                    PurchaseReceiptItem.purchase_order_id == order.id,
+                    PurchaseReceiptItem.purchase_order_line_id.in_(line_ids),
+                    and_(
+                        PurchaseReceiptItem.purchase_order_id.is_(None),
+                        PurchaseReceipt.order_id == order.id,
+                    ),
+                ),
+                PurchaseReceiptItem.is_deleted == False,
+                PurchaseReceipt.is_deleted == False,
+                func.upper(PurchaseReceipt.status).in_(["RECEIVED", "COMPLETED"]),
+            )
+        )
+        receipt_items = (await self.db.execute(receipt_items_stmt)).scalars().all()
+
+        received_by_line: dict[str, Decimal] = {}
+        for receipt_item in receipt_items:
+            line_id = receipt_item.purchase_order_line_id
+            if line_id in lines_by_id:
+                received_by_line[line_id] = (
+                    received_by_line.get(line_id, Decimal("0.00"))
+                    + Decimal(str(receipt_item.quantity_received or "0.00"))
+                )
+                continue
+
+            if line_id:
+                continue
+
+            candidates = [
+                line for line in lines
+                if (
+                    receipt_item.variant_id
+                    and line.variant_id == receipt_item.variant_id
+                ) or (
+                    not receipt_item.variant_id
+                    and receipt_item.product_id
+                    and line.product_id == receipt_item.product_id
+                )
+            ]
+            if len(candidates) == 1:
+                candidate_id = candidates[0].id
+                received_by_line[candidate_id] = (
+                    received_by_line.get(candidate_id, Decimal("0.00"))
+                    + Decimal(str(receipt_item.quantity_received or "0.00"))
+                )
+
+        positive_lines = [
+            line for line in lines
+            if Decimal(str(line.quantity or "0.00")) > Decimal("0.00")
+        ]
+        if not positive_lines:
+            return
+
+        all_received = all(
+            received_by_line.get(line.id, Decimal("0.00"))
+            >= Decimal(str(line.quantity))
+            for line in positive_lines
+        )
+        any_received = any(
+            received_by_line.get(line.id, Decimal("0.00")) > Decimal("0.00")
+            for line in positive_lines
+        )
+        order.status = (
+            "RECEIVED" if all_received
+            else "PARTIALLY_RECEIVED" if any_received
+            else "CONFIRMED"
+        )
+        order.modified_at = datetime.now(timezone.utc)
 
     async def _validate_receiving_warehouse(self, warehouse_id: Optional[str]) -> str:
         if not warehouse_id:
@@ -1580,6 +1672,7 @@ class PurchaseService:
                 )
 
         linked_po: Optional[PurchaseOrder] = None
+        affected_purchase_orders: dict[str, PurchaseOrder] = {}
         if req.order_id:
             po_stmt = select(PurchaseOrder).where(
                 (PurchaseOrder.id == req.order_id) | (PurchaseOrder.order_no == req.order_id) | (PurchaseOrder.identity_code == req.order_id),
@@ -1645,6 +1738,7 @@ class PurchaseService:
         subtotal = Decimal("0.00")
         tax_total = Decimal("0.00")
         item_rows = []
+        received_in_request_by_line: dict[str, Decimal] = {}
 
         tech_id, id_code = await IdentityEngine.allocate_internal(
             session=self.db,
@@ -1705,6 +1799,7 @@ class PurchaseService:
                 target_po = po_res.scalars().first()
                 if not target_po:
                     raise HTTPException(status_code=404, detail="The linked purchase order was not found.")
+                affected_purchase_orders[target_po.id] = target_po
                 if target_po.supplier_id != req.supplier_id:
                     raise HTTPException(status_code=400, detail=f"Receipt supplier '{req.supplier_id}' does not match purchase order '{target_po.order_no}'.")
                 if (target_po.status or "").upper() in ("RECEIVED", "COMPLETED"):
@@ -1718,50 +1813,122 @@ class PurchaseService:
                     )
 
                 canonical_variant_id = getattr(item, "variant_id", None) or getattr(product, "item_variant_id", None) or (str(product.variant_id) if getattr(product, "variant_id", None) else None)
-                po_line_stmt = select(PurchaseOrderItem).where(
-                    PurchaseOrderItem.order_id == target_po.id,
-                    PurchaseOrderItem.is_deleted == False,
-                )
-                # Configurable: Strict SKU / Variant / Size Matching Rule
-                # If the purchase order line specifies a variant, enforce exact variant parity.
-                strict_variant_matching = getattr(self.tenant, "strict_po_variant_matching", True)
-                if canonical_variant_id:
-                    if strict_variant_matching:
-                        po_line_stmt = po_line_stmt.where(PurchaseOrderItem.variant_id == canonical_variant_id)
-                    else:
-                        po_line_stmt = po_line_stmt.where(
-                            or_(
-                                PurchaseOrderItem.variant_id == canonical_variant_id,
-                                PurchaseOrderItem.product_id == product.id,
-                            )
-                        )
+                requested_po_line_id = (item.purchase_order_line_id or "").strip()
+                if requested_po_line_id:
+                    po_line_stmt = select(PurchaseOrderItem).where(
+                        PurchaseOrderItem.id == requested_po_line_id,
+                        PurchaseOrderItem.order_id == target_po.id,
+                        PurchaseOrderItem.is_deleted == False,
+                    )
                 else:
-                    po_line_stmt = po_line_stmt.where(PurchaseOrderItem.product_id == product.id)
+                    po_line_stmt = select(PurchaseOrderItem).where(
+                        PurchaseOrderItem.order_id == target_po.id,
+                        PurchaseOrderItem.is_deleted == False,
+                    )
+                    strict_variant_matching = getattr(self.tenant, "strict_po_variant_matching", True)
+                    if canonical_variant_id:
+                        if strict_variant_matching:
+                            po_line_stmt = po_line_stmt.where(
+                                PurchaseOrderItem.variant_id == canonical_variant_id
+                            )
+                        else:
+                            po_line_stmt = po_line_stmt.where(
+                                or_(
+                                    PurchaseOrderItem.variant_id == canonical_variant_id,
+                                    PurchaseOrderItem.product_id == product.id,
+                                )
+                            )
+                    else:
+                        po_line_stmt = po_line_stmt.where(PurchaseOrderItem.product_id == product.id)
 
                 po_line_res = await self.db.execute(po_line_stmt)
-                target_po_line = po_line_res.scalars().first()
-                if not target_po_line:
-                    raise HTTPException(status_code=400, detail=f"Product '{product.code}' is not present on purchase order '{target_po.order_no}'.")
+                matching_po_lines = po_line_res.scalars().all()
+                if not matching_po_lines:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"Purchase order line '{requested_po_line_id}' is not present on "
+                            f"purchase order '{target_po.order_no}'."
+                            if requested_po_line_id
+                            else f"Product '{product.code}' is not present on purchase order '{target_po.order_no}'."
+                        ),
+                    )
+                if not requested_po_line_id and len(matching_po_lines) > 1:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"Product '{product.code}' appears on multiple lines of purchase order "
+                            f"'{target_po.order_no}'. Select the specific purchase order line."
+                        ),
+                    )
+                target_po_line = matching_po_lines[0]
+                if (
+                    target_po_line.product_id != product.id
+                    or (
+                        target_po_line.variant_id
+                        and canonical_variant_id
+                        and target_po_line.variant_id != canonical_variant_id
+                    )
+                ):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Product '{product.code}' does not match the selected purchase order line.",
+                    )
 
-                received_stmt = select(func.coalesce(func.sum(PurchaseReceiptItem.quantity_received), Decimal("0.00"))).select_from(PurchaseReceiptItem).join(
-                    PurchaseReceipt, PurchaseReceipt.id == PurchaseReceiptItem.receipt_id
-                ).where(
-                    PurchaseReceiptItem.purchase_order_id == target_po.id,
+                active_receipt_filter = and_(
                     PurchaseReceiptItem.is_deleted == False,
                     PurchaseReceipt.is_deleted == False,
+                    func.upper(PurchaseReceipt.status).in_(["RECEIVED", "COMPLETED"]),
                 )
-                if canonical_variant_id:
-                    received_stmt = received_stmt.where(
+                exact_received_stmt = select(func.coalesce(func.sum(PurchaseReceiptItem.quantity_received), Decimal("0.00"))).select_from(PurchaseReceiptItem).join(
+                    PurchaseReceipt, PurchaseReceipt.id == PurchaseReceiptItem.receipt_id
+                ).where(
+                    PurchaseReceiptItem.purchase_order_line_id == target_po_line.id,
+                    active_receipt_filter,
+                )
+                exact_received = Decimal(str(
+                    (await self.db.execute(exact_received_stmt)).scalar() or Decimal("0.00")
+                ))
+
+                legacy_received_stmt = select(func.coalesce(func.sum(PurchaseReceiptItem.quantity_received), Decimal("0.00"))).select_from(PurchaseReceiptItem).join(
+                    PurchaseReceipt, PurchaseReceipt.id == PurchaseReceiptItem.receipt_id
+                ).where(
+                    PurchaseReceiptItem.purchase_order_line_id.is_(None),
+                    or_(
+                        PurchaseReceiptItem.purchase_order_id == target_po.id,
+                        and_(
+                            PurchaseReceiptItem.purchase_order_id.is_(None),
+                            PurchaseReceipt.order_id == target_po.id,
+                        ),
+                    ),
+                    active_receipt_filter,
+                )
+                if target_po_line.variant_id:
+                    legacy_received_stmt = legacy_received_stmt.where(
                         or_(
-                            PurchaseReceiptItem.variant_id == canonical_variant_id,
-                            PurchaseReceiptItem.product_id == product.id,
+                            PurchaseReceiptItem.variant_id == target_po_line.variant_id,
+                            and_(
+                                PurchaseReceiptItem.variant_id.is_(None),
+                                PurchaseReceiptItem.product_id == target_po_line.product_id,
+                            ),
                         )
                     )
                 else:
-                    received_stmt = received_stmt.where(PurchaseReceiptItem.product_id == product.id)
-                received_res = await self.db.execute(received_stmt)
-                already_received = Decimal(str(received_res.scalar() or Decimal("0.00")))
-                remaining_allowed = target_po_line.quantity - already_received
+                    legacy_received_stmt = legacy_received_stmt.where(
+                        PurchaseReceiptItem.product_id == target_po_line.product_id
+                    )
+                legacy_received = Decimal(str(
+                    (await self.db.execute(legacy_received_stmt)).scalar() or Decimal("0.00")
+                ))
+                already_received = (
+                    exact_received
+                    + legacy_received
+                    + received_in_request_by_line.get(target_po_line.id, Decimal("0.00"))
+                )
+                remaining_allowed = max(
+                    Decimal("0.00"),
+                    Decimal(str(target_po_line.quantity)) - already_received,
+                )
                 if item.quantity_received > remaining_allowed:
                     raise HTTPException(
                         status_code=400,
@@ -1770,6 +1937,10 @@ class PurchaseService:
                             f"{remaining_allowed} for product '{product.code}' on purchase order '{target_po.order_no}'."
                         ),
                     )
+                received_in_request_by_line[target_po_line.id] = (
+                    received_in_request_by_line.get(target_po_line.id, Decimal("0.00"))
+                    + item.quantity_received
+                )
 
             tax_amt = (
                 item.cost_price * item.quantity_received * (item.gst_rate / Decimal("100"))
@@ -2051,10 +2222,6 @@ class PurchaseService:
         self.db.add(receipt)
         self.db.add_all(item_rows)
 
-        if linked_po:
-            linked_po.status = "RECEIVED"
-            linked_po.modified_at = datetime.now(timezone.utc)
-
         # Inward Landed Cost & Multi-Component Allocation Engine
         from .landed_cost import LandedCostAllocationEngine
         from ..schemas.inward_cost import InwardCostComponentCreate
@@ -2158,35 +2325,8 @@ class PurchaseService:
         supplier.outstanding = (curr_outstanding + grand_total).quantize(Decimal("0.01"))
         supplier.modified_at = datetime.now(timezone.utc)
 
-        # Configurable PO Fulfillment Transition:
-        # Advance Purchase Order status when received
-        if linked_po:
-            try:
-                tot_ordered_stmt = select(func.coalesce(func.sum(PurchaseOrderItem.quantity), Decimal("0.00"))).where(
-                    PurchaseOrderItem.order_id == linked_po.id,
-                    PurchaseOrderItem.is_deleted == False
-                )
-                tot_ord_res = await self.db.execute(tot_ordered_stmt)
-                tot_ordered = tot_ord_res.scalar_one()
-
-                tot_rec_stmt = select(func.coalesce(func.sum(PurchaseReceiptItem.quantity_received), Decimal("0.00"))).select_from(PurchaseReceiptItem).join(
-                    PurchaseReceipt, PurchaseReceipt.id == PurchaseReceiptItem.receipt_id
-                ).where(
-                    PurchaseReceipt.order_id == linked_po.id,
-                    PurchaseReceipt.is_deleted == False,
-                    PurchaseReceipt.id != receipt.id
-                )
-                tot_rec_res = await self.db.execute(tot_rec_stmt)
-                tot_received_prior = tot_rec_res.scalar_one()
-                tot_received_now = tot_received_prior + sum(item.quantity_received for item in req.items)
-
-                if tot_received_now >= tot_ordered and tot_ordered > Decimal("0.00"):
-                    linked_po.status = "RECEIVED"
-                elif tot_received_now > Decimal("0.00"):
-                    linked_po.status = "PARTIALLY_RECEIVED"
-            except Exception as e:
-                # Log but do not block receipt
-                pass
+        for affected_po in affected_purchase_orders.values():
+            await self._sync_purchase_order_receipt_status(affected_po)
 
         # Record Transactional Outbox event atomically within same DB transaction
         from .outbox_service import OutboxService
@@ -2763,11 +2903,14 @@ class PurchaseService:
                 status_code=400,
                 detail="This purchase order is already cancelled.",
             )
-        if order.status == "RECEIVED":
+        if (order.status or "").upper() in ("RECEIVED", "COMPLETED", "PARTIALLY_RECEIVED"):
+            status_label = "partially received" if order.status.upper() == "PARTIALLY_RECEIVED" else "received or completed"
             raise HTTPException(
                 status_code=400,
-                detail="A fully received purchase order cannot be cancelled. "
-                       "Please raise a return/debit note instead.",
+                detail=(
+                    f"A {status_label} purchase order cannot be cancelled. "
+                    "Use a return/debit note for received goods; closing an outstanding balance requires an approved short-close."
+                ),
             )
 
         prev_status = order.status
@@ -3028,7 +3171,12 @@ class PurchaseService:
 
     # ─────────────────────── Phase A: Submit PO ─────────────────────────────
 
-    async def submit_purchase_order(self, order_id: str, submitted_by: Optional[str] = None) -> dict:
+    async def submit_purchase_order(
+        self,
+        order_id: str,
+        submitted_by: Optional[str] = None,
+        submitted_by_role: Optional[str] = None,
+    ) -> dict:
         """
         Submit a purchase order: DRAFT → SUBMITTED.
         Only DRAFT orders can be submitted. Records submitted_by and submitted_at.
@@ -3062,7 +3210,7 @@ class PurchaseService:
         )
         self.db.add(event)
         await self.db.commit()
-        return {
+        result = {
             "success": True,
             "order_id": order.id,
             "order_no": order.order_no,
@@ -3071,9 +3219,48 @@ class PurchaseService:
             "message": f"Purchase order '{order.order_no}' has been submitted for approval.",
         }
 
+        enforcement = await ApprovalEngine.check_transaction_enforcement(
+            session=self.db,
+            company_id=self.tenant.company_id,
+            req=ApprovalEnforcementCheckRequest(
+                document_type="PURCHASE_ORDER",
+                document_amount=Decimal(str(order.grand_total or "0")),
+                caller_role=submitted_by_role or "MANAGER",
+            ),
+        )
+        if enforcement.requires_approval:
+            approval = await ApprovalEngine.submit_approval_request(
+                session=self.db,
+                company_id=self.tenant.company_id,
+                req=ApprovalRequestCreateRequest(
+                    reference_doc_type="PURCHASE_ORDER",
+                    reference_doc_id=order.id,
+                    document_amount=Decimal(str(order.grand_total or "0")),
+                    notes=enforcement.reason,
+                ),
+                requested_by=submitted_by or self.tenant.user_id,
+            )
+            result.update({
+                "approval_required": True,
+                "approval_request_id": approval.id,
+                "approval_request_no": approval.request_no,
+                "required_role": enforcement.required_role,
+                "approval_status": "PENDING",
+            })
+        else:
+            result["approval_required"] = False
+
+        return result
+
     # ─────────────────────── Phase A: Confirm PO ────────────────────────────
 
-    async def confirm_purchase_order(self, order_id: str, confirmed_by: Optional[str] = None, notes: Optional[str] = None) -> dict:
+    async def confirm_purchase_order(
+        self,
+        order_id: str,
+        confirmed_by: Optional[str] = None,
+        notes: Optional[str] = None,
+        confirmed_by_role: Optional[str] = None,
+    ) -> dict:
         """
         Confirm a purchase order: SUBMITTED → CONFIRMED.
         Only SUBMITTED orders can be confirmed. Records confirmed_by and confirmed_at.
@@ -3085,6 +3272,71 @@ class PurchaseService:
                 status_code=400,
                 detail=f"Only SUBMITTED orders can be confirmed. Current status: {order.status}.",
             )
+
+        enforcement = await ApprovalEngine.check_transaction_enforcement(
+            session=self.db,
+            company_id=self.tenant.company_id,
+            req=ApprovalEnforcementCheckRequest(
+                document_type="PURCHASE_ORDER",
+                document_amount=Decimal(str(order.grand_total or "0")),
+                caller_role=confirmed_by_role or "MANAGER",
+            ),
+        )
+        if enforcement.requires_approval:
+            stmt = (
+                select(ApprovalRequest)
+                .where(
+                    ApprovalRequest.company_id == self.tenant.company_id,
+                    ApprovalRequest.reference_doc_type == "PURCHASE_ORDER",
+                    ApprovalRequest.reference_doc_id == order.id,
+                    ApprovalRequest.is_deleted == False,
+                )
+                .order_by(ApprovalRequest.created_at.desc())
+            )
+            approval = (await self.db.execute(stmt)).scalars().first()
+            if not approval:
+                approval = await ApprovalEngine.submit_approval_request(
+                    session=self.db,
+                    company_id=self.tenant.company_id,
+                    req=ApprovalRequestCreateRequest(
+                        reference_doc_type="PURCHASE_ORDER",
+                        reference_doc_id=order.id,
+                        document_amount=Decimal(str(order.grand_total or "0")),
+                        notes=enforcement.reason,
+                    ),
+                    requested_by=confirmed_by or self.tenant.user_id,
+                )
+            if approval.status == "PENDING":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "PURCHASE_ORDER_APPROVAL_PENDING",
+                        "message": f"Purchase order requires approval from {approval.current_assigned_role}.",
+                        "approval_request_id": approval.id,
+                        "approval_request_no": approval.request_no,
+                        "required_role": approval.current_assigned_role,
+                    },
+                )
+            if approval.status == "REJECTED":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "PURCHASE_ORDER_APPROVAL_REJECTED",
+                        "message": "Purchase order approval was rejected.",
+                        "approval_request_id": approval.id,
+                        "approval_request_no": approval.request_no,
+                    },
+                )
+            if approval.status != "APPROVED":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "PURCHASE_ORDER_APPROVAL_REQUIRED",
+                        "message": f"Purchase order approval is '{approval.status}'.",
+                        "approval_request_id": approval.id,
+                        "approval_request_no": approval.request_no,
+                    },
+                )
         now = datetime.now(timezone.utc)
         try:
             await self._promote_provisional_po_items(order, confirmed_by, now)

@@ -134,6 +134,8 @@ interface PurchaseOrderItemOption {
   mrp?: number;
   size?: string;
   color?: string;
+  received_qty?: number | string;
+  pending_qty?: number | string;
 }
 
 export interface GrnLineRow {
@@ -147,6 +149,8 @@ export interface GrnLineRow {
   quantity_ordered: number;
   quantity_received: number;
   quantity_damaged: number;
+  purchase_order_line_id?: string;
+  remaining_quantity?: number;
   cost_price: number;       // Contract PO Rate
   invoice_rate: number;    // Supplier Invoice Billed Rate
   trade_discount: number;  // Item trade discount per unit
@@ -228,6 +232,8 @@ export function mapParsedGridRowsToGrnLines(
       quantity_ordered: qtyOrdered,
       quantity_received: qtyReceived,
       quantity_damaged: qtyDamaged,
+      purchase_order_line_id: match?.purchase_order_line_id,
+      remaining_quantity: match?.remaining_quantity,
       cost_price: contractCost,
       invoice_rate: invRate,
       trade_discount: 0,
@@ -650,8 +656,11 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
       const lines: GrnLineRow[] = (order.items || []).map((item, idx) => {
         const qtyOrdered = Number(item.quantity) || 0;
         const key = (item.code || item.product_id || item.item_id || "").trim().toLowerCase();
-        const previouslyReceived = key ? priorInwardMap.get(key) || 0 : 0;
-        const pendingQty = Math.max(0, qtyOrdered - previouslyReceived);
+        const previouslyReceived = Number(item.received_qty ?? (key ? priorInwardMap.get(key) || 0 : 0));
+        const pendingQty = Math.max(
+          0,
+          Number(item.pending_qty ?? (qtyOrdered - previouslyReceived))
+        );
 
         return {
           rowId: `row-${idx}-${Date.now()}`,
@@ -664,6 +673,8 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
           quantity_ordered: qtyOrdered,
           quantity_received: pendingQty,
           quantity_damaged: 0,
+          purchase_order_line_id: item.id,
+          remaining_quantity: pendingQty,
           cost_price: Number(item.cost_price || item.unit_price) || 100,
           invoice_rate: Number(item.cost_price || item.unit_price) || 100,
           trade_discount: 0,
@@ -1525,6 +1536,12 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
       if (r.quantity_received < 0) {
         errs.push(`Line ${idx + 1} (${r.code}): Received quantity cannot be negative.`);
       }
+      if (
+        r.purchase_order_line_id &&
+        r.quantity_received > (r.remaining_quantity ?? 0)
+      ) {
+        errs.push(`Line ${idx + 1} (${r.code}): Received quantity exceeds the remaining PO quantity.`);
+      }
       if (r.quantity_damaged < 0) {
         errs.push(`Line ${idx + 1} (${r.code}): Damaged quantity cannot be negative.`);
       }
@@ -1680,6 +1697,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
             quantity_ordered: r.quantity_ordered,
             quantity_received: r.quantity_received,
             quantity_damaged: r.quantity_damaged,
+            purchase_order_line_id: r.purchase_order_line_id || undefined,
             cost_price: r.invoice_rate,
             gst_rate: r.gst_rate,
             mrp: r.mrp || undefined,
@@ -1796,6 +1814,23 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
     );
     if (invalidQuantities.length > 0) {
       messages.push("Damaged quantity cannot exceed received quantity on any GRN line.");
+    }
+
+    if (grnLines.some(
+      (row) =>
+        row.purchase_order_line_id &&
+        row.quantity_received > (row.remaining_quantity ?? 0)
+    )) {
+      messages.push("Received quantity cannot exceed the remaining quantity on its purchase order line.");
+    }
+
+    const overReceivedLines = grnLines.filter(
+      (row) =>
+        row.purchase_order_line_id &&
+        row.quantity_received > (row.remaining_quantity ?? 0)
+    );
+    if (overReceivedLines.length > 0) {
+      messages.push("Received quantity cannot exceed the remaining quantity on its purchase order line.");
     }
 
     if (totalAcceptedUnits <= 0) {
@@ -2162,10 +2197,15 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
                           <input
                             type="number"
                             min="0"
+                            max={row.purchase_order_line_id ? row.remaining_quantity : undefined}
                             value={row.quantity_received}
                             onChange={(e) => {
                               const newQty = parseFloat(e.target.value) || 0;
-                              setOverReceivingWarning(getOverReceivingWarning(newQty, row.quantity_ordered));
+                              setOverReceivingWarning(
+                                row.purchase_order_line_id
+                                  ? getOverReceivingWarning(newQty, row.remaining_quantity ?? 0)
+                                  : null
+                              );
                               updateLine(row.rowId, "quantity_received", newQty);
                             }}
                             className="w-16 text-right bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded px-1.5 py-0.5 font-mono"
