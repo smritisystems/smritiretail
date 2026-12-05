@@ -165,6 +165,16 @@ npm install
 npm run dev
 ```
 
+### Release Version
+Version numbers do not change automatically during builds or deployments. Check the
+current version anchors with `npm run version:check`, or repair metadata drift from
+the latest `CHANGELOG.md` release with `npm run version:sync`.
+
+To prepare a release, explicitly run `npm run version:bump -- patch` (or `minor`,
+`major`, or a higher `X.Y.Z` version). This updates the package, lockfile, backend,
+frontend, and adds a visible changelog entry. Add a release note with
+`npm run version:bump -- patch --notes "Your release summary"`.
+
 ## Environment Configuration Behavior
 - Production: requires real environment variables and will not fall back to `.env.example`.
 - Development: uses `.env` when present, and may use `.env.example` only under approved local/test conditions.
