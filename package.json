@@ -1,6 +1,6 @@
 {
   "name": "smriti-retail-os",
-  "version": "6.99.1",
+  "version": "6.99.33",
   "description": "Enterprise Retail Experience & Intelligence Layer",
   "type": "module",
   "scripts": {
@@ -10,6 +10,10 @@
     "start": "npm run dev",
     "lint": "tsc --noEmit",
     "test": "vitest run",
+    "version:check": "python scripts/validate_version_ssot.py",
+    "version:sync": "python scripts/validate_version_ssot.py --sync-from-changelog",
+    "version:bump": "python scripts/validate_version_ssot.py --bump",
+    "version:test": "python scripts/test_validate_version_ssot.py",
     "validate-registry": "node scripts/validate-registry-usage.mjs --all",
     "validate-launchpad": "node scripts/validate-launchpad-registry.mjs",
     "architecture:preflight": "python scripts/architecture_preflight.py",
