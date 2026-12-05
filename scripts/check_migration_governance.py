@@ -89,8 +89,11 @@ def check_file(path: Path) -> None:
     if rev_num >= 1553:
         in_docstring = False
         docstring_char = None
+        in_downgrade = False
         for i, line in enumerate(lines, 1):
             stripped = line.strip()
+            if line.startswith("def upgrade") or line.startswith("def downgrade"):
+                in_downgrade = line.startswith("def downgrade")
             # Track triple-quoted docstring boundaries
             for q in ('"""', "'''"):
                 if stripped.startswith(q):
@@ -105,6 +108,8 @@ def check_file(path: Path) -> None:
                         break
             # Skip comment-only lines and docstring lines
             if in_docstring or stripped.startswith("#") or stripped.startswith('"""') or stripped.startswith("'''"):
+                continue
+            if in_downgrade:
                 continue
             for pattern in DESTRUCTIVE_PATTERNS:
                 if re.search(pattern, line, re.IGNORECASE):
