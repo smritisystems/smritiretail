@@ -345,6 +345,10 @@ TABLE_OWNERSHIP: Dict[str, TableOwner] = {
     "psv_stock_balances":                    TableOwner.TENANT,
     "psv_stock_events":                      TableOwner.TENANT,
     "psv_visibility_policies":               TableOwner.TENANT,
+    "psv_receipts":                          TableOwner.TENANT,
+    "psv_receipt_lines":                     TableOwner.TENANT,
+    "psv_partner_sales_reports":             TableOwner.TENANT,
+    "psv_partner_sales_report_lines":        TableOwner.TENANT,
 
     # PDT (Product Digital Twin)
     "pdt_demand_signals":                    TableOwner.TENANT,
