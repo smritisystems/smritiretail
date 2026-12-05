@@ -36,6 +36,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: PostgreSQL 18 Policy Guard
+        run: python scripts/check_postgres18_policy.py
+
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
@@ -80,7 +83,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_DB: smritisys
           POSTGRES_USER: postgres

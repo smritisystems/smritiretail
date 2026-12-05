@@ -69,6 +69,29 @@ _company_engines: Dict[str, AsyncEngine] = {}
 _company_sessionmakers: Dict[str, async_sessionmaker] = {}
 _verified_company_databases = {"smritisys"}
 
+POSTGRESQL_MIN_SERVER_VERSION_NUM = 180000
+POSTGRESQL_MAX_SERVER_VERSION_NUM = 190000
+
+
+async def verify_postgres18(session: AsyncSession) -> int:
+    """Require the connected server to be PostgreSQL 18.x."""
+    result = await session.execute(text("SHOW server_version_num"))
+    raw_version = result.scalar_one()
+    try:
+        version_num = int(raw_version)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("Unable to determine PostgreSQL server_version_num.") from exc
+
+    if not (
+        POSTGRESQL_MIN_SERVER_VERSION_NUM
+        <= version_num
+        < POSTGRESQL_MAX_SERVER_VERSION_NUM
+    ):
+        raise RuntimeError(
+            f"PostgreSQL 18.x is required; connected server_version_num={version_num}."
+        )
+    return version_num
+
 # Seed default control plane engine into pool
 _company_engines["smritisys"] = engine
 _company_sessionmakers["smritisys"] = async_session
@@ -250,6 +273,9 @@ def get_company_sessionmaker(database_name: str) -> async_sessionmaker:
 _company_database_name_cache: Dict[str, Tuple[str, float]] = {}
 ROUTING_CACHE_TTL_SECONDS: int = 300  # 5-minute deterministic TTL
 
+_connectivity_cache: Dict[str, Tuple[bool, float]] = {}
+CONNECTIVITY_CACHE_TTL_SECONDS: float = 5.0
+
 
 def invalidate_company_database_cache(company_id_or_code: Optional[str] = None) -> int:
     """
@@ -367,12 +393,25 @@ async def verify_db_connectivity() -> bool:
     """
     Verifies connectivity to the primary SMRITI Control Plane database.
     """
+    cache_key = "control_plane"
+    cached = _connectivity_cache.get(cache_key)
+    now = time.monotonic()
+    if cached:
+        connected, cached_at = cached
+        ttl = CONNECTIVITY_CACHE_TTL_SECONDS if connected else 1.0
+        if (now - cached_at) < ttl:
+            return connected
+
     try:
         async with async_session() as session:
+            await verify_postgres18(session)
             res = await session.execute(text("SELECT 1"))
-            return res.scalar() == 1
+            connected = res.scalar() == 1
+            _connectivity_cache[cache_key] = (connected, now)
+            return connected
     except Exception as e:
         print(f"[SDIC Database] Connectivity check failed: {e}")
+        _connectivity_cache[cache_key] = (False, now)
         return False
 
 
@@ -381,11 +420,24 @@ async def verify_tenant_connectivity(database_name: str = "smriti001") -> bool:
     Verifies connectivity to a target tenant operational database (defaults to smriti001).
     Distinguishes control plane health from operational tenant data readiness.
     """
+    cache_key = f"tenant:{str(database_name).strip().lower()}"
+    cached = _connectivity_cache.get(cache_key)
+    now = time.monotonic()
+    if cached:
+        connected, cached_at = cached
+        ttl = CONNECTIVITY_CACHE_TTL_SECONDS if connected else 1.0
+        if (now - cached_at) < ttl:
+            return connected
+
     try:
         session_factory = get_company_sessionmaker(database_name)
         async with session_factory() as session:
+            await verify_postgres18(session)
             res = await session.execute(text("SELECT 1"))
-            return res.scalar() == 1
+            connected = res.scalar() == 1
+            _connectivity_cache[cache_key] = (connected, now)
+            return connected
     except Exception as e:
         print(f"[SDIC Tenant Database] Connectivity check failed for '{database_name}': {e}")
+        _connectivity_cache[cache_key] = (False, now)
         return False

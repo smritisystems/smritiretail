@@ -11,7 +11,7 @@
 
 services:
   smriti-dev-db:
-    image: postgres:15-alpine
+    image: postgres:18-alpine
     container_name: smriti-dev-db
     restart: unless-stopped
     environment:
@@ -23,7 +23,11 @@ services:
     volumes:
       - smriti_dev_db_volume:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d smritisys_dev || pg_isready -U postgres || exit 1"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U postgres -d smritisys_dev || pg_isready -U postgres || exit 1; psql -U postgres -d smritisys_dev -tAc \"SHOW server_version_num\" | awk '$1 >= 180000 && $1 < 190000'",
+        ]
       interval: 5s
       timeout: 5s
       retries: 5

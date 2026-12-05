@@ -24,6 +24,7 @@ License      : Proprietary Commercial Software
 """
 
 import datetime
+import asyncio
 import hmac
 import os
 import sys
@@ -138,7 +139,12 @@ from .core.config import settings
 from .core.constants import SMRITI_BANNER
 from .core.error_handlers import register_error_handlers
 from .core.logging import logger
-from .db.session import verify_db_connectivity, verify_tenant_connectivity
+from .db.session import (
+    async_session,
+    verify_db_connectivity,
+    verify_postgres18,
+    verify_tenant_connectivity,
+)
 from .middleware.legacy_deprecation_middleware import LegacyDeprecationMiddleware
 from .middleware.rate_limiter import SLOWAPI_AVAILABLE, limiter
 from .middleware.request_logger import RequestLoggerMiddleware
@@ -146,7 +152,6 @@ from .middleware.request_logger import RequestLoggerMiddleware
 if SLOWAPI_AVAILABLE:
     from slowapi import _rate_limit_exceeded_handler
     from slowapi.errors import RateLimitExceeded
-    from slowapi.middleware import SlowAPIMiddleware
 
 STARTUP_TIME = time.time()
 
@@ -167,6 +172,18 @@ async def lifespan(_app: FastAPI):
         logger.warning(
             "[SMRITI Startup] SKIP_STARTUP_MUTATIONS enabled; skipping seed, reconciliation, and scheduler startup."
         )
+
+    if "pytest" not in sys.modules and not os.environ.get("PYTEST_CURRENT_TEST"):
+        async with async_session() as startup_session:
+            try:
+                server_version_num = await verify_postgres18(startup_session)
+                logger.info(
+                    f"[SMRITI Startup] PostgreSQL 18.x policy verified: "
+                    f"server_version_num={server_version_num}"
+                )
+            except RuntimeError as exc:
+                logger.critical(f"[SMRITI Startup] {exc}")
+                raise
 
     # Auto-seed baseline users and company registries idempotently on container startup
     if (
@@ -370,7 +387,6 @@ app.add_middleware(RequestLoggerMiddleware)
 app.state.limiter = limiter
 if SLOWAPI_AVAILABLE:
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
-    app.add_middleware(SlowAPIMiddleware)
 
 # 4. Register RFC 8594 Legacy Deprecation Gateway Middleware
 app.add_middleware(LegacyDeprecationMiddleware)
@@ -551,8 +567,10 @@ async def health_check():
     Perform deep health audit asserting database and service connectivity pool status.
     Asserts both control plane (smritisys) and tenant operational database (smriti001) connectivity.
     """
-    control_ok = await verify_db_connectivity()
-    tenant_ok = await verify_tenant_connectivity("smriti001")
+    control_ok, tenant_ok = await asyncio.gather(
+        verify_db_connectivity(),
+        verify_tenant_connectivity("smriti001"),
+    )
     is_healthy = control_ok and tenant_ok
     status_code = 200 if is_healthy else 503
     return JSONResponse(
@@ -571,8 +589,10 @@ async def readiness_check():
     Verify if the API framework service is ready to receive requests.
     Requires both control-plane and default tenant database to be responsive.
     """
-    control_ok = await verify_db_connectivity()
-    tenant_ok = await verify_tenant_connectivity("smriti001")
+    control_ok, tenant_ok = await asyncio.gather(
+        verify_db_connectivity(),
+        verify_tenant_connectivity("smriti001"),
+    )
     is_ready = control_ok and tenant_ok
     status_code = 200 if is_ready else 503
     return JSONResponse(
