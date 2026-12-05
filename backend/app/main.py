@@ -219,7 +219,7 @@ async def lifespan(_app: FastAPI):
         try:
             from sqlalchemy import text as _sql_text
 
-            from .db.session import async_session
+            from .db.session import async_session as local_async_session
 
             _CRITICAL_TABLES = [
                 # Loyalty Studio — created by v1486 (was missing before)
@@ -234,7 +234,7 @@ async def lifespan(_app: FastAPI):
 
             async def _check_schema() -> list:
                 missing = []
-                async with async_session() as _sess:
+                async with local_async_session() as _sess:
                     for _tbl in _CRITICAL_TABLES:
                         row = await _sess.execute(
                             _sql_text(
