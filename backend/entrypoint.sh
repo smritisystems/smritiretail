@@ -26,5 +26,5 @@ echo "Starting SMRITI FastAPI Python Core..."
 exec gunicorn app.main:app \
         -k uvicorn.workers.UvicornWorker \
         -b 0.0.0.0:8000 \
-        --workers "${GUNICORN_WORKERS:-2}" \
+        --workers "${GUNICORN_WORKERS:-1}" \
         --timeout 120

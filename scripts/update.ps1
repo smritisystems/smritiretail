@@ -403,6 +403,14 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "  [OK] Required Compose values are configured." -ForegroundColor Green
 
+# 2.5. Upgrade PostgreSQL to exact 18.7 when an older cluster is detected.
+Write-Host "`n[2.5/8] Enforcing PostgreSQL 18.7 upgrade policy..." -ForegroundColor Yellow
+& "$PSScriptRoot\upgrade_postgres18.ps1" -ComposeFile "docker-compose.yml" -DatabaseService "smriti-db" -DatabaseContainer "smriti-db"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  [FAIL] PostgreSQL 18.7 upgrade bridge failed. Existing data was not replaced." -ForegroundColor Red
+    exit 1
+}
+
 # 3. Rebuild Containers
 Write-Host "`n[3/8] Rebuilding container images..." -ForegroundColor Yellow
 docker compose build

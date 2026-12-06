@@ -1360,6 +1360,7 @@ async def test_partner_sales_report_approval_projects_idempotent_sale_without_am
         is_deleted=False,
     )
     db_session.add(warehouse)
+    await db_session.flush()
     db_session.add(ProductBatchStock(
         id=f"pbs-floor-{uuid.uuid4().hex[:12]}",
         company_id=comp.id,
@@ -1559,6 +1560,33 @@ async def test_floor_sale_deducts_stock_and_replays_idempotently(db_session):
         current_balance=Decimal("2.0000"),
     )
     db_session.add(balance)
+    warehouse = Warehouse(
+        id=f"wh-floor-{uuid.uuid4().hex[:8]}",
+        company_id=comp.id,
+        branch_id=env["branch"].id,
+        code=f"WH-FLOOR-{uuid.uuid4().hex[:6]}",
+        name="Floor Warehouse",
+        city="Mumbai",
+        state="Maharashtra",
+        is_transit=False,
+        is_active=True,
+        is_deleted=False,
+    )
+    db_session.add(warehouse)
+    await db_session.flush()
+    db_session.add(ProductBatchStock(
+        id=f"pbs-floor-{uuid.uuid4().hex[:12]}",
+        company_id=comp.id,
+        branch_id=env["branch"].id,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        batch_no=f"BATCH-{uuid.uuid4().hex[:6]}",
+        quantity=Decimal("5.0000"),
+        reserved_quantity=Decimal("1.0000"),
+        damaged_quantity=Decimal("1.0000"),
+        is_active=True,
+        is_deleted=False,
+    ))
     await db_session.commit()
 
     lookup = await PSVFloorSuiteService.get_stock_lookup(

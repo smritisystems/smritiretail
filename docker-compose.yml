@@ -11,7 +11,7 @@
 
 services:
   smriti-db:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine
     container_name: smriti-db
     restart: unless-stopped
     environment:
@@ -26,7 +26,7 @@ services:
           - db
           - smriti-db
     volumes:
-      - smriti_db_volume:/var/lib/postgresql/data
+      - smriti_db_volume:/var/lib/postgresql
     healthcheck:
       test:
         [

@@ -12,6 +12,7 @@ License      : Proprietary Commercial Software
 Classification: Internal
 """
 
+import uuid
 from typing import List, Optional, Dict, Any, Union, Literal
 from decimal import Decimal
 from datetime import date, datetime
@@ -543,7 +544,11 @@ class PSVReceiveInvoiceLineReq(BaseModel):
 
 class PSVReceiveInvoiceReq(BaseModel):
     invoice_id: str
-    client_idempotency_key: str = Field(..., min_length=16, max_length=100)
+    client_idempotency_key: str = Field(
+        default_factory=lambda: f"psv-{uuid.uuid4().hex}",
+        min_length=16,
+        max_length=100,
+    )
     party_id: Optional[str] = None
     revision_of_receipt_id: Optional[str] = None
     receipt_reference: Optional[str] = None

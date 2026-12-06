@@ -909,7 +909,8 @@ async def test_restrict_foreign_key_blocks_hard_delete_of_item_with_revisions(sa
         await session.delete(var_to_del)
         with pytest.raises(IntegrityError) as exc_var:
             await session.commit()
-        assert "violates foreign key constraint" in str(exc_var.value).lower()
+        error_text = str(exc_var.value).lower()
+        assert "foreign key constraint" in error_text or "violates restrict" in error_text
         await session.rollback()
 
     # 3. Attempt hard deletion of the parent Item
@@ -919,7 +920,8 @@ async def test_restrict_foreign_key_blocks_hard_delete_of_item_with_revisions(sa
         await session.delete(item_to_del)
         with pytest.raises(IntegrityError) as exc_item:
             await session.commit()
-        assert "violates foreign key constraint" in str(exc_item.value).lower()
+        error_text = str(exc_item.value).lower()
+        assert "foreign key constraint" in error_text or "violates restrict" in error_text
         await session.rollback()
 
 

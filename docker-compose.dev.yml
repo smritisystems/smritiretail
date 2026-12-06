@@ -11,7 +11,7 @@
 
 services:
   smriti-dev-db:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine
     container_name: smriti-dev-db
     restart: unless-stopped
     environment:
@@ -21,7 +21,7 @@ services:
     ports:
       - "127.0.0.1:${POSTGRES_DEV_PORT:-2782}:5432"
     volumes:
-      - smriti_dev_db_volume:/var/lib/postgresql/data
+      - smriti_dev_db_volume:/var/lib/postgresql
     healthcheck:
       test:
         [

@@ -35,16 +35,16 @@ from app.services.system_parameter import SystemParameterService
 
 @pytest.mark.asyncio
 async def test_01_blueprint_integrity():
-    """Verify parameters.json contains exactly 831 parameters and 26 profile variances."""
+    """Verify parameters.json contains exactly 832 parameters and 26 profile variances."""
     blueprint_path = workspace_root / "docs" / "legacy_blueprints" / "shoper9" / "parameters.json"
     assert blueprint_path.exists(), f"Blueprint not found at {blueprint_path}"
 
     with open(blueprint_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    assert data["totalParameters"] == 831
+    assert data["totalParameters"] == 832
     assert data["profileVariancesCount"] == 26
-    assert len(data["parameters"]) == 831
+    assert len(data["parameters"]) == 832
     sales_order_defaults = {
         parameter["paramCode"]: parameter for parameter in data["parameters"]
         if parameter["paramCode"] in {

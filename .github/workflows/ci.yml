@@ -83,7 +83,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18.7-alpine
         env:
           POSTGRES_DB: smritisys
           POSTGRES_USER: postgres

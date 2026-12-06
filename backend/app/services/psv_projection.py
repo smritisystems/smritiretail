@@ -955,10 +955,24 @@ class PSVProjectionService:
                 "source_event_id": event.source_event_id,
             }
         if event.receipt_id:
+            await cls.approve_receipt(
+                session=session,
+                company_id=company_id,
+                receipt_id=event.receipt_id,
+                reviewed_by=approved_by,
+            )
+            approved_event = (await session.execute(
+                select(PSVStockEvent).where(
+                    PSVStockEvent.event_id == event.event_id,
+                    PSVStockEvent.company_id == company_id,
+                )
+            )).scalar_one_or_none()
             return {
-                "status": "RECEIPT_LEVEL_APPROVAL_REQUIRED",
+                "status": "APPROVED_AND_PROJECTED",
                 "event_id": event.event_id,
+                "source_event_id": event.source_event_id,
                 "receipt_id": event.receipt_id,
+                "approval_status": approved_event.approval_status if approved_event else "APPROVED",
             }
         if event.approval_status != "PENDING":
             return {

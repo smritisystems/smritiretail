@@ -1,0 +1,9 @@
+{
+  "major": 18,
+  "minor": 7,
+  "server_version_num": 180007,
+  "docker_tag": "postgres:18.7-alpine",
+  "sha256": null,
+  "upgrade_source_majors": [15, 16, 17],
+  "notes": "Optional SHA-256 is for a verified installer/package file. Docker image identity is verified with docker image inspect RepoDigests."
+}

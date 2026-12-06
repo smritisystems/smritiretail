@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_POSTGRES_IMAGES = {
     "postgres:18",
     "postgres:18-alpine",
+    "postgres:18.7",
+    "postgres:18.7-alpine",
 }
 POSTGRES_IMAGE_PATTERN = re.compile(
     r"(?<![A-Za-z0-9])postgres:(latest|\d+(?:-[A-Za-z0-9_.-]+)?)",
