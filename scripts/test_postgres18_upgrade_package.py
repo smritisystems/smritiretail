@@ -64,6 +64,8 @@ def test_release_update_preserves_legacy_bind_mounted_backups():
     assert 'Destination -eq "/app/backups"' in release_update
     assert 'Join-Path $sourceRoot "backend\\backups"' in release_update
     assert "docker volume create $backupVolume" in release_update
+    assert "docker volume ls -q" in release_update
+    assert "docker volume inspect $backupVolume" not in release_update
     assert "cp -a /source/. /backup/" in release_update
     assert "copiedFileCount -ne $backupFileCount" in release_update
 

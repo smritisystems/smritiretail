@@ -304,8 +304,11 @@ try {
     }
 
     $backupVolume = Get-EnvFileValue -Path (Join-Path $stagePath ".env") -Name "BACKUP_VOLUME_NAME" -DefaultValue "smriti_backup_volume"
-    & docker volume inspect $backupVolume *> $null
+    $volumeNames = & docker volume ls -q 2>$null
     if ($LASTEXITCODE -ne 0) {
+        throw "Could not enumerate Docker volumes; refusing to alter the backup mount."
+    }
+    if ($volumeNames -notcontains $backupVolume) {
         $apiContainer = Get-DockerContainer -ContainerName "smriti-api"
         $backupMount = @($apiContainer.Mounts |
             Where-Object { $_.Destination -eq "/app/backups" } |
