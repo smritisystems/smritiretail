@@ -45,17 +45,54 @@ function Get-EnvFileValue {
     return $DefaultValue
 }
 
-function Get-DockerValue {
+function Get-DockerContainer {
     param(
         [string]$ContainerName,
-        [string]$Format
+        [bool]$Required = $true
     )
 
-    $value = & docker inspect --format $Format $ContainerName 2>$null
+    $inspection = & docker inspect $ContainerName 2>$null
     if ($LASTEXITCODE -ne 0) {
+        if ($Required) {
+            throw "Required container $ContainerName could not be inspected."
+        }
+        return $null
+    }
+
+    try {
+        $containers = @(ConvertFrom-Json -InputObject ($inspection -join [Environment]::NewLine) -ErrorAction Stop)
+    } catch {
+        throw "Docker returned invalid inspection data for container $ContainerName."
+    }
+    if ($containers.Count -ne 1) {
+        throw "Docker returned an unexpected number of inspection results for container $ContainerName."
+    }
+    return $containers[0]
+}
+
+function Get-DockerComposeProject {
+    param([object]$Container)
+
+    $projectLabel = $Container.Config.Labels.PSObject.Properties["com.docker.compose.project"]
+    if ($null -eq $projectLabel) {
         return ""
     }
-    return ($value | Out-String).Trim()
+    return [string]$projectLabel.Value
+}
+
+function Get-DockerVolumeName {
+    param(
+        [object]$Container,
+        [string]$Destination
+    )
+
+    $mount = $Container.Mounts |
+        Where-Object { $_.Type -eq "volume" -and $_.Destination -eq $Destination } |
+        Select-Object -First 1
+    if ($null -eq $mount) {
+        return ""
+    }
+    return [string]$mount.Name
 }
 
 function Assert-ContainerBelongsToProject {
@@ -65,18 +102,15 @@ function Assert-ContainerBelongsToProject {
         [bool]$Required
     )
 
-    $running = Get-DockerValue -ContainerName $ContainerName -Format '{{.State.Running}}'
-    if (-not $running) {
-        if ($Required) {
-            throw "Required container $ContainerName is not available."
-        }
+    $container = Get-DockerContainer -ContainerName $ContainerName -Required:$Required
+    if ($null -eq $container) {
         return
     }
-    if ($running -ne "true") {
+    if (-not [bool]$container.State.Running) {
         throw "Container $ContainerName is not running; refusing to update."
     }
 
-    $containerProject = Get-DockerValue -ContainerName $ContainerName -Format '{{ index .Config.Labels "com.docker.compose.project" }}'
+    $containerProject = Get-DockerComposeProject -Container $container
     if ($containerProject -ne $ProjectName) {
         throw "Container $ContainerName belongs to a different or unknown Compose project; refusing to replace it."
     }
@@ -226,16 +260,19 @@ try {
         throw "Docker is required to apply the staged release."
     }
 
-    $databaseRunning = Get-DockerValue -ContainerName "smriti-db" -Format '{{.State.Running}}'
-    if ($databaseRunning -ne "true") {
+    $database = Get-DockerContainer -ContainerName "smriti-db"
+    if (-not [bool]$database.State.Running) {
         throw "The existing smriti-db container is not running; refusing to update."
     }
-    $databaseHealth = Get-DockerValue -ContainerName "smriti-db" -Format '{{.State.Health.Status}}'
+    $databaseHealth = ""
+    if ($null -ne $database.State.Health) {
+        $databaseHealth = [string]$database.State.Health.Status
+    }
     if ($databaseHealth -ne "healthy") {
         throw "The existing PostgreSQL container is not healthy; refusing to update."
     }
 
-    $composeProject = Get-DockerValue -ContainerName "smriti-db" -Format '{{ index .Config.Labels "com.docker.compose.project" }}'
+    $composeProject = Get-DockerComposeProject -Container $database
     if ([string]::IsNullOrWhiteSpace($composeProject)) {
         throw "Could not determine the existing Compose project; refusing to risk creating a separate database."
     }
@@ -244,7 +281,7 @@ try {
     }
     Assert-ContainerBelongsToProject -ContainerName "smriti-mssql" -ProjectName $composeProject -Required $false
 
-    $databaseVolume = Get-DockerValue -ContainerName "smriti-db" -Format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Name}}{{end}}{{end}}'
+    $databaseVolume = Get-DockerVolumeName -Container $database -Destination "/var/lib/postgresql"
     $configuredDatabaseVolume = Get-EnvFileValue -Path (Join-Path $stagePath ".env") -Name "POSTGRES_VOLUME_NAME" -DefaultValue "smriti_db_volume"
     if ([string]::IsNullOrWhiteSpace($databaseVolume) -or $databaseVolume -ne $configuredDatabaseVolume) {
         throw "The configured PostgreSQL volume does not match the running database volume; refusing to risk a data fork."
@@ -256,7 +293,11 @@ try {
         throw "Required external backup volume $backupVolume does not exist."
     }
 
-    $mssqlVolume = Get-DockerValue -ContainerName "smriti-mssql" -Format '{{range .Mounts}}{{if eq .Destination "/var/opt/mssql"}}{{.Name}}{{end}}{{end}}'
+    $mssqlContainer = Get-DockerContainer -ContainerName "smriti-mssql" -Required:$false
+    $mssqlVolume = ""
+    if ($null -ne $mssqlContainer) {
+        $mssqlVolume = Get-DockerVolumeName -Container $mssqlContainer -Destination "/var/opt/mssql"
+    }
     $configuredMssqlVolume = Get-EnvFileValue -Path (Join-Path $stagePath ".env") -Name "MSSQL_VOLUME_NAME" -DefaultValue "smriti_mssql_volume"
     if (-not [string]::IsNullOrWhiteSpace($mssqlVolume) -and $mssqlVolume -ne $configuredMssqlVolume) {
         throw "The configured SQL Server volume does not match the existing volume; refusing to risk a data fork."
