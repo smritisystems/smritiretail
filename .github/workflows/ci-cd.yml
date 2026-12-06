@@ -15,6 +15,7 @@ jobs:
     name: Canonical CI verification
     permissions:
       contents: read
+      pull-requests: read
       security-events: write
     uses: ./.github/workflows/ci.yml
     secrets: inherit

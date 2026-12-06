@@ -565,14 +565,13 @@ async def test_auto_psv_receiving_reconciliation_workflow(db_session, sales_psv_
     assert item_pending.workflow_status == "Pending Approval"
 
     # Step 3: Approve physical receipt
-    pending_event_id = item_pending.pending_event_ids[0]
-    app_res = await PSVProjectionService.approve_pending_event(
+    approved_receipt = await PSVProjectionService.approve_receipt(
         session=db_session,
-        event_id=pending_event_id,
         company_id=comp.id,
-        approved_by="usr-manager",
+        receipt_id=rec_res.receipt_id,
+        reviewed_by="usr-manager",
     )
-    assert app_res["status"] == "APPROVED" or app_res.get("event_id") is not None
+    assert approved_receipt.status == "APPROVED"
 
     # Step 4: After approval -> Approved Qty = 96, Short Qty = 4, flagged as SHORTAGE discrepancy
     recon_approved = await PSVProjectionService.get_quantity_reconciliation(

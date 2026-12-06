@@ -933,8 +933,9 @@ class PSVProjectionService:
         approved_by: str,
     ) -> Dict[str, Any]:
         """
-        F-08: Promotes a PENDING PSV stock event to APPROVED and applies its
-        deferred balance delta into psv_stock_balances.
+        F-08: Promotes a standalone PENDING PSV stock event to APPROVED and
+        applies its deferred balance delta into psv_stock_balances. Receipt-
+        linked events must be approved through the receipt-level workflow.
 
         Accepts either event_id (internal PK) or source_event_id (idempotency key).
         Returns a structured status dict consumed by the PATCH router endpoint.
@@ -955,24 +956,11 @@ class PSVProjectionService:
                 "source_event_id": event.source_event_id,
             }
         if event.receipt_id:
-            await cls.approve_receipt(
-                session=session,
-                company_id=company_id,
-                receipt_id=event.receipt_id,
-                reviewed_by=approved_by,
-            )
-            approved_event = (await session.execute(
-                select(PSVStockEvent).where(
-                    PSVStockEvent.event_id == event.event_id,
-                    PSVStockEvent.company_id == company_id,
-                )
-            )).scalar_one_or_none()
             return {
-                "status": "APPROVED_AND_PROJECTED",
+                "status": "RECEIPT_LEVEL_APPROVAL_REQUIRED",
                 "event_id": event.event_id,
                 "source_event_id": event.source_event_id,
                 "receipt_id": event.receipt_id,
-                "approval_status": approved_event.approval_status if approved_event else "APPROVED",
             }
         if event.approval_status != "PENDING":
             return {
