@@ -46,9 +46,32 @@ def test_postgres18_upgrade_bridge_has_safety_checks():
     assert "postgres18.7-manifest.json" in script
 
 
-def test_update_entrypoints_back_up_before_pulling_code():
+def test_update_entrypoints_back_up_before_updating_code():
     windows_update = (ROOT / "scripts" / "update.ps1").read_text(encoding="utf-8")
     shell_update = (ROOT / "scripts" / "update.sh").read_text(encoding="utf-8")
 
-    assert windows_update.index("-BackupOnly") < windows_update.index("git pull origin smritiNX")
-    assert shell_update.index("--backup-only") < shell_update.index("git pull origin smritiNX")
+    assert windows_update.index("Creating mandatory verified database backup") < windows_update.index(
+        "git merge --ff-only origin/smritiNX"
+    )
+    assert shell_update.index("--backup-only") < shell_update.index(
+        "git merge --ff-only origin/smritiNX"
+    )
+
+
+def test_release_update_preserves_legacy_bind_mounted_backups():
+    release_update = (ROOT / "scripts" / "release_update.ps1").read_text(encoding="utf-8")
+
+    assert 'Destination -eq "/app/backups"' in release_update
+    assert 'Join-Path $sourceRoot "backend\\backups"' in release_update
+    assert "docker volume create $backupVolume" in release_update
+    assert "cp -a /source/. /backup/" in release_update
+    assert "copiedFileCount -ne $backupFileCount" in release_update
+
+
+def test_release_update_can_backup_when_existing_api_is_unhealthy():
+    update = (ROOT / "scripts" / "update.ps1").read_text(encoding="utf-8")
+
+    assert 'State.Status -eq "running"' in update
+    assert "docker compose build smriti-api" in update
+    assert "docker compose run --rm --no-deps --entrypoint python smriti-api" in update
+    assert "/workspace/scripts/auto_migrate.py --db all --backup-only" in update
