@@ -44,3 +44,11 @@ def test_postgres18_upgrade_bridge_has_safety_checks():
     assert "180007" in script
     assert "backupVolume" in script
     assert "postgres18.7-manifest.json" in script
+
+
+def test_update_entrypoints_back_up_before_pulling_code():
+    windows_update = (ROOT / "scripts" / "update.ps1").read_text(encoding="utf-8")
+    shell_update = (ROOT / "scripts" / "update.sh").read_text(encoding="utf-8")
+
+    assert windows_update.index("-BackupOnly") < windows_update.index("git pull origin smritiNX")
+    assert shell_update.index("--backup-only") < shell_update.index("git pull origin smritiNX")

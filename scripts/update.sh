@@ -30,14 +30,10 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 echo -e "  Working Directory: ${REPO_ROOT}"
 
-# --- Step 1: Git Pull ---
-echo -e "\n${YELLOW}[1/6] Pulling latest repository updates...${NC}"
-git pull origin smritiNX || git pull || echo -e "  ${YELLOW}[WARNING] Git pull reported non-zero status. Proceeding with local code...${NC}"
-
-# --- Step 2: Preflight Backup (UMGP-001 Mandatory) ---
-echo -e "\n${YELLOW}[2/6] Pre-Migration Backup (mandatory — UMGP-001)...${NC}"
+# --- Step 1: Preflight Backup (UMGP-001 Mandatory) ---
+echo -e "\n${YELLOW}[1/6] Pre-Update Backup (mandatory — UMGP-001)...${NC}"
 # Creates verified pg_dump snapshots with SHA-256 manifest BEFORE any
-# schema changes or container restarts. Failure here aborts the entire update.
+# code changes, schema changes, or container restarts. Failure aborts update.
 PYTHON_BIN="${REPO_ROOT}/.venv/bin/python"
 if [ ! -f "$PYTHON_BIN" ]; then PYTHON_BIN="python3"; fi
 if "$PYTHON_BIN" scripts/auto_migrate.py --backup-only; then
@@ -50,6 +46,10 @@ else
     echo -e "  ${YELLOW}    2. Re-run once DB is accessible: ./scripts/update.sh${NC}"
     exit 1
 fi
+
+# --- Step 2: Git Pull ---
+echo -e "\n${YELLOW}[2/6] Pulling latest repository updates...${NC}"
+git pull origin smritiNX || git pull || echo -e "  ${YELLOW}[WARNING] Git pull reported non-zero status. Proceeding with local code...${NC}"
 
 # --- Step 3: Docker Build ---
 echo -e "\n${YELLOW}[3/6] Rebuilding container images...${NC}"

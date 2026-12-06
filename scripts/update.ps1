@@ -20,6 +20,21 @@ Write-Host "  Working Directory: $repoRoot" -ForegroundColor Gray
 $updateScriptPath = $PSCommandPath
 $updateScriptHash = (Get-FileHash -LiteralPath $updateScriptPath -Algorithm SHA256).Hash
 
+# Create a verified database recovery point before changing code or services.
+Write-Host "`n[PRE-UPDATE] Creating mandatory verified database backup..." -ForegroundColor Yellow
+$migrationScriptPath = Join-Path $PSScriptRoot "migrate.ps1"
+if (-not (Test-Path -LiteralPath $migrationScriptPath)) {
+    Write-Host "  [FAIL] Backup runner is missing. Update aborted without changing code or services." -ForegroundColor Red
+    exit 1
+}
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $migrationScriptPath -BackupOnly
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  [FAIL] Verified pre-update database backup failed. Update aborted." -ForegroundColor Red
+    Write-Host "  Start PostgreSQL and the SMRITI API, resolve the backup error, then retry." -ForegroundColor Yellow
+    exit 1
+}
+Write-Host "  [OK] Verified pre-update database backup completed." -ForegroundColor Green
+
 function Test-UsableEnvironmentValue {
     param([AllowNull()][string]$Value)
 
