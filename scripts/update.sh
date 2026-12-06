@@ -30,6 +30,47 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 echo -e "  Working Directory: ${REPO_ROOT}"
 
+# Refuse unsafe checkouts before creating a backup or changing code.
+CURRENT_BRANCH="$(git branch --show-current)"
+if [ "$CURRENT_BRANCH" != "smritiNX" ]; then
+    echo -e "  ${RED}[FAIL] Updates require the smritiNX branch. No files or services were changed.${NC}"
+    exit 1
+fi
+
+if ! tracked_changes="$(git status --porcelain --untracked-files=no)"; then
+    echo -e "  ${RED}[FAIL] Could not inspect Git status. Update aborted.${NC}"
+    exit 1
+fi
+
+if [ -n "$tracked_changes" ]; then
+    echo -e "  ${RED}[FAIL] Tracked files have local changes. Commit or preserve them before updating; nothing was discarded.${NC}"
+    exit 1
+fi
+
+for git_state in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply sequencer; do
+    git_state_path="$(git rev-parse --git-path "$git_state")"
+    if [ -e "$git_state_path" ]; then
+        echo -e "  ${RED}[FAIL] A Git merge or rebase is in progress. Finish or safely abort it before updating.${NC}"
+        exit 1
+    fi
+done
+
+if ! git fetch --quiet origin; then
+    echo -e "  ${RED}[FAIL] Could not fetch origin. Update aborted without changing code.${NC}"
+    exit 1
+fi
+
+if ! git show-ref --quiet --verify refs/remotes/origin/smritiNX; then
+    echo -e "  ${RED}[FAIL] origin/smritiNX is unavailable. Update aborted.${NC}"
+    exit 1
+fi
+
+LOCAL_ONLY_COMMITS="$(git rev-list --count origin/smritiNX..HEAD)"
+if [ "$LOCAL_ONLY_COMMITS" -gt 0 ]; then
+    echo -e "  ${RED}[FAIL] Local-only commits exist; automatic update would risk losing or conflicting with local code. Integrate changes first.${NC}"
+    exit 1
+fi
+
 # --- Step 1: Preflight Backup (UMGP-001 Mandatory) ---
 echo -e "\n${YELLOW}[1/6] Pre-Update Backup (mandatory — UMGP-001)...${NC}"
 # Creates verified pg_dump snapshots with SHA-256 manifest BEFORE any
@@ -49,7 +90,10 @@ fi
 
 # --- Step 2: Git Pull ---
 echo -e "\n${YELLOW}[2/6] Pulling latest repository updates...${NC}"
-git pull origin smritiNX || git pull || echo -e "  ${YELLOW}[WARNING] Git pull reported non-zero status. Proceeding with local code...${NC}"
+if ! git merge --ff-only origin/smritiNX; then
+    echo -e "  ${RED}[FAIL] Fast-forward update failed. No fallback pull was attempted; inspect Git status and recover before retrying.${NC}"
+    exit 1
+fi
 
 # --- Step 3: Docker Build ---
 echo -e "\n${YELLOW}[3/6] Rebuilding container images...${NC}"

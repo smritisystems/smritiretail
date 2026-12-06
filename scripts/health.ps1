@@ -15,13 +15,40 @@ param(
     [int]$DbPort = 2781
 )
 
+$ErrorActionPreference = "Stop"
+
 Write-Host "=====================================================================" -ForegroundColor Cyan
 Write-Host " SMRITI Retail OS - Service Health Audit" -ForegroundColor Green
 Write-Host "=====================================================================" -ForegroundColor Cyan
 
+$failed = $false
+
 # 1. Container Status
 Write-Host "`n[1/4] Docker Containers:" -ForegroundColor Yellow
 docker compose ps
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  [FAIL] Could not query Docker Compose service status." -ForegroundColor Red
+    $failed = $true
+}
+
+$databaseUser = "postgres"
+$databaseName = "smritisys"
+$envPath = Join-Path (Split-Path -Parent $PSScriptRoot) ".env"
+if (Test-Path -LiteralPath $envPath) {
+    foreach ($line in [System.IO.File]::ReadAllLines($envPath)) {
+        if ($line -match '^\s*POSTGRES_USER\s*=\s*(.*)$') {
+            $databaseUser = $Matches[1].Trim().Trim('"').Trim("'")
+        } elseif ($line -match '^\s*POSTGRES_DB\s*=\s*(.*)$') {
+            $databaseName = $Matches[1].Trim().Trim('"').Trim("'")
+        } elseif ($line -match '^\s*POSTGRES_PORT\s*=\s*(\d+)\s*$') {
+            $DbPort = [int]$Matches[1]
+        } elseif ($line -match '^\s*BACKEND_API_PORT\s*=\s*(\d+)\s*$') {
+            $ApiPort = [int]$Matches[1]
+        } elseif ($line -match '^\s*PORT\s*=\s*(\d+)\s*$') {
+            $WebPort = [int]$Matches[1]
+        }
+    }
+}
 
 # 2. Database Connectivity
 Write-Host "`n[2/4] PostgreSQL Probe (localhost:$DbPort):" -ForegroundColor Yellow
@@ -32,6 +59,22 @@ try {
     Write-Host "  [OK] PostgreSQL port $DbPort is listening and accepting connections." -ForegroundColor Green
 } catch {
     Write-Host "  [FAIL] Cannot connect to PostgreSQL on port $DbPort." -ForegroundColor Red
+    $failed = $true
+}
+
+$serverVersionText = docker compose exec -T smriti-db psql -U $databaseUser -d $databaseName -At -c "SHOW server_version_num;" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  [FAIL] Could not query PostgreSQL server_version_num." -ForegroundColor Red
+    $failed = $true
+} else {
+    $serverVersion = 0
+    if (-not [int]::TryParse(($serverVersionText | Out-String).Trim(), [ref]$serverVersion) -or
+        $serverVersion -lt 180000 -or $serverVersion -ge 190000) {
+        Write-Host "  [FAIL] PostgreSQL server_version_num is not within the required 18.x range." -ForegroundColor Red
+        $failed = $true
+    } else {
+        Write-Host "  [OK] PostgreSQL server_version_num=$serverVersion (18.x)." -ForegroundColor Green
+    }
 }
 
 # 3. API Health
@@ -43,6 +86,7 @@ try {
     Write-Host "  [OK] API responded in $($sw.ElapsedMilliseconds)ms: status=$($res.status), database=$($res.database)" -ForegroundColor Green
 } catch {
     Write-Host "  [FAIL] API health probe failed: $_" -ForegroundColor Red
+    $failed = $true
 }
 
 # 4. Web Frontend
@@ -54,6 +98,10 @@ try {
     Write-Host "  [OK] Web frontend responded HTTP $($res.StatusCode) in $($sw.ElapsedMilliseconds)ms." -ForegroundColor Green
 } catch {
     Write-Host "  [FAIL] Web frontend probe failed: $_" -ForegroundColor Red
+    $failed = $true
 }
 
 Write-Host "`n=====================================================================`n" -ForegroundColor Cyan
+if ($failed) {
+    throw "One or more service health checks failed."
+}

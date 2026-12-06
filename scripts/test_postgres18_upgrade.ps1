@@ -90,6 +90,25 @@ POSTGRES_VOLUME_NAME=$sourceVolume
         throw "The isolated PostgreSQL source did not become healthy."
     }
 
+    $stableConnections = 0
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        $probe = docker compose -f $composeFile exec -T smriti-db psql `
+            -U postgres -d upgrade_test -At -c "SELECT 1" 2>&1
+        if ($LASTEXITCODE -eq 0 -and ($probe | Out-String).Trim() -eq "1") {
+            $stableConnections++
+            if ($stableConnections -ge 3) {
+                break
+            }
+        }
+        else {
+            $stableConnections = 0
+        }
+        Start-Sleep -Seconds 2
+    }
+    if ($stableConnections -lt 3) {
+        throw "The isolated PostgreSQL source did not accept stable SQL connections."
+    }
+
     docker compose -f $composeFile exec -T smriti-db psql `
         -U postgres -d upgrade_test -v ON_ERROR_STOP=1 `
         -c "CREATE TABLE migration_probe (value text); INSERT INTO migration_probe VALUES ('preserved'); CREATE ROLE migration_probe_role LOGIN PASSWORD 'upgrade-test-role-password';"
@@ -111,7 +130,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: [CMD-SHELL, 'pg_isready -U postgres -d upgrade_test']
+      test: [CMD-SHELL, 'pg_isready -U `${POSTGRES_USER} -d `${POSTGRES_DB} && psql -U `${POSTGRES_USER} -d `${POSTGRES_DB} -tAc "SHOW server_version_num" | grep -Eq "^18[0-9]{4}$"']
       interval: 2s
       timeout: 2s
       retries: 30
