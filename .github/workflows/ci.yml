@@ -16,7 +16,7 @@ on:
 
 permissions:
   contents: read
-  security-events: write
+  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -365,11 +365,14 @@ jobs:
           format: sarif
           output: trivy-results.sarif
 
-      - name: Upload Trivy results to GitHub Security
-        if: always()
-        uses: github/codeql-action/upload-sarif@v2
+      - name: Archive Trivy results
+        if: success()
+        uses: actions/upload-artifact@v4
         with:
-          sarif_file: trivy-results.sarif
+          name: trivy-results
+          path: trivy-results.sarif
+          if-no-files-found: error
+          retention-days: 14
 
       - name: pip-audit (Dependency Vulnerabilities)
         run: |

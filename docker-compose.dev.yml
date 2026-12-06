@@ -26,7 +26,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "pg_isready -U postgres -d smritisys_dev || pg_isready -U postgres || exit 1; psql -U postgres -d smritisys_dev -tAc \"SHOW server_version_num\" | awk '$1 >= 180000 && $1 < 190000'",
+          "pg_isready -U ${POSTGRES_DEV_USER:-postgres} -d ${POSTGRES_DEV_DB:-smritisys_dev} && psql -U ${POSTGRES_DEV_USER:-postgres} -d ${POSTGRES_DEV_DB:-smritisys_dev} -tAc \"SHOW server_version_num\" | awk '$1 >= 180000 && $1 < 190000'",
         ]
       interval: 5s
       timeout: 5s

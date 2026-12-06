@@ -22,15 +22,14 @@ echo        SMRITI RETAIL OS - 1-CLICK SYSTEM UPDATE
 echo =====================================================================
 echo.
 echo  This will:
-echo   1. Pull the latest code updates from GitHub (branch smritiNX)
-echo   2. Preserve settings and securely migrate legacy default credentials
-echo   3. Rebuild the frontend / backend containers
-echo   4. Apply any new database migrations automatically
-echo   5. Restart services with full data preservation (NO DATA LOSS)
-echo   6. Verify system and container health
+echo   1. Download a clean release from the private GitHub repository
+echo   2. Keep this checkout unchanged and preserve local settings/uploads
+echo   3. Create a verified database backup before updating services
+echo   4. Rebuild services and apply the release database bootstrap
+echo   5. Verify PostgreSQL 18.x and application health
 echo.
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\update.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\release_update.ps1"
 
 if %errorlevel% neq 0 (
     echo.

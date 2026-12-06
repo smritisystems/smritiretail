@@ -1,3 +1,7 @@
+param(
+    [switch]$ReleasePackage
+)
+
 # Project      : SMRITI Retail OS
 # Author       : Jawahar Ramkripal Mallah
 # Email        : support@smritibooks.com
@@ -20,14 +24,93 @@ Write-Host "  Working Directory: $repoRoot" -ForegroundColor Gray
 $updateScriptPath = $PSCommandPath
 $updateScriptHash = (Get-FileHash -LiteralPath $updateScriptPath -Algorithm SHA256).Hash
 
+if ($ReleasePackage) {
+    $manifestPath = Join-Path $repoRoot ".smriti-release.json"
+    if (-not (Test-Path -LiteralPath $manifestPath)) {
+        Write-Host "  [FAIL] Release manifest is missing. Update aborted." -ForegroundColor Red
+        exit 1
+    }
+    try {
+        $releaseManifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        Write-Host "  [FAIL] Release manifest is invalid. Update aborted." -ForegroundColor Red
+        exit 1
+    }
+    if ($releaseManifest.branch -ne "smritiNX" -or $releaseManifest.commit -notmatch '^[0-9a-f]{40}$') {
+        Write-Host "  [FAIL] Release manifest does not identify a valid smritiNX commit. Update aborted." -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "  [OK] Running clean release package $($releaseManifest.commit)." -ForegroundColor Green
+} else {
+    # Refuse unsafe checkouts before creating a backup or changing code.
+    $currentBranch = (git branch --show-current 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $currentBranch -ne "smritiNX") {
+        Write-Host "  [FAIL] Updates require the smritiNX branch. No files or services were changed." -ForegroundColor Red
+        exit 1
+    }
+
+    $trackedChanges = git status --porcelain --untracked-files=no
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [FAIL] Could not inspect Git status. Update aborted." -ForegroundColor Red
+        exit 1
+    }
+    if ($trackedChanges) {
+        Write-Host "  [FAIL] Tracked files have local changes. Commit or preserve them before updating; nothing was discarded." -ForegroundColor Red
+        exit 1
+    }
+
+    foreach ($gitState in @("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer")) {
+        $gitStatePath = git rev-parse --git-path $gitState
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "  [FAIL] Could not inspect Git operation state. Update aborted." -ForegroundColor Red
+            exit 1
+        }
+        if (Test-Path -LiteralPath $gitStatePath) {
+            Write-Host "  [FAIL] A Git merge or rebase is in progress. Finish or safely abort it before updating." -ForegroundColor Red
+            exit 1
+        }
+    }
+
+    git fetch --quiet origin
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [FAIL] Could not fetch origin. Update aborted without changing code." -ForegroundColor Red
+        exit 1
+    }
+
+    git show-ref --quiet --verify refs/remotes/origin/smritiNX
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [FAIL] origin/smritiNX is unavailable. Update aborted." -ForegroundColor Red
+        exit 1
+    }
+
+    $localOnlyCommits = git rev-list --count origin/smritiNX..HEAD
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [FAIL] Could not compare local and remote history. Update aborted." -ForegroundColor Red
+        exit 1
+    }
+    $localOnlyCount = 0
+    if (-not [int]::TryParse(($localOnlyCommits | Out-String).Trim(), [ref]$localOnlyCount)) {
+        Write-Host "  [FAIL] Could not parse local/remote commit counts. Update aborted." -ForegroundColor Red
+        exit 1
+    }
+    if ($localOnlyCount -gt 0) {
+        Write-Host "  [FAIL] Local-only commits exist; automatic update would risk losing or conflicting with local code. Integrate changes first." -ForegroundColor Red
+        exit 1
+    }
+}
+
 # Create a verified database recovery point before changing code or services.
 Write-Host "`n[PRE-UPDATE] Creating mandatory verified database backup..." -ForegroundColor Yellow
-$migrationScriptPath = Join-Path $PSScriptRoot "migrate.ps1"
-if (-not (Test-Path -LiteralPath $migrationScriptPath)) {
-    Write-Host "  [FAIL] Backup runner is missing. Update aborted without changing code or services." -ForegroundColor Red
-    exit 1
+if ($ReleasePackage) {
+    docker exec -i smriti-api python /workspace/scripts/auto_migrate.py --db all --backup-only
+} else {
+    $migrationScriptPath = Join-Path $PSScriptRoot "migrate.ps1"
+    if (-not (Test-Path -LiteralPath $migrationScriptPath)) {
+        Write-Host "  [FAIL] Backup runner is missing. Update aborted without changing code or services." -ForegroundColor Red
+        exit 1
+    }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $migrationScriptPath -BackupOnly
 }
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $migrationScriptPath -BackupOnly
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  [FAIL] Verified pre-update database backup failed. Update aborted." -ForegroundColor Red
     Write-Host "  Start PostgreSQL and the SMRITI API, resolve the backup error, then retry." -ForegroundColor Yellow
@@ -384,25 +467,22 @@ function Rotate-DefaultPostgresPassword {
     return $true
 }
 
-# 1. Pull Git Repository Updates
-Write-Host "`n[1/8] Pulling latest repository updates..." -ForegroundColor Yellow
-# Discard transient runtime log changes so git pull is never blocked
-git checkout -- backend/app/logs/*.jsonl 2>$null
-git pull origin smritiNX
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "  [WARNING] 'git pull origin smritiNX' returned status $LASTEXITCODE. Trying default 'git pull'..." -ForegroundColor Yellow
-    git pull
-}
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "  [WARNING] Git pull reported non-zero status. Proceeding with local code..." -ForegroundColor Yellow
-} else {
-    Write-Host "  [OK] Git pull successful." -ForegroundColor Green
+if (-not $ReleasePackage) {
+    Write-Host "`n[1/8] Pulling latest repository updates..." -ForegroundColor Yellow
+    git merge --ff-only origin/smritiNX
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [FAIL] Fast-forward update failed. No fallback pull was attempted; inspect Git status and recover before retrying." -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "  [OK] Git fast-forward update successful." -ForegroundColor Green
     $pulledScriptHash = (Get-FileHash -LiteralPath $updateScriptPath -Algorithm SHA256).Hash
     if ($pulledScriptHash -ne $updateScriptHash) {
         Write-Host "  [OK] Update script changed; restarting with the downloaded version..." -ForegroundColor Green
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $updateScriptPath
         exit $LASTEXITCODE
     }
+} else {
+    Write-Host "`n[1/8] Using the verified clean release package; the original checkout was not merged or modified." -ForegroundColor Yellow
 }
 
 # 2. Validate Compose Configuration
@@ -448,7 +528,9 @@ Write-Host "  [OK] Backend production settings passed validation." -ForegroundCo
 
 # The previous release used this default. Change the actual role and local .env together.
 Write-Host "`n[5/8] Securing legacy database credentials..." -ForegroundColor Yellow
-if (-not (Rotate-DefaultPostgresPassword)) {
+if ($ReleasePackage) {
+    Write-Host "  [OK] Credential rotation is disabled for this release update, as requested." -ForegroundColor Green
+} elseif (-not (Rotate-DefaultPostgresPassword)) {
     exit 1
 }
 
@@ -494,7 +576,12 @@ if ($tenantDbs) {
 
 # 8. Service Health Probe
 Write-Host "`n[8/8] Running health verification..." -ForegroundColor Yellow
-& "$PSScriptRoot\health.ps1"
+try {
+    & "$PSScriptRoot\health.ps1"
+} catch {
+    Write-Host "  [FAIL] One or more post-update health checks failed." -ForegroundColor Red
+    exit 1
+}
 
 Write-Host "=====================================================================" -ForegroundColor Green
 Write-Host " SMRITI Retail OS update completed successfully!" -ForegroundColor Green
