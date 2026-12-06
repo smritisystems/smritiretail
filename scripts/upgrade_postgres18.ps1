@@ -13,8 +13,10 @@ param(
     [string]$DatabaseService = "smriti-db",
     [string]$DatabaseContainer = "smriti-db",
     [ValidateSet("18.7")][string]$TargetVersion = "18.7",
+    [string[]]$ApplicationServices = @("smriti-web", "smriti-api"),
     [string]$PackagePath = "",
-    [string]$ExpectedPackageSha256 = ""
+    [string]$ExpectedPackageSha256 = "",
+    [string]$DumpDirectory = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -80,9 +82,12 @@ function Set-EnvValue([string]$Key, [string]$Value) {
 }
 
 function Get-ServerVersionNumber {
-    param([string]$User)
+    param(
+        [string]$User,
+        [string]$Database = "postgres"
+    )
     $output = docker compose -f $ComposeFile exec -T $DatabaseService psql `
-        -U $User -d postgres -At -c "SHOW server_version_num;" 2>&1
+        -U $User -d $Database -At -c "SHOW server_version_num;" 2>&1
     if ($LASTEXITCODE -ne 0) {
         throw "Could not query PostgreSQL server_version_num: $output"
     }
@@ -115,20 +120,36 @@ if ($PackagePath) {
 
 $manifestPath = Join-Path $repoRoot "scripts\postgres18.7-manifest.json"
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-if ($manifest.server_version_num -ne 180007 -or $manifest.docker_tag -ne "postgres:18.7-alpine") {
+if (
+    $manifest.server_version_num -ne 180007 -or
+    $manifest.docker_tag -ne "postgres:$TargetVersion-alpine" -or
+    $manifest.docker_digest -notmatch '^sha256:[a-f0-9]{64}$' -or
+    $manifest.docker_image -ne "$($manifest.docker_tag)@$($manifest.docker_digest)"
+) {
     throw "PostgreSQL 18.7 manifest is invalid."
 }
 
-Write-Step "Pulling and inspecting $($manifest.docker_tag)..."
-docker pull $manifest.docker_tag
+Write-Step "Pulling and verifying $($manifest.docker_image)..."
+docker pull $manifest.docker_image
 if ($LASTEXITCODE -ne 0) {
     throw "Could not pull $($manifest.docker_tag)."
 }
-$imageInfo = docker image inspect $manifest.docker_tag --format "{{json .RepoDigests}}" 2>&1
+$imageInfo = docker image inspect $manifest.docker_image --format "{{json .RepoDigests}}" 2>&1
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($imageInfo | Out-String))) {
     throw "Could not inspect Docker image identity."
 }
-Write-Ok "Docker image identity: $($imageInfo -join ' ').Trim()"
+$repoDigests = ($imageInfo -join "") | ConvertFrom-Json
+$actualDigests = @(
+    $repoDigests | ForEach-Object {
+        if ($_ -match '@(?<digest>sha256:[a-f0-9]{64})$') {
+            $Matches.digest
+        }
+    }
+)
+if ($actualDigests -notcontains $manifest.docker_digest) {
+    throw "Pulled Docker image digest does not match the PostgreSQL 18.7 manifest."
+}
+Write-Ok "Docker image digest verified: $($manifest.docker_digest)"
 
 $databaseUser = Get-EnvValue "POSTGRES_USER"
 if ([string]::IsNullOrWhiteSpace($databaseUser)) { $databaseUser = "postgres" }
@@ -138,11 +159,10 @@ if ([string]::IsNullOrWhiteSpace($databasePassword)) {
 }
 
 $containerRunning = docker inspect $DatabaseContainer --format "{{.State.Running}}" 2>$null
-if ($containerRunning -eq "true") {
-    $sourceVersion = Get-ServerVersionNumber -User $databaseUser
-} else {
-    $sourceVersion = 0
+if ($containerRunning -ne "true") {
+    throw "Database container $DatabaseContainer must be running before migration."
 }
+$sourceVersion = Get-ServerVersionNumber -User $databaseUser
 
 $sourceMajor = [int][math]::Floor($sourceVersion / 10000)
 if ($sourceVersion -eq 180007) {
@@ -153,21 +173,34 @@ if ($sourceVersion -gt 0 -and $sourceMajor -notin $manifest.upgrade_source_major
     throw "Unsupported source PostgreSQL major $sourceMajor. Logical upgrade supports 15, 16, or 17."
 }
 
-if ($sourceVersion -eq 0) {
-    Write-Step "No running database container detected; checking existing image/volume for migration."
-} else {
-    Write-Step "Detected source PostgreSQL major $sourceMajor (server_version_num=$sourceVersion)."
+Write-Step "Detected source PostgreSQL major $sourceMajor (server_version_num=$sourceVersion)."
+
+$composeServices = docker compose -f $ComposeFile config --services
+if ($LASTEXITCODE -ne 0) {
+    throw "Could not enumerate Docker Compose services."
+}
+$servicesToStop = @($ApplicationServices | Where-Object { $composeServices -contains $_ })
+if ($servicesToStop.Count -gt 0) {
+    Write-Step "Stopping application services before the consistent database backup..."
+    docker compose -f $ComposeFile stop @servicesToStop
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not stop application services before migration."
+    }
 }
 
-$timestamp = Get-Date -Format "yyyyMMddHHmmss"
+$timestamp = Get-Date -Format "yyyyMMddHHmmssfff"
 $sourceVolume = Get-EnvValue "POSTGRES_VOLUME_NAME"
 if ([string]::IsNullOrWhiteSpace($sourceVolume)) { $sourceVolume = "smriti_db_volume" }
 $backupVolume = "${sourceVolume}_pg${sourceMajor}_backup_${timestamp}"
 $targetVolume = "${sourceVolume}_pg18_7_${timestamp}"
+$migrationUser = "smriti_pg18_migration"
+$migrationDatabase = "smriti_pg18_migration"
 
-$dumpDirectory = Join-Path $env:TEMP "smriti-postgres18"
-New-Item -ItemType Directory -Path $dumpDirectory -Force | Out-Null
-$dumpPath = Join-Path $dumpDirectory "pg_dumpall-$timestamp.sql"
+if ([string]::IsNullOrWhiteSpace($DumpDirectory)) {
+    $DumpDirectory = Join-Path $env:TEMP "smriti-postgres18"
+}
+New-Item -ItemType Directory -Path $DumpDirectory -Force | Out-Null
+$dumpPath = Join-Path $DumpDirectory "pg_dumpall-$timestamp.sql"
 
 Write-Step "Creating logical pg_dumpall backup..."
 $dumpOutput = docker compose -f $ComposeFile exec -T $DatabaseService `
@@ -188,6 +221,12 @@ if ($dumpSize -lt 32) {
 $dumpSha = (Get-FileHash -LiteralPath $dumpPath -Algorithm SHA256).Hash
 Write-Ok "Logical dump created and SHA-256 recorded: $dumpSha"
 
+Write-Step "Stopping source PostgreSQL before copying its volume..."
+docker compose -f $ComposeFile stop $DatabaseService
+if ($LASTEXITCODE -ne 0) {
+    throw "Could not stop source PostgreSQL after the logical backup."
+}
+
 Write-Step "Backing up old volume $sourceVolume to $backupVolume..."
 docker volume inspect $sourceVolume *> $null
 if ($LASTEXITCODE -ne 0) {
@@ -202,10 +241,11 @@ if ($LASTEXITCODE -ne 0) {
     throw "Could not back up source PostgreSQL volume."
 }
 
-docker compose -f $ComposeFile stop $DatabaseService
 docker volume create $targetVolume | Out-Null
 Set-EnvValue "POSTGRES_VOLUME_NAME" $targetVolume
 $env:POSTGRES_VOLUME_NAME = $targetVolume
+$env:POSTGRES_USER = $migrationUser
+$env:POSTGRES_DB = $migrationDatabase
 
 Write-Step "Starting PostgreSQL 18.7 in target volume $targetVolume..."
 docker compose -f $ComposeFile up -d $DatabaseService
@@ -223,21 +263,21 @@ if (-not $ready) {
     throw "PostgreSQL 18.7 did not become healthy; source backup remains in $backupVolume."
 }
 
-$targetVersion = Get-ServerVersionNumber -User $databaseUser
-if ($targetVersion -ne 180007) {
-    throw "Post-migration server_version_num=$targetVersion; exact PostgreSQL 18.7 required."
+$targetServerVersion = Get-ServerVersionNumber -User $migrationUser -Database $migrationDatabase
+if ($targetServerVersion -ne 180007) {
+    throw "Post-migration server_version_num=$targetServerVersion; exact PostgreSQL 18.7 required."
 }
 
 Write-Step "Restoring logical dump into PostgreSQL 18.7..."
 Get-Content -LiteralPath $dumpPath -Raw | docker compose -f $ComposeFile exec -T $DatabaseService `
-    psql -U $databaseUser -d postgres -v ON_ERROR_STOP=1
+    psql -U $migrationUser -d $migrationDatabase -v ON_ERROR_STOP=1
 if ($LASTEXITCODE -ne 0) {
     throw "Logical restore failed. Old volume was backed up to $backupVolume."
 }
 
 $quotedPassword = $databasePassword.Replace("'", "''")
 docker compose -f $ComposeFile exec -T $DatabaseService psql `
-    -U $databaseUser -d postgres -v ON_ERROR_STOP=1 `
+    -U $migrationUser -d $migrationDatabase -v ON_ERROR_STOP=1 `
     -c "ALTER ROLE `"$databaseUser`" WITH PASSWORD '$quotedPassword';"
 if ($LASTEXITCODE -ne 0) {
     throw "Could not restore the configured PostgreSQL role password."
@@ -247,3 +287,4 @@ Write-Ok "PostgreSQL migration complete."
 Write-Ok "Source data backup: Docker volume $backupVolume"
 Write-Ok "PostgreSQL 18.7 target: Docker volume $targetVolume"
 Write-Ok "Dump SHA-256: $dumpSha"
+Write-Ok "Logical dump retained at: $dumpPath"
