@@ -102,7 +102,36 @@ if ($ReleasePackage) {
 # Create a verified database recovery point before changing code or services.
 Write-Host "`n[PRE-UPDATE] Creating mandatory verified database backup..." -ForegroundColor Yellow
 if ($ReleasePackage) {
-    docker exec -i smriti-api python /workspace/scripts/auto_migrate.py --db all --backup-only
+    $apiRunning = $false
+    $apiInspection = & docker inspect smriti-api 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        try {
+            $apiContainers = @(ConvertFrom-Json -InputObject ($apiInspection -join [Environment]::NewLine) -ErrorAction Stop)
+        } catch {
+            Write-Host "  [FAIL] Could not parse the API container state. Backup was not started." -ForegroundColor Red
+            exit 1
+        }
+        if ($apiContainers.Count -eq 1 -and $apiContainers[0].State.Status -eq "running") {
+            $apiRunning = $true
+            if ($null -ne $apiContainers[0].State.Health -and
+                $apiContainers[0].State.Health.Status -ne "healthy") {
+                $apiRunning = $false
+            }
+        }
+    }
+
+    if ($apiRunning) {
+        docker exec -i smriti-api python /workspace/scripts/auto_migrate.py --db all --backup-only
+    } else {
+        Write-Host "  [INFO] Existing API is unhealthy; building and running the verified release backup job without restarting services." -ForegroundColor Yellow
+        docker compose build smriti-api
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "  [FAIL] Clean release API image build failed. No database or running service was changed." -ForegroundColor Red
+            exit 1
+        }
+        docker compose run --rm --no-deps --entrypoint python smriti-api `
+            /workspace/scripts/auto_migrate.py --db all --backup-only
+    }
 } else {
     $migrationScriptPath = Join-Path $PSScriptRoot "migrate.ps1"
     if (-not (Test-Path -LiteralPath $migrationScriptPath)) {

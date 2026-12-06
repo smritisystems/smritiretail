@@ -306,7 +306,55 @@ try {
     $backupVolume = Get-EnvFileValue -Path (Join-Path $stagePath ".env") -Name "BACKUP_VOLUME_NAME" -DefaultValue "smriti_backup_volume"
     & docker volume inspect $backupVolume *> $null
     if ($LASTEXITCODE -ne 0) {
-        throw "Required external backup volume $backupVolume does not exist."
+        $apiContainer = Get-DockerContainer -ContainerName "smriti-api"
+        $backupMount = @($apiContainer.Mounts |
+            Where-Object { $_.Destination -eq "/app/backups" } |
+            Select-Object -First 1)
+        if ($backupMount.Count -eq 0 -or $backupMount[0].Type -ne "bind") {
+            throw "Required external backup volume $backupVolume is missing and no legacy bind-mounted backup directory can be preserved."
+        }
+
+        $backupSource = [System.IO.Path]::GetFullPath([string]$backupMount[0].Source).TrimEnd('\')
+        $expectedBackupSource = [System.IO.Path]::GetFullPath((Join-Path $sourceRoot "backend\backups")).TrimEnd('\')
+        if (-not $backupSource.Equals($expectedBackupSource, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "The legacy backup bind mount does not point to the expected local backend\backups directory; refusing to create a different backup target."
+        }
+        if (-not (Test-Path -LiteralPath $backupSource -PathType Container)) {
+            throw "The legacy backup bind-mount source is unavailable; refusing to replace it."
+        }
+
+        $backupSourceItem = Get-Item -LiteralPath $backupSource -Force
+        $backupSourceItems = @(Get-ChildItem -LiteralPath $backupSource -Recurse -Force)
+        if (($backupSourceItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 -or
+            @($backupSourceItems | Where-Object {
+                ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0
+            }).Count -gt 0) {
+            throw "The legacy backup bind directory contains a reparse point; refusing to copy data outside its source."
+        }
+        $backupFileCount = @($backupSourceItems | Where-Object { -not $_.PSIsContainer }).Count
+
+        & docker volume create $backupVolume | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not create external backup volume $backupVolume; the legacy backup directory was left unchanged."
+        }
+        & docker run --rm `
+            -v "${backupSource}:/source:ro" `
+            -v "${backupVolume}:/backup" `
+            alpine:3.20 sh -c "cp -a /source/. /backup/"
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not copy the legacy backup directory into $backupVolume; the original bind directory was left unchanged."
+        }
+
+        $copiedFileCountText = & docker run --rm `
+            -v "${backupVolume}:/backup:ro" `
+            alpine:3.20 sh -c "find /backup -type f | wc -l"
+        $copiedFileCount = 0
+        if ($LASTEXITCODE -ne 0 -or
+            -not [int]::TryParse(($copiedFileCountText | Out-String).Trim(), [ref]$copiedFileCount) -or
+            $copiedFileCount -ne $backupFileCount) {
+            throw "The backup volume copy verification failed; the original bind directory was left unchanged."
+        }
+        Write-Host "Created external backup volume $backupVolume and verified $copiedFileCount existing backup file(s); the original bind directory remains unchanged."
     }
 
     $mssqlContainer = Get-DockerContainer -ContainerName "smriti-mssql" -Required:$false
