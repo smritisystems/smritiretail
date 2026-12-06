@@ -12,7 +12,7 @@
  * Classification: Internal
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Info, X, Globe, ChevronDown } from "lucide-react";
 import {
@@ -30,6 +30,11 @@ import {
   ResponsiveBackground,
   SUPPORTED_LANGUAGES,
 } from "./login";
+import {
+  clearRememberedOperatorAtExpiry,
+  REMEMBERED_OPERATOR_EXPIRY,
+  REMEMBERED_OPERATOR_KEY,
+} from "../lib/loginRememberedOperator";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -65,6 +70,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [showForgotModal, setShowForgotModal]   = useState(false);
   const [noticeDismissed, setNoticeDismissed]   = useState(false);
 
+  useEffect(() => {
+    clearRememberedOperatorAtExpiry(localStorage);
+    const timer = window.setTimeout(() => {
+      clearRememberedOperatorAtExpiry(localStorage);
+    }, Math.max(0, REMEMBERED_OPERATOR_EXPIRY - Date.now()));
+
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // ── Authentication logic (PRESERVED & GOVERNED) ──────────────────────────
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -89,9 +103,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         localStorage.removeItem("smriti_branch_id");
         setAuthSessionPresent(true);
         if (rememberMe) {
-          localStorage.setItem("smriti_saved_operator", username);
+          localStorage.setItem(REMEMBERED_OPERATOR_KEY, username);
         } else {
-          localStorage.removeItem("smriti_saved_operator");
+          localStorage.removeItem(REMEMBERED_OPERATOR_KEY);
         }
         const user   = data.user ?? {};
         const compId = normalizeCompanyId(data.company_id ?? user.company_id ?? "COMP-001");
