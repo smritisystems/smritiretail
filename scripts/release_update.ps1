@@ -282,8 +282,24 @@ try {
     Assert-ContainerBelongsToProject -ContainerName "smriti-mssql" -ProjectName $composeProject -Required $false
 
     $databaseVolume = Get-DockerVolumeName -Container $database -Destination "/var/lib/postgresql"
+    $legacyDatabaseVolume = Get-DockerVolumeName -Container $database -Destination "/var/lib/postgresql/data"
     $configuredDatabaseVolume = Get-EnvFileValue -Path (Join-Path $stagePath ".env") -Name "POSTGRES_VOLUME_NAME" -DefaultValue "smriti_db_volume"
-    if ([string]::IsNullOrWhiteSpace($databaseVolume) -or $databaseVolume -ne $configuredDatabaseVolume) {
+    if ($databaseVolume -eq $configuredDatabaseVolume) {
+        Write-Host "Verified PostgreSQL volume $configuredDatabaseVolume at the PostgreSQL 18 data mount."
+    } elseif ($legacyDatabaseVolume -eq $configuredDatabaseVolume) {
+        $databaseUser = Get-EnvFileValue -Path (Join-Path $stagePath ".env") -Name "POSTGRES_USER" -DefaultValue "postgres"
+        $sourceVersionOutput = & docker exec smriti-db psql -U $databaseUser -d postgres -At -c "SHOW server_version_num;" 2>$null
+        $sourceVersion = 0
+        if ($LASTEXITCODE -ne 0 -or
+            -not [int]::TryParse(($sourceVersionOutput | Out-String).Trim(), [ref]$sourceVersion)) {
+            throw "Could not verify the PostgreSQL version for the legacy data mount; refusing to update."
+        }
+        $sourceMajor = [int][math]::Floor($sourceVersion / 10000)
+        if ($sourceMajor -notin @(15, 16, 17)) {
+            throw "The legacy PostgreSQL data mount is supported only for the verified 15-to-18.7 migration; refusing to update."
+        }
+        Write-Host "Verified legacy PostgreSQL volume $configuredDatabaseVolume and source major $sourceMajor; the release migration bridge will create the PostgreSQL 18.7 target volume."
+    } else {
         throw "The configured PostgreSQL volume does not match the running database volume; refusing to risk a data fork."
     }
 
