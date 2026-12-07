@@ -46,6 +46,24 @@ def test_postgres18_upgrade_bridge_has_safety_checks():
     assert "postgres18.7-manifest.json" in script
 
 
+def test_postgres_upgrade_helper_runs_in_an_isolated_process():
+    update = (ROOT / "scripts" / "update.ps1").read_text(encoding="utf-8")
+
+    assert "& powershell.exe -NoProfile -ExecutionPolicy Bypass" in update
+    assert '-File (Join-Path $PSScriptRoot "upgrade_postgres18.ps1")' in update
+
+
+def test_baseline_crm_seeder_skips_control_plane_schema():
+    seeder = (ROOT / "backend" / "app" / "db" / "seed_baseline_users.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'await _seed_crm_data(db, "COMP-001")' not in seeder
+    assert "Skipping control-plane CRM baseline seed; CRM data is tenant-owned." in seeder
+    assert "await _seed_crm_data(cdb, target_comp_id)" in seeder
+    assert "Tenant CRM baseline seeding was incomplete for:" in seeder
+
+
 def test_update_entrypoints_back_up_before_updating_code():
     windows_update = (ROOT / "scripts" / "update.ps1").read_text(encoding="utf-8")
     shell_update = (ROOT / "scripts" / "update.sh").read_text(encoding="utf-8")
