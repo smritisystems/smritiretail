@@ -60,7 +60,7 @@ export const AboutSmritiWidget: React.FC = () => {
             About {metadata?.app?.productName || 'SMRITI'}
           </h3>
         </div>
-        <span className="text-[10px] bg-blue-500 bg-opacity-20 text-blue-400 border border-blue-500 px-1.5 py-0.5 rounded font-mono font-bold uppercase">
+        <span className="text-[10px] bg-theme-selection text-theme-selection-text border border-theme-primary/30 px-1.5 py-0.5 rounded font-mono font-bold uppercase">
           {metadata?.app?.environment || 'ENV'}
         </span>
       </div>
@@ -80,7 +80,7 @@ export const AboutSmritiWidget: React.FC = () => {
         </div>
         <div className="flex justify-between items-center text-xs pt-2 border-t border-theme-divider">
           <span className="text-theme-muted flex items-center gap-1.5"><Shield size={12}/> License Status</span>
-          <span className="text-emerald-400 font-semibold">{metadata?.author?.license}</span>
+          <span className="text-theme-success font-semibold">{metadata?.author?.license}</span>
         </div>
       </div>
     </div>

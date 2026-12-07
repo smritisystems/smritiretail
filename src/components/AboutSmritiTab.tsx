@@ -199,7 +199,7 @@ export const AboutSmritiTab: React.FC = () => {
     return (
       <div className="flex h-full items-center justify-center bg-theme-base text-theme-muted">
         <div className="flex flex-col items-center gap-4">
-          <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
+          <Loader2 className="w-8 h-8 animate-spin text-theme-selection-text" />
           <p className="text-sm font-mono tracking-wider">LOADING METADATA REGISTRY...</p>
         </div>
       </div>
@@ -268,11 +268,11 @@ export const AboutSmritiTab: React.FC = () => {
                       }}
                       className={`w-full text-left px-3 py-2 rounded-lg flex items-center gap-3 transition-colors cursor-pointer ${
                         activeSection === section.id 
-                          ? "bg-[#2563EB]/20 border border-[#2563EB]/40 text-blue-400 font-semibold" 
+                          ? "bg-theme-selection border border-theme-primary/40 text-theme-selection-text font-semibold"
                           : "text-theme-muted hover:bg-theme-surface-3 hover:text-theme-body"
                       }`}
                     >
-                      <span className={`${activeSection === section.id ? "text-blue-400" : "text-theme-muted"}`}>
+                      <span className={`${activeSection === section.id ? "text-theme-selection-text" : "text-theme-muted"}`}>
                         {section.icon}
                       </span>
                       <span className="text-xs truncate font-display">{section.label}</span>
@@ -317,24 +317,24 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "dashboard" && (
               <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-400">
                 {/* Welcome Banner */}
-                <div className="bg-gradient-to-r from-blue-900/40 via-indigo-900/30 to-theme-surface-1 border border-[#2563EB]/20 rounded-xl p-8 shadow-sm relative overflow-hidden">
-                  <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none text-blue-400">
+                <div className="bg-gradient-to-r from-theme-surface-1 via-theme-surface-2 to-theme-surface-1 border border-theme-divider rounded-xl p-8 shadow-sm relative overflow-hidden">
+                  <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none text-theme-selection-text">
                     <Sparkles size={120} />
                   </div>
-                  <h1 className="text-2xl sm:text-3xl font-bold font-display tracking-tight text-white mb-3">
+                  <h1 className="text-2xl sm:text-3xl font-bold font-display tracking-tight text-theme-text-primary mb-3">
                     SMRITI Retail OS Desk
                   </h1>
                   <p className="max-w-xl text-sm text-theme-muted leading-relaxed mb-6">
                     Welcome to the SMRITI Reference Desk. Review the platform identity, operational capabilities, architecture, governance, release history, and live system diagnostics from one workspace.
                   </p>
                   <div className="flex flex-wrap gap-3">
-                    <span className="px-2.5 py-1 text-xs font-bold font-mono tracking-wider uppercase bg-[#2563EB]/15 text-blue-400 rounded border border-[#2563EB]/30">
+                    <span className="px-2.5 py-1 text-xs font-bold font-mono tracking-wider uppercase bg-theme-selection text-theme-selection-text rounded border border-theme-primary/30">
                       {metadata?.app?.edition ?? "—"}
                     </span>
                     <span className="px-2.5 py-1 text-xs font-bold font-mono tracking-wider uppercase bg-theme-surface-3 rounded border border-theme-divider text-theme-muted">
                       v{metadata?.app?.version ?? "—"}
                     </span>
-                    <span className="px-2.5 py-1 text-xs font-semibold font-mono tracking-wider uppercase bg-emerald-500/10 text-emerald-400 rounded border border-emerald-500/20">
+                    <span className="px-2.5 py-1 text-xs font-semibold font-mono tracking-wider uppercase bg-theme-success/10 text-theme-success rounded border border-theme-success/20">
                       {sysDiagnostics.onlineStatus}
                     </span>
                   </div>
@@ -346,7 +346,7 @@ export const AboutSmritiTab: React.FC = () => {
                     onClick={() => setActiveSection("about")}
                     className="bg-theme-surface-1 border border-theme-divider hover:border-blue-500/50 p-5 rounded-xl shadow-sm cursor-pointer hover:shadow-md transition-all group"
                   >
-                    <Info className="text-blue-400 mb-3 group-hover:scale-105 transition-transform" size={20} />
+                    <Info className="text-theme-selection-text mb-3 group-hover:scale-105 transition-transform" size={20} />
                     <h3 className="font-bold text-xs font-mono uppercase tracking-wider text-theme-muted mb-1">Product Details</h3>
                     <p className="text-sm font-semibold text-theme-body">{metadata?.app?.productName ?? "—"}</p>
                   </div>
@@ -355,7 +355,7 @@ export const AboutSmritiTab: React.FC = () => {
                     onClick={() => setActiveSection("founders")}
                     className="bg-theme-surface-1 border border-theme-divider hover:border-blue-500/50 p-5 rounded-xl shadow-sm cursor-pointer hover:shadow-md transition-all group"
                   >
-                    <Users className="text-indigo-400 mb-3 group-hover:scale-105 transition-transform" size={20} />
+                    <Users className="text-theme-selection-text mb-3 group-hover:scale-105 transition-transform" size={20} />
                     <h3 className="font-bold text-xs font-mono uppercase tracking-wider text-theme-muted mb-1">Founders Profiles</h3>
                     <p className="text-sm font-semibold text-theme-body">Leadership Team</p>
                   </div>
@@ -364,7 +364,7 @@ export const AboutSmritiTab: React.FC = () => {
                     onClick={() => setActiveSection("technology")}
                     className="bg-theme-surface-1 border border-theme-divider hover:border-blue-500/50 p-5 rounded-xl shadow-sm cursor-pointer hover:shadow-md transition-all group"
                   >
-                    <Cpu className="text-emerald-400 mb-3 group-hover:scale-105 transition-transform" size={20} />
+                    <Cpu className="text-theme-success mb-3 group-hover:scale-105 transition-transform" size={20} />
                     <h3 className="font-bold text-xs font-mono uppercase tracking-wider text-theme-muted mb-1">Technology Stack</h3>
                     <p className="text-sm font-semibold text-theme-body">Modular Layers</p>
                   </div>
@@ -373,7 +373,7 @@ export const AboutSmritiTab: React.FC = () => {
                     onClick={() => setActiveSection("release")}
                     className="bg-theme-surface-1 border border-theme-divider hover:border-blue-500/50 p-5 rounded-xl shadow-sm cursor-pointer hover:shadow-md transition-all group"
                   >
-                    <History className="text-amber-400 mb-3 group-hover:scale-105 transition-transform" size={20} />
+                    <History className="text-theme-warning mb-3 group-hover:scale-105 transition-transform" size={20} />
                     <h3 className="font-bold text-xs font-mono uppercase tracking-wider text-theme-muted mb-1">Release Logs</h3>
                     <p className="text-sm font-semibold text-theme-body">Changelog Feed</p>
                   </div>
@@ -382,24 +382,24 @@ export const AboutSmritiTab: React.FC = () => {
                 {/* Subsystem Operational Summary */}
                 <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-6 shadow-sm">
                   <h3 className="text-xs font-bold font-mono uppercase tracking-wider text-theme-muted mb-4 border-b border-theme-divider pb-2 flex items-center gap-2">
-                    <CheckCircle2 className="text-emerald-500" size={14} /> Subsystem Health Status
+                    <CheckCircle2 className="text-theme-success" size={14} /> Subsystem Health Status
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
                     <div className="flex justify-between items-center p-2.5 bg-theme-surface-2 rounded-lg border border-theme-divider">
                       <span className="text-theme-muted">Database Engine:</span>
-                      <span className="font-bold text-emerald-400">Connected</span>
+                      <span className="font-bold text-theme-success">Connected</span>
                     </div>
                     <div className="flex justify-between items-center p-2.5 bg-theme-surface-2 rounded-lg border border-theme-divider">
                       <span className="text-theme-muted">Sync Engine Core:</span>
-                      <span className="font-bold text-emerald-400">Idle / Ready</span>
+                      <span className="font-bold text-theme-success">Idle / Ready</span>
                     </div>
                     <div className="flex justify-between items-center p-2.5 bg-theme-surface-2 rounded-lg border border-theme-divider">
                       <span className="text-theme-muted">Security Audit Middleware:</span>
-                      <span className="font-bold text-emerald-400">Operational</span>
+                      <span className="font-bold text-theme-success">Operational</span>
                     </div>
                     <div className="flex justify-between items-center p-2.5 bg-theme-surface-2 rounded-lg border border-theme-divider">
                       <span className="text-theme-muted">Taskbar Multi-Threading:</span>
-                      <span className="font-bold text-emerald-400">Enabled</span>
+                      <span className="font-bold text-theme-success">Enabled</span>
                     </div>
                   </div>
                 </div>
@@ -417,10 +417,10 @@ export const AboutSmritiTab: React.FC = () => {
                       S
                     </div>
                   </div>
-                  <h1 className="text-3xl font-bold font-display text-white mb-2">
+                  <h1 className="text-3xl font-bold font-display text-theme-text-primary mb-2">
                     {metadata?.app?.productName ?? "—"}
                   </h1>
-                  <span className="px-2.5 py-1 text-xs font-bold font-mono tracking-wider uppercase bg-[#2563EB]/15 text-blue-500 rounded border border-[#2563EB]/25 mb-4">
+                  <span className="px-2.5 py-1 text-xs font-bold font-mono tracking-wider uppercase bg-theme-selection text-theme-selection-text rounded border border-theme-primary/30 mb-4">
                     {metadata?.app?.edition ?? "—"}
                   </span>
                   <p className="max-w-xl text-theme-muted mb-8 leading-relaxed text-sm">
@@ -434,7 +434,7 @@ export const AboutSmritiTab: React.FC = () => {
                     </div>
                     <div>
                       <span className="block text-[10px] text-theme-muted font-mono uppercase">Official Sites</span>
-                      <span className="font-mono text-xs text-blue-400 break-all">
+                      <span className="font-mono text-xs text-theme-selection-text break-all">
                         {(metadata?.author?.officialSites ?? [metadata?.author?.website]).filter(Boolean).join(" | ") || "-"}
                       </span>
                     </div>
@@ -447,7 +447,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "founders" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Founders & Leadership</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Founders & Leadership</h2>
                   <p className="text-xs text-theme-muted">The core founders and steering leaders of AITDL NETWORKS and SMRITI Retail OS.</p>
                 </div>
                 
@@ -456,12 +456,12 @@ export const AboutSmritiTab: React.FC = () => {
                   <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-6 shadow-sm flex flex-col justify-between">
                     <div>
                       <div className="flex items-center gap-4 mb-4">
-                        <div className="w-12 h-12 rounded-full bg-blue-500/10 border border-blue-500/20 flex items-center justify-center font-bold text-blue-400 font-display text-lg">
+                        <div className="w-12 h-12 rounded-full bg-theme-selection border border-theme-primary/20 flex items-center justify-center font-bold text-theme-selection-text font-display text-lg">
                           PD
                         </div>
                         <div>
-                          <h3 className="font-bold text-white">Pushpa Devi Jawahar Mallah</h3>
-                          <span className="text-[10px] font-mono font-bold text-amber-500 uppercase">Founder & Chairperson</span>
+                          <h3 className="font-bold text-theme-text-primary">Pushpa Devi Jawahar Mallah</h3>
+                          <span className="text-[10px] font-mono font-bold text-theme-warning uppercase">Founder & Chairperson</span>
                         </div>
                       </div>
                       <p className="text-xs text-theme-muted leading-relaxed mb-4">
@@ -475,7 +475,7 @@ export const AboutSmritiTab: React.FC = () => {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-theme-muted font-mono">Email:</span>
-                        <a href="mailto:founder@aitdl.com" className="font-semibold text-blue-400 hover:underline">founder@aitdl.com</a>
+                        <a href="mailto:founder@aitdl.com" className="font-semibold text-theme-selection-text hover:underline">founder@aitdl.com</a>
                       </div>
                     </div>
                   </div>
@@ -484,12 +484,12 @@ export const AboutSmritiTab: React.FC = () => {
                   <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-6 shadow-sm flex flex-col justify-between">
                     <div>
                       <div className="flex items-center gap-4 mb-4">
-                        <div className="w-12 h-12 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center font-bold text-indigo-400 font-display text-lg">
+                        <div className="w-12 h-12 rounded-full bg-theme-selection border border-theme-primary/20 flex items-center justify-center font-bold text-theme-selection-text font-display text-lg">
                           JM
                         </div>
                         <div>
-                          <h3 className="font-bold text-white">Jawahar Ramkripal Mallah</h3>
-                          <span className="text-[10px] font-mono font-bold text-amber-500 uppercase">Founder, CEO & Architect</span>
+                          <h3 className="font-bold text-theme-text-primary">Jawahar Ramkripal Mallah</h3>
+                          <span className="text-[10px] font-mono font-bold text-theme-warning uppercase">Founder, CEO & Architect</span>
                         </div>
                       </div>
                       <p className="text-xs text-theme-muted leading-relaxed mb-4">
@@ -503,7 +503,7 @@ export const AboutSmritiTab: React.FC = () => {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-theme-muted font-mono">Email:</span>
-                        <a href="mailto:founder@aitdl.com" className="font-semibold text-blue-400 hover:underline">founder@aitdl.com</a>
+                        <a href="mailto:founder@aitdl.com" className="font-semibold text-theme-selection-text hover:underline">founder@aitdl.com</a>
                       </div>
                     </div>
                   </div>
@@ -515,7 +515,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "story" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Our Story</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Our Story</h2>
                   <p className="text-xs text-theme-muted">The developmental history and evolution of SMRITI Retail OS.</p>
                 </div>
                 
@@ -527,17 +527,17 @@ export const AboutSmritiTab: React.FC = () => {
                   {/* Visual Story Timeline */}
                   <div className="relative pl-6 border-l-2 border-theme-divider space-y-8 ml-4">
                     <div className="relative">
-                      <span className="absolute -left-[31px] top-0.5 w-4.5 h-4.5 rounded-full bg-blue-600 border-4 border-theme-surface-1 shadow"></span>
+                      <span className="absolute -left-[31px] top-0.5 w-4.5 h-4.5 rounded-full bg-theme-primary border-4 border-theme-surface-1 shadow"></span>
                       <h4 className="font-bold text-xs text-theme-body uppercase tracking-wide">Q1 2026: Conceptualization</h4>
                       <p className="text-xs text-theme-muted mt-1">First schema definitions and database repository patterns built on SQLite for local terminal operations.</p>
                     </div>
                     <div className="relative">
-                      <span className="absolute -left-[31px] top-0.5 w-4.5 h-4.5 rounded-full bg-blue-600 border-4 border-theme-surface-1 shadow"></span>
+                      <span className="absolute -left-[31px] top-0.5 w-4.5 h-4.5 rounded-full bg-theme-primary border-4 border-theme-surface-1 shadow"></span>
                       <h4 className="font-bold text-xs text-theme-body uppercase tracking-wide">Q2 2026: Hybrid Sync & CRM Upgrade</h4>
                       <p className="text-xs text-theme-muted mt-1">Rollout of real-time event logs, loyalty customer databases, and split-payment cashier shortcuts.</p>
                     </div>
                     <div className="relative">
-                      <span className="absolute -left-[31px] top-0.5 w-4.5 h-4.5 rounded-full bg-blue-600 border-4 border-theme-surface-1 shadow"></span>
+                      <span className="absolute -left-[31px] top-0.5 w-4.5 h-4.5 rounded-full bg-theme-primary border-4 border-theme-surface-1 shadow"></span>
                       <h4 className="font-bold text-xs text-theme-body uppercase tracking-wide">Q3 2026: Clean Architecture Framework</h4>
                       <p className="text-xs text-theme-muted mt-1">PAL layers, cloud-SQL connection pools, Docker container orchestrations, and project header standardization.</p>
                     </div>
@@ -550,20 +550,20 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "vision" && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-in fade-in duration-300">
                 <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-6 shadow-sm">
-                  <div className="w-10 h-10 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center mb-4">
+                  <div className="w-10 h-10 rounded-lg bg-theme-selection text-theme-selection-text flex items-center justify-center mb-4">
                     <Compass size={20} />
                   </div>
-                  <h3 className="text-lg font-bold font-display text-white mb-2">Our Vision</h3>
+                  <h3 className="text-lg font-bold font-display text-theme-text-primary mb-2">Our Vision</h3>
                   <p className="text-xs text-theme-muted leading-relaxed">
                     To deliver intelligent, self-synchronizing business environments that prevent transaction downtime, automate supply chain sourcing operations, and empower retail desks with sub-millisecond local billing terminals.
                   </p>
                 </div>
                 
                 <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-6 shadow-sm">
-                  <div className="w-10 h-10 rounded-lg bg-indigo-500/10 text-indigo-400 flex items-center justify-center mb-4">
+                  <div className="w-10 h-10 rounded-lg bg-theme-selection text-theme-selection-text flex items-center justify-center mb-4">
                     <Layers size={20} />
                   </div>
-                  <h3 className="text-lg font-bold font-display text-white mb-2">Our Mission</h3>
+                  <h3 className="text-lg font-bold font-display text-theme-text-primary mb-2">Our Mission</h3>
                   <p className="text-xs text-theme-muted leading-relaxed">
                     Empower storefront teams with highly resilient, offline-first operating desks that are simple to navigate, secure to manage, and dynamically synchronized with cloud database instances.
                   </p>
@@ -575,7 +575,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "values" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Core Corporate Values</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Core Corporate Values</h2>
                   <p className="text-xs text-theme-muted">The operational guidelines that guide SMRITI's platform design decisions.</p>
                 </div>
                 
@@ -593,7 +593,7 @@ export const AboutSmritiTab: React.FC = () => {
                     { title: "Ethical AI", text: "Transparent forecasting models that keep user data private.", icon: <Shield size={16} /> },
                   ].map((val, idx) => (
                     <div key={idx} className="bg-theme-surface-1 border border-theme-divider p-5 rounded-xl shadow-sm space-y-2">
-                      <div className="text-blue-400">{val.icon}</div>
+                      <div className="text-theme-selection-text">{val.icon}</div>
                       <h4 className="font-bold text-sm text-theme-body">{val.title}</h4>
                       <p className="text-[11px] text-theme-muted leading-relaxed">{val.text}</p>
                     </div>
@@ -606,7 +606,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "journey" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Product Journey</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Product Journey</h2>
                   <p className="text-xs text-theme-muted">The iterative lifecycle workflow of SMRITI Retail OS modules.</p>
                 </div>
                 
@@ -623,7 +623,7 @@ export const AboutSmritiTab: React.FC = () => {
                     ].map((step, idx, arr) => (
                       <React.Fragment key={idx}>
                         <div className="flex flex-col items-center text-center w-24 shrink-0">
-                          <div className="w-10 h-10 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 flex items-center justify-center font-bold text-xs font-mono shadow-sm">
+                          <div className="w-10 h-10 rounded-full bg-theme-selection border border-theme-primary/30 text-theme-selection-text flex items-center justify-center font-bold text-xs font-mono shadow-sm">
                             {idx + 1}
                           </div>
                           <h4 className="font-bold text-xs text-theme-body mt-2">{step.name}</h4>
@@ -643,7 +643,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "milestones" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Milestones</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Milestones</h2>
                   <p className="text-xs text-theme-muted">Chronological project development milestones.</p>
                 </div>
                 
@@ -658,7 +658,7 @@ export const AboutSmritiTab: React.FC = () => {
                     { tag: "v3.3.0", title: "Metadata & Header Governance", text: "Applied standardized project comment headers across all repository files." }
                   ].map((milestone, idx) => (
                     <div key={idx} className="bg-theme-surface-1 border border-theme-divider p-4 rounded-xl shadow-sm flex items-start gap-4">
-                      <span className="px-2 py-0.5 bg-blue-500/10 border border-blue-500/20 rounded text-[10px] font-bold font-mono text-blue-400">
+                      <span className="px-2 py-0.5 bg-theme-selection border border-theme-primary/20 rounded text-[10px] font-bold font-mono text-theme-selection-text">
                         {milestone.tag}
                       </span>
                       <div className="space-y-1">
@@ -675,13 +675,13 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "technology" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Technology Inventory</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Technology Inventory</h2>
                   <p className="text-xs text-theme-muted">The technology stacks and engines powering SMRITI Retail OS.</p>
                 </div>
                 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-display">
                   <div className="bg-theme-surface-1 border border-theme-divider p-4 rounded-xl shadow-sm">
-                    <h4 className="font-bold text-white mb-2">Frontend Stack</h4>
+                    <h4 className="font-bold text-theme-text-primary mb-2">Frontend Stack</h4>
                     <ul className="list-disc list-inside text-theme-muted space-y-1.5 font-mono text-[11px]">
                       <li>React 18 / TypeScript</li>
                       <li>Tailwind CSS v4 Utilities</li>
@@ -691,7 +691,7 @@ export const AboutSmritiTab: React.FC = () => {
                   </div>
                   
                   <div className="bg-theme-surface-1 border border-theme-divider p-4 rounded-xl shadow-sm">
-                    <h4 className="font-bold text-white mb-2">Backend & Sync Stack</h4>
+                    <h4 className="font-bold text-theme-text-primary mb-2">Backend & Sync Stack</h4>
                     <ul className="list-disc list-inside text-theme-muted space-y-1.5 font-mono text-[11px]">
                       <li>FastAPI (Python) Async Backend</li>
                       <li>Vite High-Performance Dev Server & Proxy</li>
@@ -708,24 +708,24 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "architecture" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Architecture Diagram</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Architecture Diagram</h2>
                   <p className="text-xs text-theme-muted">Visual layout structure showing inward-only dependencies (Rule 1).</p>
                 </div>
                 
                 <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-6 shadow-sm space-y-4">
                   {/* Visual Box Diagram */}
                   <div className="flex flex-col gap-3 font-mono text-[10px] font-bold text-center">
-                    <div className="p-3 bg-blue-500/10 border border-blue-500/30 text-blue-400 rounded-lg">
+                    <div className="p-3 bg-theme-selection border border-theme-primary/30 text-theme-selection-text rounded-lg">
                       USER INTERFACE (UI)
                       <p className="font-normal text-[9px] text-theme-muted mt-1">Billing Terminal | CRM tab | Sales Studio</p>
                     </div>
                     <div className="flex justify-center text-theme-muted">↓</div>
-                    <div className="p-3 bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 rounded-lg">
+                    <div className="p-3 bg-theme-selection border border-theme-primary/30 text-theme-selection-text rounded-lg">
                       APPLICATION SERVICES
                       <p className="font-normal text-[9px] text-theme-muted mt-1">BillingService | SyncEngine</p>
                     </div>
                     <div className="flex justify-center text-theme-muted">↓</div>
-                    <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-lg">
+                    <div className="p-3 bg-theme-success/10 border border-theme-success/30 text-theme-success rounded-lg">
                       PLATFORM ABSTRACTION LAYER (PAL)
                       <p className="font-normal text-[9px] text-theme-muted mt-1">Database Pools | File Caches | Event Channels</p>
                     </div>
@@ -743,20 +743,20 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "ai" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">AI Innovation</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">AI Innovation</h2>
                   <p className="text-xs text-theme-muted">Intelligent tools and AI assistant roadmaps.</p>
                 </div>
                 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                   <div className="bg-theme-surface-1 border border-theme-divider p-5 rounded-xl shadow-sm">
-                    <h3 className="font-bold text-sm text-white mb-2">SMRITI AI Copilot</h3>
+                    <h3 className="font-bold text-sm text-theme-text-primary mb-2">SMRITI AI Copilot</h3>
                     <p className="text-xs text-theme-muted leading-relaxed">
                       SMRITI integrates enterprise AI models to provide natural language calculations, explain tax formulas on billing checkouts, and index reference documents in the SMRITI Gyan Kendra.
                     </p>
                   </div>
                   
                   <div className="bg-theme-surface-1 border border-theme-divider p-5 rounded-xl shadow-sm">
-                    <h3 className="font-bold text-sm text-white mb-2">Predictive Sourcing</h3>
+                    <h3 className="font-bold text-sm text-theme-text-primary mb-2">Predictive Sourcing</h3>
                     <p className="text-xs text-theme-muted leading-relaxed">
                       Future roadmap features include Large Action Models (LAM) drafting restock POs based on debounced local stockout rate analytics.
                     </p>
@@ -769,14 +769,14 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "legal" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Licenses & Legal</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Licenses & Legal</h2>
                   <p className="text-xs text-theme-muted">Software ownership and licensing details.</p>
                 </div>
                 
                 <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-6 shadow-sm space-y-4 text-xs leading-relaxed">
                   <div className="p-3 bg-theme-surface-2 rounded-lg border border-theme-divider">
                     <span className="font-mono text-[9px] text-theme-muted uppercase tracking-wider block mb-1">License Classification</span>
-                    <span className="font-bold text-white">Proprietary Commercial Software License</span>
+                    <span className="font-bold text-theme-text-primary">Proprietary Commercial Software License</span>
                   </div>
                   
                   <p className="text-theme-muted">
@@ -794,15 +794,15 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "privacy" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Privacy Policy</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Privacy Policy</h2>
                   <p className="text-xs text-theme-muted">Data protection and storage principles.</p>
                 </div>
                 
                 <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-6 shadow-sm space-y-4 text-xs leading-relaxed text-theme-muted">
-                  <h4 className="font-bold text-white">1. Data Ownership</h4>
+                  <h4 className="font-bold text-theme-text-primary">1. Data Ownership</h4>
                   <p>All transactional, customer, and catalog data recorded by SMRITI Retail OS remains strictly the property of the client organization. SMRITI does not upload billing details to third-party telemetry servers.</p>
                   
-                  <h4 className="font-bold text-white">2. Local Cache Security</h4>
+                  <h4 className="font-bold text-theme-text-primary">2. Local Cache Security</h4>
                   <p>In-browser offline storage caches (IndexedDB) are bound to the host domain origin, preventing cross-site scripting (XSS) extraction of cashier sessions.</p>
                 </div>
               </div>
@@ -812,7 +812,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "terms" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Terms of Use</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Terms of Use</h2>
                   <p className="text-xs text-theme-muted">Governance guidelines governing software seats.</p>
                 </div>
                 
@@ -820,7 +820,7 @@ export const AboutSmritiTab: React.FC = () => {
                   <p>
                     Usage of SMRITI Retail OS is governed by the commercial licensing agreement executed between AITDL NETWORKS and the licensee.
                   </p>
-                  <h4 className="font-bold text-white">Restrictions</h4>
+                  <h4 className="font-bold text-theme-text-primary">Restrictions</h4>
                   <p>Reverse-engineering, decompiling, or attempting to extract the sync engine logic outside of AITDL-authorized sandboxes is prohibited.</p>
                 </div>
               </div>
@@ -830,7 +830,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "thirdparty" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Third-Party Dependency Licenses</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Third-Party Dependency Licenses</h2>
                   <p className="text-xs text-theme-muted">Upstream library licenses. Third-party copyrights are never modified (Rule 1).</p>
                 </div>
                 
@@ -845,37 +845,37 @@ export const AboutSmritiTab: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-theme-divider font-mono text-[11px] text-theme-muted">
                       <tr>
-                        <td className="p-3 font-semibold text-white">React 18</td>
+                        <td className="p-3 font-semibold text-theme-text-primary">React 18</td>
                         <td className="p-3">MIT</td>
                         <td className="p-3">UI Components & State</td>
                       </tr>
                       <tr>
-                        <td className="p-3 font-semibold text-white">FastAPI / Python</td>
+                        <td className="p-3 font-semibold text-theme-text-primary">FastAPI / Python</td>
                         <td className="p-3">MIT</td>
                         <td className="p-3">Core Python Async Backend</td>
                       </tr>
                       <tr>
-                        <td className="p-3 font-semibold text-white">Vite</td>
+                        <td className="p-3 font-semibold text-theme-text-primary">Vite</td>
                         <td className="p-3">MIT</td>
                         <td className="p-3">Next Generation Frontend Tooling</td>
                       </tr>
                       <tr>
-                        <td className="p-3 font-semibold text-white">SQLAlchemy 2.0</td>
+                        <td className="p-3 font-semibold text-theme-text-primary">SQLAlchemy 2.0</td>
                         <td className="p-3">MIT</td>
                         <td className="p-3">Python Asyncpg Database ORM</td>
                       </tr>
                       <tr>
-                        <td className="p-3 font-semibold text-white">pg (node-postgres)</td>
+                        <td className="p-3 font-semibold text-theme-text-primary">pg (node-postgres)</td>
                         <td className="p-3">MIT</td>
                         <td className="p-3">PostgreSQL Client Pool</td>
                       </tr>
                       <tr>
-                        <td className="p-3 font-semibold text-white">Recharts</td>
+                        <td className="p-3 font-semibold text-theme-text-primary">Recharts</td>
                         <td className="p-3">MIT</td>
                         <td className="p-3">Sales Margin Charts</td>
                       </tr>
                       <tr>
-                        <td className="p-3 font-semibold text-white">lucide-react</td>
+                        <td className="p-3 font-semibold text-theme-text-primary">lucide-react</td>
                         <td className="p-3">ISC</td>
                         <td className="p-3">Sidebar & Panel Icons</td>
                       </tr>
@@ -889,7 +889,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "contact" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Contact Channels</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Contact Channels</h2>
                   <p className="text-xs text-theme-muted">Connect with AITDL NETWORKS support teams.</p>
                 </div>
                 
@@ -898,11 +898,11 @@ export const AboutSmritiTab: React.FC = () => {
                   <div className="bg-theme-surface-1 border border-theme-divider p-6 rounded-xl shadow-sm space-y-4 text-xs">
                     <div>
                       <span className="block text-[10px] text-theme-muted font-mono uppercase">Corporate Email</span>
-                      <a href="mailto:founder@aitdl.com" className="font-semibold text-blue-400 hover:underline font-mono">founder@aitdl.com</a>
+                      <a href="mailto:founder@aitdl.com" className="font-semibold text-theme-selection-text hover:underline font-mono">founder@aitdl.com</a>
                     </div>
                     <div>
                       <span className="block text-[10px] text-theme-muted font-mono uppercase">Official Sites</span>
-                      <span className="font-semibold text-white font-mono">aitdl.com | erpnbook.com | smritibooks.com</span>
+                      <span className="font-semibold text-theme-text-primary font-mono">aitdl.com | erpnbook.com | smritibooks.com</span>
                     </div>
                   </div>
                   
@@ -911,7 +911,7 @@ export const AboutSmritiTab: React.FC = () => {
                     <h3 className="font-bold text-xs font-mono uppercase tracking-wider text-theme-muted mb-4">Send a Reference Request</h3>
                     
                     {formSubmitted ? (
-                      <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 p-4 rounded-lg text-xs flex items-center gap-2">
+                      <div className="bg-theme-success/10 border border-theme-success/20 text-theme-success p-4 rounded-lg text-xs flex items-center gap-2">
                         <CheckCircle2 size={16} />
                         <span>Request submitted successfully! Support email sent.</span>
                       </div>
@@ -966,7 +966,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "credits" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Acknowledgements & Credits</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Acknowledgements & Credits</h2>
                   <p className="text-xs text-theme-muted">Contributors steering SMRITI development.</p>
                 </div>
                 
@@ -985,7 +985,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "version" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Version Information</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Version Information</h2>
                   <p className="text-xs text-theme-muted">Diagnostics and version controls.</p>
                 </div>
                 
@@ -993,27 +993,27 @@ export const AboutSmritiTab: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
                     <div className="flex justify-between items-center p-2.5 bg-theme-surface-2 rounded border border-theme-divider">
                       <span className="text-theme-muted">Product Version:</span>
-                      <span className="font-bold text-white">{metadata?.app?.version ?? "—"}</span>
+                      <span className="font-bold text-theme-text-primary">{metadata?.app?.version ?? "—"}</span>
                     </div>
                     <div className="flex justify-between items-center p-2.5 bg-theme-surface-2 rounded border border-theme-divider">
                       <span className="text-theme-muted">Build ID:</span>
-                      <span className="font-bold text-white">{metadata?.app?.buildNumber ?? "—"}</span>
+                      <span className="font-bold text-theme-text-primary">{metadata?.app?.buildNumber ?? "—"}</span>
                     </div>
                     <div className="flex justify-between items-center p-2.5 bg-theme-surface-2 rounded border border-theme-divider">
                       <span className="text-theme-muted">Build Commit:</span>
-                      <span className="font-bold text-white">{metadata?.app?.commitHash ?? metadata?.app?.commit_hash ?? "Not provided"}</span>
+                      <span className="font-bold text-theme-text-primary">{metadata?.app?.commitHash ?? metadata?.app?.commit_hash ?? "Not provided"}</span>
                     </div>
                     <div className="flex justify-between items-center p-2.5 bg-theme-surface-2 rounded border border-theme-divider">
                       <span className="text-theme-muted">Build Date:</span>
-                      <span className="font-bold text-white">{metadata?.app?.buildDate ?? "—"}</span>
+                      <span className="font-bold text-theme-text-primary">{metadata?.app?.buildDate ?? "—"}</span>
                     </div>
                     <div className="flex justify-between items-center p-2.5 bg-theme-surface-2 rounded border border-theme-divider">
                       <span className="text-theme-muted">Host OS Platform:</span>
-                      <span className="font-bold text-white">{sysDiagnostics.platform}</span>
+                      <span className="font-bold text-theme-text-primary">{sysDiagnostics.platform}</span>
                     </div>
                     <div className="flex justify-between items-center p-2.5 bg-theme-surface-2 rounded border border-theme-divider">
                       <span className="text-theme-muted">Browser Engine:</span>
-                      <span className="font-bold text-white truncate max-w-[200px]" title={sysDiagnostics.userAgent}>{sysDiagnostics.browser}</span>
+                      <span className="font-bold text-theme-text-primary truncate max-w-[200px]" title={sysDiagnostics.userAgent}>{sysDiagnostics.browser}</span>
                     </div>
                   </div>
                 </div>
@@ -1024,14 +1024,14 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "release" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">Changelog & Release Notes</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">Changelog & Release Notes</h2>
                   <p className="text-xs text-theme-muted">Chronological changelog served dynamically from active source.</p>
                 </div>
                 
                 <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-6 shadow-sm">
                   {loadingChangelog ? (
                     <div className="flex justify-center items-center py-12">
-                      <Loader2 className="w-6 h-6 animate-spin text-blue-500" />
+                      <Loader2 className="w-6 h-6 animate-spin text-theme-selection-text" />
                     </div>
                   ) : (
                     <pre className="whitespace-pre-wrap font-mono text-[11px] text-theme-muted leading-relaxed bg-theme-surface-2 p-4 rounded border border-theme-divider overflow-x-auto max-h-[500px]">
@@ -1046,7 +1046,7 @@ export const AboutSmritiTab: React.FC = () => {
             {activeSection === "system" && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 <div className="border-b border-theme-divider pb-2">
-                  <h2 className="text-xl font-bold font-display text-white">System Information</h2>
+                  <h2 className="text-xl font-bold font-display text-theme-text-primary">System Information</h2>
                   <p className="text-xs text-theme-muted">Diagnostics and active modules logs.</p>
                 </div>
                 
@@ -1055,10 +1055,10 @@ export const AboutSmritiTab: React.FC = () => {
                     {/* Module Registry stats */}
                     <div className="py-3 flex justify-between items-center text-xs">
                       <div>
-                        <h4 className="font-bold text-white">Active Modules Count</h4>
+                        <h4 className="font-bold text-theme-text-primary">Active Modules Count</h4>
                         <p className="text-[10px] text-theme-muted">Dynamic plugins registered in system</p>
                       </div>
-                      <span className="font-mono font-bold bg-theme-surface-2 border border-theme-divider px-2.5 py-1 rounded text-white">
+                      <span className="font-mono font-bold bg-theme-surface-2 border border-theme-divider px-2.5 py-1 rounded text-theme-text-primary">
                         {mergedModules.length} Modules
                       </span>
                     </div>
@@ -1066,10 +1066,10 @@ export const AboutSmritiTab: React.FC = () => {
                     {/* Cache stats */}
                     <div className="py-3 flex justify-between items-center text-xs">
                       <div>
-                        <h4 className="font-bold text-white">IndexedDB Cache Volume</h4>
+                        <h4 className="font-bold text-theme-text-primary">IndexedDB Cache Volume</h4>
                         <p className="text-[10px] text-theme-muted">Local catalog storage volume</p>
                       </div>
-                      <span className="font-mono font-bold bg-theme-surface-2 border border-theme-divider px-2.5 py-1 rounded text-white font-display">
+                      <span className="font-mono font-bold bg-theme-surface-2 border border-theme-divider px-2.5 py-1 rounded text-theme-text-primary font-display">
                         {sysDiagnostics.cookieEnabled ? "Enabled (1.4MB)" : "Disabled"}
                       </span>
                     </div>
@@ -1077,10 +1077,10 @@ export const AboutSmritiTab: React.FC = () => {
                     {/* Network state */}
                     <div className="py-3 flex justify-between items-center text-xs">
                       <div>
-                        <h4 className="font-bold text-white">Connection Type</h4>
+                        <h4 className="font-bold text-theme-text-primary">Connection Type</h4>
                         <p className="text-[10px] text-theme-muted">Cashier terminal uplink profile</p>
                       </div>
-                      <span className="font-mono font-bold bg-theme-surface-2 border border-theme-divider px-2.5 py-1 rounded text-white uppercase">
+                      <span className="font-mono font-bold bg-theme-surface-2 border border-theme-divider px-2.5 py-1 rounded text-theme-text-primary uppercase">
                         {sysDiagnostics.connectionType}
                       </span>
                     </div>
