@@ -570,14 +570,11 @@ async def seed():
 
             await target_session.commit()
 
-        # Seed CRM data into control DB if schema allows (fallback gracefully for tenant boundaries)
-        try:
-            await _seed_crm_data(db, "COMP-001")
-        except Exception as e:
-            print(f"Notice: skipping control plane CRM seed: {e}")
+        print("Skipping control-plane CRM baseline seed; CRM data is tenant-owned.")
 
         # Seed into tenant company DBs with company awareness
         comp_db_map = {"smriti001": "COMP-001", "smriti002": "COMP-002", "smriti003": "COMP-003"}
+        tenant_seed_failures = []
         for comp_db in ["smriti001", "smriti002", "smriti003"]:
             try:
                 target_comp_id = comp_db_map.get(comp_db, "COMP-001")
@@ -596,8 +593,18 @@ async def seed():
                     await _seed_crm_data(cdb, target_comp_id)
             except Exception as e:
                 print(f"Notice: seeding into company db {comp_db}: {e}")
+                tenant_seed_failures.append(comp_db)
 
-        print("SUCCESS: Seeded Enterprise Companies with READY database registries, authenticated users, and CRM customers across all databases!")
+        if tenant_seed_failures:
+            print(
+                "WARNING: Tenant CRM baseline seeding was incomplete for: "
+                + ", ".join(tenant_seed_failures)
+            )
+        else:
+            print(
+                "SUCCESS: Seeded control-plane users, companies, and registries, "
+                "plus CRM baselines in all configured tenant databases."
+            )
 
 
 if __name__ == "__main__":
