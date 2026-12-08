@@ -22,7 +22,7 @@ from sqlalchemy import func, or_, and_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
-from ...api.deps import get_company_db, get_tenant_context, TenantContext, require_role, get_current_user
+from ...api.deps import get_company_db, get_db, get_tenant_context, TenantContext, require_role, get_current_user
 
 from ...models.auth import UserRole, User
 from ...models.audit import ComplianceImmutableAuditLog
@@ -521,13 +521,13 @@ async def search_customers(
 async def require_cross_company_customer_access(
     current_user: User = Depends(get_current_user),
     tenant: TenantContext = Depends(get_tenant_context),
-    db: AsyncSession = Depends(get_company_db),
+    control_db: AsyncSession = Depends(get_db),
 ) -> User:
     if current_user.role in (UserRole.SYSADMIN, UserRole.ADMIN):
         return current_user
     from ...core.security_matrix import evaluate_action_permission
     allowed = await evaluate_action_permission(
-        db=db,
+        db=control_db,
         current_user=current_user,
         tenant=tenant,
         resource="CUSTOMER",

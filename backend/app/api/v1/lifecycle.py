@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_company_db, get_tenant_context, TenantContext, get_current_user
+from app.api.deps import get_company_db, get_db, get_tenant_context, TenantContext, get_current_user
 from app.models.auth import User
 from app.models.workflow import WorkflowEvent
 from app.services.lifecycle import (
@@ -92,6 +92,7 @@ async def execute_lifecycle_transition(
     body: Optional[LifecycleTransitionRequest] = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_company_db),
+    control_db: AsyncSession = Depends(get_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
 ):
     req_body = body or LifecycleTransitionRequest()
@@ -110,6 +111,7 @@ async def execute_lifecycle_transition(
             tenant_ctx=tenant_ctx,
             user=current_user,
             ctx=ctx,
+            control_db=control_db,
         )
         return result
     except ConcurrencyConflictException as e:

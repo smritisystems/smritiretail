@@ -65,8 +65,25 @@ def _uses_cookie_transport(request: Request) -> bool:
     )
 
 
-def _cookie_secure() -> bool:
-    return settings.ENVIRONMENT.strip().lower() not in {"development", "test"}
+def _cookie_secure(request: Optional[Request] = None) -> bool:
+    if settings.ENVIRONMENT.strip().lower() in {"development", "test"}:
+        return False
+    if request is None:
+        return True
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if forwarded_proto:
+        return forwarded_proto == "https"
+    origin = (request.headers.get("origin") or "").strip().lower()
+    if origin.startswith("https://"):
+        return True
+    if origin.startswith("http://"):
+        return False
+    referer = (request.headers.get("referer") or "").strip().lower()
+    if referer.startswith("https://"):
+        return True
+    if referer.startswith("http://"):
+        return False
+    return request.url.scheme == "https"
 
 
 def _token_max_age(token: str) -> int:
@@ -74,8 +91,13 @@ def _token_max_age(token: str) -> int:
     return max(0, int(expires_at - time.time())) if expires_at else 0
 
 
-def _set_auth_cookies(response: Response, tokens: dict, csrf_token: Optional[str] = None) -> None:
-    secure = _cookie_secure()
+def _set_auth_cookies(
+    response: Response,
+    tokens: dict,
+    csrf_token: Optional[str] = None,
+    request: Optional[Request] = None,
+) -> None:
+    secure = _cookie_secure(request)
     access_token = tokens.get("access_token")
     refresh_token = tokens.get("refresh_token")
     if access_token:
@@ -110,8 +132,8 @@ def _set_auth_cookies(response: Response, tokens: dict, csrf_token: Optional[str
         )
 
 
-def _clear_auth_cookies(response: Response) -> None:
-    secure = _cookie_secure()
+def _clear_auth_cookies(response: Response, request: Optional[Request] = None) -> None:
+    secure = _cookie_secure(request)
     for name, httponly in (
         ("access_token", True),
         ("refresh_token", True),
@@ -167,7 +189,7 @@ async def login(
     service = AuthService(db)
     tokens = await service.login(req)
     if _uses_cookie_transport(request):
-        _set_auth_cookies(response, tokens)
+        _set_auth_cookies(response, tokens, request=request)
         return _hide_auth_tokens(tokens)
     return tokens
 
@@ -372,7 +394,7 @@ async def refresh_token(
                 status_code=401,
                 content={"detail": "A valid refresh token is required."},
             )
-            _clear_auth_cookies(error_response)
+            _clear_auth_cookies(error_response, request=request)
             return error_response
         raise HTTPException(status_code=401, detail="A valid refresh token is required.")
     try:
@@ -384,11 +406,11 @@ async def refresh_token(
                 content={"detail": exc.detail},
                 headers=exc.headers,
             )
-            _clear_auth_cookies(error_response)
+            _clear_auth_cookies(error_response, request=request)
             return error_response
         raise
     if cookie_transport:
-        _set_auth_cookies(response, tokens, request.cookies.get("csrf_token"))
+        _set_auth_cookies(response, tokens, request.cookies.get("csrf_token"), request=request)
         return _hide_auth_tokens(tokens)
     return tokens
 
@@ -414,7 +436,7 @@ async def logout(
     if refresh_token:
         await service.logout(refresh_token, current_user.id)
     if _uses_cookie_transport(request):
-        _clear_auth_cookies(response)
+        _clear_auth_cookies(response, request=request)
     return {"message": "You have been logged out successfully."}
 
 
@@ -435,7 +457,7 @@ async def switch_context(
     service = AuthService(db)
     tokens = await service.switch_context(current_user, req)
     if _uses_cookie_transport(request):
-        _set_auth_cookies(response, tokens, request.cookies.get("csrf_token"))
+        _set_auth_cookies(response, tokens, request.cookies.get("csrf_token"), request=request)
         return _hide_auth_tokens(tokens)
     return tokens
 

@@ -100,7 +100,10 @@ def _resolve_local_dev_postgres_url(conn_str: str) -> str:
 
     port = parsed.port or 5432
 
-    if _is_postgres_server(host, port):
+    probe_user = parsed.username or "postgres"
+    probe_password = parsed.password or "postgres"
+
+    if _is_postgres_server(host, port, user=probe_user, password=probe_password):
         return conn_str
 
     # WSL IP probe: skip entirely on cloud / Linux production deployments unless IS_WSL is explicitly enabled
@@ -114,7 +117,7 @@ def _resolve_local_dev_postgres_url(conn_str: str) -> str:
                 line = line.strip()
                 if line.startswith("inet "):
                     ip = line.split()[1].split("/")[0]
-                    if ip != "127.0.0.1" and _is_postgres_server(ip, port):
+                    if ip != "127.0.0.1" and _is_postgres_server(ip, port, user=probe_user, password=probe_password):
                         auth = ""
                         if parsed.username:
                             auth = parsed.username
@@ -129,7 +132,7 @@ def _resolve_local_dev_postgres_url(conn_str: str) -> str:
     for alt_port in (5432, 2781, 2782, 5434):
         if alt_port == port:
             continue
-        if _is_postgres_server(host, alt_port):
+        if _is_postgres_server(host, alt_port, user=probe_user, password=probe_password):
             return _replace_url_port(conn_str, alt_port)
 
     return conn_str

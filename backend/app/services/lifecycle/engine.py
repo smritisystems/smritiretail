@@ -174,6 +174,7 @@ class UniversalLifecycleEngine:
         tenant_ctx: TenantContext,
         user: User,
         ctx: LifecycleTransitionContext,
+        control_db: Optional[AsyncSession] = None,
     ) -> LifecycleTransitionResult:
         """
         Executes a canonical document state machine transition atomically.
@@ -247,16 +248,27 @@ class UniversalLifecycleEngine:
 
         to_status = eval_result.get("next_state") or from_status
 
-        # 6. Fine-grained RBAC permission evaluation via security_matrix
+        # 6. Fine-grained RBAC permission evaluation via security_matrix (Control Plane)
         resource_key = handler.get_resource_name()
         action_key = action.lower()
-        has_perm = await evaluate_action_permission(
-            db=db,
-            current_user=user,
-            tenant=tenant_ctx,
-            resource=resource_key,
-            action=action_key,
-        )
+        if control_db is not None:
+            has_perm = await evaluate_action_permission(
+                db=control_db,
+                current_user=user,
+                tenant=tenant_ctx,
+                resource=resource_key,
+                action=action_key,
+            )
+        else:
+            from app.db.session import async_session
+            async with async_session() as fallback_control_db:
+                has_perm = await evaluate_action_permission(
+                    db=fallback_control_db,
+                    current_user=user,
+                    tenant=tenant_ctx,
+                    resource=resource_key,
+                    action=action_key,
+                )
         if not has_perm:
             raise PermissionDeniedException(action=action, doc_type=handler.document_type)
 

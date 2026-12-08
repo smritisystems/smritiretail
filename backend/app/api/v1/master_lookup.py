@@ -539,13 +539,13 @@ async def list_lookup_values(
     res_type = await db.execute(q_type)
     master_type = res_type.scalar_one_or_none()
     if not master_type:
-        if type_code == "vendor_code":
+        if type_code in ("vendor_code", "tax_category"):
             master_type = MasterType(
-                code="vendor_code",
-                label="Vendor Code",
+                code=type_code,
+                label="Vendor Code" if type_code == "vendor_code" else "Tax Category",
                 field_schema={"type": "object", "properties": {"description": {"type": "string"}}},
                 ui_schema={"type": "object", "valueFields": ["code", "name", "description"]},
-                used_in_modules=["item_master", "master_registry", "procurement"],
+                used_in_modules=["item_master", "master_registry", "procurement"] if type_code == "vendor_code" else ["item_master", "master_registry"],
                 version=1,
                 evidence_level="D",
                 created_by="system",
@@ -623,7 +623,11 @@ async def list_lookup_values(
     company_id = getattr(current_user, "company_id", None)
     branch_id = getattr(current_user, "branch_id", None)
     if company_id:
-        q = q.where((MasterValue.company_id == company_id) | MasterValue.company_id.is_(None))
+        q = q.where(
+            (MasterValue.company_id == company_id)
+            | (MasterValue.company_id == "GLOBAL")
+            | MasterValue.company_id.is_(None)
+        )
     if branch_id and type_code != "vendor_code":
         q = q.where((MasterValue.branch_id == branch_id) | MasterValue.branch_id.is_(None))
     if activeOnly:
@@ -660,7 +664,11 @@ async def list_lookup_values(
                 MasterValue.active.is_(True),
             )
             if company_id:
-                q_grp = q_grp.where((MasterValue.company_id == company_id) | MasterValue.company_id.is_(None))
+                q_grp = q_grp.where(
+                    (MasterValue.company_id == company_id)
+                    | (MasterValue.company_id == "GLOBAL")
+                    | MasterValue.company_id.is_(None)
+                )
             if branch_id:
                 q_grp = q_grp.where((MasterValue.branch_id == branch_id) | MasterValue.branch_id.is_(None))
             q_grp = q_grp.order_by(MasterValue.sort_order.asc(), MasterValue.name.asc())

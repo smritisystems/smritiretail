@@ -23,6 +23,14 @@ from pathlib import Path
 from typing import Dict, List, Any, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+try:
+    from dotenv import load_dotenv
+    _env_file = REPO_ROOT / ".env"
+    if _env_file.exists():
+        load_dotenv(str(_env_file), override=False)
+except ImportError:
+    pass
 BACKEND_DIR = REPO_ROOT / "backend"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 SRC_DIR = REPO_ROOT / "src"
@@ -146,10 +154,19 @@ class UXFieldGovernanceGuard:
         total_cols = 0
         total_tables = set()
 
+        db_host = os.getenv("POSTGRES_HOST", "localhost")
         db_port = os.getenv("POSTGRES_PORT", "2781")
+        db_user = os.getenv("POSTGRES_USER", "postgres")
+        db_password = os.getenv("POSTGRES_PASSWORD", "postgres")
         for db_name, db_type in db_configs:
             try:
-                conn = psycopg2.connect(f"postgresql://postgres:postgres@localhost:{db_port}/{db_name}")
+                conn = psycopg2.connect(
+                    host=db_host,
+                    port=int(db_port),
+                    dbname=db_name,
+                    user=db_user,
+                    password=db_password,
+                )
                 cur = conn.cursor()
                 cur.execute("""
                     SELECT table_name, column_name, data_type, is_nullable

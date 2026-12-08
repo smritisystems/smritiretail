@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class MasterTypeCreate(BaseModel):
@@ -74,10 +74,25 @@ class MasterValueResponse(BaseModel):
     name: str
     vendorCode: str | None = Field(None, validation_alias="vendor_code", serialization_alias="vendorCode")
     parent_value_id: UUID | None = None
-    data: dict[str, Any]
-    active: bool
-    sort_order: int
+    data: dict[str, Any] = Field(default_factory=dict)
+    active: bool = True
+    sort_order: int = 0
     updated_at: datetime
+
+    @field_validator("data", mode="before")
+    @classmethod
+    def _coerce_null_data(cls, value: Any) -> dict[str, Any]:
+        return {} if value is None else value
+
+    @field_validator("active", mode="before")
+    @classmethod
+    def _coerce_null_active(cls, value: Any) -> bool:
+        return True if value is None else bool(value)
+
+    @field_validator("sort_order", mode="before")
+    @classmethod
+    def _coerce_null_sort_order(cls, value: Any) -> int:
+        return 0 if value is None else int(value)
 
     model_config = {"from_attributes": True, "populate_by_name": True}
 

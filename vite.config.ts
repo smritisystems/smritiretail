@@ -141,7 +141,7 @@ export default defineConfig({
           if (id.includes("ReportDesignerTab")) return "smriti-report-designer";
           if (id.includes("TermsEngineTab")) return "smriti-terms-engine";
           if (id.includes("BarcodeStudioTab")) return "smriti-barcode-studio";
-          if (id.includes("PrintPreviewModal")) return "smriti-print-preview";
+          if (normalizedId.endsWith("/PrintPreviewModal.tsx")) return "smriti-print-preview";
           if (id.includes("DashboardTab")) return "smriti-dashboard";
 
           // ── SMRITI: Feature Tabs ─────────────────────────────────────────

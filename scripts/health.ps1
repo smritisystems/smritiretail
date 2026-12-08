@@ -83,7 +83,12 @@ try {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $res = Invoke-RestMethod -Uri "http://localhost:$ApiPort/health" -Method Get -TimeoutSec 5
     $sw.Stop()
-    Write-Host "  [OK] API responded in $($sw.ElapsedMilliseconds)ms: status=$($res.status), database=$($res.database)" -ForegroundColor Green
+    if ($res.status -ne "healthy") {
+        Write-Host "  [FAIL] API reported unhealthy status: $($res.status)" -ForegroundColor Red
+        $failed = $true
+    } else {
+        Write-Host "  [OK] API responded in $($sw.ElapsedMilliseconds)ms: status=$($res.status), control_plane=$($res.control_plane), tenant_plane=$($res.tenant_plane)" -ForegroundColor Green
+    }
 } catch {
     Write-Host "  [FAIL] API health probe failed: $_" -ForegroundColor Red
     $failed = $true

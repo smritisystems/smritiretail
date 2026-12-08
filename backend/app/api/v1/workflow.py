@@ -28,7 +28,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
-from app.api.deps import get_company_db, get_tenant_context, TenantContext, get_current_user, require_role
+from app.api.deps import get_company_db, get_db, get_tenant_context, TenantContext, get_current_user, require_role
 from app.models.auth import User, UserRole
 from app.models.workflow import WorkflowEvent
 from app.services.purchase import PurchaseService
@@ -107,6 +107,7 @@ async def workflow_action(
     action:   str,
     current_user: User         = Depends(get_current_user),
     db:           AsyncSession = Depends(get_company_db),
+    control_db:   AsyncSession = Depends(get_db),
     tenant_ctx:   TenantContext = Depends(get_tenant_context),
 ):
     """
@@ -152,6 +153,7 @@ async def workflow_action(
             tenant_ctx=tenant_ctx,
             user=current_user,
             ctx=ctx,
+            control_db=control_db,
         )
         return {
             "success": True,
