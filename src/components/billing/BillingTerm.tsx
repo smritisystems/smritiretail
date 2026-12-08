@@ -95,6 +95,7 @@ import { PrintPreviewModal } from "../PrintPreviewModal.tsx";
 import { InvoicingTransactionBrowserModal, InvoicingBrowserTab } from "./InvoicingTransactionBrowserModal.tsx";
 import { TransactionAttachmentPanel } from "../common/TransactionAttachmentPanel.tsx";
 import type { TransactionAttachment } from "../../domain/attachment";
+import { BillingMobileCartCards } from "./BillingMobileCartCards.tsx";
 import { 
   Download, 
   History, 
@@ -5869,122 +5870,24 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
               </div>
             )}
 
-            {/* Legacy stacked layout is disabled; the grid below keeps one row per item. */}
-            <div className="hidden">
-              {items.length === 0 ? (
-                <div className="flex min-h-24 items-center justify-center rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-4 py-6 text-center text-sm text-slate-600 dark:text-slate-300">
-                  {billingTransactionPolicy?.configuration?.default_scan_mode === "AUTO_ADD"
-                    ? "Scan an exact barcode or product code to add it automatically."
-                    : "Search by item name, barcode, or product code, then choose a match to add it."}
-                </div>
-              ) : items.map((item, idx) => (
-                <article
-                  key={item.id}
-                  onClick={() => setSelectedRowIndex(idx)}
-                  onDoubleClick={() => handleRowDoubleClick(item, idx)}
-                  aria-selected={selectedRowIndex === idx}
-                  className={`rounded-lg border p-3 transition-colors ${
-                    editingLineId === item.id
-                      ? "border-blue-400 bg-blue-50 dark:border-blue-700 dark:bg-blue-950/50"
-                      : selectedRowIndex === idx
-                        ? "border-blue-300 bg-blue-50/60 dark:border-blue-800 dark:bg-blue-950/30"
-                        : "border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/40"
-                  }`}
-                  title="Double-click to edit this line"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="mb-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        Line {item.sNo} <span aria-hidden="true">·</span> <span className="font-mono break-all">{item.stockNo}</span>
-                      </div>
-                      <div className="break-words text-sm font-semibold leading-5 text-slate-900 dark:text-slate-100">
-                        {item.itemDescription}
-                        {item.priceLevel && (
-                          <span
-                            title={`Price Level: ${item.priceLevel} • Source: ${item.priceLevelSource ?? "COMPANY_POLICY"}`}
-                            className="ml-1.5 inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 align-middle text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200"
-                          >
-                            {item.priceLevel === "SELLING_PRICE" ? "SP" : item.priceLevel === "WHOLESALE_PRICE" ? "WS" : item.priceLevel === "PRICE_BOOK" ? "PB" : "MRP"}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    {!isReadOnlyView && (
-                      <button
-                        type="button"
-                        onClick={event => {
-                          event.stopPropagation();
-                          handleRemoveItem(item.id);
-                        }}
-                        aria-label={`Remove ${item.itemDescription}`}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:text-slate-300 dark:hover:bg-rose-950/40"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    )}
-                  </div>
+            <BillingMobileCartCards
+              items={items}
+              selectedRowIndex={selectedRowIndex}
+              editingLineId={editingLineId}
+              isReadOnlyView={isReadOnlyView}
+              defaultScanMode={billingTransactionPolicy?.configuration?.default_scan_mode}
+              visibleInvoiceColumns={billingGridLayout.invoice.visible}
+              salesStaffOptions={salesStaffOptions}
+              onSelectRow={setSelectedRowIndex}
+              onDoubleClickRow={handleRowDoubleClick}
+              onRemoveItem={handleRemoveItem}
+              onChangeSalesperson={(lineId, salesperson) => {
+                setItems(prev => prev.map(line => (line.id === lineId ? { ...line, salesStaff: salesperson } : line)));
+              }}
+            />
 
-                  {(["barcode", "article", "color", "size"] as const).some(key => billingGridLayout.invoice.visible.includes(key)) && (
-                    <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
-                      {billingGridLayout.invoice.visible.includes("barcode") && (
-                        <div className="min-w-0">
-                          <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Barcode</dt>
-                          <dd className="break-all font-mono text-xs font-medium text-slate-800 dark:text-slate-100">{item.barcode || "—"}</dd>
-                        </div>
-                      )}
-                      {billingGridLayout.invoice.visible.includes("article") && (
-                        <div className="min-w-0">
-                          <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Article</dt>
-                          <dd className="break-words text-xs font-medium text-slate-800 dark:text-slate-100">{item.article || "—"}</dd>
-                        </div>
-                      )}
-                      {billingGridLayout.invoice.visible.includes("color") && (
-                        <div className="min-w-0">
-                          <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Color</dt>
-                          <dd className="break-words text-xs font-medium text-slate-800 dark:text-slate-100">{item.color || "—"}</dd>
-                        </div>
-                      )}
-                      {billingGridLayout.invoice.visible.includes("size") && (
-                        <div className="min-w-0">
-                          <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Size</dt>
-                          <dd className="break-words text-xs font-medium text-slate-800 dark:text-slate-100">{item.size || "—"}</dd>
-                        </div>
-                      )}
-                    </dl>
-                  )}
-
-                  <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-slate-200 pt-2 sm:grid-cols-4 dark:border-slate-700">
-                    <div><dt className="text-[11px] text-slate-500 dark:text-slate-400">Rate</dt><dd className="font-mono text-xs font-medium text-slate-800 dark:text-slate-100">₹{Number(item.rate).toFixed(2)}</dd></div>
-                    <div><dt className="text-[11px] text-slate-500 dark:text-slate-400">Qty</dt><dd className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">{item.qty}</dd></div>
-                    <div><dt className="text-[11px] text-slate-500 dark:text-slate-400">Gross</dt><dd className="font-mono text-xs text-slate-800 dark:text-slate-100">₹{Number(item.value).toFixed(2)}</dd></div>
-                    <div><dt className="text-[11px] text-slate-500 dark:text-slate-400">Discount</dt><dd className="font-mono text-xs text-rose-700 dark:text-rose-300">{item.discPercent ? `${item.discPercent}% · ₹${Number(item.discAmt).toFixed(2)}` : "—"}</dd></div>
-                    <div><dt className="text-[11px] text-slate-500 dark:text-slate-400">GST</dt><dd className="font-mono text-xs text-slate-700 dark:text-slate-300">{Number(item.gstPercentage ?? 0)}%</dd></div>
-                    <div className="sm:col-span-2"><dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Line Total</dt><dd className="font-mono text-sm font-bold text-blue-700 dark:text-blue-300">₹{Number(item.total).toFixed(2)}</dd></div>
-                    <div className="sm:col-span-4">
-                      <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400" htmlFor={`mobile-salesperson-${item.id}`}>Salesperson</label>
-                      <select
-                        id={`mobile-salesperson-${item.id}`}
-                        aria-label={`Salesperson for ${item.stockNo}`}
-                        value={item.salesStaff || ""}
-                        disabled={isReadOnlyView}
-                        onClick={event => event.stopPropagation()}
-                        onChange={event => {
-                          const salesperson = event.target.value;
-                          setItems(prev => prev.map(line => line.id === item.id ? { ...line, salesStaff: salesperson } : line));
-                        }}
-                        className="mt-1 min-h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 disabled:opacity-70"
-                      >
-                        <option value="">Unassigned</option>
-                        {salesStaffOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                      </select>
-                    </div>
-                  </dl>
-                </article>
-              ))}
-            </div>
-
-            {/* Single-line item rows for all screen sizes. */}
-            <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+            {/* Single-line item rows for desktop & tablet (`md+`). */}
+            <div className="hidden md:block min-h-0 min-w-0 flex-1 overflow-auto">
               <table
                 aria-label="Invoice item grid"
                 style={{ width: `${invoiceGridWidth}px`, minWidth: "100%" }}

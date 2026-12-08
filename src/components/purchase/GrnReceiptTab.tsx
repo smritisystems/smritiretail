@@ -86,6 +86,7 @@ import {
 } from "./grnWorkflow.ts";
 import { ConfirmGrnPostModal, type GrnPostConfirmationDetails } from "./ConfirmGrnPostModal.tsx";
 import { GrnDesktopTerminal } from "./GrnDesktopTerminal.tsx";
+import { GrnMobileReceivingCards } from "./GrnMobileReceivingCards.tsx";
 import { SupplierSelect } from "../common/SupplierSelect.tsx";
 import {
   filterEligibleOrders,
@@ -2117,8 +2118,45 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
           </div>
         </div>
 
+        <GrnMobileReceivingCards
+          rows={grnLines.filter((r) => {
+            if (!itemSearchFilter.trim()) return true;
+            const q = itemSearchFilter.toLowerCase();
+            return (
+              r.code.toLowerCase().includes(q) ||
+              r.name.toLowerCase().includes(q) ||
+              (r.color && r.color.toLowerCase().includes(q))
+            );
+          })}
+          allLines={grnLines}
+          lineMetrics={lineMetrics}
+          lineAllocations={lineAllocations}
+          lastScannedRowId={lastScannedRowId}
+          onAddProduct={() => setIsAddProductOpen(true)}
+          onUpdateLine={updateLine}
+          onOverReceivingCheck={(row, newQty) => {
+            setOverReceivingWarning(
+              row.purchase_order_line_id
+                ? getOverReceivingWarning(newQty, row.remaining_quantity ?? 0)
+                : null
+            );
+          }}
+          onOpenWhyThisCost={handleOpenWhyThisCost}
+          onOpenRma={(row) =>
+            setRmaTargetLine({
+              rowId: row.rowId,
+              sku: row.code,
+              productName: row.name,
+              damagedQty: Number(row.quantity_damaged),
+              supplierId,
+              poRef: selectedOrderId || referencePo || grnNumber,
+            })
+          }
+          onRemoveLine={handleRemoveLine}
+        />
+
         <div
-          className="overflow-x-auto focus:outline-hidden"
+          className="hidden md:block overflow-x-auto focus:outline-hidden"
           tabIndex={0}
           onPaste={handleTableContainerPaste}
           title="Click here to paste (Ctrl+V) tabular data from Excel, Google Sheets, or CSV"
