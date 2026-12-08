@@ -72,12 +72,12 @@ export const ContextualInspectorHUD: React.FC = () => {
   if (isHidden) {
     if (!isInputFocused && category === "general") return null;
     return (
-      <div className="fixed bottom-4 right-4 z-40 select-none">
+      <div className="fixed bottom-16 right-4 z-30 select-none">
         <button
           type="button"
           onClick={handleUnhide}
           title="Show Contextual Field Assistant"
-          className="p-2 bg-[#24389c]/80 hover:bg-[#24389c] text-white rounded-full shadow-lg backdrop-blur transition-all flex items-center gap-1.5 text-[11px] font-semibold opacity-60 hover:opacity-100 cursor-pointer"
+          className="px-2.5 py-1.5 bg-[#24389c]/85 hover:bg-[#24389c] text-white rounded-full shadow-lg backdrop-blur transition-all flex items-center gap-1.5 text-[11px] font-semibold opacity-75 hover:opacity-100 cursor-pointer"
         >
           <span className="material-symbols-outlined text-[16px]">visibility</span>
           <span>Show Assistant</span>
@@ -97,7 +97,7 @@ export const ContextualInspectorHUD: React.FC = () => {
   }
 
   return (
-    <div className="fixed bottom-6 right-6 z-40 select-none font-sans pointer-events-none">
+    <div className="fixed bottom-16 right-4 sm:right-6 z-30 select-none font-sans pointer-events-none">
       <AnimatePresence>
         {!isMinimized ? (
           <motion.div
@@ -107,7 +107,7 @@ export const ContextualInspectorHUD: React.FC = () => {
             initial={{ opacity: 0, y: 15, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 15, scale: 0.95 }}
-            className="pointer-events-auto bg-white/95 backdrop-blur-md border border-[#c5c5d4] shadow-2xl rounded-2xl p-3.5 w-80 text-[#0b1c30] border-l-4 border-l-[#24389c] cursor-default"
+            className="pointer-events-auto bg-white/95 backdrop-blur-md border border-[#c5c5d4] shadow-2xl rounded-2xl p-3.5 w-[calc(100vw-2rem)] sm:w-80 text-[#0b1c30] border-l-4 border-l-[#24389c] cursor-default"
           >
             {/* Header Bar with Drag Handle */}
             <div className="flex items-center justify-between pb-2 border-b border-[#e1e2ec] cursor-grab active:cursor-grabbing">

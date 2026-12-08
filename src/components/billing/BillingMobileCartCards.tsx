@@ -193,7 +193,7 @@ export const BillingMobileCartCards: React.FC<BillingMobileCartCardsProps> = ({
                   ₹{Number(item.total).toFixed(2)}
                 </dd>
               </div>
-              <div className="sm:col-span-4">
+              <div className="col-span-2 sm:col-span-4">
                 <label
                   className="block text-[11px] font-medium text-theme-muted"
                   htmlFor={`mobile-salesperson-${item.id}`}

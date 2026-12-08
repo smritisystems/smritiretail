@@ -3661,7 +3661,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                   <td className="border-r border-slate-200 dark:border-slate-700" />
                   {/* size labels */}
                   {sizes.map(sz => (
-                    <th key={sz} className="px-1.5 py-0.5 text-center font-bold font-mono text-indigo-800 dark:text-indigo-300 border-r border-slate-200 dark:border-slate-700 w-14 text-[11px]">
+                    <th key={sz} className="px-1.5 py-0.5 text-center font-bold font-mono text-indigo-800 dark:text-indigo-300 border-r border-slate-200 dark:border-slate-700 min-w-[70px] w-[70px] text-[11px]">
                       {sz}
                     </th>
                   ))}
@@ -3795,7 +3795,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                         };
 
                         return (
-                          <td key={sz} className="p-0.5 border-r border-slate-100 dark:border-slate-800 text-center w-16 align-top">
+                          <td key={sz} className="p-0.5 border-r border-slate-100 dark:border-slate-800 text-center min-w-[70px] w-[70px] align-top">
                             <input
                               type="number"
                               min="0"
@@ -3841,7 +3841,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                                   }
                                 }}
                                 onChange={e => handleGroupSizeRateChange(group, sz, parseFloat(e.target.value) || 0)}
-                                className="w-full border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 text-center h-4 font-mono text-[10px] text-slate-600 dark:text-slate-300 outline-none focus:bg-amber-50 dark:focus:bg-amber-950/30"
+                                className="w-full border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 text-center px-0.5 h-4 font-mono text-[10px] text-slate-600 dark:text-slate-300 outline-none focus:bg-amber-50 dark:focus:bg-amber-950/30"
                               />
                             )}
                           </td>
@@ -4010,13 +4010,13 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                 })}
 
                 {/* Footer totals row */}
-                <tr className="bg-indigo-100/70 dark:bg-indigo-950/70 border-t-2 border-indigo-300 dark:border-indigo-700 font-bold">
-                  <td className="p-2 text-center text-slate-500 dark:text-slate-400 border-r border-indigo-200 dark:border-indigo-800" />
-                  <td className="p-2 border-r border-indigo-200 dark:border-indigo-800">
+                <tr className="bg-indigo-100 dark:bg-indigo-950 border-t-2 border-indigo-300 dark:border-indigo-700 font-bold">
+                  <td className="p-2 md:sticky md:left-0 z-10 bg-indigo-100 dark:bg-indigo-950 text-center text-slate-500 dark:text-slate-400 border-r border-indigo-200 dark:border-indigo-800" />
+                  <td className="p-2 md:sticky md:left-8 z-10 bg-indigo-100 dark:bg-indigo-950 border-r border-indigo-200 dark:border-indigo-800">
                     <button
                       type="button"
                       onClick={addBlankRow}
-                      className="flex items-center gap-1 text-indigo-600 hover:text-indigo-700 font-bold text-xs"
+                      className="flex items-center gap-1 text-indigo-600 hover:text-indigo-700 font-bold text-xs whitespace-nowrap"
                     >
                       <span className="material-symbols-outlined text-[14px]">add</span>
                       Add Item

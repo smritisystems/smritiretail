@@ -171,13 +171,13 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             </div>
 
             {/* Context & Breadcrumb Display */}
-            <div className="hidden md:flex items-center ml-2">
-              <Breadcrumb onNavigate={onSelectModule} />
+            <div className="hidden md:flex min-w-0 overflow-hidden items-center ml-2">
+              <Breadcrumb onNavigate={onSelectModule} className="min-w-0 overflow-hidden" />
             </div>
           </div>
 
           {/* Center Omni-Search Bar with Active Field Context Badge */}
-          <div className="flex-1 max-w-md mx-4 relative hidden sm:block">
+          <div className="flex-1 min-w-[200px] max-w-md mx-2 lg:mx-4 relative hidden sm:block shrink-0 sm:shrink">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}

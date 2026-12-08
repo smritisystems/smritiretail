@@ -249,13 +249,18 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
 
   const activeProduct = SAMPLE_PRODUCTS[selectedSampleIndex] || SAMPLE_PRODUCTS[0];
 
-  // Fetch governed cipher policy on mount
+  // Fetch governed cipher policy on mount (list query avoids noisy 404 when not yet provisioned per tenant)
   useEffect(() => {
     const fetchCipherPolicy = async () => {
       try {
-        const res = await apiFetchV1("/api/v1/governed-logic/policies/POLICY_BARCODE_COST_MASK");
-        if (res?.parameters?.encoding_map) {
-          setCipherMap(res.parameters.encoding_map);
+        const policies = await apiFetchV1("/api/v1/governed-logic/policies");
+        const matched = Array.isArray(policies)
+          ? policies.find((p: any) => p?.code === "POLICY_BARCODE_COST_MASK")
+          : policies?.parameters?.encoding_map
+            ? policies
+            : null;
+        if (matched?.parameters?.encoding_map) {
+          setCipherMap(matched.parameters.encoding_map);
         }
       } catch (err) {
         // Fallback to default 0->A

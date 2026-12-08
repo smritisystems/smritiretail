@@ -65,6 +65,8 @@ describe("Phase 3 P2 Modular UI, Floor Cards & Barcode Unification Suite", () =>
     );
     expect(poSource).toContain("md:sticky md:left-0");
     expect(poSource).toContain("md:sticky md:left-8");
+    expect(poSource).toContain("min-w-[70px] w-[70px]");
+    expect(poSource).toContain("bg-indigo-100 dark:bg-indigo-950 text-center");
   });
 
   it("3. renders BillingMobileCartCards below md and hides desktop BillingTerm table below md", () => {
@@ -107,6 +109,7 @@ describe("Phase 3 P2 Modular UI, Floor Cards & Barcode Unification Suite", () =>
     expect(html).toContain("block md:hidden");
     expect(html).toContain("Shahid Comfort Loafer");
     expect(html).toContain("S01 · Raju");
+    expect(html).toContain("col-span-2 sm:col-span-4");
 
     const billingSource = fs.readFileSync(
       path.resolve("src/components/billing/BillingTerm.tsx"),
@@ -166,6 +169,28 @@ describe("Phase 3 P2 Modular UI, Floor Cards & Barcode Unification Suite", () =>
     );
     expect(grnSource).toContain("<GrnMobileReceivingCards");
     expect(grnSource).toContain("hidden md:block overflow-x-auto");
+    expect(grnSource).toContain("flex-wrap items-center justify-between gap-2.5");
+  });
+
+  it("6. guards GlobalHeader breadcrumb overflow, CtxInspectorHUD footer offset, and VisualLabelDesign policy list query", () => {
+    const headerSrc = fs.readFileSync(
+      path.resolve("src/components/shell/GlobalHeader.tsx"),
+      "utf8"
+    );
+    expect(headerSrc).toContain("min-w-0 overflow-hidden items-center ml-2");
+
+    const hudSrc = fs.readFileSync(
+      path.resolve("src/components/drilldown/CtxInspectorHUD.tsx"),
+      "utf8"
+    );
+    expect(hudSrc).toContain("fixed bottom-16 right-4");
+
+    const designerSrc = fs.readFileSync(
+      path.resolve("src/components/barcode/VisualLabelDesign.tsx"),
+      "utf8"
+    );
+    expect(designerSrc).toContain('"/api/v1/governed-logic/policies"');
+    expect(designerSrc).not.toContain('"/api/v1/governed-logic/policies/POLICY_BARCODE_COST_MASK"');
   });
 
   it("5. unifies BarcodeStudioTab with WAI-ARIA tablist and shared barcode print helpers", () => {

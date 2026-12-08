@@ -3651,27 +3651,27 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
 
       {/* Top Application Bar (Shown for History, Bill, or Guided 5-Step Wizard) */}
       {!(subView === "create" && workspaceMode === "desktop") && (
-        <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 py-3 flex items-center justify-between shrink-0 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-indigo-600 text-white shadow-xs">
+        <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 shrink-0 shadow-sm">
+          <div className="flex items-center gap-3 min-w-0 flex-1 basis-[240px]">
+            <div className="p-2 rounded-lg bg-indigo-600 text-white shadow-xs shrink-0">
               <PackageCheck className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-extrabold text-slate-900 dark:text-white text-base tracking-tight">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base tracking-tight">
                   Goods Receipt Note (GRN) Studio
                 </h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 whitespace-nowrap">
                   ● Inward Engine
                 </span>
               </div>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 hidden sm:block">
                 Record a supplier delivery, check received and damaged items, add freight if needed, then review before adding accepted stock.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-full">
             <button
               onClick={() => {
                 setSubView("create");
@@ -3740,7 +3740,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
             {onClose && (
               <button
                 onClick={onClose}
-                className="px-3 py-1.5 text-xs font-bold rounded-lg bg-rose-600 text-white hover:bg-rose-700 ml-2 shadow"
+                className="px-3 py-1.5 text-xs font-bold rounded-lg bg-rose-600 text-white hover:bg-rose-700 sm:ml-2 shadow shrink-0"
               >
                 Exit
               </button>
@@ -3922,8 +3922,8 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
           </div>
 
           {/* 2. ONE AUTHORITATIVE WORKFLOW STEPPER */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 shadow-sm" data-testid="workflow-stepper">
-            <div className="flex items-center justify-between text-xs overflow-x-auto gap-2">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 sm:px-4 py-2 shadow-sm overflow-hidden" data-testid="workflow-stepper">
+            <div className="flex items-center justify-start xl:justify-between text-xs overflow-x-auto pb-1 xl:pb-0 gap-2">
               {GRN_WORKFLOW_STEPS.map((step, index) => {
                 const activeIndex = GRN_WORKFLOW_STEPS.findIndex((s) => s.id === activeStep);
                 const isCurrent = activeStep === step.id;
