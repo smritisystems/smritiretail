@@ -72,7 +72,7 @@ export const ContextualInspectorHUD: React.FC = () => {
   if (isHidden) {
     if (!isInputFocused && category === "general") return null;
     return (
-      <div className="fixed bottom-16 right-4 z-30 select-none">
+      <div className="fixed bottom-28 right-4 z-30 select-none">
         <button
           type="button"
           onClick={handleUnhide}
@@ -97,7 +97,7 @@ export const ContextualInspectorHUD: React.FC = () => {
   }
 
   return (
-    <div className="fixed bottom-16 right-4 sm:right-6 z-30 select-none font-sans pointer-events-none">
+    <div className="fixed bottom-28 right-4 sm:right-6 z-30 select-none font-sans pointer-events-none">
       <AnimatePresence>
         {!isMinimized ? (
           <motion.div

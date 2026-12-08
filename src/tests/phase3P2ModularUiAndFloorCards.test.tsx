@@ -66,7 +66,7 @@ describe("Phase 3 P2 Modular UI, Floor Cards & Barcode Unification Suite", () =>
     expect(poSource).toContain("md:sticky md:left-0");
     expect(poSource).toContain("md:sticky md:left-8");
     expect(poSource).toContain("min-w-[70px] w-[70px]");
-    expect(poSource).toContain("bg-indigo-100 dark:bg-indigo-950 text-center");
+    expect(poSource).toContain("bg-indigo-100 dark:bg-indigo-950 border-r");
   });
 
   it("3. renders BillingMobileCartCards below md and hides desktop BillingTerm table below md", () => {
@@ -183,7 +183,7 @@ describe("Phase 3 P2 Modular UI, Floor Cards & Barcode Unification Suite", () =>
       path.resolve("src/components/drilldown/CtxInspectorHUD.tsx"),
       "utf8"
     );
-    expect(hudSrc).toContain("fixed bottom-16 right-4");
+    expect(hudSrc).toContain("fixed bottom-28 right-4");
 
     const designerSrc = fs.readFileSync(
       path.resolve("src/components/barcode/VisualLabelDesign.tsx"),

@@ -3631,9 +3631,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             className="w-full border-collapse text-xs min-w-[1100px]"
               id="sw-items-grid"
             >
-              <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 uppercase text-[10px] font-bold leading-tight tracking-wider border-b border-slate-300 dark:border-slate-700">
+              <thead className="sticky top-0 z-30 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 uppercase text-[10px] font-bold leading-tight tracking-wider border-b border-slate-300 dark:border-slate-700">
                 <tr>
-                  <th className="px-2 py-1 w-8 md:sticky md:left-0 z-20 text-center border-r border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">#</th>
+                  <th className="px-2 py-1 w-8 min-w-8 md:sticky md:left-0 z-20 text-center border-r border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">#</th>
                   <th className="px-2 py-1 min-w-[170px] md:sticky md:left-8 z-20 bg-slate-100 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700">
                     Article No.
                   </th>
@@ -3655,7 +3655,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                 {/* Size sub-headers */}
                 <tr className="bg-indigo-50 dark:bg-indigo-950/40 border-b border-slate-200 dark:border-slate-700">
                   {/* spacers for fixed left cols */}
-                  <td className="md:sticky md:left-0 z-20 border-r border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-700" />
+                  <td className="w-8 min-w-8 md:sticky md:left-0 z-20 border-r border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-700" />
                   <td className="md:sticky md:left-8 z-20 border-r border-slate-200 dark:border-slate-700 bg-indigo-50 dark:bg-indigo-950" />
                   <td className="border-r border-slate-200 dark:border-slate-700" />
                   <td className="border-r border-slate-200 dark:border-slate-700" />
@@ -3694,12 +3694,12 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                       }`}
                     >
                       {/* # */}
-                      <td className="p-2 md:sticky md:left-0 z-10 text-center text-slate-400 dark:text-slate-500 font-mono font-medium border-r border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-[11px]">
+                      <td className="p-2 w-8 min-w-8 md:sticky md:left-0 z-20 text-center text-slate-400 dark:text-slate-500 font-mono font-medium border-r border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-[11px]">
                         {group.sNo}
                       </td>
 
                       {/* Article / SKU */}
-                      <td className={`p-1 md:sticky md:left-8 z-10 border-r border-slate-100 dark:border-slate-800 ${isActive ? "bg-indigo-50 dark:bg-indigo-950" : "bg-white dark:bg-slate-900"}`}>
+                      <td className={`p-1 md:sticky md:left-8 z-20 border-r border-slate-100 dark:border-slate-800 ${isActive ? "bg-indigo-50 dark:bg-indigo-950" : "bg-white dark:bg-slate-900"}`}>
                         <div className="flex items-center gap-1">
                           <input
                             type="text"
@@ -4011,8 +4011,10 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
 
                 {/* Footer totals row */}
                 <tr className="bg-indigo-100 dark:bg-indigo-950 border-t-2 border-indigo-300 dark:border-indigo-700 font-bold">
-                  <td className="p-2 md:sticky md:left-0 z-10 bg-indigo-100 dark:bg-indigo-950 text-center text-slate-500 dark:text-slate-400 border-r border-indigo-200 dark:border-indigo-800" />
-                  <td className="p-2 md:sticky md:left-8 z-10 bg-indigo-100 dark:bg-indigo-950 border-r border-indigo-200 dark:border-indigo-800">
+                  <td className="p-2 w-8 min-w-8 md:sticky md:left-0 z-20 bg-slate-200 dark:bg-slate-800 text-center text-slate-600 dark:text-slate-300 border-r border-indigo-200 dark:border-indigo-800">
+                    Σ
+                  </td>
+                  <td className="p-2 md:sticky md:left-8 z-20 bg-indigo-100 dark:bg-indigo-950 border-r border-indigo-200 dark:border-indigo-800">
                     <button
                       type="button"
                       onClick={addBlankRow}
