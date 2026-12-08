@@ -34,7 +34,7 @@ const treeCategories = [
     items: [
       { label: "Stock Ledger", tab: "stock-ledger" },
       { label: "Barcode Studio", tab: "barcode" },
-      { label: "Physical Stock", tab: "stock-ledger" },
+      { label: "Physical Stock", tab: "physical-stock" },
     ],
   },
   {
@@ -74,7 +74,7 @@ const treeCategories = [
     name: "Tools",
     icon: "build",
     items: [
-      { label: "Backup & Restore", tab: "database-manager" },
+      { label: "Backup & Restore", tab: "backup-restore" },
       { label: "System Parameters", tab: "system-parameters" },
     ],
   },
@@ -124,9 +124,9 @@ export const ClassicUxWorkspace: React.FC<ClassicUxWorkspaceProps> = ({ onNaviga
           </div>
         </div>
         <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
-          <span>PORT: 8000</span>
+          <span>SMRITI WORKSPACE</span>
           <span>•</span>
-          <span className="text-emerald-400 font-semibold">FASTAPI POSTGRES</span>
+          <span className="text-emerald-400 font-semibold">CONNECTED</span>
         </div>
       </div>
 

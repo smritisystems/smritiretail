@@ -737,32 +737,45 @@ const AppContent: React.FC = () => {
       {/* Toast Notification Stack */}
       <div className="fixed top-4 right-4 z-50 space-y-2 pointer-events-none">
         <AnimatePresence>
-          {notifications.map((n) => (
-            <motion.div
-              key={n.id}
-              initial={{ opacity: 0, y: -20, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              transition={{ duration: 0.2 }}
-              className={`pointer-events-auto p-4 rounded-xl shadow-2xl border flex items-start space-x-3 max-w-sm backdrop-blur ${
-                n.type === "success"
-                  ? "bg-emerald-950 bg-opacity-95 border-emerald-500 text-emerald-200"
-                  : "bg-rose-950 bg-opacity-95 border-rose-500 text-rose-200"
-              }`}
-            >
-              <span className="material-symbols-outlined mt-0.5">
-                {n.type === "success" ? "check_circle" : "error"}
-              </span>
-              <div>
-                <h5 className="font-bold text-xs uppercase tracking-wide font-display">
-                  {n.title}
-                </h5>
-                <p className="text-[11px] mt-0.5 leading-relaxed opacity-90">
-                  {n.message}
-                </p>
-              </div>
-            </motion.div>
-          ))}
+          {notifications.map((n) => {
+            const toneClass =
+              n.type === "success"
+                ? "bg-emerald-950 bg-opacity-95 border-emerald-500 text-emerald-200"
+                : n.type === "info"
+                ? "bg-sky-950 bg-opacity-95 border-sky-500 text-sky-100"
+                : n.type === "warning"
+                ? "bg-amber-950 bg-opacity-95 border-amber-500 text-amber-100"
+                : "bg-rose-950 bg-opacity-95 border-rose-500 text-rose-200";
+            const toneIcon =
+              n.type === "success"
+                ? "check_circle"
+                : n.type === "info"
+                ? "info"
+                : n.type === "warning"
+                ? "warning"
+                : "error";
+            return (
+              <motion.div
+                key={n.id}
+                role={n.type === "error" || n.type === "warning" ? "alert" : "status"}
+                initial={{ opacity: 0, y: -20, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ duration: 0.2 }}
+                className={`pointer-events-auto p-4 rounded-xl shadow-2xl border flex items-start space-x-3 max-w-sm backdrop-blur ${toneClass}`}
+              >
+                <span className="material-symbols-outlined mt-0.5">{toneIcon}</span>
+                <div>
+                  <h5 className="font-bold text-xs uppercase tracking-wide font-display">
+                    {n.title}
+                  </h5>
+                  <p className="text-[11px] mt-0.5 leading-relaxed opacity-90">
+                    {n.message}
+                  </p>
+                </div>
+              </motion.div>
+            );
+          })}
         </AnimatePresence>
       </div>
 

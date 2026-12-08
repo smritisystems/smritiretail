@@ -1670,7 +1670,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       onNotification?.("Void Bill", "No items to void.", "error");
       return;
     }
-    if (window.confirm("Void all line items for this transaction? (Ctrl+V)")) {
+    if (window.confirm("Void all line items for this transaction? (Alt+Shift+V)")) {
       setItems([]);
       onNotification?.("Invoice Voided", "All line items have been voided.", "success");
     }
@@ -2061,7 +2061,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       } else if (e.ctrlKey && (e.key === "n" || e.key === "N")) {
         e.preventDefault();
         handleNewInvoice();
-      } else if (e.ctrlKey && (e.key === "v" || e.key === "V")) {
+      } else if (e.altKey && e.shiftKey && (e.key === "v" || e.key === "V")) {
         e.preventDefault();
         handleVoidInvoice();
       } else if (e.ctrlKey && (e.key === "r" || e.key === "R")) {
@@ -4784,7 +4784,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                     className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 text-left w-full cursor-pointer"
                   >
                     <Trash2 size={14} />
-                    <span>Void Bill (Ctrl+V)</span>
+                    <span>Void Bill (Alt+Shift+V)</span>
                   </button>
                   {(onOpenShiftReports || onOpenEodReport) && <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />}
                   {onOpenShiftReports && (

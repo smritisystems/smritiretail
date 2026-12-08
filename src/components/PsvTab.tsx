@@ -1405,6 +1405,7 @@ export const PsvTab: React.FC<PsvTabProps> = ({ psvParties, currentUser }) => {
   const [pendingApprovalCounts, setPendingApprovalCounts] = useState<Record<string, number | null>>({});
   const [pendingApprovalCount, setPendingApprovalCount] = useState<number | null>(null);
   const [pendingApprovalCountError, setPendingApprovalCountError] = useState<string | null>(null);
+  const [psvActionError, setPsvActionError] = useState<string | null>(null);
   const [partnerReceiptHistory, setPartnerReceiptHistory] = useState<PSVReceiptRecord[]>([]);
   const [partnerReceiptHistoryTotal, setPartnerReceiptHistoryTotal] = useState(0);
   const [partnerReceiptHistoryLoading, setPartnerReceiptHistoryLoading] = useState(false);
@@ -1970,8 +1971,12 @@ export const PsvTab: React.FC<PsvTabProps> = ({ psvParties, currentUser }) => {
         `Manager approved inward stock receipt event: ${eventId} for item: ${itemName}`
       );
       await fetchReconciliation();
-    } catch (err: any) {
-      alert("Approval failed: " + (err.message || "Unknown error"));
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && !/\{|\}|exception|traceback/i.test(err.message)
+          ? err.message
+          : "Unable to complete receipt approval right now. Please try again.";
+      setPsvActionError(msg);
     } finally {
       setApprovingEventId(null);
     }
@@ -2127,9 +2132,13 @@ export const PsvTab: React.FC<PsvTabProps> = ({ psvParties, currentUser }) => {
         const item = response.items.find((line) => line.invoice_id === invoiceId);
         if (!item) throw new Error("The requested invoice could not be found for receiving.");
         await openReceiveModal(item);
-      } catch (error: any) {
+      } catch (error: unknown) {
         console.error("[PSV] Failed to open invoice receiving in a new window:", error);
-        window.alert(error.message || "Failed to open invoice receiving.");
+        setPsvActionError(
+          error instanceof Error && !/\{|\}|exception|traceback/i.test(error.message)
+            ? error.message
+            : "We could not open the selected invoice for receiving."
+        );
       } finally {
         const url = new URL(window.location.href);
         url.searchParams.delete("psv_receive_invoice");
@@ -3063,6 +3072,18 @@ export const PsvTab: React.FC<PsvTabProps> = ({ psvParties, currentUser }) => {
 
   return (
     <div className="space-y-4">
+      {psvActionError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-sm text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-200">
+          <span>{psvActionError}</span>
+          <button
+            type="button"
+            onClick={() => setPsvActionError(null)}
+            className="text-xs font-semibold underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* ── READ-ONLY BANNER ── */}
       {isReadOnly && (

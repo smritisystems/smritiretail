@@ -163,7 +163,7 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
     moduleId: "wiki",
     children: [
       { id: "wiki", label: "SMRITI Wiki Documentation", moduleId: "wiki", icon: "auto_stories" },
-      { id: "training", label: "Staff Training Academy", moduleId: "training", icon: "school" },
+      { id: "training-academy", label: "Staff Training Academy", moduleId: "training-academy", icon: "school" },
       { id: "about-smriti", label: "About SMRITI Retail OS", moduleId: "about-smriti", icon: "info" },
     ],
   },

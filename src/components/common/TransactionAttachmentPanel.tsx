@@ -49,6 +49,7 @@ export const TransactionAttachmentPanel: React.FC<TransactionAttachmentPanelProp
   const [uploadProgress, setUploadProgress] = useState(0);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [successMessage, setSuccessMessage] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragOverRef = useRef(false);
 
@@ -150,26 +151,39 @@ export const TransactionAttachmentPanel: React.FC<TransactionAttachmentPanelProp
   };
 
   const handleRemove = async (attachmentId: string) => {
-    if (!window.confirm("Are you sure you want to delete this attachment?")) return;
-
     const success = await attachmentService.deleteAttachment(attachmentId);
     if (success) {
       setAttachments(prev => prev.filter(a => a.id !== attachmentId));
+      setConfirmDeleteId(null);
+      setSuccessMessage("Attachment removed.");
       onAttachmentRemoved?.(attachmentId);
+    } else {
+      setValidationErrors(["Could not remove this attachment right now. Please try again."]);
     }
   };
 
   const handleDownload = async (attachment: TransactionAttachment) => {
     await attachmentService.recordAccess(attachment.id);
-    // In real implementation, fetch from server
-    alert(`Download: ${attachment.fileName}\nPath: ${attachment.storagePath}`);
+    if (attachment.storagePath && /^https?:|^blob:|^\/api\//i.test(attachment.storagePath)) {
+      const link = document.createElement("a");
+      link.href = attachment.storagePath;
+      link.download = attachment.fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setSuccessMessage(`Download started for "${attachment.fileName}".`);
+    } else {
+      setValidationErrors([
+        `Document "${attachment.fileName}" is stored in offline/draft mode and does not have a downloadable server copy yet.`,
+      ]);
+    }
   };
 
   const handlePreview = (attachment: TransactionAttachment) => {
     if (attachment.mimeType.includes("image") || attachment.mimeType === "application/pdf") {
-      window.open(attachment.storagePath, "_blank");
+      window.open(attachment.storagePath, "_blank", "noopener,noreferrer");
     } else {
-      alert("Preview not available for this file type");
+      setValidationErrors([`Inline preview is unavailable for "${attachment.fileName}". Use Download instead.`]);
     }
   };
 
@@ -328,14 +342,34 @@ export const TransactionAttachmentPanel: React.FC<TransactionAttachmentPanelProp
                 </button>
 
                 {!readOnly && (
-                  <button
-                    type="button"
-                    onClick={() => handleRemove(attachment.id)}
-                    className="p-1 hover:bg-red-100 rounded text-red-600 hover:text-red-700 transition-colors"
-                    title="Delete"
-                  >
-                    <X size={14} />
-                  </button>
+                  confirmDeleteId === attachment.id ? (
+                    <span className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleRemove(attachment.id)}
+                        className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-rose-700"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded border border-theme-border px-1.5 py-0.5 text-[10px] font-semibold text-theme-muted hover:text-theme-body"
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(attachment.id)}
+                      aria-label={`Remove ${attachment.fileName}`}
+                      className="p-1 hover:bg-red-100 rounded text-red-600 hover:text-red-700 transition-colors"
+                      title="Delete"
+                    >
+                      <X size={14} />
+                    </button>
+                  )
                 )}
               </div>
             </div>

@@ -38,6 +38,7 @@ import {
   Layers,
 } from "lucide-react";
 import { apiFetchV1 } from "../../../lib/apiFetchV1";
+import { toBusinessErrorMessage } from "../../../lib/businessError";
 import { VendorDetail } from "../../../types/vendor";
 
 export interface Form26QDeducteeLine {
@@ -153,6 +154,7 @@ export const VendorChallan281Modal: React.FC<VendorChallan281ModalProps> = ({
   const [isPreviewOpen, setIsPreviewOpen] = useState<boolean>(false);
   const [previewContent, setPreviewContent] = useState<string>("");
   const [previewFilename, setPreviewFilename] = useState<string>("");
+  const [cancelDraft, setCancelDraft] = useState<{ voucherId: string; challanNo: string; reason: string } | null>(null);
 
   const fmt = (n: number) =>
     new Intl.NumberFormat("en-IN", {
@@ -274,28 +276,34 @@ export const VendorChallan281Modal: React.FC<VendorChallan281ModalProps> = ({
         setFee("0.00");
         await loadData();
       }
-    } catch (err: any) {
-      alert("Error submitting Challan 281 remittance: " + (err.message || err));
+    } catch (err: unknown) {
+      setErrorMsg(toBusinessErrorMessage(err, "Unable to submit Challan 281 remittance. Please verify details and try again."));
     } finally {
       setSubmittingDeposit(false);
     }
   };
 
-  // Handle Cancel Challan
-  const handleCancelChallan = async (voucherId: string, chlNo: string) => {
-    const reason = window.prompt(`Enter reason for cancelling Challan 281 #${chlNo}:`, "BSR re-entry correction");
-    if (reason === null) return;
+  // Handle Cancel Challan (2-step inline confirmation without window.prompt)
+  const handleCancelChallan = (voucherId: string, chlNo: string) => {
+    setErrorMsg(null);
+    setCancelDraft({ voucherId, challanNo: chlNo, reason: "BSR re-entry correction" });
+  };
 
+  const confirmCancelChallan = async () => {
+    if (!cancelDraft) return;
+    const reason = cancelDraft.reason.trim() || "BSR re-entry correction";
     try {
       setLoading(true);
-      const res = await apiFetchV1<any>(`/tax/tds/challan281/${voucherId}/cancel?reason=${encodeURIComponent(reason)}`, {
+      setErrorMsg(null);
+      const res = await apiFetchV1<any>(`/tax/tds/challan281/${cancelDraft.voucherId}/cancel?reason=${encodeURIComponent(reason)}`, {
         method: "POST",
       });
       if (res) {
+        setCancelDraft(null);
         await loadData();
       }
-    } catch (err: any) {
-      alert("Error cancelling Challan: " + (err.message || err));
+    } catch (err: unknown) {
+      setErrorMsg(toBusinessErrorMessage(err, "Unable to cancel this Challan right now. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -305,6 +313,7 @@ export const VendorChallan281Modal: React.FC<VendorChallan281ModalProps> = ({
   const handleExportForm26Q = async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const res = await apiFetchV1<{
         filename: string;
         file_content: string;
@@ -322,10 +331,10 @@ export const VendorChallan281Modal: React.FC<VendorChallan281ModalProps> = ({
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
       } else {
-        alert("Failed to export Form 26Q return file.");
+        setErrorMsg("Form 26Q return file did not contain exportable records for this period.");
       }
-    } catch (err: any) {
-      alert("Error exporting Form 26Q: " + (err.message || err));
+    } catch (err: unknown) {
+      setErrorMsg(toBusinessErrorMessage(err, "Unable to export the Form 26Q return file right now."));
     } finally {
       setLoading(false);
     }
@@ -335,6 +344,7 @@ export const VendorChallan281Modal: React.FC<VendorChallan281ModalProps> = ({
   const handlePreviewForm26Q = async () => {
     try {
       setLoading(true);
+      setErrorMsg(null);
       const res = await apiFetchV1<{
         filename: string;
         file_content: string;
@@ -346,8 +356,8 @@ export const VendorChallan281Modal: React.FC<VendorChallan281ModalProps> = ({
         setPreviewContent(res.file_content);
         setIsPreviewOpen(true);
       }
-    } catch (err: any) {
-      alert("Error generating preview: " + (err.message || err));
+    } catch (err: unknown) {
+      setErrorMsg(toBusinessErrorMessage(err, "Unable to generate Form 26Q preview right now."));
     } finally {
       setLoading(false);
     }
@@ -431,9 +441,42 @@ export const VendorChallan281Modal: React.FC<VendorChallan281ModalProps> = ({
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {errorMsg && (
-            <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/20 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+            <div role="alert" className="p-3 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/20 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
               <AlertTriangle size={15} />
               <span>{errorMsg}</span>
+            </div>
+          )}
+          {cancelDraft && (
+            <div role="region" aria-label="Confirm Challan cancellation" className="p-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-xs space-y-2">
+              <div className="font-semibold text-amber-900 dark:text-amber-200">
+                Cancel Challan 281 #{cancelDraft.challanNo} & revert GL voucher
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={cancelDraft.reason}
+                  onChange={e => setCancelDraft(prev => prev ? { ...prev, reason: e.target.value } : null)}
+                  placeholder="Enter cancellation reason"
+                  aria-label="Cancellation reason"
+                  data-field-key="remarks"
+                  className="flex-1 min-w-[220px] rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={confirmCancelChallan}
+                  disabled={loading}
+                  className="rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  Confirm Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCancelDraft(null)}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  Keep Challan
+                </button>
+              </div>
             </div>
           )}
 

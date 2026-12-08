@@ -140,8 +140,8 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
               <button
                 type="button"
                 onClick={onNavigateHome}
-                title="Go to Fiori Launchpad Home"
-                aria-label="Go to home"
+                title="Go to Home Summary"
+                aria-label="Go to Home Summary"
                 className="p-1.5 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white"
               >
                 <span className="material-symbols-outlined text-[18px]">home</span>
@@ -149,12 +149,12 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
               {onSelectModule && (
                 <button
                   type="button"
-                  onClick={() => onSelectModule('dashboard')}
-                  title="Go to Home Summary"
-                  aria-label="Go to Home Summary"
+                  onClick={() => onSelectModule('launchpad')}
+                  title="Open Fiori Launchpad (All Apps)"
+                  aria-label="Open Fiori Launchpad"
                   className="p-1.5 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white"
                 >
-                  <span className="material-symbols-outlined text-[18px]">space_dashboard</span>
+                  <span className="material-symbols-outlined text-[18px]">apps</span>
                 </button>
               )}
               {canNavigateBack && onNavigateBack && (

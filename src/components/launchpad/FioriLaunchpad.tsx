@@ -198,31 +198,43 @@ export const FioriLaunchpad: React.FC<FioriLaunchpadProps> = ({ currentUser, onS
           arrow: "text-indigo-600",
         };
       case "Finance & Compliance":
+      case "Finance & Ledgers":
         return {
           border: "border-l-amber-500",
           dot: "bg-amber-500",
-          badge: "bg-amber-50 text-amber-700 border-amber-200",
+          badge: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
           hoverBorder: "hover:border-amber-400",
-          iconBg: "bg-amber-500/10 text-amber-600",
-          arrow: "text-amber-600",
+          iconBg: "bg-amber-500/10 text-amber-600 dark:text-amber-300",
+          arrow: "text-amber-600 dark:text-amber-300",
+        };
+      case "Documents & Print":
+        return {
+          border: "border-l-cyan-500",
+          dot: "bg-cyan-500",
+          badge: "bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/50 dark:text-cyan-300 dark:border-cyan-800",
+          hoverBorder: "hover:border-cyan-400",
+          iconBg: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-300",
+          arrow: "text-cyan-600 dark:text-cyan-300",
         };
       case "Administration & Control":
+      case "System & Operations":
         return {
           border: "border-l-purple-500",
           dot: "bg-purple-500",
-          badge: "bg-purple-50 text-purple-700 border-purple-200",
+          badge: "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800",
           hoverBorder: "hover:border-purple-400",
-          iconBg: "bg-purple-500/10 text-purple-600",
-          arrow: "text-purple-600",
+          iconBg: "bg-purple-500/10 text-purple-600 dark:text-purple-300",
+          arrow: "text-purple-600 dark:text-purple-300",
         };
       case "Analytics & Reporting":
+      case "Data & Config":
         return {
           border: "border-l-blue-500",
           dot: "bg-blue-500",
-          badge: "bg-blue-50 text-blue-700 border-blue-200",
+          badge: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800",
           hoverBorder: "hover:border-blue-400",
-          iconBg: "bg-blue-500/10 text-blue-600",
-          arrow: "text-blue-600",
+          iconBg: "bg-blue-500/10 text-blue-600 dark:text-blue-300",
+          arrow: "text-blue-600 dark:text-blue-300",
         };
       default:
         return {

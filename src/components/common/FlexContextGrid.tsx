@@ -78,12 +78,12 @@ function renderCellValue(
   }
 
   if (column.style === "muted") {
-    return <span className="text-[#737685]">{val}</span>;
+    return <span className="text-[#737685] dark:text-slate-400">{val}</span>;
   }
 
   if (column.style === "badge-green") {
     return (
-      <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded text-[10px] font-bold">
+      <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800 px-1.5 py-0.5 rounded text-[10px] font-bold">
         {val}
       </span>
     );
@@ -91,7 +91,7 @@ function renderCellValue(
 
   if (column.style === "badge-amber") {
     return (
-      <span className="bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded text-[10px] font-bold">
+      <span className="bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800 px-1.5 py-0.5 rounded text-[10px] font-bold">
         {val}
       </span>
     );
@@ -99,7 +99,7 @@ function renderCellValue(
 
   if (column.style === "badge-red") {
     return (
-      <span className="bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded text-[10px] font-bold">
+      <span className="bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800 px-1.5 py-0.5 rounded text-[10px] font-bold">
         {val}
       </span>
     );
@@ -114,10 +114,10 @@ function renderCellValue(
 
 function SkeletonRow({ columns }: { columns: FlexibleGridColumn[] }) {
   return (
-    <tr className="border-b border-[#e2e2e8]/60">
+    <tr className="border-b border-[#e2e2e8]/60 dark:border-slate-800">
       {columns.map((col) => (
-        <td key={col.id} className="px-2 py-1.5 border-r border-[#c4c6d4]/40 last:border-r-0">
-          <div className="h-3 bg-[#e8e7ed] rounded animate-pulse" />
+        <td key={col.id} className="px-2 py-1.5 border-r border-[#c4c6d4]/40 dark:border-slate-800 last:border-r-0">
+          <div className="h-3 bg-[#e8e7ed] dark:bg-slate-800 rounded animate-pulse" />
         </td>
       ))}
     </tr>
@@ -175,19 +175,19 @@ export const FlexibleContextGrid: React.FC<FlexibleContextGridProps> = ({
   return (
     <div
       ref={containerRef}
-      className="flex-1 overflow-auto bg-white"
+      className="flex-1 overflow-auto bg-white dark:bg-slate-900"
       tabIndex={-1}
       onKeyDown={handleKeys ? (handleKeyDown as any) : undefined}
     >
       <table className="w-full text-left border-collapse whitespace-nowrap text-xs">
         {/* ── Table Header ─────────────────────────────────────────────────── */}
-        <thead className="sticky top-0 z-10 bg-[#e8e7ed] border-b border-[#c4c6d4] text-[10px] font-bold text-[#434652] uppercase tracking-wider select-none">
+        <thead className="sticky top-0 z-10 bg-[#e8e7ed] dark:bg-slate-800 border-b border-[#c4c6d4] dark:border-slate-700 text-[10px] font-bold text-[#434652] dark:text-slate-300 uppercase tracking-wider select-none">
           <tr>
-            <th className="w-8 px-2 py-2 text-center border-r border-[#c4c6d4] shrink-0">#</th>
+            <th className="w-8 px-2 py-2 text-center border-r border-[#c4c6d4] dark:border-slate-700 shrink-0">#</th>
             {columns.map((col) => (
               <th
                 key={col.id}
-                className={`px-2 py-2 border-r border-[#c4c6d4] last:border-r-0 ${col.width || ""} ${
+                className={`px-2 py-2 border-r border-[#c4c6d4] dark:border-slate-700 last:border-r-0 ${col.width || ""} ${
                   col.align === "right"
                     ? "text-right"
                     : col.align === "center"
@@ -204,7 +204,7 @@ export const FlexibleContextGrid: React.FC<FlexibleContextGridProps> = ({
         {/* ── Table Body ───────────────────────────────────────────────────── */}
         <tbody
           ref={tableBodyRef}
-          className="divide-y divide-[#e2e2e8] font-medium text-[#1a1b20]"
+          className="divide-y divide-[#e2e2e8] dark:divide-slate-800 font-medium text-[#1a1b20] dark:text-slate-100"
         >
           {/* Loading skeletons */}
           {isLoading && results.length === 0 && (
@@ -220,9 +220,9 @@ export const FlexibleContextGrid: React.FC<FlexibleContextGridProps> = ({
             <tr>
               <td
                 colSpan={columns.length + 1}
-                className="px-4 py-10 text-center text-[#737685]"
+                className="px-4 py-10 text-center text-[#737685] dark:text-slate-400"
               >
-                <span className="material-symbols-outlined text-3xl text-[#c4c6d4] block mb-2">
+                <span className="material-symbols-outlined text-3xl text-[#c4c6d4] dark:text-slate-600 block mb-2">
                   search_off
                 </span>
                 <p className="text-xs font-medium">{emptyMessage}</p>
@@ -241,12 +241,12 @@ export const FlexibleContextGrid: React.FC<FlexibleContextGridProps> = ({
                 onMouseEnter={() => onSelectIndex(idx)}
                 className={`cursor-pointer transition-colors ${
                   isSelected
-                    ? "bg-[#cdddff] text-[#00296d] border-l-4 border-l-[#00296d]"
-                    : "hover:bg-[#f4f3f9]"
+                    ? "bg-[#cdddff] text-[#00296d] border-l-4 border-l-[#00296d] dark:bg-indigo-950/70 dark:text-indigo-200 dark:border-l-indigo-400"
+                    : "hover:bg-[#f4f3f9] dark:hover:bg-slate-800/70"
                 }`}
               >
                 {/* Row number */}
-                <td className="px-2 py-1.5 text-center border-r border-[#c4c6d4]/60 text-[#737685] font-mono shrink-0">
+                <td className="px-2 py-1.5 text-center border-r border-[#c4c6d4]/60 dark:border-slate-800 text-[#737685] dark:text-slate-400 font-mono shrink-0">
                   {idx + 1}
                 </td>
 
@@ -256,7 +256,7 @@ export const FlexibleContextGrid: React.FC<FlexibleContextGridProps> = ({
                   return (
                     <td
                       key={col.id}
-                      className={`px-2 py-1.5 border-r border-[#c4c6d4]/60 last:border-r-0 truncate max-w-xs ${
+                      className={`px-2 py-1.5 border-r border-[#c4c6d4]/60 dark:border-slate-800 last:border-r-0 truncate max-w-xs ${
                         col.align === "right"
                           ? "text-right"
                           : col.align === "center"
@@ -299,8 +299,8 @@ export const FlexibleGridFooter: React.FC<FlexibleGridFooterProps> = ({
   confirmLabel = "Select",
 }) => {
   return (
-    <div className="bg-[#e8e7ed] border-t border-[#c4c6d4] px-4 py-2 flex justify-between items-center shrink-0 text-xs">
-      <div className="flex items-center gap-3 text-[#434652] font-semibold">
+    <div className="bg-[#e8e7ed] dark:bg-slate-800 border-t border-[#c4c6d4] dark:border-slate-700 px-4 py-2 flex justify-between items-center shrink-0 text-xs">
+      <div className="flex items-center gap-3 text-[#434652] dark:text-slate-200 font-semibold">
         <span>
           {isLoading ? (
             <span className="flex items-center gap-1">
@@ -311,13 +311,13 @@ export const FlexibleGridFooter: React.FC<FlexibleGridFooterProps> = ({
             <span>{totalResults} record{totalResults !== 1 ? "s" : ""} found</span>
           )}
         </span>
-        <span className="text-[#737685] text-[11px]">
-          <kbd className="bg-white border border-[#c4c6d4] px-1 rounded font-mono text-[10px]">↑</kbd>{" "}
-          <kbd className="bg-white border border-[#c4c6d4] px-1 rounded font-mono text-[10px]">↓</kbd>{" "}
+        <span className="text-[#737685] dark:text-slate-400 text-[11px]">
+          <kbd className="bg-white dark:bg-slate-900 border border-[#c4c6d4] dark:border-slate-700 px-1 rounded font-mono text-[10px]">↑</kbd>{" "}
+          <kbd className="bg-white dark:bg-slate-900 border border-[#c4c6d4] dark:border-slate-700 px-1 rounded font-mono text-[10px]">↓</kbd>{" "}
           Navigate &nbsp;
-          <kbd className="bg-white border border-[#c4c6d4] px-1 rounded font-mono text-[10px]">Enter</kbd>{" "}
+          <kbd className="bg-white dark:bg-slate-900 border border-[#c4c6d4] dark:border-slate-700 px-1 rounded font-mono text-[10px]">Enter</kbd>{" "}
           Select &nbsp;
-          <kbd className="bg-white border border-[#c4c6d4] px-1 rounded font-mono text-[10px]">Esc</kbd>{" "}
+          <kbd className="bg-white dark:bg-slate-900 border border-[#c4c6d4] dark:border-slate-700 px-1 rounded font-mono text-[10px]">Esc</kbd>{" "}
           Close
         </span>
       </div>
@@ -335,7 +335,7 @@ export const FlexibleGridFooter: React.FC<FlexibleGridFooterProps> = ({
         <button
           type="button"
           onClick={onCancel}
-          className="bg-[#faf9ff] hover:bg-[#e8e7ed] text-[#434652] text-xs font-bold uppercase px-4 py-1.5 rounded border border-[#c4c6d4] transition-colors"
+          className="bg-[#faf9ff] dark:bg-slate-900 hover:bg-[#e8e7ed] dark:hover:bg-slate-700 text-[#434652] dark:text-slate-200 text-xs font-bold uppercase px-4 py-1.5 rounded border border-[#c4c6d4] dark:border-slate-600 transition-colors"
         >
           Cancel
         </button>

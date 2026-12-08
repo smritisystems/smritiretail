@@ -332,7 +332,7 @@ export const registerAllDefaultActions = (addNotification: (n: any) => void) => 
       visible: context => context.role === "Store Manager" || context.role === "Admin",
       onClick: context => {
         console.log("[ACAS Debug] Raw Context Object:", context);
-        alert(`SMRITI ACAS Developer Inspection:\n\n` + JSON.stringify(context, null, 2));
+        window.dispatchEvent(new CustomEvent("SMRITI_ACAS_INSPECT", { detail: context }));
       }
     },
     {

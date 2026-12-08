@@ -236,7 +236,7 @@ export const GlobalSearch: React.FC = () => {
           initial={{ opacity: 0, scale: 0.96, y: -20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: -20 }}
-          className="relative w-full max-w-5xl bg-white border border-[#c5c5d4] shadow-2xl rounded-2xl overflow-hidden font-sans flex flex-col"
+          className="relative w-full max-w-5xl bg-white dark:bg-slate-900 border border-[#c5c5d4] dark:border-slate-700 shadow-2xl rounded-2xl overflow-hidden font-sans flex flex-col"
           style={{ maxHeight: "88vh" }}
         >
           {/* ── Header ──────────────────────────────────────────────────────── */}
@@ -263,15 +263,15 @@ export const GlobalSearch: React.FC = () => {
           </div>
 
           {/* ── Search Input ─────────────────────────────────────────────────── */}
-          <div className="flex items-center px-5 py-3 border-b border-[#e1e2ec] bg-[#f8f9ff] shrink-0 gap-3">
-            <span className="material-symbols-outlined text-[#565975] text-[22px]">search</span>
+          <div className="flex items-center px-5 py-3 border-b border-[#e1e2ec] dark:border-slate-700 bg-[#f8f9ff] dark:bg-slate-800/80 shrink-0 gap-3">
+            <span className="material-symbols-outlined text-[#565975] dark:text-slate-400 text-[22px]">search</span>
             <input
               ref={inputRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={descriptor.searchPlaceholder}
-              className="flex-1 bg-transparent border-none text-[#0b1c30] text-sm font-medium focus:outline-none placeholder:text-[#8d90a5]"
+              className="flex-1 bg-transparent border-none text-[#0b1c30] dark:text-slate-100 text-sm font-medium focus:outline-none placeholder:text-[#8d90a5] dark:placeholder:text-slate-400"
             />
             {query && (
               <button
@@ -280,7 +280,8 @@ export const GlobalSearch: React.FC = () => {
                   setQuery("");
                   setSelectedIndex(0);
                 }}
-                className="p-1 text-[#565975] hover:text-[#0b1c30] rounded-full"
+                aria-label="Clear search query"
+                className="p-1 text-[#565975] dark:text-slate-400 hover:text-[#0b1c30] dark:hover:text-white rounded-full"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -288,7 +289,7 @@ export const GlobalSearch: React.FC = () => {
           </div>
 
           {/* ── Context / Entity Tabs ────────────────────────────────────────── */}
-          <div className="flex items-center gap-1.5 px-4 py-2 bg-[#f0f2fa] border-b border-[#e1e2ec] overflow-x-auto shrink-0 select-none">
+          <div className="flex items-center gap-1.5 px-4 py-2 bg-[#f0f2fa] dark:bg-slate-800/60 border-b border-[#e1e2ec] dark:border-slate-700 overflow-x-auto shrink-0 select-none">
             {/* "All" tab */}
             <button
               type="button"
@@ -296,7 +297,7 @@ export const GlobalSearch: React.FC = () => {
               className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all shrink-0 ${
                 selectedCategory === "general"
                   ? "bg-[#00296d] text-white shadow-sm"
-                  : "bg-white text-[#44475b] hover:bg-indigo-50 border border-[#c5c5d4]/60"
+                  : "bg-white dark:bg-slate-900 text-[#44475b] dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-[#c5c5d4]/60 dark:border-slate-700"
               }`}
             >
               <span className="material-symbols-outlined text-[15px]">hub</span>
@@ -318,7 +319,7 @@ export const GlobalSearch: React.FC = () => {
                   className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all shrink-0 ${
                     isSelected
                       ? "bg-[#00296d] text-white shadow-sm"
-                      : "bg-white text-[#44475b] hover:bg-indigo-50 border border-[#c5c5d4]/60"
+                      : "bg-white dark:bg-slate-900 text-[#44475b] dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-[#c5c5d4]/60 dark:border-slate-700"
                   }`}
                 >
                   <span className="material-symbols-outlined text-[15px]">{tab.icon}</span>
