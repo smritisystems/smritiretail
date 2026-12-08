@@ -33,6 +33,8 @@ import {
   PurchaseOrderPrintData,
   FootwearArticleReference,
 } from "../../print_engine/templates/PurchaseOrderPrintA4";
+import { SupplierProductionWorkOrderA4 } from "../../print_engine/templates/SupplierProductionWorkOrderA4";
+import type { SupplierProductionWorkOrderItem } from "../../print_engine/templates/SupplierProductionWorkOrderA4";
 import { DEFAULT_BUSINESS_TERMS } from "./CommercialDeliveryDrawer";
 import type { PurchaseOrderHeader, PurchaseOrderLineItem, PurchaseOrderSizePivotRow } from "./types.ts";
 import { getTenantCompanyContext, persistTenantContext, apiFetchV1 } from "../../lib/apiFetchV1";
@@ -91,7 +93,10 @@ export interface POPrintPreviewModalProps {
  * Case-insensitive, robust extractor for footwear attributes (Heels, Upper Material, Outsole).
  * Checks direct properties, nested originalProduct, attributes dict, and common casing/alias variations.
  */
-export function resolveFootwearAttributes(item: any): {
+export function resolveFootwearAttributes(
+  item: any,
+  options: { allowCatalogFallback?: boolean } = {}
+): {
   heels: string;
   upperMaterial: string;
   outsole: string;
@@ -197,7 +202,10 @@ export function resolveFootwearAttributes(item: any): {
     ]) || "—";
 
   // Catalog fallback lookup if any attribute is missing / blank
-  if (heels === "—" || upperMaterial === "—" || outsole === "—" || collectionType === "—") {
+  if (
+    options.allowCatalogFallback !== false &&
+    (heels === "—" || upperMaterial === "—" || outsole === "—" || collectionType === "—")
+  ) {
     const candidateKeys = [
       item.barcode,
       item.stockNo,
@@ -323,6 +331,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
   const [orientation, setOrientation] = useState<"landscape" | "portrait">("portrait");
   const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [asyncCompanyProfile, setAsyncCompanyProfile] = useState<any>(null);
+  const [includeSupplierWorkOrder, setIncludeSupplierWorkOrder] = useState<boolean>(activeTab === "pivot");
 
   // Proactively synchronize authoritative corporate profile if identity cache is empty
   useEffect(() => {
@@ -867,6 +876,50 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
     }));
   }, [sizePivotRows, lineItems, header.commonTaxPercent]);
 
+  const supplierWorkOrderItems = useMemo<SupplierProductionWorkOrderItem[]>(() => {
+    if (activeTab !== "pivot") return [];
+
+    const normalize = (value: unknown) => String(value || "").trim().toUpperCase();
+    return mappedSizewiseRows
+      .filter((row) => row.totalQty > 0)
+      .map((row) => {
+        const sourceRow = sizePivotRows.find(
+          (item) =>
+            normalize(item.articleNo || item.product) === normalize(row.articleNo) &&
+            normalize(item.color) === normalize(row.color)
+        );
+        const sourceLine = lineItems.find(
+          (item) =>
+            normalize(item.style || item.stockNo || item.product) === normalize(row.articleNo) &&
+            normalize(item.shade || item.colourBase) === normalize(row.color)
+        );
+        const source = sourceRow || sourceLine;
+        const attributes = resolveFootwearAttributes(source, { allowCatalogFallback: false });
+        const specifications: Record<string, string> = {};
+        if (attributes.heels && attributes.heels !== "—") {
+          specifications.Heel = attributes.heels;
+        }
+        if (attributes.upperMaterial && attributes.upperMaterial !== "—") {
+          specifications.Upper = attributes.upperMaterial;
+        }
+        if (attributes.outsole && attributes.outsole !== "—") {
+          specifications.Outsole = attributes.outsole;
+        }
+        if (attributes.collectionType && attributes.collectionType !== "—") {
+          specifications.Collection = attributes.collectionType;
+        }
+
+        return {
+          articleNo: row.articleNo,
+          productName: String(source?.product || row.articleNo),
+          color: row.color,
+          sizeQuantities: row.sizeQuantities,
+          totalQty: row.totalQty,
+          specifications,
+        };
+      });
+  }, [activeTab, mappedSizewiseRows, sizePivotRows, lineItems]);
+
   // Standard barcode-wise items mapped from lineItems
   const mappedStandardLines = useMemo(() => {
     const validLines = lineItems.filter(
@@ -1075,7 +1128,9 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
     supplierReference: extractedBillNo || "—",
     specialInstructions:
       header.specialInstructions ||
-      "Please ensure all items are packed with size stickers and barcode labels.",
+      (activeTab === "pivot"
+        ? "Please pack items by size. Do not apply buyer-registered barcode labels; the buyer assigns them at warehouse GRN."
+        : "Please ensure all items are packed with size stickers and barcode labels."),
     businessTerms: resolvedBusinessTerms,
 
     totalItems: totalItemsCount,
@@ -1096,6 +1151,35 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
 
     currencySymbol: currencySymbol,
     orientation: orientation,
+  };
+
+  const hasProvisionalWorkOrderLines =
+    sizePivotRows.some((row) => row.isNewArticle) ||
+    lineItems.some((line) => line.isNewArticle);
+  const workOrderBlockReason = hasProvisionalWorkOrderLines
+    ? "Work Order print requires articles and variants saved in Item Master first."
+    : supplierWorkOrderItems.length === 0
+      ? "Add at least one size with a positive quantity to print a Work Order."
+      : "";
+  const shouldPrintSupplierWorkOrder =
+    activeTab === "pivot" &&
+    template !== "jobwork" &&
+    includeSupplierWorkOrder &&
+    !workOrderBlockReason;
+  const purchaseOrderNumber = `${header.prefix || "PO"}-${header.orderNumber || "1"}`;
+  const supplierWorkOrderData = {
+    workOrderReference: `${purchaseOrderNumber}-WO`,
+    purchaseOrderNumber,
+    issueDate: formatDisplayDate(header.orderDate),
+    supplierName: header.supplierName || vendor?.name || "Selected Supplier",
+    supplierAddress: vendorAddress,
+    supplierContact: vendorContact,
+    deliveryLocation: header.deliveryLocation || "Main Store (MAIN)",
+    deliveryDate: formatDisplayDate(header.deliveryDate),
+    companyName: tenantCompanyName || "Company Profile Not Configured",
+    companyAddress: tenantCompanyAddress,
+    sizeSystem: "as configured in Item Master",
+    items: supplierWorkOrderItems,
   };
 
   if (!isOpen) return null;
@@ -1407,6 +1491,28 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
             </button>
           </div>
 
+          {activeTab === "pivot" && template !== "jobwork" && (
+            <label
+              className="flex items-center gap-1 text-[11px] bg-indigo-900/60 text-indigo-100 rounded px-2 py-1 border border-indigo-700"
+              title={workOrderBlockReason || "Append the supplier production instructions after the PO."}
+            >
+              <input
+                type="checkbox"
+                id="po-preview-include-supplier-work-order"
+                checked={includeSupplierWorkOrder && !workOrderBlockReason}
+                disabled={Boolean(workOrderBlockReason)}
+                onChange={(event) => setIncludeSupplierWorkOrder(event.target.checked)}
+                className="rounded text-amber-400 focus:ring-0"
+              />
+              <span>Supplier Work Order</span>
+            </label>
+          )}
+          {activeTab === "pivot" && template !== "jobwork" && workOrderBlockReason && (
+            <span className="max-w-56 text-[10px] text-amber-200" role="status">
+              {workOrderBlockReason}
+            </span>
+          )}
+
           {/* Print Button */}
           <button
             type="button"
@@ -1515,6 +1621,12 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
             <div className={`bg-white p-8 rounded-lg shadow-xl ${orientation === "landscape" ? "w-[297mm] min-h-[210mm]" : "w-[210mm] min-h-[297mm]"}`}>
               <StandardInvoiceA4 data={standardInvoiceData as any} />
             </div>
+          )}
+          {shouldPrintSupplierWorkOrder && (
+            <SupplierProductionWorkOrderA4
+              data={supplierWorkOrderData}
+              orientation={orientation}
+            />
           )}
         </div>
       </div>
