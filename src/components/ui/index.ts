@@ -21,3 +21,10 @@ export {
   type ConfirmDialogVariant,
 } from "./ConfirmDialog";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
+export {
+  TableSkeleton,
+  type TableSkeletonProps,
+  CardGridSkeleton,
+  type CardGridSkeletonProps,
+  WorkspaceLoadingSkeleton,
+} from "./Skeleton";

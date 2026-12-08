@@ -240,6 +240,8 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [layoutName, setLayoutName] = useState<string>("Tattly Threads Footwear 100x50.7mm");
   const [showZplCode, setShowZplCode] = useState<boolean>(false);
+  const [canvasZoom, setCanvasZoom] = useState<number>(1);
+  const [showGrid, setShowGrid] = useState<boolean>(true);
 
   // Cipher map for Cost Mask preview (0->A, 1->B... 9->J)
   const [cipherMap, setCipherMap] = useState<Record<string, string>>({
@@ -517,9 +519,9 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
           )}
           <div className="h-4 w-px bg-theme-divider"></div>
           <div className="flex items-center gap-2">
-            <Sliders size={18} className="text-primary-500" />
+            <Sliders size={18} className="text-theme-primary" />
             <h2 className="font-display font-bold text-sm text-theme-body">WYSIWYG Thermal Label Designer</h2>
-            <span className="text-[10px] font-mono font-bold bg-primary-500/10 text-primary-400 px-2 py-0.5 rounded border border-primary-500/20">
+            <span className="text-[10px] font-mono font-bold bg-theme-primary/10 text-theme-primary px-2 py-0.5 rounded border border-theme-primary/25">
               {labelWidthMm}mm × {labelHeightMm}mm
             </span>
           </div>
@@ -531,7 +533,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
             onClick={() => setShowZplCode(!showZplCode)}
             className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all flex items-center gap-1.5 ${
               showZplCode
-                ? "bg-primary-500 text-white border-primary-500 shadow-sm"
+                ? "bg-theme-primary text-white border-theme-primary shadow-sm"
                 : "bg-theme-surface-2 text-theme-body hover:bg-theme-surface-3 border-theme-divider"
             }`}
           >
@@ -544,7 +546,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
             onClick={handlePrintTest}
             className="px-3.5 py-1.5 bg-theme-surface-2 hover:bg-theme-surface-3 text-theme-body border border-theme-divider rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-sm"
           >
-            <Printer size={14} className="text-primary-500" />
+            <Printer size={14} className="text-theme-primary" />
             <span>Test Print</span>
           </button>
 
@@ -552,7 +554,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
             type="button"
             onClick={handleSaveLayout}
             disabled={saving}
-            className="px-4 py-1.5 bg-primary-500 hover:bg-primary-600 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shadow-md"
+            className="px-4 py-1.5 bg-theme-primary hover:bg-theme-primary-hover text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shadow-md"
           >
             <Save size={14} />
             <span>{saving ? "Saving..." : "Save Layout"}</span>
@@ -577,7 +579,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                   onClick={() => handleSelectPreset(preset)}
                   className={`w-full text-left p-2.5 rounded-xl border transition-all ${
                     selectedPreset.id === preset.id
-                      ? "bg-primary-500/10 border-primary-500 text-primary-400 font-bold"
+                      ? "bg-theme-primary/10 border-theme-primary text-theme-primary font-bold"
                       : "bg-theme-surface-2 border-theme-divider text-theme-body hover:bg-theme-surface-3"
                   }`}
                 >
@@ -596,7 +598,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
             <select
               value={selectedSampleIndex}
               onChange={e => setSelectedSampleIndex(parseInt(e.target.value) || 0)}
-              className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg text-xs py-2 px-2.5 text-theme-body focus:outline-none focus:border-primary-500"
+              className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg text-xs py-2 px-2.5 text-theme-body focus:outline-none focus:border-theme-focus"
             >
               {SAMPLE_PRODUCTS.map((p, idx) => (
                 <option key={p.id} value={idx}>
@@ -621,13 +623,13 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                   onClick={() => setSelectedElementId(el.id)}
                   className={`p-2 rounded-lg border flex items-center justify-between cursor-pointer transition-all ${
                     selectedElementId === el.id
-                      ? "bg-primary-500/15 border-primary-500 text-primary-300 font-semibold"
+                      ? "bg-theme-primary/15 border-theme-primary text-theme-primary font-semibold"
                       : "bg-theme-surface-2 border-theme-divider text-theme-body hover:bg-theme-surface-3"
                   }`}
                 >
                   <div className="flex items-center gap-2 text-xs">
                     {el.type === "barcode" ? (
-                      <Barcode size={14} className="text-primary-500 shrink-0" />
+                      <Barcode size={14} className="text-theme-primary shrink-0" />
                     ) : (
                       <Type size={14} className="text-theme-muted shrink-0" />
                     )}
@@ -640,7 +642,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                       handleToggleVisibility(el.id);
                     }}
                     className={`p-1 rounded text-xs ${
-                      el.isVisible ? "text-primary-400" : "text-theme-muted opacity-40"
+                      el.isVisible ? "text-theme-primary" : "text-theme-muted opacity-40"
                     }`}
                   >
                     <Eye size={13} />
@@ -653,26 +655,58 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
 
         {/* Center Column: Live Visual Canvas Preview */}
         <main className="flex-1 flex flex-col items-center justify-center p-6 bg-theme-surface-2/40 overflow-auto relative">
-          {/* Label Canvas Dimensions Badge */}
-          <div className="mb-4 flex items-center gap-2 text-xs text-theme-muted font-mono">
+          {/* Label Canvas Dimensions & Zoom/Grid Toolbar */}
+          <div className="mb-4 flex flex-wrap items-center justify-center gap-3 text-xs text-theme-muted font-mono">
             <span>Canvas: {labelWidthMm}mm × {labelHeightMm}mm (300 DPI Thermal Scale)</span>
+            <div className="inline-flex items-center gap-1 rounded-lg border border-theme-border bg-theme-surface-1 px-1.5 py-0.5">
+              {[0.75, 1, 1.25, 1.5].map((z) => (
+                <button
+                  key={z}
+                  type="button"
+                  onClick={() => setCanvasZoom(z)}
+                  className={`px-1.5 py-0.5 rounded text-[11px] font-bold transition ${
+                    canvasZoom === z
+                      ? "bg-theme-primary text-white"
+                      : "text-theme-muted hover:text-theme-body"
+                  }`}
+                >
+                  {Math.round(z * 100)}%
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowGrid((prev) => !prev)}
+              aria-pressed={showGrid}
+              className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold transition ${
+                showGrid
+                  ? "bg-theme-primary/10 border-theme-primary text-theme-primary"
+                  : "bg-theme-surface-1 border-theme-border text-theme-muted"
+              }`}
+            >
+              {showGrid ? "mm Grid: ON" : "mm Grid: OFF"}
+            </button>
           </div>
 
           {/* Interactive Thermal Sticker Canvas */}
           <div
             style={{
-              width: `${labelWidthMm * 8.5}px`,
-              height: `${labelHeightMm * 8.5}px`,
-              maxWidth: "600px",
+              width: `${labelWidthMm * 8.5 * canvasZoom}px`,
+              height: `${labelHeightMm * 8.5 * canvasZoom}px`,
+              maxWidth: "900px",
+              backgroundImage: showGrid
+                ? `radial-gradient(circle, rgba(100,116,139,0.28) 1px, transparent 1px)`
+                : undefined,
+              backgroundSize: showGrid ? `${5 * 8.5 * canvasZoom}px ${5 * 8.5 * canvasZoom}px` : undefined,
             }}
-            className="bg-white text-black rounded-sm border-2 border-primary-500 shadow-2xl relative overflow-hidden transition-all select-none p-2"
+            className="bg-white text-black rounded-sm border-2 border-theme-primary shadow-2xl relative overflow-hidden transition-all select-none p-2 shrink-0"
           >
             {elements
               .filter(el => el.isVisible)
               .map(el => {
                 const isSelected = el.id === selectedElementId;
-                const leftPx = el.xMm * 8.5;
-                const topPx = el.yMm * 8.5;
+                const leftPx = el.xMm * 8.5 * canvasZoom;
+                const topPx = el.yMm * 8.5 * canvasZoom;
 
                 return (
                   <div
@@ -681,13 +715,13 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                     style={{
                       left: `${leftPx}px`,
                       top: `${topPx}px`,
-                      fontSize: `${el.fontSizePt * 1.3}px`,
+                      fontSize: `${el.fontSizePt * 1.3 * canvasZoom}px`,
                       fontWeight: el.fontWeight === "extrabold" ? 900 : el.fontWeight === "bold" ? 700 : 400,
                       textAlign: el.textAlign,
                     }}
                     className={`absolute cursor-pointer leading-tight transition-all ${
                       isSelected
-                        ? "outline-2 outline-dashed outline-primary-500 bg-primary-500/10 z-10"
+                        ? "outline-2 outline-dashed outline-theme-primary bg-theme-primary/10 z-10"
                         : "hover:outline-1 hover:outline-dashed hover:outline-gray-400"
                     }`}
                   >
@@ -695,8 +729,8 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                       <div className="flex flex-col items-center">
                         <ThermalBarcodeSvg
                           value={activeProduct.barcode || activeProduct.code}
-                          widthMm={el.widthMm || 44}
-                          heightMm={el.heightMm || 9}
+                          widthMm={(el.widthMm || 44) * canvasZoom}
+                          heightMm={(el.heightMm || 9) * canvasZoom}
                           showText={true}
                         />
                       </div>
@@ -725,7 +759,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
         {/* Right Column: Element Property Inspector */}
         <aside className="w-80 bg-theme-surface-1 border-l border-theme-divider flex flex-col p-4 gap-4 overflow-y-auto shrink-0">
           <div className="flex items-center gap-2 border-b border-theme-divider pb-2">
-            <Sliders size={16} className="text-primary-500" />
+            <Sliders size={16} className="text-theme-primary" />
             <h3 className="font-display font-bold text-xs text-theme-body uppercase tracking-wider">
               Element Inspector
             </h3>
@@ -755,7 +789,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                     step="0.5"
                     value={selectedElement.xMm}
                     onChange={e => handleUpdateSelectedElement({ xMm: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2.5 font-mono text-theme-body text-center focus:outline-none focus:border-primary-500"
+                    className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2.5 font-mono text-theme-body text-center focus:outline-none focus:border-theme-focus"
                   />
                 </div>
                 <div>
@@ -769,7 +803,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                     step="0.5"
                     value={selectedElement.yMm}
                     onChange={e => handleUpdateSelectedElement({ yMm: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2.5 font-mono text-theme-body text-center focus:outline-none focus:border-primary-500"
+                    className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2.5 font-mono text-theme-body text-center focus:outline-none focus:border-theme-focus"
                   />
                 </div>
               </div>
@@ -788,7 +822,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                         max="24"
                         value={selectedElement.fontSizePt}
                         onChange={e => handleUpdateSelectedElement({ fontSizePt: parseFloat(e.target.value) || 8 })}
-                        className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2.5 font-mono text-theme-body text-center focus:outline-none focus:border-primary-500"
+                        className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2.5 font-mono text-theme-body text-center focus:outline-none focus:border-theme-focus"
                       />
                     </div>
                     <div>
@@ -798,7 +832,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                       <select
                         value={selectedElement.fontWeight}
                         onChange={e => handleUpdateSelectedElement({ fontWeight: e.target.value as any })}
-                        className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2 text-theme-body focus:outline-none focus:border-primary-500"
+                        className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2 text-theme-body focus:outline-none focus:border-theme-focus"
                       >
                         <option value="normal">Normal</option>
                         <option value="bold">Bold</option>
@@ -817,14 +851,14 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                         placeholder="Prefix (e.g. MRP: ₹)"
                         value={selectedElement.prefix || ""}
                         onChange={e => handleUpdateSelectedElement({ prefix: e.target.value })}
-                        className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2 text-theme-body focus:outline-none focus:border-primary-500 text-[11px]"
+                        className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2 text-theme-body focus:outline-none focus:border-theme-focus text-[11px]"
                       />
                       <input
                         type="text"
                         placeholder="Suffix"
                         value={selectedElement.suffix || ""}
                         onChange={e => handleUpdateSelectedElement({ suffix: e.target.value })}
-                        className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2 text-theme-body focus:outline-none focus:border-primary-500 text-[11px]"
+                        className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2 text-theme-body focus:outline-none focus:border-theme-focus text-[11px]"
                       />
                     </div>
                   </div>
@@ -844,7 +878,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                       max={labelWidthMm}
                       value={selectedElement.widthMm || 44}
                       onChange={e => handleUpdateSelectedElement({ widthMm: parseFloat(e.target.value) || 44 })}
-                      className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2.5 font-mono text-theme-body text-center focus:outline-none focus:border-primary-500"
+                      className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2.5 font-mono text-theme-body text-center focus:outline-none focus:border-theme-focus"
                     />
                   </div>
                   <div>
@@ -857,7 +891,7 @@ export const VisualLabelDesigner: React.FC<VisualLabelDesignerProps> = ({
                       max={labelHeightMm}
                       value={selectedElement.heightMm || 9}
                       onChange={e => handleUpdateSelectedElement({ heightMm: parseFloat(e.target.value) || 9 })}
-                      className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2.5 font-mono text-theme-body text-center focus:outline-none focus:border-primary-500"
+                      className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg py-1.5 px-2.5 font-mono text-theme-body text-center focus:outline-none focus:border-theme-focus"
                     />
                   </div>
                 </div>

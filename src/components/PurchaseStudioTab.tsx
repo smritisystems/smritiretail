@@ -19,20 +19,44 @@
  *   - Generation tabs (Sizewise / Standard) remain unchanged
  */
 
-import React, { useState } from "react";
-import { PoGenerateTab } from "./purchase/PoGenerateTab.tsx";
+import React, { useState, Suspense, lazy } from "react";
 import {
   PoSizewiseTab,
   SizewisePOLine,
   SizewisePOHeader,
   SIZE_SCALE_PRESETS,
 } from "./purchase/PoSizewiseTab.tsx";
-import { POWorkspaceTab } from "./purchase/POWorkspaceTab.tsx";
-import { PurchaseRequisitionWorkspace } from "./purchase/PurchaseRequisitionWorkspace.tsx";
-import { SupplierRfqWorkspace } from "./purchase/SupplierRfqWorkspace.tsx";
-import { AutoPOModal } from "./procurement/AutoPOModal.tsx";
-import { ConsignmentStudioModal } from "./procurement/ConsignmentStudioModal.tsx";
-import { SupplierPaymentModal } from "./procurement/SupplierPaymentModal.tsx";
+import { WorkspaceLoadingSkeleton } from "./ui/index.ts";
+
+const PoGenerateTab = lazy(() =>
+  import("./purchase/PoGenerateTab.tsx").then((m) => ({ default: m.PoGenerateTab }))
+);
+const POWorkspaceTab = lazy(() =>
+  import("./purchase/POWorkspaceTab.tsx").then((m) => ({ default: m.POWorkspaceTab }))
+);
+const PurchaseRequisitionWorkspace = lazy(() =>
+  import("./purchase/PurchaseRequisitionWorkspace.tsx").then((m) => ({
+    default: m.PurchaseRequisitionWorkspace,
+  }))
+);
+const SupplierRfqWorkspace = lazy(() =>
+  import("./purchase/SupplierRfqWorkspace.tsx").then((m) => ({
+    default: m.SupplierRfqWorkspace,
+  }))
+);
+const AutoPOModal = lazy(() =>
+  import("./procurement/AutoPOModal.tsx").then((m) => ({ default: m.AutoPOModal }))
+);
+const ConsignmentStudioModal = lazy(() =>
+  import("./procurement/ConsignmentStudioModal.tsx").then((m) => ({
+    default: m.ConsignmentStudioModal,
+  }))
+);
+const SupplierPaymentModal = lazy(() =>
+  import("./procurement/SupplierPaymentModal.tsx").then((m) => ({
+    default: m.SupplierPaymentModal,
+  }))
+);
 import { Product } from "../types.ts";
 import {
   convertSizewiseToStandardLines,
@@ -325,83 +349,90 @@ export const PurchaseStudioTab: React.FC<PurchaseStudioTabProps> = ({
 
       {/* ── Content Area ─────────────────────────────────────────────────── */}
       <div className="flex-1 min-h-0">
+        <Suspense fallback={<WorkspaceLoadingSkeleton label="Loading purchase workspace..." />}>
+          {/* Workspace View */}
+          {topView === "workspace" && (
+            <POWorkspaceTab
+              currentUser={currentUser}
+              onNotification={onNotification}
+              onOpenPO={handleOpenPOFromWorkspace}
+            />
+          )}
 
-        {/* Workspace View */}
-        {topView === "workspace" && (
-          <POWorkspaceTab
-            currentUser={currentUser}
-            onNotification={onNotification}
-            onOpenPO={handleOpenPOFromWorkspace}
-          />
-        )}
+          {/* Generate View — sizewise */}
+          {topView === "generate" && poMode === "sizewise" && (
+            <PoSizewiseTab
+              products={products}
+              onRefreshProducts={onRefreshProducts}
+              currentUser={currentUser}
+              onNotification={onNotification}
+              onClose={onClose}
+              onNavigateTab={onNavigateTab}
+              sizes={sharedSizes}
+              onSizesChange={setSharedSizes}
+              orderToEdit={orderToEdit}
+              onClearOrderToEdit={() => setOrderToEdit(null)}
+              initialLines={sharedSizewiseLines}
+              initialHeader={sharedSizewiseHeader}
+              onLinesChange={setSharedSizewiseLines}
+              onHeaderChange={setSharedSizewiseHeader}
+            />
+          )}
 
-        {/* Generate View — sizewise */}
-        {topView === "generate" && poMode === "sizewise" && (
-          <PoSizewiseTab
-            products={products}
-            onRefreshProducts={onRefreshProducts}
-            currentUser={currentUser}
-            onNotification={onNotification}
-            onClose={onClose}
-            onNavigateTab={onNavigateTab}
-            sizes={sharedSizes}
-            onSizesChange={setSharedSizes}
-            orderToEdit={orderToEdit}
-            onClearOrderToEdit={() => setOrderToEdit(null)}
-            initialLines={sharedSizewiseLines}
-            initialHeader={sharedSizewiseHeader}
-            onLinesChange={setSharedSizewiseLines}
-            onHeaderChange={setSharedSizewiseHeader}
-          />
-        )}
+          {/* Generate View — standard */}
+          {topView === "generate" && poMode === "standard" && (
+            <PoGenerateTab
+              products={products}
+              currentUser={currentUser}
+              onNotification={onNotification}
+              onClose={onClose}
+              onNavigateTab={onNavigateTab}
+              initialLineItems={sharedStandardLines}
+              initialHeader={sharedStandardHeader}
+              onLineItemsChange={setSharedStandardLines}
+              onHeaderChange={setSharedStandardHeader}
+            />
+          )}
 
-        {/* Generate View — standard */}
-        {topView === "generate" && poMode === "standard" && (
-          <PoGenerateTab
-            products={products}
-            currentUser={currentUser}
-            onNotification={onNotification}
-            onClose={onClose}
-            onNavigateTab={onNavigateTab}
-            initialLineItems={sharedStandardLines}
-            initialHeader={sharedStandardHeader}
-            onLineItemsChange={setSharedStandardLines}
-            onHeaderChange={setSharedStandardHeader}
-          />
-        )}
+          {/* Indents / Purchase Requisitions Workspace */}
+          {topView === "requisitions" && <PurchaseRequisitionWorkspace />}
 
-        {/* Indents / Purchase Requisitions Workspace */}
-        {topView === "requisitions" && <PurchaseRequisitionWorkspace />}
-
-        {/* Supplier RFQs & Quotations Workspace */}
-        {topView === "rfqs" && <SupplierRfqWorkspace />}
+          {/* Supplier RFQs & Quotations Workspace */}
+          {topView === "rfqs" && <SupplierRfqWorkspace />}
+        </Suspense>
       </div>
 
       {/* Auto-PO Reorder Modal */}
       {showAutoPOModal && (
-        <AutoPOModal
-          isOpen={showAutoPOModal}
-          onClose={() => setShowAutoPOModal(false)}
-          onNotification={onNotification}
-        />
+        <Suspense fallback={null}>
+          <AutoPOModal
+            isOpen={showAutoPOModal}
+            onClose={() => setShowAutoPOModal(false)}
+            onNotification={onNotification}
+          />
+        </Suspense>
       )}
 
       {/* Consignment Sourcing & Settlement Modal */}
       {showConsignmentModal && (
-        <ConsignmentStudioModal
-          isOpen={showConsignmentModal}
-          onClose={() => setShowConsignmentModal(false)}
-          onNotification={onNotification}
-        />
+        <Suspense fallback={null}>
+          <ConsignmentStudioModal
+            isOpen={showConsignmentModal}
+            onClose={() => setShowConsignmentModal(false)}
+            onNotification={onNotification}
+          />
+        </Suspense>
       )}
 
       {/* Supplier Invoices Aging & Payment Modal */}
       {showSupplierPaymentModal && (
-        <SupplierPaymentModal
-          isOpen={showSupplierPaymentModal}
-          onClose={() => setShowSupplierPaymentModal(false)}
-          onNotification={onNotification}
-        />
+        <Suspense fallback={null}>
+          <SupplierPaymentModal
+            isOpen={showSupplierPaymentModal}
+            onClose={() => setShowSupplierPaymentModal(false)}
+            onNotification={onNotification}
+          />
+        </Suspense>
       )}
     </div>
   );

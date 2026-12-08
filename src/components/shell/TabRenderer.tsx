@@ -21,6 +21,7 @@ import {
   PSVParty,
 } from "../../types.js";
 import { SmritiErrorBoundary } from "../ErrorBoundary.tsx";
+import { WorkspaceLoadingSkeleton } from "../ui/index.ts";
 import { useLayoutEngine, UXMode } from "../../layout_engine/layout_store.tsx";
 import { RegularUxDashboard } from "../dashboard/RegularUxDashboard.tsx";
 const ClassicUxWorkspace = lazy(() => import("../dashboard/ClassicUxWorkspace.tsx").then(m => ({ default: m.ClassicUxWorkspace })));
@@ -97,10 +98,7 @@ const CorporateCustomer360 = lazy(() => import("../customer/corporate360/Corpora
 const BackupRestoreWorkspace = lazy(() => import("../backup/BackupRestoreWorkspace.tsx").then(m => ({ default: m.BackupRestoreWorkspace })));
 
 export const TabLoadingFallback: React.FC = () => (
-  <div className="w-full h-full flex flex-col items-center justify-center bg-theme-base text-theme-primary">
-    <div className="animate-spin rounded-full h-12 w-12 border-4 border-theme-divider border-t-[#2563EB]" />
-    <p className="mt-4 text-sm font-mono text-theme-muted">Loading module...</p>
-  </div>
+  <WorkspaceLoadingSkeleton label="Loading workspace..." />
 );
 
 export const mapModuleId = (id: string): string => {
@@ -814,7 +812,12 @@ export const TabRenderer: React.FC<TabRendererProps> = (props) => {
   return (
     <SmritiErrorBoundary key={props.tabId} tabId={props.tabId} onNotification={props.addNotification}>
       <Suspense fallback={<TabLoadingFallback />}>
-        {renderTabNode(props.tabId, resolvedCtx)}
+        <div
+          key={`panel-${props.tabId}`}
+          className="h-full w-full min-h-0 motion-safe:animate-[smritiFadeIn_160ms_ease-out]"
+        >
+          {renderTabNode(props.tabId, resolvedCtx)}
+        </div>
       </Suspense>
     </SmritiErrorBoundary>
   );

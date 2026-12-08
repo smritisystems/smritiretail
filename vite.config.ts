@@ -116,9 +116,15 @@ export default defineConfig({
           ) {
             return "vendor-motion";
           }
-          // ── Vendor: Documents (xlsx, jspdf, html2canvas) ────────────────
+          // ── Vendor: Documents & Hardware ────────────────────────────────
           if (id.includes("xlsx") || id.includes("jspdf") || id.includes("html2canvas")) {
             return "vendor-documents";
+          }
+          if (id.includes("pdf-lib")) {
+            return "vendor-pdf";
+          }
+          if (id.includes("qrcode") || id.includes("qz-tray")) {
+            return "vendor-barcode-hw";
           }
           // ── Vendor: Everything else ──────────────────────────────────────
           if (id.includes("node_modules")) {
