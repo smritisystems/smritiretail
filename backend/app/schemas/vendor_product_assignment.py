@@ -281,8 +281,18 @@ class POPolicyConfigOut(BaseModel):
     require_approval_reason: bool
     audit_approval_decisions: bool
 
+    # Footwear Procurement & GRN Barcode Governance Controls
+    strict_item_master_only: bool = True
+    allow_provisional_articles_in_po: bool = False
+    per_size_cost_enabled: bool = True
+    cost_tax_mode: str = "EXCLUSIVE"
+    barcode_assignment_stage: str = "ON_GRN_POST"
+    grn_barcode_allocation_mode: str = "POOL_FIRST"
+    enforce_grn_only_label_printing: bool = True
+    allow_grn_label_reprint_with_approval: bool = True
+
     # Internal — only returned in Advanced mode
-    canonical_params: Optional[Dict[str, str]] = None
+    canonical_params: Optional[Dict[str, Any]] = None
     business_template: Optional[str] = None
     last_configured_by: Optional[str] = None
     last_configured_at: Optional[datetime] = None

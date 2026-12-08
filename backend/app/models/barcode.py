@@ -43,6 +43,9 @@ class PrintHistory(BaseEntity):
     quantity      = Column(Integer, nullable=False, default=1)
     status        = Column(String(50), nullable=False, default="Success")  # Success, Failed
     error_message = Column(Text, nullable=True)
+    grn_id        = Column(String(50), nullable=True, index=True)
+    grn_item_id   = Column(String(50), nullable=True, index=True)
+    reprint_reason = Column(Text, nullable=True)
 
 
 class PrintTemplate(BaseEntity):
@@ -95,6 +98,9 @@ class BarcodePrintJob(BaseEntity):
     payload_hash     = Column(String(64), nullable=True)
     payload_stream   = Column(Text, nullable=True)
     labels_metadata  = Column(Text, nullable=True)  # JSON summary of items in batch
+    source_type      = Column(String(32), nullable=False, default="GRN")
+    grn_id           = Column(String(50), nullable=True, index=True)
+    reprint_reason   = Column(Text, nullable=True)
 
 
 

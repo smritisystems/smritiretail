@@ -106,6 +106,32 @@ export const SIZE_SCALE_PRESETS: Record<string, { label: string; category: strin
 /** Footwear statutory GST rate: 5% for purchase/sale rate <= 2500, 18% for > 2500 */
 export const getFootwearGstRate = (rate: number): number => (rate <= 2500 ? 5 : 18);
 
+export const isFootwearCatalogItem = (
+  info?: {
+    category?: string;
+    unit?: string;
+    product?: string;
+    name?: string;
+    department?: string;
+    scaleKey?: string;
+    originalProduct?: any;
+  }
+): boolean => {
+  const cat = (info?.category || info?.originalProduct?.category || "").toLowerCase();
+  const unit = (info?.unit || info?.originalProduct?.unit || "").toLowerCase();
+  const name = (info?.product || info?.name || info?.originalProduct?.name || "").toLowerCase();
+  const dept = (info?.department || "").toLowerCase();
+  const scaleKey = info?.scaleKey || "";
+  return (
+    cat === "footwear" ||
+    unit === "pair" ||
+    dept === "footwear" ||
+    scaleKey.startsWith("FOOTWEAR") ||
+    /shoe|sneaker|slip-?on|sandal|boot|footwear|heel|loafer|chappal|flip.?flop|clog|moccasin|derby|oxford|slide/i.test(name) ||
+    /shoe|sneaker|sandal|boot|footwear|slipper|chappal/i.test(cat)
+  );
+};
+
 const PRICE_LIST_OPTIONS = [
   "Default Purchase Price",
   "Last Purchase Price",
@@ -160,11 +186,12 @@ export interface SizewisePOLine {
   shade: string;
   unit: string;
   sizeQuantities: Record<string, number>; // e.g. { S: 20, M: 30, L: 30, XL: 20, XXL: 0 }
+  sizeRates?: Record<string, number>;     // Per-size basic unit cost (Excl. GST)
   totalQty: number;
   rate: number;
   stockOnHand: number;
   taxPercent: number;
-  netValue: number; // totalQty * rate
+  netValue: number; // sum(sizeQty * sizeRate) or totalQty * rate
   deliveryDate: string;
   originalProduct?: Product;
   isNewArticle?: boolean;
@@ -225,6 +252,7 @@ export interface GroupedSizewiseDisplayRow {
   originalProduct?: Product;
   isNewArticle?: boolean;
   sizeQuantities: Record<string, number>;
+  sizeRates?: Record<string, number>;
   totalQty: number;
   netValue: number;
   sizeToLineIndex: Record<string, number>;
@@ -233,6 +261,28 @@ export interface GroupedSizewiseDisplayRow {
   heelType?: string;
   upperMaterial?: string;
   outsoleMaterial?: string;
+}
+
+/**
+ * Pure function: Groups canonical SizewisePOLine items by Article + Color
+ * while strictly preserving underlying variant records and mapping size cells
+ * back to their origin lines.
+ */
+export function computeSizewiseLineNetValue(
+  sizeQuantities: Record<string, number> = {},
+  sizeRates: Record<string, number> | undefined,
+  defaultRate: number = 0,
+  sizes: string[] = []
+): number {
+  const keys = sizes.length > 0 ? sizes : Object.keys(sizeQuantities);
+  if (keys.length === 0) return 0;
+  return keys.reduce((sum, sz) => {
+    const q = Number(sizeQuantities[sz]) || 0;
+    if (q <= 0) return sum;
+    const explicit = sizeRates?.[sz];
+    const unitRate = explicit !== undefined && Number.isFinite(explicit) && explicit > 0 ? explicit : (Number(defaultRate) || 0);
+    return sum + q * unitRate;
+  }, 0);
 }
 
 /**
@@ -264,10 +314,17 @@ export function buildGroupedSizewiseLines(
 
     if (!groupMap.has(groupKey)) {
       const initialSizeQtys: Record<string, number> = {};
+      const initialSizeRates: Record<string, number> = {};
       const sizeToLineIndex: Record<string, number> = {};
       sizes.forEach(sz => {
         const q = Number(line.sizeQuantities?.[sz]) || 0;
         initialSizeQtys[sz] = q;
+        const explicitRate = line.sizeRates?.[sz];
+        if (explicitRate !== undefined && explicitRate > 0) {
+          initialSizeRates[sz] = explicitRate;
+        } else if (q > 0 && line.rate > 0) {
+          initialSizeRates[sz] = line.rate;
+        }
         sizeToLineIndex[sz] = idx;
       });
 
@@ -295,6 +352,7 @@ export function buildGroupedSizewiseLines(
         upperMaterial: resolvedUpper,
         outsoleMaterial: resolvedOutsole,
         sizeQuantities: initialSizeQtys,
+        sizeRates: initialSizeRates,
         totalQty: 0,
         netValue: 0,
         sizeToLineIndex,
@@ -310,8 +368,17 @@ export function buildGroupedSizewiseLines(
         if (q > 0) {
           existing.sizeQuantities[sz] = (existing.sizeQuantities[sz] || 0) + q;
           existing.sizeToLineIndex[sz] = idx;
+          const r = line.sizeRates?.[sz] ?? line.rate;
+          if (r && r > 0) {
+            existing.sizeRates = existing.sizeRates || {};
+            existing.sizeRates[sz] = r;
+          }
         } else if (existing.sizeToLineIndex[sz] === undefined) {
           existing.sizeToLineIndex[sz] = idx;
+          if (line.sizeRates?.[sz] && line.sizeRates[sz] > 0) {
+            existing.sizeRates = existing.sizeRates || {};
+            existing.sizeRates[sz] = line.sizeRates[sz];
+          }
         }
       });
 
@@ -336,7 +403,7 @@ export function buildGroupedSizewiseLines(
     group.sNo = idx + 1;
     const tQty = sizes.reduce((sum, sz) => sum + (group.sizeQuantities[sz] || 0), 0);
     group.totalQty = tQty;
-    group.netValue = tQty * (group.rate || 0);
+    group.netValue = computeSizewiseLineNetValue(group.sizeQuantities, group.sizeRates, group.rate, sizes);
   });
 
   return result;
@@ -1222,6 +1289,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   const [showCommercialDrawer, setShowCommercialDrawer] = useState<boolean>(false);
   const [headerDetailsCollapsed, setHeaderDetailsCollapsed] = useState(true);
   const [supplierCommercialDefaults, setSupplierCommercialDefaults] = useState<Partial<CommercialDeliveryData> | undefined>(undefined);
+  const [strictItemMasterOnly, setStrictItemMasterOnly] = useState<boolean>(true);
+  const [costTaxMode, setCostTaxMode] = useState<"EXCLUSIVE" | "INCLUSIVE">("EXCLUSIVE");
+  const [previewInitialTemplateId, setPreviewInitialTemplateId] = useState<string | undefined>(undefined);
 
   const toolbarSearchRef = useRef<HTMLInputElement>(null);
   const excelInputRef = useRef<HTMLInputElement>(null);
@@ -1478,6 +1548,21 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         }));
       }
 
+      // Load governed PO Purchasing Policy (strict Item Master, Exclusive GST, GRN-only barcode)
+      try {
+        const policyRes: any = await apiFetchV1("/purchase/purchasing-policy");
+        if (policyRes) {
+          if (typeof policyRes.strict_item_master_only === "boolean") {
+            setStrictItemMasterOnly(policyRes.strict_item_master_only);
+          }
+          if (policyRes.cost_tax_mode === "INCLUSIVE" || policyRes.cost_tax_mode === "EXCLUSIVE") {
+            setCostTaxMode(policyRes.cost_tax_mode);
+          }
+        }
+      } catch {
+        // Default strict footwear policy remains active
+      }
+
       // Fetch active warehouses for delivery location selection
       try {
         const whRes: any = await apiFetchV1("/wms/warehouses");
@@ -1720,6 +1805,13 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           const origProduct = matchedProduct || matchedVariant?.originalProduct;
           const fwAttrs = resolveFootwearAttributes(origProduct || item);
 
+          const sizeRatesMap: Record<string, number> = {};
+          activeSizes.forEach(sz => {
+            if ((sizeQtys[sz] || 0) > 0 && rate > 0) {
+              sizeRatesMap[sz] = rate;
+            }
+          });
+
           if (!groupedPoMap.has(groupKey)) {
             groupedPoMap.set(groupKey, {
               id: `sw-line-${groupedPoMap.size + 1}`,
@@ -1733,11 +1825,12 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               shade: col,
               unit: item.unit || item.uom || "Pair",
               sizeQuantities: sizeQtys,
+              sizeRates: sizeRatesMap,
               totalQty,
               rate,
               stockOnHand: Number(item.stock || item.stockOnHand || origProduct?.stock || 0),
               taxPercent: Number(item.gst_rate || item.tax_percent || item.taxPercent || header.commonTaxPercent),
-              netValue: totalQty * rate,
+              netValue: computeSizewiseLineNetValue(sizeQtys, sizeRatesMap, rate, activeSizes),
               deliveryDate: item.delivery_date || header.deliveryDate,
               originalProduct: origProduct,
               isNewArticle: item.is_new_article == null ? (!origProduct && !!art) : !!item.is_new_article,
@@ -1755,10 +1848,14 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             activeSizes.forEach(sz => {
               if (sizeQtys[sz]) {
                 existing.sizeQuantities[sz] = (existing.sizeQuantities[sz] || 0) + sizeQtys[sz];
+                if (rate > 0) {
+                  existing.sizeRates = existing.sizeRates || {};
+                  existing.sizeRates[sz] = rate;
+                }
               }
             });
             existing.totalQty = activeSizes.reduce((sum, sz) => sum + (existing.sizeQuantities[sz] || 0), 0);
-            existing.netValue = existing.totalQty * existing.rate;
+            existing.netValue = computeSizewiseLineNetValue(existing.sizeQuantities, existing.sizeRates, existing.rate, activeSizes);
             if (!existing.barcode && (item.barcode || origProduct?.barcode)) {
               existing.barcode = item.barcode || origProduct?.barcode;
             }
@@ -1855,7 +1952,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             if (calculatedMrp != null) merged.provisionalMrp = calculatedMrp;
           }
           const totalQty = sizes.reduce((s, sz) => s + (merged.sizeQuantities[sz] || 0), 0);
-          const netValue = totalQty * (merged.rate || 0);
+          const netValue = computeSizewiseLineNetValue(merged.sizeQuantities, merged.sizeRates, merged.rate, sizes);
           return { ...merged, totalQty, netValue };
         })
       );
@@ -1900,6 +1997,18 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       const newShade = keepColor ? currColor : (availableColors.length === 1 ? availableColors[0] : "");
       const matchedVariant = newShade ? resolveVariantFromIndex(articleCatalogIndex, summary.article, newShade, "") : undefined;
       const fwAttrs = resolveFootwearAttributes(matchedVariant?.originalProduct || (summary as any));
+      const effRate = summary.costPrice || lines[idx]?.rate || 0;
+      const isFw = isFootwearCatalogItem({
+        category: (summary as any).category || lines[idx]?.provisionalCategory,
+        unit: matchedVariant?.unit || lines[idx]?.unit,
+        product: summary.name || lines[idx]?.product,
+        department: header.department,
+        scaleKey: selectedScaleKey,
+        originalProduct: matchedVariant?.originalProduct || lines[idx]?.originalProduct,
+      });
+      const resolvedTax = isFw && effRate > 0
+        ? getFootwearGstRate(effRate)
+        : (summary.gstPercentage !== undefined ? summary.gstPercentage : lines[idx]?.taxPercent);
 
       updateLine(idx, {
         articleNo: summary.article,
@@ -1909,7 +2018,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         brand: summary.brand || lines[idx]?.brand,
         product: summary.name || lines[idx]?.product,
         rate: summary.costPrice || lines[idx]?.rate,
-        taxPercent: summary.gstPercentage !== undefined ? summary.gstPercentage : lines[idx]?.taxPercent,
+        taxPercent: resolvedTax,
         imageUrl: summary.imageUrl || lines[idx]?.imageUrl,
         shade: newShade,
         originalProduct: matchedVariant?.originalProduct || lines[idx]?.originalProduct,
@@ -1922,22 +2031,33 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         articleNo: val,
         style: val,
         itemCode: lines[idx]?.isNewArticle ? (lines[idx]?.itemCode || val) : val,
-        isNewArticle: !!art,
+        isNewArticle: strictItemMasterOnly ? false : !!art,
         originalProduct: undefined,
       });
     }
-  }, [articleCatalogIndex, lines, updateLine]);
+  }, [articleCatalogIndex, lines, strictItemMasterOnly, updateLine]);
 
   const handleColorChange = useCallback((idx: number, val: string) => {
     const shadeVal = val.toUpperCase();
     const art = lines[idx]?.articleNo || lines[idx]?.style;
     const variant = art ? resolveVariantFromIndex(articleCatalogIndex, art, shadeVal, "") : undefined;
     const fwAttrs = resolveFootwearAttributes(variant?.originalProduct);
+    const effRate = variant ? (variant.costPrice || lines[idx]?.rate || 0) : 0;
+    const isFw = isFootwearCatalogItem({
+      category: lines[idx]?.provisionalCategory,
+      unit: variant?.unit || lines[idx]?.unit,
+      product: variant?.name || lines[idx]?.product,
+      department: header.department,
+      scaleKey: selectedScaleKey,
+      originalProduct: variant?.originalProduct || lines[idx]?.originalProduct,
+    });
     updateLine(idx, {
       shade: shadeVal,
       ...(variant ? {
         rate: variant.costPrice || lines[idx]?.rate,
-        taxPercent: variant.gstPercentage !== undefined ? variant.gstPercentage : lines[idx]?.taxPercent,
+        taxPercent: isFw && effRate > 0
+          ? getFootwearGstRate(effRate)
+          : (variant.gstPercentage !== undefined ? variant.gstPercentage : lines[idx]?.taxPercent),
         imageUrl: variant.imageUrl || lines[idx]?.imageUrl,
         originalProduct: variant.originalProduct || lines[idx]?.originalProduct,
         heelType: fwAttrs.heels !== "—" ? fwAttrs.heels : lines[idx]?.heelType,
@@ -1951,26 +2071,71 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   const handleGroupSizeQtyChange = useCallback(
     (group: GroupedSizewiseDisplayRow, sz: string, qty: number) => {
       const targetIdx = group.sizeToLineIndex[sz] !== undefined ? group.sizeToLineIndex[sz] : group.primaryLineIndex;
+      const art = (group.articleNo || group.style || "").trim();
+      const col = (group.shade || "").trim();
+      const szVariant = art && col ? resolveVariantFromIndex(articleCatalogIndex, art, col, sz) : undefined;
+      const fallbackRate = szVariant?.costPrice || group.rate || 0;
       setLines(prev =>
         prev.map((line, i) => {
           if (i === targetIdx) {
             const sizeQuantities = { ...line.sizeQuantities, [sz]: qty };
+            const sizeRates = { ...(line.sizeRates || {}) };
+            if (qty > 0 && (!sizeRates[sz] || sizeRates[sz] <= 0) && fallbackRate > 0) {
+              sizeRates[sz] = fallbackRate;
+            }
+            const effSizeRate = sizeRates[sz] || fallbackRate;
+            const isFw = isFootwearCatalogItem({
+              category: line.provisionalCategory,
+              unit: line.unit,
+              product: line.product,
+              department: header.department,
+              scaleKey: selectedScaleKey,
+              originalProduct: line.originalProduct,
+            });
+            const nextTax = isFw && effSizeRate > 0 ? getFootwearGstRate(effSizeRate) : line.taxPercent;
             const totalQty = sizes.reduce((s, s2) => s + (sizeQuantities[s2] || 0), 0);
-            const netValue = totalQty * (line.rate || 0);
-            return { ...line, sizeQuantities, totalQty, netValue };
+            const netValue = computeSizewiseLineNetValue(sizeQuantities, sizeRates, line.rate, sizes);
+            return { ...line, sizeQuantities, sizeRates, taxPercent: nextTax, totalQty, netValue };
           }
           // Zero out from other members of the same group to maintain single source of truth for that size
           if (group.memberLineIndices.includes(i) && line.sizeQuantities?.[sz]) {
             const sizeQuantities = { ...line.sizeQuantities, [sz]: 0 };
             const totalQty = sizes.reduce((s, s2) => s + (sizeQuantities[s2] || 0), 0);
-            const netValue = totalQty * (line.rate || 0);
+            const netValue = computeSizewiseLineNetValue(sizeQuantities, line.sizeRates, line.rate, sizes);
             return { ...line, sizeQuantities, totalQty, netValue };
           }
           return line;
         })
       );
     },
-    [sizes]
+    [sizes, articleCatalogIndex]
+  );
+
+  const handleGroupSizeRateChange = useCallback(
+    (group: GroupedSizewiseDisplayRow, sz: string, newSizeRate: number) => {
+      const targetIdx = group.sizeToLineIndex[sz] !== undefined ? group.sizeToLineIndex[sz] : group.primaryLineIndex;
+      const safeRate = Math.max(0, Number(newSizeRate) || 0);
+      setLines(prev =>
+        prev.map((line, i) => {
+          if (i === targetIdx) {
+            const sizeRates = { ...(line.sizeRates || {}), [sz]: safeRate };
+            const isFw = isFootwearCatalogItem({
+              category: line.provisionalCategory,
+              unit: line.unit,
+              product: line.product,
+              department: header.department,
+              scaleKey: selectedScaleKey,
+              originalProduct: line.originalProduct,
+            });
+            const nextTax = isFw && safeRate > 0 ? getFootwearGstRate(safeRate) : line.taxPercent;
+            const netValue = computeSizewiseLineNetValue(line.sizeQuantities, sizeRates, line.rate, sizes);
+            return { ...line, sizeRates, taxPercent: nextTax, netValue };
+          }
+          return line;
+        })
+      );
+    },
+    [sizes, header.department, selectedScaleKey]
   );
 
   const handleGroupRateChange = useCallback(
@@ -1978,14 +2143,29 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       setLines(prev =>
         prev.map((line, i) => {
           if (group.memberLineIndices.includes(i)) {
-            const netValue = line.totalQty * newRate;
-            return { ...line, rate: newRate, netValue };
+            const updatedSizeRates: Record<string, number> = { ...(line.sizeRates || {}) };
+            sizes.forEach((sz) => {
+              if (!updatedSizeRates[sz] || updatedSizeRates[sz] === line.rate) {
+                updatedSizeRates[sz] = newRate;
+              }
+            });
+            const isFw = isFootwearCatalogItem({
+              category: line.provisionalCategory,
+              unit: line.unit,
+              product: line.product,
+              department: header.department,
+              scaleKey: selectedScaleKey,
+              originalProduct: line.originalProduct,
+            });
+            const nextTax = isFw && newRate > 0 ? getFootwearGstRate(newRate) : line.taxPercent;
+            const netValue = computeSizewiseLineNetValue(line.sizeQuantities, updatedSizeRates, newRate, sizes);
+            return { ...line, rate: newRate, sizeRates: updatedSizeRates, taxPercent: nextTax, netValue };
           }
           return line;
         })
       );
     },
-    []
+    [sizes, header.department, selectedScaleKey]
   );
 
   const handleGroupTaxChange = useCallback(
@@ -3223,40 +3403,43 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           outsoleMaterial: (l as any).outsoleMaterial || (l as any).outsole_material || l.originalProduct?.attributes?.outsole_material || (l.originalProduct as any)?.outsole_material,
         }];
       }
-      return activeSizes.map(([sz, qty]) => ({
-        id: `${l.id}-${sz}`,
-        sNo: idx + 1,
-        stockNo: l.itemCode,
-        barcode: l.barcode,
-        product: l.product,
-        brand: l.brand,
-        style: l.style,
-        shade: l.shade,
-        size: sz,
-        fibre: "",
-        colourBase: l.shade,
-        styling: l.style,
-        rate: l.rate,
-        orderQty: qty,
-        freeQty: 0,
-        unit: l.unit,
-        discountPercent: 0,
-        discountAmount: 0,
-        value: qty * l.rate,
-        stockOnHand: l.stockOnHand,
-        taxPercent: l.taxPercent,
-        taxAmount: (qty * l.rate * l.taxPercent) / 100,
-        addOnPercent: 0,
-        addOnAmount: 0,
-        totalValue: qty * l.rate * (1 + l.taxPercent / 100),
-        deliveryDate: l.deliveryDate,
-        originalProduct: l.originalProduct,
-        imageUrl: l.imageUrl || resolveLineImage(l, articleImageMap),
-        photoUrl: l.imageUrl || resolveLineImage(l, articleImageMap),
-        heelType: (l as any).heelType || (l as any).heel_type || l.originalProduct?.attributes?.heel_type || (l.originalProduct as any)?.heel_type,
-        upperMaterial: (l as any).upperMaterial || (l as any).upper_material || l.originalProduct?.attributes?.upper_material || (l.originalProduct as any)?.upper_material,
-        outsoleMaterial: (l as any).outsoleMaterial || (l as any).outsole_material || l.originalProduct?.attributes?.outsole_material || (l.originalProduct as any)?.outsole_material,
-      }));
+      return activeSizes.map(([sz, qty]) => {
+        const effRate = l.sizeRates?.[sz] && l.sizeRates[sz] > 0 ? l.sizeRates[sz] : l.rate;
+        return {
+          id: `${l.id}-${sz}`,
+          sNo: idx + 1,
+          stockNo: l.itemCode,
+          barcode: l.barcode,
+          product: l.product,
+          brand: l.brand,
+          style: l.style,
+          shade: l.shade,
+          size: sz,
+          fibre: "",
+          colourBase: l.shade,
+          styling: l.style,
+          rate: effRate,
+          orderQty: qty,
+          freeQty: 0,
+          unit: l.unit,
+          discountPercent: 0,
+          discountAmount: 0,
+          value: qty * effRate,
+          stockOnHand: l.stockOnHand,
+          taxPercent: l.taxPercent,
+          taxAmount: (qty * effRate * l.taxPercent) / 100,
+          addOnPercent: 0,
+          addOnAmount: 0,
+          totalValue: qty * effRate * (1 + l.taxPercent / 100),
+          deliveryDate: l.deliveryDate,
+          originalProduct: l.originalProduct,
+          imageUrl: l.imageUrl || resolveLineImage(l, articleImageMap),
+          photoUrl: l.imageUrl || resolveLineImage(l, articleImageMap),
+          heelType: (l as any).heelType || (l as any).heel_type || l.originalProduct?.attributes?.heel_type || (l.originalProduct as any)?.heel_type,
+          upperMaterial: (l as any).upperMaterial || (l as any).upper_material || l.originalProduct?.attributes?.upper_material || (l.originalProduct as any)?.upper_material,
+          outsoleMaterial: (l as any).outsoleMaterial || (l as any).outsole_material || l.originalProduct?.attributes?.outsole_material || (l.originalProduct as any)?.outsole_material,
+        };
+      });
     });
   }, [lines, articleImageMap]);
 
@@ -3270,11 +3453,12 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       style: g.style,
       color: g.shade,
       sizeQuantities: g.sizeQuantities,
+      sizeRates: g.sizeRates,
       totalQty: g.totalQty,
       gstPercent: g.taxPercent,
       rate: g.rate,
       totalValue: g.netValue,
-      taxAmount: (g.totalQty * g.rate * g.taxPercent) / 100,
+      taxAmount: (g.netValue * g.taxPercent) / 100,
       imageUrl: g.imageUrl || resolveLineImage({ articleNo: g.articleNo, itemCode: g.itemCode, shade: g.shade }, articleImageMap),
       photoUrl: g.imageUrl || resolveLineImage({ articleNo: g.articleNo, itemCode: g.itemCode, shade: g.shade }, articleImageMap),
       originalProduct: g.originalProduct,
@@ -3379,7 +3563,44 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         onNotification?.("Validation Error", `Row #${l.sNo}: Tax % must be between 0% and 28%.`, "error");
         return;
       }
-      if (l.isNewArticle && (!l.product?.trim() || !l.provisionalCategory?.trim() || !l.unit?.trim())) {
+      if (strictItemMasterOnly) {
+        if (l.isNewArticle) {
+          onNotification?.(
+            "Item Master Setup Required",
+            `Row #${l.sNo} (${art || code}): Use only articles, colors, and sizes already set up in Item Master.`,
+            "error"
+          );
+          return;
+        }
+        const artSummary = getArticleSummaryFromIndex(articleCatalogIndex, art);
+        if (!artSummary && !l.originalProduct) {
+          onNotification?.(
+            "Item Master Setup Required",
+            `Row #${l.sNo} (${art || code}): Article '${art || code}' was not found in Item Master.`,
+            "error"
+          );
+          return;
+        }
+        const col = (l.shade || "").trim();
+        for (const sz of sizes) {
+          const szQty = Number(l.sizeQuantities?.[sz]) || 0;
+          if (szQty <= 0) continue;
+          const szVariant = col ? resolveVariantFromIndex(articleCatalogIndex, art, col, sz) : undefined;
+          if (!szVariant) {
+            onNotification?.(
+              "Item Master Variant Required",
+              `Row #${l.sNo}: Size '${sz}' for '${art}${col ? ` / ${col}` : ""}' is not configured in Item Master.`,
+              "error"
+            );
+            return;
+          }
+          const szCost = (l.sizeRates?.[sz] !== undefined && l.sizeRates[sz] >= 0) ? l.sizeRates[sz] : l.rate;
+          if (szCost < 0) {
+            onNotification?.("Validation Error", `Row #${l.sNo} Size ${sz}: Cost cannot be negative.`, "error");
+            return;
+          }
+        }
+      } else if (l.isNewArticle && (!l.product?.trim() || !l.provisionalCategory?.trim() || !l.unit?.trim())) {
         onNotification?.(
           "New Article Details Required",
           `Row #${l.sNo}: add a product name, category, and UOM using the New Article details drawer.`,
@@ -3409,6 +3630,108 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         delivery_location: header.deliveryLocation,
         warehouse_id: header.warehouseId,
       };
+      const serializedItems = activeLines.flatMap<Record<string, any>>(l => {
+        const art = (l.articleNo || l.style || "").trim();
+        const col = (l.shade || "").trim();
+        const activeSizeEntries = sizes
+          .map(sz => [sz, Number(l.sizeQuantities?.[sz]) || 0] as const)
+          .filter(([, q]) => q > 0);
+
+        if (activeSizeEntries.length > 0 && !l.isNewArticle) {
+          return activeSizeEntries.map(([sz, szQty]) => {
+            const szVar = col ? resolveVariantFromIndex(articleCatalogIndex, art, col, sz) : undefined;
+            const prodRef = szVar?.originalProduct || l.originalProduct;
+            const szRate = (l.sizeRates?.[sz] !== undefined && l.sizeRates[sz] > 0)
+              ? l.sizeRates[sz]
+              : (szVar?.costPrice || l.rate);
+            const isFw = isFootwearCatalogItem({
+              category: l.provisionalCategory,
+              unit: szVar?.unit || l.unit,
+              product: szVar?.name || l.product,
+              department: header.department,
+              scaleKey: selectedScaleKey,
+              originalProduct: prodRef,
+            });
+            const szGst = isFw && szRate > 0
+              ? getFootwearGstRate(szRate)
+              : (szVar?.gstPercentage !== undefined
+                ? szVar.gstPercentage
+                : (l.taxPercent || getFootwearGstRate(szRate)));
+            const effectiveCode = szVar?.code || prodRef?.code || `${art}${col ? `-${col}` : ""}-${sz}`;
+            const effectiveName = szVar?.name || prodRef?.name || `${art} ${col} (${sz})`;
+            return {
+              product_id: prodRef?.id || undefined,
+              variant_id: (prodRef as any)?.item_variant_id || (prodRef as any)?.variant_id || undefined,
+              item_id: (prodRef as any)?.item_id || undefined,
+              is_new_article: false,
+              article_no: art,
+              product_name: effectiveName,
+              brand: szVar?.brand || l.brand,
+              color: szVar?.color || col,
+              size: sz,
+              uom: szVar?.unit || l.unit,
+              specifications: {
+                size: sz,
+                size_quantities: { [sz]: szQty },
+                cost_tax_mode: costTaxMode,
+                heel_type: l.heelType,
+                upper_material: l.upperMaterial,
+                outsole_material: l.outsoleMaterial,
+              },
+              code: effectiveCode,
+              name: effectiveName,
+              product_ref: effectiveCode,
+              quantity: szQty,
+              cost_price: szRate,
+              rate: szRate,
+              gst_rate: szGst,
+              tax_percent: szGst,
+              total_value: szQty * szRate,
+              size_quantities: { [sz]: szQty },
+              delivery_date: l.deliveryDate,
+              unit: szVar?.unit || l.unit,
+            };
+          });
+        }
+
+        const effectiveCode = (l.itemCode || "").trim() || (col ? `${art}-${col}` : art);
+        const effectiveName = (l.product || "").trim() || (col ? `${art} ${col}` : art);
+        return [{
+          product_id: !l.isNewArticle ? (l.originalProduct?.id || undefined) : undefined,
+          variant_id: !l.isNewArticle ? ((l.originalProduct as any)?.item_variant_id || (l.originalProduct as any)?.variant_id || undefined) : undefined,
+          item_id: !l.isNewArticle ? ((l.originalProduct as any)?.item_id || undefined) : undefined,
+          is_new_article: !!l.isNewArticle,
+          article_no: art,
+          product_name: effectiveName,
+          category: l.provisionalCategory,
+          brand: l.brand,
+          color: col,
+          size: l.provisionalSize,
+          hsn_code: l.provisionalHsnCode,
+          mrp: l.provisionalMrp,
+          uom: l.unit,
+          specifications: {
+            size_quantities: l.sizeQuantities,
+            cost_tax_mode: costTaxMode,
+            heel_type: l.heelType,
+            upper_material: l.upperMaterial,
+            outsole_material: l.outsoleMaterial,
+          },
+          code: effectiveCode,
+          name: effectiveName,
+          product_ref: effectiveCode,
+          quantity: l.totalQty,
+          cost_price: l.rate,
+          rate: l.rate,
+          gst_rate: l.taxPercent,
+          tax_percent: l.taxPercent,
+          total_value: l.netValue,
+          size_quantities: l.sizeQuantities,
+          delivery_date: l.deliveryDate,
+          unit: l.unit,
+        }];
+      });
+
       const payload = {
         order_no: orderNo,
         order_date: header.orderDate,
@@ -3419,6 +3742,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         commercial_terms: commercialTerms,
         rule_snapshots: {
           commercial_terms: commercialTerms,
+          cost_tax_mode: costTaxMode,
         },
         notes: [
           header.specialInstructions && `Instructions: ${header.specialInstructions}`,
@@ -3434,45 +3758,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         ]
           .filter(Boolean)
           .join(" | "),
-        items: activeLines.map(l => {
-          const art = (l.articleNo || l.style || "").trim();
-          const col = (l.shade || "").trim();
-          const effectiveCode = (l.itemCode || "").trim() || (col ? `${art}-${col}` : art);
-          const effectiveName = (l.product || "").trim() || (col ? `${art} ${col}` : art);
-          return {
-            product_id: !l.isNewArticle ? (l.originalProduct?.id || undefined) : undefined,
-            variant_id: !l.isNewArticle ? ((l.originalProduct as any)?.item_variant_id || (l.originalProduct as any)?.variant_id || undefined) : undefined,
-            item_id: !l.isNewArticle ? ((l.originalProduct as any)?.item_id || undefined) : undefined,
-            is_new_article: !!l.isNewArticle,
-            article_no: art,
-            product_name: effectiveName,
-            category: l.provisionalCategory,
-            brand: l.brand,
-            color: col,
-            size: l.provisionalSize,
-            hsn_code: l.provisionalHsnCode,
-            mrp: l.provisionalMrp,
-            uom: l.unit,
-            specifications: {
-              size_quantities: l.sizeQuantities,
-              heel_type: l.heelType,
-              upper_material: l.upperMaterial,
-              outsole_material: l.outsoleMaterial,
-            },
-            code: effectiveCode,
-            name: effectiveName,
-            product_ref: effectiveCode,
-            quantity: l.totalQty,
-            cost_price: l.rate,
-            rate: l.rate,
-            gst_rate: l.taxPercent,
-            tax_percent: l.taxPercent,
-            total_value: l.netValue,
-            size_quantities: l.sizeQuantities,
-            delivery_date: l.deliveryDate,
-            unit: l.unit,
-          };
-        }),
+        items: serializedItems,
       };
 
       let res: any;
@@ -3718,8 +4004,11 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             >
               <span className="material-symbols-outlined text-[16px] text-slate-500">folder_open</span> Open
             </button>
-            <button type="button" id="sw-print-po-btn" onClick={() => setShowPrintPreview(true)} className="flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-bold px-3 py-1.5 rounded-lg transition text-xs shadow-2xs cursor-pointer">
-              <span className="material-symbols-outlined text-[16px] text-slate-500">print</span> Print
+            <button type="button" id="sw-print-po-btn" onClick={() => { setPreviewInitialTemplateId(undefined); setShowPrintPreview(true); }} className="flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-bold px-3 py-1.5 rounded-lg transition text-xs shadow-2xs cursor-pointer">
+              <span className="material-symbols-outlined text-[16px] text-slate-500">print</span> Print PO
+            </button>
+            <button type="button" id="sw-print-work-order-btn" onClick={() => { setPreviewInitialTemplateId("supplier-work-order"); setShowPrintPreview(true); }} className="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 font-bold px-3 py-1.5 rounded-lg transition text-xs shadow-2xs cursor-pointer" title="Print separate price-free Supplier Work Order">
+              <span className="material-symbols-outlined text-[16px]">assignment</span> Work Order
             </button>
             <button type="button" className="bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 px-2 py-1.5 rounded-lg transition text-xs shadow-2xs">
               <span className="material-symbols-outlined text-[16px]">more_vert</span>
@@ -4194,15 +4483,17 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               <span className="material-symbols-outlined text-[16px] text-indigo-500">add</span>
               Add Item
             </button>
-            <button
-              type="button"
-              onClick={cloneActiveLine}
-              disabled={!lines[activeRowIndex]?.product && !lines[activeRowIndex]?.articleNo}
-              className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300"
-              title="Duplicate selected line as a new provisional article"
-            >
-              Clone line
-            </button>
+            {!strictItemMasterOnly && (
+              <button
+                type="button"
+                onClick={cloneActiveLine}
+                disabled={!lines[activeRowIndex]?.product && !lines[activeRowIndex]?.articleNo}
+                className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300"
+                title="Duplicate selected line as a new provisional article"
+              >
+                Clone line
+              </button>
+            )}
             </div>
 
           </div>
@@ -4349,7 +4640,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                           <button
                             type="button"
                             onClick={() => openArticleMappingReview(group)}
-                            title="Review product match or create a provisional article"
+                            title={strictItemMasterOnly ? "Review or select Item Master match" : "Review product match or create a provisional article"}
                             aria-label={`Review product mapping for ${group.product || "this line"}`}
                             className="shrink-0 rounded border border-indigo-200 px-1.5 py-1 text-[9px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
                           >
@@ -4378,34 +4669,49 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                         </div>
                       </td>
 
-                      {/* Size qty cells */}
+                      {/* Size qty + per-size basic cost (Excl. GST) cells */}
                       {sizes.map(sz => {
                         const art = group.articleNo || group.style;
                         const availableSizes = art && group.shade
                           ? getAvailableSizesForArticleAndColor(articleCatalogIndex, art, group.shade)
                           : [];
                         const isSizeAvailable = !art || !group.shade || availableSizes.length === 0 || availableSizes.includes(sz);
+                        const szQty = group.sizeQuantities[sz] || 0;
+                        const szRate = group.sizeRates?.[sz];
 
                         return (
-                          <td key={sz} className="p-0 border-r border-slate-100 dark:border-slate-800 text-center w-14">
+                          <td key={sz} className="p-0.5 border-r border-slate-100 dark:border-slate-800 text-center w-16 align-top">
                             <input
                               type="number"
                               min="0"
                               id={`sw-qty-${idx}-${sz}`}
-                              value={group.sizeQuantities[sz] || ""}
+                              value={szQty || ""}
                               placeholder={isSizeAvailable ? "–" : "✕"}
                               disabled={!isSizeAvailable}
-                              title={!isSizeAvailable ? `Size ${sz} not available for ${art} in ${group.shade}` : undefined}
+                              title={!isSizeAvailable ? `Size ${sz} not available for ${art} in ${group.shade}` : `Size ${sz} Qty`}
                               onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
                               onChange={e => handleGroupSizeQtyChange(group, sz, parseInt(e.target.value, 10) || 0)}
-                              className={`w-full border-none text-center h-8 font-mono font-bold text-xs outline-none ${
+                              className={`w-full border-none text-center h-6 font-mono font-bold text-xs outline-none ${
                                 !isSizeAvailable
                                   ? "bg-slate-100/70 dark:bg-slate-800/50 text-slate-300 dark:text-slate-600 cursor-not-allowed select-none"
-                                  : (group.sizeQuantities[sz] || 0) > 0
+                                  : szQty > 0
                                   ? "bg-transparent text-indigo-700 dark:text-indigo-300 focus:bg-indigo-50 dark:focus:bg-indigo-950/50"
                                   : "bg-transparent text-slate-300 dark:text-slate-600 focus:bg-indigo-50 dark:focus:bg-indigo-950/50"
                               }`}
                             />
+                            {isSizeAvailable && (
+                              <input
+                                type="number"
+                                min="0"
+                                id={`sw-rate-${idx}-${sz}`}
+                                value={szRate !== undefined && szRate > 0 ? szRate : ""}
+                                placeholder={group.rate > 0 ? `₹${group.rate}` : "₹Cost"}
+                                title={`Basic cost (Excl. GST) for size ${sz}`}
+                                onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
+                                onChange={e => handleGroupSizeRateChange(group, sz, parseFloat(e.target.value) || 0)}
+                                className="w-full border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 text-center h-4 font-mono text-[10px] text-slate-600 dark:text-slate-300 outline-none focus:bg-amber-50 dark:focus:bg-amber-950/30"
+                              />
+                            )}
                           </td>
                         );
                       })}
@@ -5770,6 +6076,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           imageUrl: "",
         }}
         options={articleMappingOptions}
+        strictItemMasterOnly={strictItemMasterOnly}
         onClose={() => setArticleMappingTarget(null)}
         onApply={applyArticleMapping}
       />
@@ -5793,9 +6100,13 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           >
             <div className="mb-5 flex items-start justify-between">
               <div>
-                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Select or Add Article</h2>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  {strictItemMasterOnly ? "Select Item Master Article" : "Select or Add Article"}
+                </h2>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Existing catalog items link now. New articles stay provisional until PO approval.
+                  {strictItemMasterOnly
+                    ? "Search and link an existing Item Master item. Creating new items inside a PO is disabled."
+                    : "Existing catalog items link now. New articles stay provisional until PO approval."}
                 </p>
               </div>
               <button type="button" onClick={() => setShowCreateProductDrawer(false)} aria-label="Close article details">
@@ -5846,13 +6157,19 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               )}
             </div>
             {articleDrawerMode === "catalog" ? (
-              <button
-                type="button"
-                onClick={() => setArticleDrawerMode("new")}
-                className="mt-4 w-full rounded border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
-              >
-                Add new provisional article
-              </button>
+              strictItemMasterOnly ? (
+                <div className="mt-4 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                  Strict Item Master mode is active: add new articles, colors, or sizes in Item Master first. Inline PO item creation is disabled.
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setArticleDrawerMode("new")}
+                  className="mt-4 w-full rounded border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
+                >
+                  Add new provisional article
+                </button>
+              )
             ) : (
               <>
                 <div className="mt-4 mb-3 flex items-start justify-between gap-2">
@@ -6038,12 +6355,13 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       {/* ── Phase 2: Statutory Print Preview Modal ───────────────────────── */}
       <POPrintPreviewModal
         isOpen={showPrintPreview}
-        onClose={() => setShowPrintPreview(false)}
+        onClose={() => { setShowPrintPreview(false); setPreviewInitialTemplateId(undefined); }}
         header={printHeader}
         lineItems={printLineItems}
         sizePivotRows={printSizePivotRows}
         activeTab="pivot"
         vendor={selectedSupplier}
+        initialTemplateId={previewInitialTemplateId}
       />
 
       {/* ── Phase 2: In-App Confirmation Modal (Replaces window.confirm) ── */}

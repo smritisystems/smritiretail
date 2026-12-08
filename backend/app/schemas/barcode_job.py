@@ -24,6 +24,9 @@ class PrintJobCreateRequest(BaseModel):
     template_id: str = Field("tattly-threads-footwear-100x50.7", description="Template identifier from registry")
     dpi: int = Field(203, description="Target printer head resolution (e.g. 203, 300, 600)")
     protocol: str = Field("ZPL", description="Target stream protocol: ZPL, DPL, SVG, TSPL")
+    source_type: Optional[str] = Field(None, description="Label batch source (GRN required in strict mode)")
+    grn_id: Optional[str] = Field(None, description="Posted GRN identifier authorizing label printing")
+    reprint_reason: Optional[str] = Field(None, description="Manager reprint justification when exceeding remaining GRN qty")
     items: List[PrintItemPayload] = Field(..., min_items=1, description="List of items with label quantities and attributes")
 
 

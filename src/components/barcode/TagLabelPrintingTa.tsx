@@ -1280,7 +1280,7 @@ export const TagLabelPrintingTab: React.FC<TagLabelPrintingTabProps> = ({
         let jobId = `job-client-${Date.now()}`;
         let targetPrinter = settings.targetPrinterName || "Windows Spooler";
 
-        // If no custom script was uploaded and user didn't override, try backend print-jobs service first
+        // If no custom script was uploaded and user didn't override, validate & compile via backend print-jobs gate first
         if (!settings.customScriptContent) {
           try {
             const res: any = await apiFetchV1("/barcode/print-jobs", {
@@ -1290,6 +1290,8 @@ export const TagLabelPrintingTab: React.FC<TagLabelPrintingTabProps> = ({
                 template_id: templateId,
                 dpi: targetDpi,
                 protocol: protocol,
+                source_type: isTxMode && txDocType.includes("GRN") ? "GRN" : (isPoMode ? "PURCHASE" : settings.sourceOption),
+                grn_id: isTxMode && txDocType.includes("GRN") ? txDocPrefix || undefined : undefined,
                 items: printItemsPayload
               })
             });
@@ -1299,6 +1301,13 @@ export const TagLabelPrintingTab: React.FC<TagLabelPrintingTabProps> = ({
             if (res?.id) jobId = res.id;
             if (res?.printer_id) targetPrinter = res.printer_id;
           } catch (backendErr: any) {
+            const errStatus = Number(backendErr?.status || backendErr?.statusCode || 0);
+            const errMsg = backendErr?.message || String(backendErr || "");
+            if (errStatus === 403 || errStatus === 409 || errStatus === 422 || /GRN|Prohibited|Exceeds/i.test(errMsg)) {
+              onNotification?.("Barcode Print Blocked", errMsg || "Barcode labels can only be printed from a posted GRN.", "error");
+              setIsPrinting(false);
+              return;
+            }
             console.warn("[Print Dispatch] Backend print-jobs compilation failed, using local script template:", backendErr);
           }
         }

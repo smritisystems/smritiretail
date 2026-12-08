@@ -349,6 +349,8 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
     [articleCatalogIndex]
   );
   const [saving, setSaving] = useState(false);
+  const [strictItemMasterOnly, setStrictItemMasterOnly] = useState<boolean>(true);
+  const [costTaxMode, setCostTaxMode] = useState<"EXCLUSIVE" | "INCLUSIVE">("EXCLUSIVE");
   const [toolbarSearch, setToolbarSearch] = useState("");
   const [copiedBarcodeIdx, setCopiedBarcodeIdx] = useState<number | null>(null);
 
@@ -631,6 +633,20 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         console.warn("[PoGenerateTab] Failed to load latest inventory:", err);
       }
 
+      try {
+        const policyRes: any = await apiFetchV1("/purchase/purchasing-policy");
+        if (policyRes) {
+          if (typeof policyRes.strict_item_master_only === "boolean") {
+            setStrictItemMasterOnly(policyRes.strict_item_master_only);
+          }
+          if (policyRes.cost_tax_mode === "INCLUSIVE" || policyRes.cost_tax_mode === "EXCLUSIVE") {
+            setCostTaxMode(policyRes.cost_tax_mode);
+          }
+        }
+      } catch {
+        // Default strict Item Master policy remains active
+      }
+
       const supRes = await apiFetchV1("/purchase/suppliers/");
       const supList = Array.isArray(supRes) ? supRes : supRes?.items || [];
       if (supList.length > 0) {
@@ -836,7 +852,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
     updateLineItem(idx, {
       stockNo: val,
       style: val,
-      isNewArticle: !!trimmed,
+      isNewArticle: strictItemMasterOnly ? false : !!trimmed,
       originalProduct: undefined,
     });
   };
@@ -889,7 +905,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
     updateLineItem(idx, {
       style: val,
       stockNo: trimmed,
-      isNewArticle: !!trimmed,
+      isNewArticle: strictItemMasterOnly ? false : !!trimmed,
       originalProduct: undefined,
     });
   };
@@ -1859,6 +1875,22 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
       return;
     }
 
+    if (strictItemMasterOnly) {
+      const invalidMasterRow = itemView !== "size_pivot"
+        ? lineItems.find(l => (l.stockNo?.trim() || l.barcode?.trim()) && l.orderQty > 0 && (l.isNewArticle || !l.originalProduct?.id))
+        : sizePivotRows.find(r => r.articleNo && r.totalQty > 0 && (r.isNewArticle || !r.originalProduct?.id));
+      if (invalidMasterRow) {
+        if (onNotification) {
+          onNotification(
+            "Item Master Setup Required",
+            "Use only articles, colors, and sizes already set up in Item Master. Create missing items in Item Master first.",
+            "error"
+          );
+        }
+        return;
+      }
+    }
+
     const incompleteNewArticle = itemView !== "size_pivot"
       ? lineItems.find(line => line.isNewArticle && line.orderQty > 0 && (!line.product.trim() || !line.provisionalCategory?.trim() || !line.unit?.trim()))
       : sizePivotRows.find(row => row.isNewArticle && row.totalQty > 0 && (!row.product.trim() || !row.provisionalCategory?.trim()));
@@ -1915,6 +1947,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         commercial_terms: commercialTerms,
         rule_snapshots: {
           commercial_terms: commercialTerms,
+          cost_tax_mode: costTaxMode,
         },
         notes: notesArr.length > 0 ? notesArr.join(" | ") : undefined,
         total_amount: totals.totalValue,
@@ -2896,15 +2929,17 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                   <span className="material-symbols-outlined text-[16px]">add</span>
                   <span>Add Item</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={cloneActiveLine}
-                  disabled={!lineItems[activeRowIndex]?.product && !lineItems[activeRowIndex]?.stockNo}
-                  className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300"
-                  title="Duplicate selected line as a new provisional article"
-                >
-                  Clone line
-                </button>
+                {!strictItemMasterOnly && (
+                  <button
+                    type="button"
+                    onClick={cloneActiveLine}
+                    disabled={!lineItems[activeRowIndex]?.product && !lineItems[activeRowIndex]?.stockNo}
+                    className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300"
+                    title="Duplicate selected line as a new provisional article"
+                  >
+                    Clone line
+                  </button>
+                )}
 
                 {/* Browse Items (F2) */}
                 <button
@@ -4132,6 +4167,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
           imageUrl: "",
         }}
         options={articleMappingOptions}
+        strictItemMasterOnly={strictItemMasterOnly}
         onClose={() => setArticleMappingTarget(null)}
         onApply={applyArticleMapping}
       />

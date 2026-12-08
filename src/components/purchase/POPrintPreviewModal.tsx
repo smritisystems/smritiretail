@@ -249,11 +249,11 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
 }) => {
   // Modal Customizer Controls State (Approved SMRITI PO Defaults)
   const [template, setTemplate] = useState<
-    "smriti-sizewise" | "smriti-standard" | "footwear" | "standard" | "jobwork" | "pivot"
+    "smriti-sizewise" | "smriti-standard" | "footwear" | "standard" | "jobwork" | "pivot" | "supplier-work-order"
   >(() => {
     if (
       initialTemplateId &&
-      ["smriti-sizewise", "smriti-standard", "footwear", "standard", "jobwork", "pivot"].includes(initialTemplateId)
+      ["smriti-sizewise", "smriti-standard", "footwear", "standard", "jobwork", "pivot", "supplier-work-order"].includes(initialTemplateId)
     ) {
       return initialTemplateId as any;
     }
@@ -261,7 +261,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
       const saved = localStorage.getItem("smriti_po_default_template");
       if (
         saved &&
-        ["smriti-sizewise", "smriti-standard", "footwear", "standard", "jobwork", "pivot"].includes(saved)
+        ["smriti-sizewise", "smriti-standard", "footwear", "standard", "jobwork", "pivot", "supplier-work-order"].includes(saved)
       ) {
         return saved as any;
       }
@@ -279,6 +279,15 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
       // ignore
     }
   };
+  useEffect(() => {
+    if (
+      isOpen &&
+      initialTemplateId &&
+      ["smriti-sizewise", "smriti-standard", "footwear", "standard", "jobwork", "pivot", "supplier-work-order"].includes(initialTemplateId)
+    ) {
+      setTemplate(initialTemplateId as typeof template);
+    }
+  }, [isOpen, initialTemplateId]);
   const [sizingScale, setSizingScale] = useState<"EURO" | "UK" | "US">("EURO");
   const [currency, setCurrency] = useState<"EUR" | "INR" | "USD">(() => {
     const headerCurrency = (header?.currency || "").toUpperCase();
@@ -755,6 +764,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
         articleNo: string;
         color: string;
         sizeQuantities: Record<string, number>;
+        sizeRates?: Record<string, number>;
         totalQty: number;
         rate: number;
         taxPercent: number;
@@ -778,6 +788,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
             articleNo: art,
             color: col,
             sizeQuantities: { ...rowSizeQtys },
+            sizeRates: r.sizeRates ? { ...r.sizeRates } : undefined,
             totalQty: qty,
             rate: rate,
             taxPercent: taxRate,
@@ -790,6 +801,10 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
             const numQty = Number(sqty) || 0;
             if (numQty > 0) {
               existing.sizeQuantities[sz] = (existing.sizeQuantities[sz] || 0) + numQty;
+              if (r.sizeRates?.[sz] || rate > 0) {
+                existing.sizeRates = existing.sizeRates || {};
+                existing.sizeRates[sz] = Number(r.sizeRates?.[sz] || rate);
+              }
             }
           }
           existing.totalQty += qty;
@@ -812,6 +827,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
       articleNo: string;
       color: string;
       sizeQuantities: Record<string, number>;
+      sizeRates?: Record<string, number>;
       totalQty: number;
       rate: number;
       taxPercent: number;
@@ -852,6 +868,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
           articleNo: art,
           color: col,
           sizeQuantities: { [szKey]: qty },
+          sizeRates: rate > 0 ? { [szKey]: rate } : undefined,
           totalQty: qty,
           rate: rate,
           taxPercent: taxRate,
@@ -861,6 +878,10 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
       } else {
         const existing = groupedMap.get(key)!;
         existing.sizeQuantities[szKey] = (existing.sizeQuantities[szKey] || 0) + qty;
+        if (rate > 0) {
+          existing.sizeRates = existing.sizeRates || {};
+          existing.sizeRates[szKey] = rate;
+        }
         existing.totalQty += qty;
         existing.amount += lineTaxable;
         existing.taxAmount += lineTax;
@@ -877,7 +898,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
   }, [sizePivotRows, lineItems, header.commonTaxPercent]);
 
   const supplierWorkOrderItems = useMemo<SupplierProductionWorkOrderItem[]>(() => {
-    if (activeTab !== "pivot") return [];
+    if (activeTab !== "pivot" && template !== "supplier-work-order") return [];
 
     const normalize = (value: unknown) => String(value || "").trim().toUpperCase();
     return mappedSizewiseRows
@@ -1063,13 +1084,14 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
   const vendorEmail = (vendor as any)?.email || (vendor as any)?.contacts?.[0]?.email || "";
 
   // Dynamic Effective GST rate calculation (footwear defaults to statutory 5%)
-  const effectiveGstPct = header.commonTaxPercent !== undefined
-    ? header.commonTaxPercent
-    : (subtotalVal > 0 && gstVal > 0)
-    ? Math.round((gstVal / subtotalVal) * 100)
-    : (mappedSizewiseRows.length > 0 && mappedSizewiseRows[0].taxPercent !== undefined)
-    ? mappedSizewiseRows[0].taxPercent
-    : 5;
+  const effectiveGstPct =
+    subtotalVal > 0 && gstVal > 0
+      ? Math.round((gstVal / subtotalVal) * 100)
+      : mappedSizewiseRows.length > 0 && mappedSizewiseRows[0].taxPercent !== undefined
+      ? mappedSizewiseRows[0].taxPercent
+      : header.commonTaxPercent !== undefined
+      ? header.commonTaxPercent
+      : 5;
 
   // Extract real bill number from notes if not set in supplierReference
   const extractedBillNo =
@@ -1162,6 +1184,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
       ? "Add at least one size with a positive quantity to print a Work Order."
       : "";
   const shouldPrintSupplierWorkOrder =
+    template !== "supplier-work-order" &&
     activeTab === "pivot" &&
     template !== "jobwork" &&
     includeSupplierWorkOrder &&
@@ -1241,6 +1264,9 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
               </option>
               <option value="pivot" className="bg-slate-900 text-white">
                 Size Pivot Matrix (Legacy A4)
+              </option>
+              <option value="supplier-work-order" className="bg-slate-900 text-amber-300 font-bold">
+                Supplier Work Order Only (Price-Free A4)
               </option>
             </select>
             {template === "smriti-sizewise" ? (
@@ -1491,7 +1517,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
             </button>
           </div>
 
-          {activeTab === "pivot" && template !== "jobwork" && (
+          {activeTab === "pivot" && template !== "jobwork" && template !== "supplier-work-order" && (
             <label
               className="flex items-center gap-1 text-[11px] bg-indigo-900/60 text-indigo-100 rounded px-2 py-1 border border-indigo-700"
               title={workOrderBlockReason || "Append the supplier production instructions after the PO."}
@@ -1507,7 +1533,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
               <span>Supplier Work Order</span>
             </label>
           )}
-          {activeTab === "pivot" && template !== "jobwork" && workOrderBlockReason && (
+          {activeTab === "pivot" && template !== "jobwork" && template !== "supplier-work-order" && workOrderBlockReason && (
             <span className="max-w-56 text-[10px] text-amber-200" role="status">
               {workOrderBlockReason}
             </span>
@@ -1601,7 +1627,18 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
           className="print-only-container transition-transform duration-150 origin-top shadow-2xl print:shadow-none print:transform-none print:w-full print:max-w-none print:h-auto"
           style={zoomLevel === 100 ? undefined : { transform: `scale(${zoomLevel / 100})` }}
         >
-          {template === "smriti-sizewise" || template === "smriti-standard" ? (
+          {template === "supplier-work-order" ? (
+            workOrderBlockReason ? (
+              <div className="bg-white p-10 rounded-lg border border-amber-300 text-center max-w-xl mx-auto text-sm text-amber-800 font-semibold">
+                {workOrderBlockReason}
+              </div>
+            ) : (
+              <SupplierProductionWorkOrderA4
+                data={supplierWorkOrderData}
+                orientation={orientation}
+              />
+            )
+          ) : template === "smriti-sizewise" || template === "smriti-standard" ? (
             <PurchaseOrderPrintA4 data={approvedPrintData} />
           ) : template === "footwear" ? (
             <FootwearPurchaseOrderA4 data={footwearData} />

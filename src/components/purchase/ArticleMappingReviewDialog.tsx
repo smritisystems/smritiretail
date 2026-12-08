@@ -24,6 +24,7 @@ interface ArticleMappingReviewDialogProps {
   isOpen: boolean;
   initialValue: ArticleMappingDraft;
   options: ArticleMappingOption[];
+  strictItemMasterOnly?: boolean;
   onClose: () => void;
   onApply: (value: ArticleMappingDraft, isNewArticle: boolean) => void;
 }
@@ -49,6 +50,7 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
   isOpen,
   initialValue,
   options,
+  strictItemMasterOnly = false,
   onClose,
   onApply,
 }) => {
@@ -206,7 +208,9 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
               Review product details
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Verify or edit the mapped values before adding them to this PO.
+              {strictItemMasterOnly
+                ? "Select an existing Item Master article to verify and apply to this PO."
+                : "Verify or edit the mapped values before adding them to this PO."}
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded px-2 py-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
@@ -231,7 +235,9 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
               />
             </label>
             <p className="text-[11px] text-slate-500">
-              Select a result to fill the fields below. Each field also suggests saved Item Master values as you type; custom values are allowed.
+              {strictItemMasterOnly
+                ? "Select an existing Item Master article below. Creating new items or custom fields inside a PO is disabled."
+                : "Select a result to fill the fields below. Each field also suggests saved Item Master values as you type; custom values are allowed."}
             </p>
             {selectedOption && (
               <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300" aria-live="polite">
@@ -267,7 +273,11 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
               </div>
             ) : (
               <p className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200" aria-live="polite">
-                {options.length === 0
+                {strictItemMasterOnly
+                  ? options.length === 0
+                    ? "No Item Master articles are available in the loaded catalog. Create articles in Item Master first before creating a PO."
+                    : "No matching Item Master article found. Create the article in Item Master first before adding it to a PO."
+                  : options.length === 0
                   ? "No Item Master articles are available in the loaded catalog. Refresh the product catalog or continue with a provisional PO article."
                   : "No matching Item Master article found. You can continue with the entered values as a provisional PO article."}
               </p>
@@ -285,8 +295,15 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
                   min={type === "number" ? 0 : undefined}
                   step={type === "number" ? "any" : undefined}
                   value={value[key]}
-                  onChange={event => updateValue(key, event.target.value)}
-                  className="h-9 min-w-0 rounded border border-slate-300 bg-white px-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  readOnly={strictItemMasterOnly}
+                  onChange={event => {
+                    if (!strictItemMasterOnly) updateValue(key, event.target.value);
+                  }}
+                  className={`h-9 min-w-0 rounded border border-slate-300 px-2 text-sm text-slate-900 dark:border-slate-700 dark:text-slate-100 ${
+                    strictItemMasterOnly
+                      ? "cursor-not-allowed bg-slate-100 dark:bg-slate-900"
+                      : "bg-white dark:bg-slate-950"
+                  }`}
                 />
                 <datalist id={`article-mapping-${key}-options`}>
                   {(fieldOptions[key] || []).map(option => (
@@ -299,9 +316,11 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
           <p className="rounded-md bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
             {selectedOption
               ? "Existing Item Master details are prefilled. Size quantities stay in the item grid."
+              : strictItemMasterOnly
+              ? "Select an existing Item Master article from the list above to link it to this PO."
               : "Defaults are prefilled where available. Size quantities stay in the item grid; this article remains provisional until PO approval."}
           </p>
-          {!selectedOption && (
+          {!selectedOption && !strictItemMasterOnly && (
             <p className="text-xs text-slate-600 dark:text-slate-300" aria-live="polite">
               {hsnLookupStatus.kind === "loading" && "Checking the active HSN/GST reference…"}
               {hsnLookupStatus.kind === "found" &&
@@ -328,11 +347,11 @@ export const ArticleMappingReviewDialog: React.FC<ArticleMappingReviewDialogProp
           </button>
           <button
             type="button"
-            disabled={!value.productName.trim() || !value.articleNo.trim()}
+            disabled={(strictItemMasterOnly && !selectedOption) || !value.productName.trim() || !value.articleNo.trim()}
             onClick={() => onApply(value, !selectedOption)}
             className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {selectedOption ? "Apply existing match" : "Add provisional PO line"}
+            {strictItemMasterOnly || selectedOption ? "Apply existing match" : "Add provisional PO line"}
           </button>
         </footer>
       </section>

@@ -85,6 +85,7 @@ export interface PurchaseOrderPrintData {
     articleNo: string;
     color: string;
     sizeQuantities: Record<string, number>;
+    sizeRates?: Record<string, number>;
     totalQty: number;
     rate: number;
     taxPercent?: number;
@@ -219,6 +220,7 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
       articleNo: string;
       color: string;
       sizeQuantities: Record<string, number>;
+      sizeRates?: Record<string, number>;
       totalQty: number;
       rate: number;
       taxPercent?: number;
@@ -243,6 +245,7 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
           articleNo: art || item.articleNo,
           color: col || item.color,
           sizeQuantities: { ...rowSizeQtys },
+          sizeRates: item.sizeRates ? { ...item.sizeRates } : undefined,
           totalQty: qty,
           rate: rate,
           taxPercent: taxRate,
@@ -632,6 +635,13 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
                     const rowTaxVal = item.taxAmount !== undefined
                       ? item.taxAmount
                       : (item.amount * rowTaxPct) / 100;
+                    const sizeRateVals = Object.entries(item.sizeQuantities || {})
+                      .filter(([, q]) => Number(q) > 0)
+                      .map(([sz]) => Number(item.sizeRates?.[sz] || item.rate || 0))
+                      .filter((r) => r > 0);
+                    const hasPerSizeRates = Boolean(
+                      item.sizeRates && Object.keys(item.sizeRates).length > 0 && new Set(sizeRateVals).size > 1
+                    );
 
                     return (
                       <tr
@@ -645,12 +655,20 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
                         <td className="px-1.5 py-1 text-slate-800 border-r border-slate-200 text-[9px] truncate max-w-[56px]">{item.color || "—"}</td>
                         {sizeColumns.map((sz) => {
                           const qty = item.sizeQuantities?.[sz];
+                          const szRate = item.sizeRates?.[sz];
                           return (
                             <td
                               key={sz}
                               className="px-0.5 py-1 text-center font-medium text-slate-800 border-r border-slate-200 text-[8.5px]"
                             >
-                              {qty !== undefined && qty > 0 ? qty : "—"}
+                              {qty !== undefined && qty > 0 ? (
+                                <div className="leading-tight">
+                                  <div>{qty}</div>
+                                  {szRate !== undefined && szRate > 0 && (hasPerSizeRates || szRate !== item.rate) && (
+                                    <div className="text-[7px] text-slate-500 font-mono">@{szRate}</div>
+                                  )}
+                                </div>
+                              ) : "—"}
                             </td>
                           );
                         })}

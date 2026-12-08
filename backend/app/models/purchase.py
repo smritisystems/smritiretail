@@ -183,6 +183,7 @@ class PurchaseReceiptItem(BaseEntity):
     purchase_order_line_id = Column(String(50), ForeignKey("purchase_order_items.id", ondelete="SET NULL"), nullable=True, index=True)
     code                  = Column(String(50),   nullable=False)
     name                  = Column(String(255),  nullable=False)
+    barcode               = Column(String(100),  nullable=True, index=True)
     batch_no              = Column(String(100),  nullable=True)
     mfg_date              = Column(Date,         nullable=True)
     expiry_date           = Column(Date,         nullable=True)

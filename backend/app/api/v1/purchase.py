@@ -263,7 +263,12 @@ async def create_purchase_order_contract(
                 "suggested_action": "Choose an active warehouse from the Delivery Location / Warehouse list.",
             },
         )
-    return await PurchaseService(db, tenant_ctx).create_purchase_order(order_in)
+    policy = await POPolicyConfigService(db, tenant_ctx).get_policy()
+    return await PurchaseService(db, tenant_ctx).create_purchase_order(
+        order_in,
+        strict_item_master_only=bool(policy.strict_item_master_only),
+        cost_tax_mode=str(policy.cost_tax_mode or "EXCLUSIVE"),
+    )
 
 
 @router.get("/orders/{order_id}", response_model=PurchaseOrderResponse, summary="Get Purchase Order (Contract URL)")
@@ -405,7 +410,13 @@ async def update_purchase_order_contract(
     tenant_ctx: TenantContext = Depends(get_tenant_context),
 ):
     """Update a purchase order in DRAFT status — canonical contract URL."""
-    return await PurchaseService(db, tenant_ctx).update_purchase_order(order_id, order_in)
+    policy = await POPolicyConfigService(db, tenant_ctx).get_policy()
+    return await PurchaseService(db, tenant_ctx).update_purchase_order(
+        order_id,
+        order_in,
+        strict_item_master_only=bool(policy.strict_item_master_only),
+        cost_tax_mode=str(policy.cost_tax_mode or "EXCLUSIVE"),
+    )
 
 
 @router.post("/orders/{order_id}/cancel", response_model=dict, status_code=200,
@@ -535,8 +546,14 @@ async def create_purchase_receipt(
     Post a Goods Receipt Note (GRN).
     MANAGER or SYSADMIN only.
     """
+    policy = await POPolicyConfigService(db, tenant).get_policy()
     service = PurchaseService(db, tenant)
-    receipt = await service.create_purchase_receipt(req)
+    receipt = await service.create_purchase_receipt(
+        req,
+        assign_barcodes_on_post=(str(policy.barcode_assignment_stage or "ON_GRN_POST").upper() == "ON_GRN_POST"),
+        grn_barcode_allocation_mode=str(policy.grn_barcode_allocation_mode or "POOL_FIRST"),
+        assigned_by=getattr(tenant, "user_id", None) or "GRN_POST",
+    )
     receipt_loaded, items = await service.get_purchase_receipt(receipt.id)
 
 
@@ -1075,11 +1092,13 @@ async def confirm_purchase_order(
     if hasattr(confirmed_by_role, "value"):
         confirmed_by_role = confirmed_by_role.value
     notes = req.notes if req else None
+    policy = await POPolicyConfigService(db, tenant_ctx).get_policy()
     return await PurchaseService(db, tenant_ctx).confirm_purchase_order(
         order_id,
         confirmed_by=confirmed_by,
         notes=notes,
         confirmed_by_role=str(confirmed_by_role or "MANAGER").upper(),
+        allow_provisional_articles=bool(policy.allow_provisional_articles_in_po and not policy.strict_item_master_only),
     )
 
 
@@ -1102,11 +1121,13 @@ async def assign_purchase_order_item_barcode(
         or getattr(current_user, "email", None)
         or str(getattr(current_user, "id", ""))
     )
+    policy = await POPolicyConfigService(db, tenant_ctx).get_policy()
     barcode = await PurchaseService(db, tenant_ctx).assign_purchase_order_item_barcode(
         order_id,
         line_id,
         req,
         assigned_by=assigned_by,
+        enforce_grn_only=(str(policy.barcode_assignment_stage or "ON_GRN_POST").upper() == "ON_GRN_POST"),
     )
     return {
         "id": barcode.id,

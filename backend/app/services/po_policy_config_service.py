@@ -38,6 +38,14 @@ _P_SHOW_STATUS  = "SMRITI.PURCHASE.ORDER.SHOW_VENDOR_STATUS"
 _P_SHOW_EXPL    = "SMRITI.PURCHASE.ORDER.SHOW_EXPLANATION"
 _P_REASON_REQ   = "SMRITI.PURCHASE.ORDER.APPROVAL_REASON_REQUIRED"
 _P_AUDIT        = "SMRITI.PURCHASE.ORDER.AUDIT_APPROVAL_DECISION"
+_P_STRICT_IM    = "SMRITI.PURCHASE.ORDER.STRICT_ITEM_MASTER_ONLY"
+_P_ALLOW_PROV   = "SMRITI.PURCHASE.ORDER.ALLOW_PROVISIONAL_ARTICLES_IN_PO"
+_P_PER_SIZE_COST = "SMRITI.PURCHASE.ORDER.PER_SIZE_COST_ENABLED"
+_P_COST_TAX_MODE = "SMRITI.PURCHASE.ORDER.COST_TAX_MODE"
+_P_BARCODE_STAGE = "SMRITI.PURCHASE.ORDER.BARCODE_ASSIGNMENT_STAGE"
+_P_GRN_BC_MODE   = "SMRITI.PURCHASE.ORDER.GRN_BARCODE_ALLOCATION_MODE"
+_P_GRN_PRINT_ONLY = "SMRITI.PURCHASE.ORDER.ENFORCE_GRN_ONLY_LABEL_PRINTING"
+_P_GRN_REPRINT   = "SMRITI.PURCHASE.ORDER.ALLOW_GRN_LABEL_REPRINT_WITH_APPROVAL"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Business-language labels (Rule 5 — normal user must never see param codes)
@@ -70,6 +78,14 @@ _TEMPLATES: List[Dict[str, Any]] = [
             _P_RESTRICTED:   "BLOCK",
             _P_SHOW_STATUS:  True, _P_SHOW_EXPL: True,
             _P_REASON_REQ:   True, _P_AUDIT: True,
+            _P_STRICT_IM:    True,
+            _P_ALLOW_PROV:   False,
+            _P_PER_SIZE_COST: True,
+            _P_COST_TAX_MODE: "EXCLUSIVE",
+            _P_BARCODE_STAGE: "ON_GRN_POST",
+            _P_GRN_BC_MODE:   "POOL_FIRST",
+            _P_GRN_PRINT_ONLY: True,
+            _P_GRN_REPRINT:   True,
         },
     },
     {
@@ -140,6 +156,14 @@ _TEMPLATES: List[Dict[str, Any]] = [
             _P_RESTRICTED:   "BLOCK",
             _P_SHOW_STATUS:  True, _P_SHOW_EXPL: True,
             _P_REASON_REQ:   True, _P_AUDIT: True,
+            _P_STRICT_IM:    True,
+            _P_ALLOW_PROV:   False,
+            _P_PER_SIZE_COST: True,
+            _P_COST_TAX_MODE: "EXCLUSIVE",
+            _P_BARCODE_STAGE: "ON_GRN_POST",
+            _P_GRN_BC_MODE:   "POOL_FIRST",
+            _P_GRN_PRINT_ONLY: True,
+            _P_GRN_REPRINT:   True,
         },
     },
     {
@@ -154,6 +178,14 @@ _TEMPLATES: List[Dict[str, Any]] = [
             _P_RESTRICTED:   "BLOCK",
             _P_SHOW_STATUS:  True, _P_SHOW_EXPL: True,
             _P_REASON_REQ:   True, _P_AUDIT: True,
+            _P_STRICT_IM:    True,
+            _P_ALLOW_PROV:   False,
+            _P_PER_SIZE_COST: True,
+            _P_COST_TAX_MODE: "EXCLUSIVE",
+            _P_BARCODE_STAGE: "ON_GRN_POST",
+            _P_GRN_BC_MODE:   "POOL_FIRST",
+            _P_GRN_PRINT_ONLY: True,
+            _P_GRN_REPRINT:   True,
         },
     },
     {
@@ -182,6 +214,14 @@ _TEMPLATES: List[Dict[str, Any]] = [
             _P_RESTRICTED:   "BLOCK",
             _P_SHOW_STATUS:  True, _P_SHOW_EXPL: True,
             _P_REASON_REQ:   True, _P_AUDIT: True,
+            _P_STRICT_IM:    True,
+            _P_ALLOW_PROV:   False,
+            _P_PER_SIZE_COST: True,
+            _P_COST_TAX_MODE: "EXCLUSIVE",
+            _P_BARCODE_STAGE: "ON_GRN_POST",
+            _P_GRN_BC_MODE:   "POOL_FIRST",
+            _P_GRN_PRINT_ONLY: True,
+            _P_GRN_REPRINT:   True,
         },
     },
     {
@@ -286,6 +326,14 @@ class POPolicyConfigService:
             show_explanation_for_restrictions=bool(vals.get(_P_SHOW_EXPL, True)),
             require_approval_reason=bool(vals.get(_P_REASON_REQ, True)),
             audit_approval_decisions=bool(vals.get(_P_AUDIT, True)),
+            strict_item_master_only=bool(True if vals.get(_P_STRICT_IM) is None else vals.get(_P_STRICT_IM)),
+            allow_provisional_articles_in_po=bool(False if vals.get(_P_ALLOW_PROV) is None else vals.get(_P_ALLOW_PROV)),
+            per_size_cost_enabled=bool(True if vals.get(_P_PER_SIZE_COST) is None else vals.get(_P_PER_SIZE_COST)),
+            cost_tax_mode=str(vals.get(_P_COST_TAX_MODE) or "EXCLUSIVE"),
+            barcode_assignment_stage=str(vals.get(_P_BARCODE_STAGE) or "ON_GRN_POST"),
+            grn_barcode_allocation_mode=str(vals.get(_P_GRN_BC_MODE) or "POOL_FIRST"),
+            enforce_grn_only_label_printing=bool(True if vals.get(_P_GRN_PRINT_ONLY) is None else vals.get(_P_GRN_PRINT_ONLY)),
+            allow_grn_label_reprint_with_approval=bool(True if vals.get(_P_GRN_REPRINT) is None else vals.get(_P_GRN_REPRINT)),
             canonical_params=vals if include_canonical else None,
         )
         return result
@@ -353,6 +401,8 @@ class POPolicyConfigService:
         for code in [
             _P_VISIBILITY, _P_CROSS_VENDOR, _P_UNASSIGNED, _P_RESTRICTED,
             _P_SHOW_STATUS, _P_SHOW_EXPL, _P_REASON_REQ, _P_AUDIT,
+            _P_STRICT_IM, _P_ALLOW_PROV, _P_PER_SIZE_COST, _P_COST_TAX_MODE,
+            _P_BARCODE_STAGE, _P_GRN_BC_MODE, _P_GRN_PRINT_ONLY, _P_GRN_REPRINT,
         ]:
             p = await SystemParameterService.resolve_parameter(
                 db=self.db,
@@ -458,6 +508,14 @@ class POPolicyConfigService:
                 show_explanation_for_restrictions=bool(vals.get(_P_SHOW_EXPL, True)),
                 require_approval_reason=bool(vals.get(_P_REASON_REQ, True)),
                 audit_approval_decisions=bool(vals.get(_P_AUDIT, True)),
+                strict_item_master_only=bool(True if vals.get(_P_STRICT_IM) is None else vals.get(_P_STRICT_IM)),
+                allow_provisional_articles_in_po=bool(False if vals.get(_P_ALLOW_PROV) is None else vals.get(_P_ALLOW_PROV)),
+                per_size_cost_enabled=bool(True if vals.get(_P_PER_SIZE_COST) is None else vals.get(_P_PER_SIZE_COST)),
+                cost_tax_mode=str(vals.get(_P_COST_TAX_MODE) or "EXCLUSIVE"),
+                barcode_assignment_stage=str(vals.get(_P_BARCODE_STAGE) or "ON_GRN_POST"),
+                grn_barcode_allocation_mode=str(vals.get(_P_GRN_BC_MODE) or "POOL_FIRST"),
+                enforce_grn_only_label_printing=bool(True if vals.get(_P_GRN_PRINT_ONLY) is None else vals.get(_P_GRN_PRINT_ONLY)),
+                allow_grn_label_reprint_with_approval=bool(True if vals.get(_P_GRN_REPRINT) is None else vals.get(_P_GRN_REPRINT)),
             ),
         )
 

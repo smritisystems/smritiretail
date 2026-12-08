@@ -66,6 +66,9 @@ class LabelTemplate(BaseModel):
 
 
 class PrintItemPayload(BaseModel):
+    grn_item_id: Optional[str] = None
+    product_id: Optional[str] = None
+    variant_id: Optional[str] = None
     code: Optional[str] = ""
     barcode: Optional[str] = ""
     name: Optional[str] = ""

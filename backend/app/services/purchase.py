@@ -902,7 +902,34 @@ class PurchaseService:
     # Purchase Order
     # ──────────────────────────────────────────────────────────────
 
-    async def create_purchase_order(self, req: PurchaseOrderCreate) -> PurchaseOrder:
+    @staticmethod
+    def _enforce_strict_item_master_line(item: Any, line_no: int) -> None:
+        """Block inline provisional items or custom extra specs in POs when Item Master lockdown is active."""
+        if getattr(item, "is_new_article", False):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "SMRITI-PO-ITEM-MASTER-ONLY",
+                    "title": "Item Master Setup Required",
+                    "explanation": (
+                        f"Line {line_no}: Only articles, colors, and sizes already set up in Item Master "
+                        "can be used in a Purchase Order."
+                    ),
+                    "suggested_action": (
+                        "Create the article, color, and size variants in Item Master first, "
+                        "then select the existing variants on the Purchase Order."
+                    ),
+                    "line_no": line_no,
+                },
+            )
+
+    async def create_purchase_order(
+        self,
+        req: PurchaseOrderCreate,
+        *,
+        strict_item_master_only: bool = True,
+        cost_tax_mode: str = "EXCLUSIVE",
+    ) -> PurchaseOrder:
         # Validate supplier belongs to tenant
         supplier = await self._get_supplier(req.supplier_id)
         warehouse_id = (
@@ -916,6 +943,10 @@ class PurchaseService:
                 status_code=400,
                 detail="A purchase order must contain at least one item.",
             )
+
+        if strict_item_master_only:
+            for idx, item in enumerate(req.items):
+                self._enforce_strict_item_master_line(item, idx + 1)
 
         # ── Prevent duplicate order_no for this company (HREP-compliant 409) ──
         if req.order_no:
@@ -968,6 +999,8 @@ class PurchaseService:
 
         for idx, item in enumerate(req.items):
             line_no = idx + 1
+            if strict_item_master_only:
+                self._enforce_strict_item_master_line(item, line_no)
             if item.is_new_article:
                 provisional = self._build_provisional_po_item(item, po_id, eff_branch_id, line_no)
                 item_rows.append(provisional)
@@ -1135,6 +1168,7 @@ class PurchaseService:
         po_status = raw_status if raw_status == "DRAFT" else "DRAFT"
 
         rule_snaps = dict(getattr(req, "rule_snapshots", {}) or {})
+        rule_snaps.setdefault("cost_tax_mode", cost_tax_mode)
         if getattr(req, "commercial_terms", None):
             rule_snaps["commercial_terms"] = req.commercial_terms
 
@@ -1464,7 +1498,19 @@ class PurchaseService:
         line_id: str,
         req: PurchaseOrderItemBarcodeRequest,
         assigned_by: Optional[str] = None,
+        *,
+        enforce_grn_only: bool = False,
     ) -> ItemBarcode:
+        if enforce_grn_only:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "SMRITI-BARCODE-PRE-GRN",
+                    "title": "Barcode Assignment Blocked Until GRN Posting",
+                    "explanation": "Barcodes cannot be assigned when creating or approving a Purchase Order.",
+                    "suggested_action": "Post the Goods Receipt Note (GRN) after goods physically arrive; barcodes are assigned only after GRN posting.",
+                },
+            )
         order, items = await self.get_purchase_order(order_id)
         if (order.status or "").upper() != "CONFIRMED":
             raise HTTPException(
@@ -1654,7 +1700,184 @@ class PurchaseService:
     # Purchase Receipt (GRN)
     # ──────────────────────────────────────────────────────────────
 
-    async def create_purchase_receipt(self, req: PurchaseReceiptCreate) -> PurchaseReceipt:
+    async def _assign_barcodes_on_grn_post(
+        self,
+        receipt: PurchaseReceipt,
+        item_rows: list[PurchaseReceiptItem],
+        req_items: list[Any],
+        allocation_mode: str = "POOL_FIRST",
+        assigned_by: Optional[str] = None,
+    ) -> None:
+        """Atomically reuse or assign primary ItemBarcode records only on GRN post."""
+        from .barcode_policy import validate_barcode_value
+        from .item_domain_svc import ItemDomainService
+        from ..schemas.item_master import ItemBarcodeCreateRequest
+
+        claimed_pool_ids: set[str] = set()
+        for idx, item_row in enumerate(item_rows):
+            if Decimal(str(item_row.quantity_received or 0)) <= Decimal("0"):
+                continue
+
+            product = await self.db.get(Product, item_row.product_id) if item_row.product_id else None
+            variant_id = item_row.variant_id or (getattr(product, "item_variant_id", None) if product else None)
+            item_id = item_row.item_id or (getattr(product, "item_id", None) if product else None)
+            if not variant_id or not item_id:
+                continue
+
+            v_stmt = (
+                select(ItemVariant)
+                .where(
+                    ItemVariant.id == variant_id,
+                    ItemVariant.company_id == self.tenant.company_id,
+                    ItemVariant.is_deleted.is_(False),
+                )
+                .with_for_update()
+            )
+            variant = (await self.db.execute(v_stmt)).scalars().first()
+            if not variant:
+                continue
+
+            primary_stmt = select(ItemBarcode).where(
+                ItemBarcode.company_id == self.tenant.company_id,
+                ItemBarcode.variant_id == variant.id,
+                ItemBarcode.is_primary.is_(True),
+                ItemBarcode.is_deleted.is_(False),
+            )
+            existing_primary = (await self.db.execute(primary_stmt)).scalars().first()
+            if existing_primary:
+                item_row.barcode = existing_primary.barcode
+                if product and product.barcode != existing_primary.barcode:
+                    product.barcode = existing_primary.barcode
+                continue
+
+            req_item = req_items[idx] if idx < len(req_items) else None
+            scanned_bc = (getattr(req_item, "barcode", None) or "").strip() if req_item else ""
+            assigned_record: Optional[ItemBarcode] = None
+
+            if scanned_bc and allocation_mode != "POOL_ONLY":
+                try:
+                    b_type = validate_barcode_value("EAN13" if scanned_bc.isdigit() and len(scanned_bc) == 13 else "CODE128", scanned_bc, purpose="RETAIL" if scanned_bc.isdigit() else "INTERNAL", standard="NONE" if scanned_bc.isdigit() else "CUSTOM")
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+                norm = "".join(c for c in scanned_bc if c.isalnum()).upper()
+                dup_stmt = select(ItemBarcode).where(
+                    ItemBarcode.company_id == self.tenant.company_id,
+                    ItemBarcode.barcode_normalized == norm,
+                    ItemBarcode.is_deleted.is_(False),
+                ).with_for_update()
+                dup = (await self.db.execute(dup_stmt)).scalars().first()
+                if dup:
+                    if dup.status == "UNASSIGNED" and dup.variant_id is None and dup.item_id is None:
+                        dup.item_id = variant.item_id
+                        dup.variant_id = variant.id
+                        dup.is_primary = True
+                        dup.status = "ASSIGNED"
+                        dup.assigned_at = date.today()
+                        dup.assigned_by = assigned_by or "GRN_POST"
+                        dup.source_reference = receipt.receipt_no
+                        assigned_record = dup
+                    elif dup.variant_id == variant.id:
+                        dup.is_primary = True
+                        dup.status = "ASSIGNED"
+                        assigned_record = dup
+                    else:
+                        raise HTTPException(status_code=409, detail=f"Barcode '{scanned_bc}' is already assigned to another variant.")
+                else:
+                    assigned_record = await ItemDomainService.create_barcode(
+                        self.db,
+                        ItemBarcodeCreateRequest(
+                            variant_id=variant.id,
+                            barcode=scanned_bc,
+                            barcode_type=b_type,
+                            barcode_purpose="RETAIL" if b_type in {"EAN13", "EAN8", "UPCA", "UPCE"} else "INTERNAL",
+                            encoding_standard="NONE" if b_type in {"EAN13", "EAN8", "UPCA", "UPCE"} else "CUSTOM",
+                            source="SUPPLIER",
+                            is_primary=True,
+                            source_reference=receipt.receipt_no,
+                        ),
+                        tenant_id=self.tenant.company_id,
+                        created_by=assigned_by or "GRN_POST",
+                        commit=False,
+                    )
+            else:
+                pool_stmt = (
+                    select(ItemBarcode)
+                    .where(
+                        ItemBarcode.company_id == self.tenant.company_id,
+                        ItemBarcode.status == "UNASSIGNED",
+                        ItemBarcode.item_id.is_(None),
+                        ItemBarcode.variant_id.is_(None),
+                        ItemBarcode.is_deleted.is_(False),
+                    )
+                    .order_by(ItemBarcode.created_at.asc(), ItemBarcode.id.asc())
+                    .with_for_update(skip_locked=True)
+                )
+                if claimed_pool_ids:
+                    pool_stmt = pool_stmt.where(~ItemBarcode.id.in_(claimed_pool_ids))
+                pool_bc = (await self.db.execute(pool_stmt.limit(1))).scalars().first()
+                if pool_bc:
+                    claimed_pool_ids.add(pool_bc.id)
+                    pool_bc.item_id = variant.item_id
+                    pool_bc.variant_id = variant.id
+                    pool_bc.is_primary = True
+                    pool_bc.status = "ASSIGNED"
+                    pool_bc.assigned_at = date.today()
+                    pool_bc.assigned_by = assigned_by or "GRN_POST"
+                    pool_bc.source_reference = receipt.receipt_no
+                    assigned_record = pool_bc
+                elif allocation_mode == "POOL_ONLY":
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "code": "SMRITI-BARCODE-POOL-EMPTY",
+                            "title": "No Unassigned Barcodes Available",
+                            "explanation": f"Cannot post GRN '{receipt.receipt_no}': variant '{variant.variant_sku}' has no barcode and the UNASSIGNED barcode pool is empty.",
+                            "suggested_action": "Upload or register barcodes in Barcode Registry before posting the GRN.",
+                        },
+                    )
+                else:
+                    gen_code = f"INT{uuid.uuid4().hex[:13].upper()}"
+                    assigned_record = await ItemDomainService.create_barcode(
+                        self.db,
+                        ItemBarcodeCreateRequest(
+                            variant_id=variant.id,
+                            barcode=gen_code,
+                            barcode_type="CODE128",
+                            barcode_purpose="INTERNAL",
+                            encoding_standard="CUSTOM",
+                            source="INTERNAL",
+                            is_primary=True,
+                            source_reference=receipt.receipt_no,
+                        ),
+                        tenant_id=self.tenant.company_id,
+                        created_by=assigned_by or "GRN_POST",
+                        commit=False,
+                    )
+
+            if assigned_record:
+                item_row.barcode = assigned_record.barcode
+                if product:
+                    product.barcode = assigned_record.barcode
+                self.db.add(WorkflowEvent(
+                    doc_type="PurchaseReceipt",
+                    doc_id=receipt.id,
+                    action="BARCODE_ASSIGNED_ON_GRN_POST",
+                    from_status="UNASSIGNED",
+                    to_status="ASSIGNED",
+                    performed_by_name=assigned_by or "GRN_POST",
+                    company_id=self.tenant.company_id,
+                    branch_id=self.tenant.branch_id or "BR-001",
+                    notes=f"Assigned barcode '{assigned_record.barcode}' to variant '{variant.variant_sku}' on GRN post '{receipt.receipt_no}'.",
+                ))
+
+    async def create_purchase_receipt(
+        self,
+        req: PurchaseReceiptCreate,
+        *,
+        assign_barcodes_on_post: bool = False,
+        grn_barcode_allocation_mode: str = "POOL_FIRST",
+        assigned_by: Optional[str] = None,
+    ) -> PurchaseReceipt:
         await self._get_supplier(req.supplier_id)
 
         # Pre-flight check: duplicate GRN receipt_no immutability
@@ -2221,6 +2444,15 @@ class PurchaseService:
         )
         self.db.add(receipt)
         self.db.add_all(item_rows)
+
+        if assign_barcodes_on_post:
+            await self._assign_barcodes_on_grn_post(
+                receipt=receipt,
+                item_rows=item_rows,
+                req_items=list(req.items),
+                allocation_mode=grn_barcode_allocation_mode,
+                assigned_by=assigned_by,
+            )
 
         # Inward Landed Cost & Multi-Component Allocation Engine
         from .landed_cost import LandedCostAllocationEngine
@@ -3260,6 +3492,8 @@ class PurchaseService:
         confirmed_by: Optional[str] = None,
         notes: Optional[str] = None,
         confirmed_by_role: Optional[str] = None,
+        *,
+        allow_provisional_articles: bool = False,
     ) -> dict:
         """
         Confirm a purchase order: SUBMITTED → CONFIRMED.
@@ -3339,7 +3573,20 @@ class PurchaseService:
                 )
         now = datetime.now(timezone.utc)
         try:
-            await self._promote_provisional_po_items(order, confirmed_by, now)
+            if allow_provisional_articles:
+                await self._promote_provisional_po_items(order, confirmed_by, now)
+            else:
+                prov_lines = [it for it in getattr(order, "items", []) or [] if getattr(it, "is_new_article", False)]
+                if prov_lines:
+                    raise HTTPException(
+                        status_code=422,
+                        detail={
+                            "code": "SMRITI-PO-ITEM-MASTER-ONLY",
+                            "title": "Item Master Setup Required",
+                            "explanation": "Provisional PO items cannot be approved under strict Item Master policy.",
+                            "suggested_action": "Create the items in Item Master first and update the PO lines.",
+                        },
+                    )
             order.status = "CONFIRMED"
             order.confirmed_by = confirmed_by
             order.confirmed_at = now
@@ -3386,7 +3633,14 @@ class PurchaseService:
             "message": f"Purchase order '{order.order_no}' has been confirmed.",
         }
 
-    async def update_purchase_order(self, order_id: str, req: PurchaseOrderCreate) -> PurchaseOrder:
+    async def update_purchase_order(
+        self,
+        order_id: str,
+        req: PurchaseOrderCreate,
+        *,
+        strict_item_master_only: bool = True,
+        cost_tax_mode: str = "EXCLUSIVE",
+    ) -> PurchaseOrder:
         """
         Update an existing purchase order in DRAFT status.
         Allows updating supplier, delivery_date/notes, and line items.
@@ -3412,13 +3666,13 @@ class PurchaseService:
         if req.notes is not None:
             order.notes = req.notes
 
-        if getattr(req, "commercial_terms", None) or getattr(req, "rule_snapshots", None):
-            snaps = dict(order.rule_snapshots or {})
-            if getattr(req, "rule_snapshots", None):
-                snaps.update(req.rule_snapshots)
-            if getattr(req, "commercial_terms", None):
-                snaps["commercial_terms"] = req.commercial_terms
-            order.rule_snapshots = snaps
+        snaps = dict(order.rule_snapshots or {})
+        snaps.setdefault("cost_tax_mode", cost_tax_mode)
+        if getattr(req, "rule_snapshots", None):
+            snaps.update(req.rule_snapshots)
+        if getattr(req, "commercial_terms", None):
+            snaps["commercial_terms"] = req.commercial_terms
+        order.rule_snapshots = snaps
 
         item_rows: list[PurchaseOrderItem] = []
         if req.items:
@@ -3435,6 +3689,8 @@ class PurchaseService:
 
             for idx, item in enumerate(req.items):
                 line_no = idx + 1
+                if strict_item_master_only:
+                    self._enforce_strict_item_master_line(item, line_no)
                 if item.is_new_article:
                     provisional = self._build_provisional_po_item(item, order.id, eff_branch_id, line_no)
                     order.items.append(provisional)

@@ -76,6 +76,7 @@ export const SizePivotMatrixA4: React.FC<SizePivotMatrixA4Props> = (props) => {
           articleNo: art || row.articleNo,
           color: col || row.color,
           sizeQuantities: { ...rowSizeQtys },
+          sizeRates: row.sizeRates ? { ...row.sizeRates } : undefined,
           totalQty: qty,
           rate: rate,
           totalValue: value,
@@ -87,6 +88,10 @@ export const SizePivotMatrixA4: React.FC<SizePivotMatrixA4Props> = (props) => {
           if (num > 0) {
             existing.sizeQuantities = existing.sizeQuantities || {};
             existing.sizeQuantities[sz] = (existing.sizeQuantities[sz] || 0) + num;
+            if (row.sizeRates?.[sz] || rate > 0) {
+              existing.sizeRates = existing.sizeRates || {};
+              existing.sizeRates[sz] = Number(row.sizeRates?.[sz] || rate);
+            }
           }
         }
         existing.totalQty = (existing.totalQty || 0) + qty;
@@ -252,7 +257,18 @@ export const SizePivotMatrixA4: React.FC<SizePivotMatrixA4Props> = (props) => {
                 <td className="p-1 border border-slate-300 font-mono font-bold">{row.articleNo || "-"}</td>
                 <td className="p-1 border border-slate-300 font-semibold">{row.product || "-"}</td>
                 <td className="p-1 border border-slate-300">{row.color || "-"}</td>
-                {SIZES.map((size) => <td key={size} className="p-1 border border-slate-300 text-center font-mono">{row.sizeQuantities?.[size] || 0}</td>)}
+                {SIZES.map((size) => {
+                  const q = row.sizeQuantities?.[size] || 0;
+                  const szRate = row.sizeRates?.[size];
+                  return (
+                    <td key={size} className="p-1 border border-slate-300 text-center font-mono">
+                      <div>{q}</div>
+                      {q > 0 && szRate !== undefined && szRate > 0 && szRate !== rowRate && (
+                        <div className="text-[8px] text-slate-500">@{szRate}</div>
+                      )}
+                    </td>
+                  );
+                })}
                 <td className="p-1 border border-slate-300 text-right font-bold">{rowQty}</td>
                 <td className="p-1 border border-slate-300 text-right">{currencySymbol}{rowRate.toFixed(2)}</td>
                 <td className="p-1 border border-slate-300 text-right">{(row.gstPercent || 0).toFixed(2)}%</td>

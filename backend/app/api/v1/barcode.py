@@ -398,6 +398,27 @@ async def delete_layout(
     return {"success": True}
 
 
+@router.get("/grn-eligible", summary="List Posted GRNs Eligible for Barcode Label Printing")
+async def list_grn_eligible(
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: User = Depends(get_current_user),
+):
+    from ...services.grn_barcode_print_guard import list_posted_grns_for_label_printing
+    return await list_posted_grns_for_label_printing(db, tenant_ctx.company_id)
+
+
+@router.get("/grn-eligible/{grn_id}/items", summary="List Received Items in a Posted GRN for Barcode Label Printing")
+async def list_grn_eligible_items(
+    grn_id: str,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: User = Depends(get_current_user),
+):
+    from ...services.grn_barcode_print_guard import list_posted_grn_printable_items
+    return await list_posted_grn_printable_items(db, tenant_ctx.company_id, grn_id)
+
+
 @router.post(
     "/print",
 )
@@ -410,6 +431,16 @@ async def print_labels(
     """
     Generate ZPL commands stream, record print history, and dispatch stream via raw TCP socket.
     """
+    from ...services.grn_barcode_print_guard import enforce_grn_print_authorization
+    grn_auth_map = await enforce_grn_print_authorization(
+        db,
+        tenant_ctx,
+        current_user,
+        source_type=req.source_type,
+        grn_id=req.grn_id,
+        reprint_reason=req.reprint_reason,
+        items=req.items,
+    )
     layout_id_requested = req.layout_id or req.layoutId
     layout = None
     if layout_id_requested:
@@ -505,7 +536,8 @@ async def print_labels(
     full_raw_stream_list = []
     log_entries = []
 
-    for item in req.items:
+    for item_idx, item in enumerate(req.items):
+        grn_meta = grn_auth_map.get(item_idx, {})
         prod_name = item.get("name", "Product")
         prod_code = item.get("code", "000000")
         prod_price = float(item.get("price", 0.0))
@@ -530,7 +562,7 @@ async def print_labels(
             else:
                 prod_style = "CH-30-K"
 
-        prod_barcode = str(item.get("barcode") or "").strip()
+        prod_barcode = str(grn_meta.get("barcode") or item.get("barcode") or "").strip()
         if not prod_barcode:
             cand = str(item.get("code") or item.get("item_code") or "").strip()
             if cand and not cand.startswith("SKU-") and not cand.startswith("PROD-"):
@@ -660,10 +692,13 @@ async def print_labels(
             user=current_user.username,
             item_code=prod_code,
             item_name=prod_name,
-            barcode=item.get("barcode", prod_code),
+            barcode=prod_barcode or item.get("barcode", prod_code),
             quantity=qty,
             status="Pending" if active_dispatch_mode == "qz_tray" else "Success",
             error_message="Awaiting QZ Tray client execution" if active_dispatch_mode == "qz_tray" else None,
+            grn_id=grn_meta.get("grn_id") or req.grn_id,
+            grn_item_id=grn_meta.get("grn_item_id"),
+            reprint_reason=grn_meta.get("reprint_reason") or req.reprint_reason,
             company_id=tenant_ctx.company_id,
             branch_id=tenant_ctx.branch_id,
             created_by=current_user.username,
@@ -1092,6 +1127,28 @@ async def create_print_job(
     4. Persists PrintJob entity in PostgreSQL with initial 'READY' status.
     5. Returns compiled stream for local QZ Tray or raw print bridge dispatch.
     """
+    # 0. GRN Print Authorization Guard (enforced before compilation)
+    from ...services.grn_barcode_print_guard import enforce_grn_print_authorization
+    grn_auth_map = await enforce_grn_print_authorization(
+        db,
+        tenant_ctx,
+        current_user,
+        source_type=request.source_type,
+        grn_id=request.grn_id,
+        reprint_reason=request.reprint_reason,
+        items=[it.model_dump() for it in request.items],
+    )
+    resolved_grn_id = request.grn_id
+    for item_idx, it in enumerate(request.items):
+        meta = grn_auth_map.get(item_idx)
+        if meta:
+            if meta.get("barcode"):
+                it.barcode = meta["barcode"]
+            if meta.get("grn_item_id"):
+                it.grn_item_id = meta["grn_item_id"]
+            if not resolved_grn_id and meta.get("grn_id"):
+                resolved_grn_id = meta["grn_id"]
+
     # 1. Idempotency Check
     if request.idempotency_key:
         stmt = select(BarcodePrintJob).where(BarcodePrintJob.idempotency_key == request.idempotency_key)
@@ -1156,10 +1213,40 @@ async def create_print_job(
         status="READY",
         payload_hash=compilation.payload_hash,
         payload_stream=compilation.payload_stream,
-        labels_metadata=json.dumps([{"code": it.code, "barcode": it.barcode, "qty": it.qty} for it in request.items])
+        source_type=(request.source_type or "GRN").upper(),
+        grn_id=resolved_grn_id,
+        reprint_reason=request.reprint_reason,
+        labels_metadata=json.dumps([
+            {
+                "code": it.code,
+                "barcode": it.barcode,
+                "qty": it.qty,
+                "grn_item_id": it.grn_item_id,
+            }
+            for it in request.items
+        ])
     )
 
     db.add(new_job)
+    for item_idx, it in enumerate(request.items):
+        meta = grn_auth_map.get(item_idx, {})
+        db.add(PrintHistory(
+            id=f"prn-joblog-{job_id[-8:]}-{item_idx}",
+            user=current_user.username or current_user.email or "operator",
+            item_code=it.code or "",
+            item_name=it.name or it.code or "Item",
+            barcode=it.barcode or "",
+            quantity=int(it.qty or 1),
+            status="Success",
+            error_message=None,
+            grn_id=meta.get("grn_id") or resolved_grn_id,
+            grn_item_id=meta.get("grn_item_id") or it.grn_item_id,
+            reprint_reason=meta.get("reprint_reason") or request.reprint_reason,
+            company_id=tenant_ctx.company_id,
+            branch_id=tenant_ctx.branch_id,
+            created_by=current_user.username or current_user.email or "operator",
+            updated_by=current_user.username or current_user.email or "operator",
+        ))
     await db.commit()
     await db.refresh(new_job)
 

@@ -51,6 +51,13 @@ interface StudioRow {
   selected: boolean;
   imgUrl?: string;
   vendorCode?: string;
+  grnId?: string;
+  grnItemId?: string;
+  productId?: string;
+  variantId?: string;
+  acceptedQty?: number;
+  printedQty?: number;
+  remainingQty?: number;
 }
 
 interface AdvancedFilters {
@@ -723,8 +730,18 @@ export interface PrintLabelsStudioProps {
 export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
   currentUser, onNotification, onNavigateToDesigner,
 }) => {
-  // Source
-  const [source, setSource]             = useState<SourceKey>('ITEMS');
+  // Source & GRN-only print gate
+  const [source, setSource]             = useState<SourceKey>('GRN');
+  const [enforceGrnOnly, setEnforceGrnOnly] = useState<boolean>(true);
+  const [postedGrns, setPostedGrns]     = useState<any[]>([]);
+  const [selectedGrnId, setSelectedGrnId] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem('smriti_print_labels_grn_id') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [reprintReason, setReprintReason] = useState<string>('');
   // Search
   const [search, setSearch]             = useState('');
   const [searching, setSearching]       = useState(false);
@@ -967,6 +984,29 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
 
   // ── Fetch master lookup options for advanced filters ───────────────────
   useEffect(() => {
+    apiFetchV1<any>('/purchase/purchasing-policy')
+      .then(cfg => {
+        if (cfg && typeof cfg.enforce_grn_only_label_printing === 'boolean') {
+          setEnforceGrnOnly(cfg.enforce_grn_only_label_printing);
+          if (cfg.enforce_grn_only_label_printing) {
+            setSource('GRN');
+          }
+        }
+      })
+      .catch(() => {});
+
+    apiFetchV1<any[]>('/barcode/grn-eligible')
+      .then(res => {
+        if (Array.isArray(res)) {
+          setPostedGrns(res);
+          setSelectedGrnId(prev => {
+            if (prev && res.some(g => g.id === prev || g.receipt_no === prev)) return prev;
+            return res[0]?.id || '';
+          });
+        }
+      })
+      .catch(() => {});
+
     apiFetchV1<any[]>('/masters/warehouse')
       .then(res => {
         if (Array.isArray(res)) setMasterWarehouses(res.map(w => w.name || w.code).filter(Boolean));
@@ -1100,37 +1140,69 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
       if (source === 'GRN') {
         let mapped: StudioRow[] = [];
         try {
-          const serverRes = await apiFetchV1<any>('/purchase/receipts');
-          const serverReceipts = Array.isArray(serverRes) ? serverRes : (serverRes?.items || serverRes?.receipts || []);
-          if (serverReceipts.length > 0) {
-            const extracted: StudioRow[] = [];
-            serverReceipts.forEach((receipt: any, rIdx: number) => {
-              const receiptItems = receipt.items || [];
-              receiptItems.forEach((itm: any, itemIdx: number) => {
-                extracted.push({
-                  id: itm.id || `grn-${receipt.id || rIdx}-${itemIdx}`,
-                  itemCode: itm.product_sku || itm.item_code || itm.stockNo || `GRN-${rIdx}-${itemIdx}`,
-                  product: itm.product_name || itm.product || receipt.receipt_no || 'GRN Item',
-                  brand: itm.brand || 'SMRITI',
-                  style: itm.style_code || itm.style || itm.styleCode || itm.article || itm.article_no || '',
-                  shade: itm.shade || itm.color || itm.colour || '',
-                  size: itm.size || '',
-                  barcode: itm.barcode || itm.product_sku || '890100000001',
-                  stock: itm.current_stock || 0,
-                  printQty: itm.received_qty || itm.quantity || itm.labelCount || 1,
-                  mrp: Number(itm.mrp || itm.unit_price || itm.sellingPrice || 0),
-                  selected: false,
-                  vendorCode: itm.vendor_code ?? itm.vendorCode ?? itm.vendor ?? '',
+          if (selectedGrnId) {
+            const grnRes = await apiFetchV1<any>(`/barcode/grn-eligible/${encodeURIComponent(selectedGrnId)}/items`);
+            const grnItems = Array.isArray(grnRes?.items) ? grnRes.items : [];
+            mapped = grnItems.map((itm: any, itemIdx: number) => {
+              const accepted = Number(itm.acceptedQty ?? itm.received_qty ?? itm.quantity ?? 0);
+              const remaining = Number(itm.remainingQty ?? accepted);
+              return {
+                id: itm.grn_item_id || itm.id || `grn-${selectedGrnId}-${itemIdx}`,
+                grnId: itm.grn_id || selectedGrnId,
+                grnItemId: itm.grn_item_id || itm.id,
+                productId: itm.product_id,
+                variantId: itm.variant_id,
+                itemCode: itm.itemCode || itm.code || `GRN-${itemIdx + 1}`,
+                product: itm.product || itm.name || grnRes?.receipt_no || 'GRN Item',
+                brand: itm.brand || 'SMRITI',
+                style: itm.style || '',
+                shade: itm.shade || '',
+                size: itm.size || '',
+                barcode: itm.barcode || '',
+                stock: accepted,
+                acceptedQty: accepted,
+                printedQty: Number(itm.printedQty || 0),
+                remainingQty: remaining,
+                printQty: remaining > 0 ? remaining : 0,
+                mrp: Number(itm.mrp || 0),
+                selected: remaining > 0 && Boolean(itm.barcode),
+              };
+            });
+          } else if (!enforceGrnOnly) {
+            const serverRes = await apiFetchV1<any>('/purchase/receipts');
+            const serverReceipts = Array.isArray(serverRes) ? serverRes : (serverRes?.items || serverRes?.receipts || []);
+            if (serverReceipts.length > 0) {
+              const extracted: StudioRow[] = [];
+              serverReceipts.forEach((receipt: any, rIdx: number) => {
+                const receiptItems = receipt.items || [];
+                receiptItems.forEach((itm: any, itemIdx: number) => {
+                  extracted.push({
+                    id: itm.id || `grn-${receipt.id || rIdx}-${itemIdx}`,
+                    grnId: receipt.id,
+                    grnItemId: itm.id,
+                    itemCode: itm.product_sku || itm.item_code || itm.stockNo || `GRN-${rIdx}-${itemIdx}`,
+                    product: itm.product_name || itm.product || receipt.receipt_no || 'GRN Item',
+                    brand: itm.brand || 'SMRITI',
+                    style: itm.style_code || itm.style || itm.styleCode || itm.article || itm.article_no || '',
+                    shade: itm.shade || itm.color || itm.colour || '',
+                    size: itm.size || '',
+                    barcode: itm.barcode || itm.product_sku || '',
+                    stock: itm.current_stock || 0,
+                    printQty: itm.received_qty || itm.quantity || itm.labelCount || 1,
+                    mrp: Number(itm.mrp || itm.unit_price || itm.sellingPrice || 0),
+                    selected: false,
+                    vendorCode: itm.vendor_code ?? itm.vendorCode ?? itm.vendor ?? '',
+                  });
                 });
               });
-            });
-            if (extracted.length > 0) mapped = extracted;
+              if (extracted.length > 0) mapped = extracted;
+            }
           }
         } catch {
-          // Graceful fallback to client transaction store
+          // Strict GRN mode does not fall back to mock stores
         }
 
-        if (mapped.length === 0) {
+        if (mapped.length === 0 && !enforceGrnOnly) {
           const grnItems = barcodeTransactionStore.getTransactions('Purchase Inward (GRN)', '', '', '');
           mapped = grnItems.map((itm, i) => ({
             id: itm.id || String(i),
@@ -1361,7 +1433,7 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
   }, [search, source, qkBrand, qkStyle, qkShade, qkSize, filters]);
 
   // Page change
-  useEffect(() => { void fetchItems(search, page); }, [page]);
+  useEffect(() => { void fetchItems(search, page); }, [page, source, selectedGrnId]);
 
   // ── Row actions ────────────────────────────────────────────────────────
   const toggleRow = (id: string) =>
@@ -1387,7 +1459,14 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
   };
 
   const setQty = (id: string, qty: number) =>
-    setRows(prev => prev.map(r => r.id === id ? { ...r, printQty: Math.max(0, qty) } : r));
+    setRows(prev => prev.map(r => {
+      if (r.id !== id) return r;
+      const safe = Math.max(0, qty);
+      if (enforceGrnOnly && r.remainingQty !== undefined && !reprintReason.trim()) {
+        return { ...r, printQty: Math.min(safe, r.remainingQty) };
+      }
+      return { ...r, printQty: safe };
+    }));
 
   const autoQty = () =>
     setRows(prev => prev.map(r => r.selected ? { ...r, printQty: labelsPerItem } : r));
@@ -1437,7 +1516,13 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
         targetPrinter: printerName,
         printer_language: isDpl ? 'DPL' : 'ZPL',
         language: isDpl ? 'dpl' : 'zpl',
+        sourceType: enforceGrnOnly ? 'GRN' : source,
+        grnId: (selectedGrnId || selectedRows[0]?.grnId) || undefined,
+        reprintReason: reprintReason.trim() || undefined,
         items: selectedRows.map(r => ({
+          grn_item_id: r.grnItemId,
+          product_id: r.productId,
+          variant_id: r.variantId,
           code: r.itemCode,
           name: r.product,
           brand: r.brand,
@@ -1458,6 +1543,9 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
         body: JSON.stringify(payload),
       });
       onNotification?.('Print Job Sent', `${totalLabels} labels dispatched to ${printerName}.`, 'success');
+      if (source === 'GRN' && selectedGrnId) {
+        void fetchItems(search, page);
+      }
     } catch (e: any) {
       onNotification?.('Print Failed', e?.message ?? 'Printer error', 'error');
     } finally { setPrinting(false); }
@@ -1914,14 +2002,16 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
           </div>
         </div>
         <div className='flex items-center gap-2'>
-          <button
-            type='button'
-            onClick={() => setImportModalOpen(true)}
-            className='flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[#00288e] dark:border-[#3b82f6] text-[#00288e] dark:text-[#60a5fa] rounded-lg hover:bg-[#dde1ff]/30 transition bg-white dark:bg-[#1e232a]'
-            title='Import barcodes and quantities from CSV or raw text manifest'
-          >
-            <FileSpreadsheet size={13} /> Import CSV / Text
-          </button>
+          {!enforceGrnOnly && (
+            <button
+              type='button'
+              onClick={() => setImportModalOpen(true)}
+              className='flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[#00288e] dark:border-[#3b82f6] text-[#00288e] dark:text-[#60a5fa] rounded-lg hover:bg-[#dde1ff]/30 transition bg-white dark:bg-[#1e232a]'
+              title='Import barcodes and quantities from CSV or raw text manifest'
+            >
+              <FileSpreadsheet size={13} /> Import CSV / Text
+            </button>
+          )}
           <button
             type='button'
             onClick={() => setMappingModalOpen(true)}
@@ -2005,25 +2095,68 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
               </button>
             </div>
             {!isStep1Collapsed && (
-              <div className='flex gap-2 flex-wrap mt-4'>
-                {SOURCES.map(({ key, label, sub, Icon }) => (
-                  <button
-                    key={key}
-                    type='button'
-                    onClick={() => setSource(key)}
-                    className={'flex flex-col items-center justify-center gap-1 w-[88px] py-3 rounded-xl border-2 text-xs font-semibold transition-all ' +
-                      (source === key
-                        ? 'border-[#00288e] bg-[#dde1ff] dark:bg-[#1e40af]/30 text-[#00288e] dark:text-[#a8b8ff] shadow-sm'
-                        : 'border-[#e2e8f0] dark:border-[#334155] bg-[#f8fafc] dark:bg-[#0f172a] text-[#475569] hover:border-[#00288e]/40 hover:bg-[#f0f4ff]')}
-                  >
-                    <Icon size={20} className={source === key ? 'text-[#00288e] dark:text-[#a8b8ff]' : 'text-[#64748b]'} />
-                    <span>{label}</span>
-                    {sub && <span className='text-[9px] text-[#64748b]'>{sub}</span>}
-                  </button>
-                ))}
-                <button type='button' className='flex flex-col items-center justify-center gap-1 w-[88px] py-3 rounded-xl border-2 border-dashed border-[#c4c5d5] text-[#64748b] hover:border-[#00288e]/40 text-xs font-semibold transition-all'>
-                  <MoreHorizontal size={20} /><span>More</span>
-                </button>
+              <div className='space-y-3 mt-4'>
+                {enforceGrnOnly && (
+                  <div className='flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50/70 dark:border-emerald-800 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200'>
+                    <span className='font-semibold'>
+                      Posted GRN Gate Active: Barcode labels can only be printed after a GRN is posted, and only for items received in that GRN.
+                    </span>
+                    <div className='flex items-center gap-2'>
+                      <select
+                        id='print-studio-grn-select'
+                        value={selectedGrnId}
+                        onChange={e => setSelectedGrnId(e.target.value)}
+                        className='rounded-lg border border-emerald-400 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-bold text-slate-900 dark:text-slate-100 outline-none'
+                      >
+                        {postedGrns.length === 0 ? (
+                          <option value=''>No posted GRNs available</option>
+                        ) : (
+                          postedGrns.map(g => (
+                            <option key={g.id} value={g.id}>
+                              {g.receipt_no} · {g.supplier_name} ({g.remaining_labels}/{g.received_units} remaining)
+                            </option>
+                          ))
+                        )}
+                      </select>
+                      <input
+                        type='text'
+                        value={reprintReason}
+                        onChange={e => setReprintReason(e.target.value)}
+                        placeholder='Manager reprint reason (optional)'
+                        className='rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs outline-none w-52'
+                      />
+                    </div>
+                  </div>
+                )}
+                <div className='flex gap-2 flex-wrap'>
+                  {SOURCES.map(({ key, label, sub, Icon }) => {
+                    const isBlockedSource = enforceGrnOnly && key !== 'GRN';
+                    return (
+                      <button
+                        key={key}
+                        type='button'
+                        disabled={isBlockedSource}
+                        title={isBlockedSource ? 'Blocked by policy: print barcode labels only from a posted GRN' : label}
+                        onClick={() => !isBlockedSource && setSource(key)}
+                        className={'flex flex-col items-center justify-center gap-1 w-[88px] py-3 rounded-xl border-2 text-xs font-semibold transition-all ' +
+                          (source === key
+                            ? 'border-[#00288e] bg-[#dde1ff] dark:bg-[#1e40af]/30 text-[#00288e] dark:text-[#a8b8ff] shadow-sm'
+                            : isBlockedSource
+                            ? 'border-[#e2e8f0] dark:border-[#334155] bg-slate-100 dark:bg-slate-900/40 text-slate-400 opacity-50 cursor-not-allowed'
+                            : 'border-[#e2e8f0] dark:border-[#334155] bg-[#f8fafc] dark:bg-[#0f172a] text-[#475569] hover:border-[#00288e]/40 hover:bg-[#f0f4ff]')}
+                      >
+                        <Icon size={20} className={source === key ? 'text-[#00288e] dark:text-[#a8b8ff]' : 'text-[#64748b]'} />
+                        <span>{label}</span>
+                        {sub && <span className='text-[9px] text-[#64748b]'>{sub}</span>}
+                      </button>
+                    );
+                  })}
+                  {!enforceGrnOnly && (
+                    <button type='button' className='flex flex-col items-center justify-center gap-1 w-[88px] py-3 rounded-xl border-2 border-dashed border-[#c4c5d5] text-[#64748b] hover:border-[#00288e]/40 text-xs font-semibold transition-all'>
+                      <MoreHorizontal size={20} /><span>More</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </section>
@@ -2165,29 +2298,33 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
             {/* ── Worksheet Action Toolbar ── */}
             <div className='px-4 py-2 bg-[#f8fafc] dark:bg-[#131b2e] border-b border-[#e2e8f0] dark:border-[#334155] flex items-center justify-between gap-2 flex-wrap'>
               <div className='flex items-center gap-2'>
-                <button
-                  type='button'
-                  onClick={handleLoadVariants}
-                  className='flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#00288e] hover:bg-[#002070] text-white rounded-lg shadow-sm transition'
-                  title='Expand searched article into full footwear size matrix (37–42)'
-                >
-                  <Grid size={13} /> Load Variants
-                </button>
-                <button
-                  type='button'
-                  onClick={() => setCustomItemModalOpen(true)}
-                  className='flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[#c4c5d5] dark:border-[#444653] rounded-lg hover:bg-[#f1f5f9] dark:hover:bg-[#334155] text-xs transition'
-                >
-                  <Plus size={13} /> Add Custom Item
-                </button>
-                <button
-                  type='button'
-                  onClick={() => setImportModalOpen(true)}
-                  className='flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[#00288e] dark:border-[#3b82f6] text-[#00288e] dark:text-[#60a5fa] rounded-lg hover:bg-[#dde1ff]/30 text-xs transition'
-                  title='Import barcodes and quantities from CSV or raw text manifest'
-                >
-                  <FileSpreadsheet size={13} /> Import CSV / Text
-                </button>
+                {!enforceGrnOnly && (
+                  <>
+                    <button
+                      type='button'
+                      onClick={handleLoadVariants}
+                      className='flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#00288e] hover:bg-[#002070] text-white rounded-lg shadow-sm transition'
+                      title='Expand searched article into full footwear size matrix (37–42)'
+                    >
+                      <Grid size={13} /> Load Variants
+                    </button>
+                    <button
+                      type='button'
+                      onClick={() => setCustomItemModalOpen(true)}
+                      className='flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[#c4c5d5] dark:border-[#444653] rounded-lg hover:bg-[#f1f5f9] dark:hover:bg-[#334155] text-xs transition'
+                    >
+                      <Plus size={13} /> Add Custom Item
+                    </button>
+                    <button
+                      type='button'
+                      onClick={() => setImportModalOpen(true)}
+                      className='flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[#00288e] dark:border-[#3b82f6] text-[#00288e] dark:text-[#60a5fa] rounded-lg hover:bg-[#dde1ff]/30 text-xs transition'
+                      title='Import barcodes and quantities from CSV or raw text manifest'
+                    >
+                      <FileSpreadsheet size={13} /> Import CSV / Text
+                    </button>
+                  </>
+                )}
                 <button
                   type='button'
                   onClick={() => setShowColFilters(v => !v)}

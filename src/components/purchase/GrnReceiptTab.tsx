@@ -286,6 +286,7 @@ interface GrnReceiptTabProps {
   onNotification?: (title: string, message: string, type: "success" | "error" | "info" | "warning") => void;
   onClose?: () => void;
   initialOrderId?: string;
+  onNavigateTab?: (tab: string) => void;
 }
 
 const getInitialGrnNumber = (): string => {
@@ -318,6 +319,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
   onNotification,
   onClose,
   initialOrderId,
+  onNavigateTab,
 }) => {
   const [orders, setOrders] = useState<PurchaseOrderOption[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
@@ -3410,6 +3412,15 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
             setIsPrintModalOpen(true);
           }
         }}
+        onPrintBarcodeLabels={onNavigateTab ? () => {
+          const postedGrnKey = (latestPostedReceipt as any)?.id || (latestPostedReceipt as any)?.receipt_no || postedSummary?.grn_no || "";
+          try {
+            if (postedGrnKey) sessionStorage.setItem("smriti_print_labels_grn_id", String(postedGrnKey));
+          } catch {}
+          setIsSuccessModalOpen(false);
+          handleClearLines();
+          onNavigateTab("barcode");
+        } : undefined}
       />
 
       <ConfirmGrnPostModal

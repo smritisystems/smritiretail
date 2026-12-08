@@ -25,6 +25,7 @@ interface GrnPostedSuccessModalProps {
   summary: GrnPostedSummary | null;
   onViewGrn?: () => void;
   onPrintSlip?: () => void;
+  onPrintBarcodeLabels?: () => void;
 }
 
 export const GrnPostedSuccessModal: React.FC<GrnPostedSuccessModalProps> = ({
@@ -33,6 +34,7 @@ export const GrnPostedSuccessModal: React.FC<GrnPostedSuccessModalProps> = ({
   summary,
   onViewGrn,
   onPrintSlip,
+  onPrintBarcodeLabels,
 }) => {
   if (!isOpen || !summary) return null;
 
@@ -92,6 +94,16 @@ export const GrnPostedSuccessModal: React.FC<GrnPostedSuccessModalProps> = ({
 
         {/* Action Buttons */}
         <div className="space-y-2">
+          {onPrintBarcodeLabels && (
+            <button
+              type="button"
+              onClick={onPrintBarcodeLabels}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs shadow-md transition flex items-center justify-center gap-2"
+            >
+              <Tag className="w-4 h-4" />
+              <span>Print Barcode Labels ({summary.total_units} Units)</span>
+            </button>
+          )}
           {onPrintSlip && (
             <button
               onClick={() => {

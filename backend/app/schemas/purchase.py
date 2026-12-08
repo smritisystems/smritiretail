@@ -428,6 +428,7 @@ class PurchaseReceiptItemCreate(BaseModel):
     variant_id:            Optional[str] = None
     code:                  Optional[str] = None
     name:                  Optional[str] = None
+    barcode:               Optional[str] = None
     batch_no:              Optional[str] = None
     batch_id:              Optional[str] = None
     warehouse_location_id: Optional[str] = None
@@ -485,6 +486,7 @@ class PurchaseReceiptItemResponse(BaseModel):
     purchase_order_line_id: Optional[str] = None
     code:                  str
     name:                  str
+    barcode:               Optional[str] = None
     batch_no:              Optional[str] = None
     batch_id:              Optional[str] = None
     warehouse_location_id: Optional[str] = None

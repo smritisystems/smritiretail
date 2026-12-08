@@ -62,6 +62,8 @@ STANDARD_FRAMEWORK_COLUMNS: Set[str] = {
     "validation_status", "validation_message",
     # PO lifecycle reason & revision tracking
     "cancellation_reason", "amend_revision",
+    # GRN label reprint reason tracking (v1607)
+    "reprint_reason",
 }
 
 STANDARD_TECHNICAL_FK_COLUMNS: Set[str] = {
@@ -75,6 +77,8 @@ STANDARD_TECHNICAL_FK_COLUMNS: Set[str] = {
     "item_variant_id", "size_scale_id", "parent_value_id",
     # v4.0.0 additions: barcode & line-level relations
     "variant_id", "stock_take_id", "member_id", "reference_id", "parent_order_id",
+    # v4.2.0 additions: GRN label printing relations (v1607)
+    "grn_id", "grn_item_id",
 }
 
 STANDARD_MIGRATION_COLUMNS: Set[str] = {

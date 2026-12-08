@@ -86,6 +86,7 @@ export interface PurchaseOrderHeader {
   deliveryTerms?: string;
   collectionType?: string;
   collection_type?: string;
+  costTaxMode?: "EXCLUSIVE" | "INCLUSIVE";
   specialInstructions: string;
   // Extended commercial & reference attributes
   supplierReference?: string;
@@ -165,10 +166,12 @@ export interface PurchaseOrderSizePivotRow {
   style: string;
   color: string;
   sizeQuantities: Record<string, number>; // e.g. { "36": 2, "37": 0, ... }
+  sizeRates?: Record<string, number>;     // e.g. { "36": 500, "37": 520, ... } (Excl. GST)
+  sizeTaxPercents?: Record<string, number>;
   totalQty: number;
   gstPercent: number; // GST % per line item
   rate: number;
-  totalValue: number; // totalQty * rate
+  totalValue: number; // sum(sizeQty * sizeRate) or totalQty * rate
   taxAmount?: number;
   originalProduct?: Product;
   isNewArticle?: boolean;

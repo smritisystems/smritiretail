@@ -39,6 +39,7 @@ export const GrnStudioTab: React.FC<GrnStudioTabProps> = ({
         onNotification={onNotification}
         onClose={onClose}
         initialOrderId={initialOrderId}
+        onNavigateTab={onNavigateTab}
       />
     </div>
   );
