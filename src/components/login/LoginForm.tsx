@@ -55,7 +55,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
           htmlFor="login-username"
           className="block text-[10px] sm:text-[11px] font-mono font-bold text-slate-600 uppercase tracking-wider mb-1.5"
         >
-          OPERATOR ID / USERNAME
+          USERNAME
         </label>
         <div className="relative">
           <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400" aria-hidden="true">
@@ -66,7 +66,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
             id="login-username"
             name="username"
             autoComplete="username"
-            aria-label="Operator ID or Username"
+            aria-label="Username"
             aria-required="true"
             value={username}
             onChange={(e) => {
@@ -80,13 +80,13 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         </div>
       </div>
 
-      {/* Security Password */}
+      {/* Password */}
       <div>
         <label
           htmlFor="login-password"
           className="block text-[10px] sm:text-[11px] font-mono font-bold text-slate-600 uppercase tracking-wider mb-1.5"
         >
-          SECURITY PASSWORD
+          PASSWORD
         </label>
         <div className="relative">
           <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400" aria-hidden="true">
@@ -97,7 +97,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
             id="login-password"
             name="password"
             autoComplete="current-password"
-            aria-label="Security Password"
+            aria-label="Password"
             aria-required="true"
             value={password}
             onChange={(e) => {
@@ -121,24 +121,26 @@ export const LoginForm: React.FC<LoginFormProps> = ({
 
       {/* Remember me & Forgot Password */}
       <div className="flex items-center justify-between text-xs pt-0.5">
-        <label className="flex items-center gap-2 cursor-pointer select-none min-h-[44px]">
-          <div
-            role="checkbox"
-            aria-checked={rememberMe}
-            tabIndex={0}
-            onClick={() => setRememberMe(!rememberMe)}
-            onKeyDown={(e) => {
-              if (e.key === " " || e.key === "Enter") {
-                e.preventDefault();
-                setRememberMe(!rememberMe);
-              }
-            }}
-            className={`w-4 h-4 rounded-md border flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+        <label
+          htmlFor="login-remember-me"
+          className="relative flex items-center gap-2 cursor-pointer select-none min-h-[44px]"
+        >
+          <input
+            id="login-remember-me"
+            name="rememberMe"
+            type="checkbox"
+            checked={rememberMe}
+            onChange={(e) => setRememberMe(e.target.checked)}
+            className="peer absolute inset-0 w-full h-full opacity-0 cursor-pointer m-0"
+          />
+          <span
+            aria-hidden="true"
+            className={`w-4 h-4 rounded-md border flex items-center justify-center transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 ${
               rememberMe ? "bg-blue-600 border-blue-600 text-white" : "border-slate-300 bg-white"
             }`}
           >
-            {rememberMe && <Check size={11} strokeWidth={3} aria-hidden="true" />}
-          </div>
+            {rememberMe && <Check size={11} strokeWidth={3} />}
+          </span>
           <span className="text-slate-600 font-medium">Remember me</span>
         </label>
         <button
@@ -156,12 +158,12 @@ export const LoginForm: React.FC<LoginFormProps> = ({
         id="btn-login-submit"
         disabled={loading}
         className="w-full min-h-[44px] py-2.5 sm:py-3 bg-gradient-to-r from-blue-600 via-blue-600 to-sky-500 hover:from-blue-700 hover:to-sky-600 active:from-blue-800 active:to-sky-700 text-white font-bold font-display rounded-xl shadow-lg shadow-blue-500/30 border border-blue-400/30 transition-all flex items-center justify-center gap-2 text-sm sm:text-base cursor-pointer select-none disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 mt-1"
-        aria-label={loading ? "Verifying credentials…" : "Authorize Operator — Log In"}
+        aria-label={loading ? "Signing in…" : "Log In"}
       >
         {loading ? (
           <>
             <Loader2 size={16} className="animate-spin text-white" aria-hidden="true" />
-            <span>Verifying Credentials…</span>
+            <span>Signing in…</span>
           </>
         ) : (
           <>

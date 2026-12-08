@@ -611,24 +611,26 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
       onTabChange(loadedPrefs.lastWorkspace);
     }
 
-    // Attempt to hydrate layout preferences from backend
-    try {
-      const serverPrefs = await apiFetchV1<any>("/layout/preferences");
-      if (serverPrefs && typeof serverPrefs === "object") {
-        const serverUxMode = (serverPrefs.uxMode || serverPrefs.ux_mode) as UXMode;
-        const merged: LayoutPreferences = {
-          ...loadedPrefs,
-          ...serverPrefs,
-          ...(serverUxMode ? { uxMode: serverUxMode } : {}),
-        };
-        setPreferences(merged);
-        localStorage.setItem("smriti_layout_preferences", JSON.stringify(merged));
-        if (merged.uxMode) {
-          localStorage.setItem("smriti_ux_mode", merged.uxMode);
+    // Attempt to hydrate layout preferences from backend (only if authenticated)
+    if (hasAuthSession()) {
+      try {
+        const serverPrefs = await apiFetchV1<any>("/layout/preferences");
+        if (serverPrefs && typeof serverPrefs === "object") {
+          const serverUxMode = (serverPrefs.uxMode || serverPrefs.ux_mode) as UXMode;
+          const merged: LayoutPreferences = {
+            ...loadedPrefs,
+            ...serverPrefs,
+            ...(serverUxMode ? { uxMode: serverUxMode } : {}),
+          };
+          setPreferences(merged);
+          localStorage.setItem("smriti_layout_preferences", JSON.stringify(merged));
+          if (merged.uxMode) {
+            localStorage.setItem("smriti_ux_mode", merged.uxMode);
+          }
         }
+      } catch {
+        // Offline fallback: retain local preferences
       }
-    } catch {
-      // Offline fallback: retain local preferences
     }
 
     // Centralized Menu Resolver: Fetch resolved navigation tree from backend (only if authenticated)

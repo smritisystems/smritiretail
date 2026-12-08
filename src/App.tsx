@@ -634,7 +634,7 @@ const AppContent: React.FC = () => {
           S
         </div>
         <p className="mt-4 text-[10px] font-mono text-theme-muted tracking-widest uppercase">
-          Verifying Operator Authorization...
+          Checking your session...
         </p>
       </div>
     );

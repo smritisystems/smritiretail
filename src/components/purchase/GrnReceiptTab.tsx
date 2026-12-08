@@ -330,7 +330,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
   const [savedReceipts, setSavedReceipts] = useState<any[]>([]);
   const [receiptsLoading, setReceiptsLoading] = useState(false);
   const [subView, setSubView] = useState<"create" | "history" | "bill">("create");
-  const [workspaceMode, setWorkspaceMode] = useState<"desktop" | "wizard">("desktop");
+  const [workspaceMode, setWorkspaceMode] = useState<"desktop" | "wizard">("wizard");
   const [showReportsModal, setShowReportsModal] = useState(false);
 
   // Persistent GRN Header State (Prefix / Financial Year / Running Number)

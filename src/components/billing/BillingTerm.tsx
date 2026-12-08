@@ -333,6 +333,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   const [transactionBrowserTab, setTransactionBrowserTab] = useState<InvoicingBrowserTab>("INVOICES");
   const [transactionBrowserInvoiceStatus, setTransactionBrowserInvoiceStatus] = useState<string | undefined>();
   const [transactionBrowserOpenVersion, setTransactionBrowserOpenVersion] = useState(0);
+  const [showAdvancedMoreMenu, setShowAdvancedMoreMenu] = useState(false);
 
   useEffect(() => {
     if (!hasAuthenticatedUser) {
@@ -4733,140 +4734,15 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             {showMoreMenu && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setShowMoreMenu(false)} />
-                <div className="absolute right-0 top-full mt-1.5 z-50 bg-white dark:bg-[#191c1e] border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl p-1.5 min-w-[220px] max-h-[70vh] overflow-y-auto flex flex-col gap-0.5 text-xs animate-in fade-in slide-in-from-top-1 font-medium">
-                  {onOpenSalesDocuments && (
-                    <button
-                      type="button"
-                      onClick={() => { onOpenSalesDocuments(); setShowMoreMenu(false); }}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
-                    >
-                      <FileText size={14} className="text-teal-600" />
-                      <span>Sales Documents Studio</span>
-                    </button>
-                  )}
-                  {onOpenPackingSlips && (
-                    <button
-                      type="button"
-                      onClick={() => { onOpenPackingSlips(); setShowMoreMenu(false); }}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
-                    >
-                      <Package size={14} className="text-indigo-600" />
-                      <span>Packing Slips (Direct)</span>
-                    </button>
-                  )}
-                  {onOpenConsolidatedBilling && (
-                    <button
-                      type="button"
-                      onClick={() => { onOpenConsolidatedBilling(); setShowMoreMenu(false); }}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
-                    >
-                      <FileText size={14} className="text-blue-600" />
-                      <span>Consolidated Billing</span>
-                    </button>
-                  )}
-                  {onOpenBillingConfiguration && (
-                    <button
-                      type="button"
-                      onClick={() => { onOpenBillingConfiguration(); setShowMoreMenu(false); }}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
-                    >
-                      <Settings size={14} className="text-slate-600 dark:text-slate-300" />
-                      <span>Billing Policy Settings</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => { setShowBulkAddItemsModal(true); setShowMoreMenu(false); }}
-                    disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Plus size={14} className="text-emerald-600" />
-                    <span>Paste Barcodes / Bulk Add</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setShowBarcodeCSVImportModal(true); setShowMoreMenu(false); }}
-                    disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <FileText size={14} className="text-blue-600" />
-                    <span>Validated CSV Import</span>
-                  </button>
-                  <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
+                <div className="absolute right-0 top-full mt-1.5 z-50 bg-white dark:bg-[#191c1e] border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl p-1.5 min-w-[230px] max-h-[70vh] overflow-y-auto flex flex-col gap-0.5 text-xs animate-in fade-in slide-in-from-top-1 font-medium">
+                  {/* Everyday Counter Actions */}
                   <button
                     type="button"
                     onClick={() => { handleSuspendInvoice(); setShowMoreMenu(false); }}
                     className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
                   >
                     <Save size={14} className="text-blue-600" />
-                    <span>Hold / Park Invoice (F12)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { handleSaveDraftInvoice(); setShowMoreMenu(false); }}
-                    disabled={isReadOnlyView || items.length === 0 || (Boolean(activeDraftId) && Boolean(sourceBillingSelection))}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Edit2 size={14} className="text-indigo-600" />
-                    <span>{activeDraftId ? "Update Draft Invoice" : "Save as Draft Invoice"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { handleReprintInvoice(); setShowMoreMenu(false); }}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
-                  >
-                    <Printer size={14} className="text-blue-600" />
-                    <span>Print / Preview (Ctrl+P)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { handlePrintDraftPreview(); setShowMoreMenu(false); }}
-                    disabled={items.length === 0}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Printer size={14} className="text-amber-500" />
-                    <span>Print Draft Tax Invoice Preview</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { handleExactCashSettlementRef.current?.(); setShowMoreMenu(false); }}
-                    disabled={isReadOnlyView || items.length === 0}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Banknote size={14} className="text-emerald-600" />
-                    <span>Exact Cash Settlement (F7)</span>
-                  </button>
-                  <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
-                  {([
-                    ["transporter", "Transporter Details", Truck],
-                    ["payment", "Payment Details", CreditCard],
-                    ["addons", "Add-ons & Deductions", Plus],
-                    ["remarks", "Document Remarks", FileText],
-                  ] as const).map(([drawer, label, Icon]) => (
-                    <button
-                      key={drawer}
-                      type="button"
-                      onClick={() => { setActiveFooterDrawer(drawer); setShowMoreMenu(false); }}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
-                    >
-                      <Icon size={14} />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                  <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTransactionBrowserTab("INVOICES");
-                      setTransactionBrowserInvoiceStatus(undefined);
-                      setTransactionBrowserOpenVersion(version => version + 1);
-                      setShowTransactionBrowserModal(true);
-                      setShowMoreMenu(false);
-                    }}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
-                  >
-                    <History size={14} className="text-amber-600" />
-                    <span>Commercial Audit Browser (F4)</span>
+                    <span>Hold / Park Bill (F12)</span>
                   </button>
                   <button
                     type="button"
@@ -4878,13 +4754,39 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => { handleSaveDraftInvoice(); setShowMoreMenu(false); }}
+                    disabled={isReadOnlyView || items.length === 0 || (Boolean(activeDraftId) && Boolean(sourceBillingSelection))}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Edit2 size={14} className="text-indigo-600" />
+                    <span>{activeDraftId ? "Update Draft Bill" : "Save as Draft Bill"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { handleReprintInvoice(); setShowMoreMenu(false); }}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                  >
+                    <Printer size={14} className="text-blue-600" />
+                    <span>Print / Preview (Ctrl+P)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { handleExactCashSettlementRef.current?.(); setShowMoreMenu(false); }}
+                    disabled={isReadOnlyView || items.length === 0}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Banknote size={14} className="text-emerald-600" />
+                    <span>Exact Cash Settlement (F7)</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => { handleVoidInvoice(); setShowMoreMenu(false); }}
                     className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 text-left w-full cursor-pointer"
                   >
                     <Trash2 size={14} />
                     <span>Void Bill (Ctrl+V)</span>
                   </button>
-                  <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
+                  {(onOpenShiftReports || onOpenEodReport) && <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />}
                   {onOpenShiftReports && (
                     <button
                       type="button"
@@ -4902,17 +4804,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
                     >
                       <FileText size={14} className="text-emerald-600" />
-                      <span>EOD Z-Report Closeout</span>
+                      <span>Close Cashier Shift (EOD)</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => { setShowAttachmentPanel(!showAttachmentPanel); setShowMoreMenu(false); }}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
-                  >
-                    <Paperclip size={14} className="text-slate-600" />
-                    <span>Attachments Panel</span>
-                  </button>
+                  <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
                   <button
                     type="button"
                     onClick={() => { handleToggleFullscreen(); setShowMoreMenu(false); }}
@@ -4929,6 +4824,127 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                     <HelpCircle size={14} className="text-blue-600" />
                     <span>Shortcuts &amp; Help</span>
                   </button>
+
+                  {/* B2B, Bulk Import & Audit Options (progressive disclosure) */}
+                  <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedMoreMenu((v) => !v)}
+                    aria-expanded={showAdvancedMoreMenu}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-left w-full cursor-pointer font-semibold"
+                  >
+                    <span>{showAdvancedMoreMenu ? "Hide B2B & Advanced" : "B2B & Advanced Options"}</span>
+                    <ChevronDown size={13} className={showAdvancedMoreMenu ? "rotate-180 transition-transform" : "transition-transform"} />
+                  </button>
+                  {showAdvancedMoreMenu && (
+                    <div className="flex flex-col gap-0.5 pl-1 border-l-2 border-slate-200 dark:border-slate-700 ml-2">
+                      {onOpenSalesDocuments && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenSalesDocuments(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <FileText size={14} className="text-teal-600" />
+                          <span>Orders, Invoices &amp; Returns</span>
+                        </button>
+                      )}
+                      {onOpenPackingSlips && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenPackingSlips(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <Package size={14} className="text-indigo-600" />
+                          <span>Packing Slips (Direct)</span>
+                        </button>
+                      )}
+                      {onOpenConsolidatedBilling && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenConsolidatedBilling(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <FileText size={14} className="text-blue-600" />
+                          <span>Consolidated Billing</span>
+                        </button>
+                      )}
+                      {onOpenBillingConfiguration && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenBillingConfiguration(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <Settings size={14} className="text-slate-600 dark:text-slate-300" />
+                          <span>Billing Policy Settings</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => { setShowBulkAddItemsModal(true); setShowMoreMenu(false); }}
+                        disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Plus size={14} className="text-emerald-600" />
+                        <span>Paste Barcodes / Bulk Add</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setShowBarcodeCSVImportModal(true); setShowMoreMenu(false); }}
+                        disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <FileText size={14} className="text-blue-600" />
+                        <span>CSV Barcode Import</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { handlePrintDraftPreview(); setShowMoreMenu(false); }}
+                        disabled={items.length === 0}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Printer size={14} className="text-amber-500" />
+                        <span>Print Draft Invoice Preview</span>
+                      </button>
+                      {([
+                        ["transporter", "Transporter Details", Truck],
+                        ["payment", "Payment Details", CreditCard],
+                        ["addons", "Add-ons & Deductions", Plus],
+                        ["remarks", "Document Remarks", FileText],
+                      ] as const).map(([drawer, label, Icon]) => (
+                        <button
+                          key={drawer}
+                          type="button"
+                          onClick={() => { setActiveFooterDrawer(drawer); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <Icon size={14} />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTransactionBrowserTab("INVOICES");
+                          setTransactionBrowserInvoiceStatus(undefined);
+                          setTransactionBrowserOpenVersion(version => version + 1);
+                          setShowTransactionBrowserModal(true);
+                          setShowMoreMenu(false);
+                        }}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                      >
+                        <History size={14} className="text-amber-600" />
+                        <span>Past Bills &amp; Audit (F4)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setShowAttachmentPanel(!showAttachmentPanel); setShowMoreMenu(false); }}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                      >
+                        <Paperclip size={14} className="text-slate-600" />
+                        <span>Attachments Panel</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </>
             )}

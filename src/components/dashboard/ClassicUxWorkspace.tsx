@@ -179,38 +179,66 @@ export const ClassicUxWorkspace: React.FC<ClassicUxWorkspaceProps> = ({ onNaviga
         </aside>
 
         <main className="flex-1 min-w-0 overflow-y-auto bg-white dark:bg-slate-900 p-6">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white mb-4">Classic ERP Operational Overview</h2>
-          <div className="border border-slate-300 dark:border-slate-700 rounded-lg overflow-hidden">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-100 dark:bg-slate-800 font-bold border-b border-slate-300 dark:border-slate-700">
-                <tr>
-                  <th className="p-2.5">Metric Module</th>
-                  <th className="p-2.5 text-right">Today Count</th>
-                  <th className="p-2.5 text-right">Value (INR)</th>
-                  <th className="p-2.5">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono">
-                <tr>
-                  <td className="p-2.5 font-sans font-medium">POS Retail Billing</td>
-                  <td className="p-2.5 text-right">42</td>
-                  <td className="p-2.5 text-right font-bold text-emerald-600">₹ 24,560.00</td>
-                  <td className="p-2.5 font-sans"><span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[10px] font-bold">RECONCILED</span></td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-sans font-medium">Goods Receipt (GRN)</td>
-                  <td className="p-2.5 text-right">3</td>
-                  <td className="p-2.5 text-right">₹ 1,18,400.00</td>
-                  <td className="p-2.5 font-sans"><span className="px-1.5 py-0.5 bg-blue-100 text-blue-800 rounded text-[10px] font-bold">INSPECTED</span></td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-sans font-medium">Active Inventory SKUs</td>
-                  <td className="p-2.5 text-right">128</td>
-                  <td className="p-2.5 text-right">₹ 4,82,310.00</td>
-                  <td className="p-2.5 font-sans"><span className="px-1.5 py-0.5 bg-slate-100 text-slate-800 rounded text-[10px] font-bold">NORMAL</span></td>
-                </tr>
-              </tbody>
-            </table>
+          <div className="mb-4">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">Classic ERP Operational Overview</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Choose a common task below or pick any screen from the left menu.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {[
+              {
+                title: "Open Counter Billing",
+                desc: "Scan items, apply discounts, and collect Cash, Card, or UPI payment.",
+                icon: "point_of_sale",
+                tab: "billing-workspace",
+              },
+              {
+                title: "Receive Supplier Delivery",
+                desc: "Match purchase orders and count incoming stock step by step.",
+                icon: "inventory",
+                tab: "grn-studio",
+              },
+              {
+                title: "Products & Catalog",
+                desc: "Add new products, update MRP or selling prices, and check item details.",
+                icon: "category",
+                tab: "item-master",
+              },
+              {
+                title: "Customers & Balances",
+                desc: "Find customer phone numbers, GST details, and credit balances.",
+                icon: "groups",
+                tab: "customer-master",
+              },
+              {
+                title: "Purchase Orders",
+                desc: "Create supplier orders and track pending deliveries.",
+                icon: "shopping_cart",
+                tab: "purchase",
+              },
+              {
+                title: "Sales & Tax Reports",
+                desc: "Review daily sales totals, margins, and GST summary reports.",
+                icon: "bar_chart",
+                tab: "report-designer",
+              },
+            ].map((card) => (
+              <button
+                key={card.tab}
+                type="button"
+                onClick={() => onNavigateTab?.(card.tab)}
+                className="text-left p-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 hover:border-blue-500 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition cursor-pointer flex items-start gap-3"
+              >
+                <span className="material-symbols-outlined text-[20px] text-blue-600 dark:text-blue-400 shrink-0 mt-0.5">
+                  {card.icon}
+                </span>
+                <span>
+                  <span className="block text-xs font-bold text-slate-900 dark:text-white">{card.title}</span>
+                  <span className="block text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">{card.desc}</span>
+                </span>
+              </button>
+            ))}
           </div>
         </main>
       </div>

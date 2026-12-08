@@ -69,6 +69,16 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isUxModalOpen, setIsUxModalOpen] = useState(false);
+  const normalizedRole = (userRole || '').trim().toUpperCase();
+  const isCashier = normalizedRole === 'CASHIER';
+  const canManageAdminSettings = [
+    'MANAGER',
+    'STORE_MANAGER',
+    'BRANCH_ADMIN',
+    'ADMIN',
+    'SYSADMIN',
+    'SYSTEM ADMIN',
+  ].includes(normalizedRole);
   const displayUserName = userName?.trim() || 'Account';
   const displayUserRole = userRole?.trim() || 'Signed in';
   const closeUxModal = useCallback(() => setIsUxModalOpen(false), []);
@@ -140,11 +150,11 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectModule('dashboard')}
-                  title="Open Advanced Business Dashboard"
-                  aria-label="Open Advanced Business Dashboard"
+                  title="Go to Home Summary"
+                  aria-label="Go to Home Summary"
                   className="p-1.5 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white"
                 >
-                  <span className="material-symbols-outlined text-[18px]">account_circle</span>
+                  <span className="material-symbols-outlined text-[18px]">space_dashboard</span>
                 </button>
               )}
               {canNavigateBack && onNavigateBack && (
@@ -207,19 +217,21 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
 
         <CompanySelector />
 
-        {/* Single entry point for changing workspace presentation */}
-        <button
-          type="button"
-          onClick={() => setIsUxModalOpen(true)}
-          aria-label={`Workspace style: ${uxMode === 'regular' ? 'Regular' : 'Classic'}. Change workspace style`}
-          title={`Workspace style: ${uxMode === 'regular' ? 'Regular' : 'Classic'}`}
-          className="px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors border border-indigo-300/40 hover:bg-[#3f51b5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-        >
-          <span className="material-symbols-outlined text-[16px]">
-            {uxMode === 'regular' ? 'laptop_mac' : 'desktop_windows'}
-          </span>
-          <span className="hidden sm:inline text-[11px] font-medium tracking-wide">Workspace style</span>
-        </button>
+        {/* Single entry point for changing workspace presentation (hidden for cashiers) */}
+        {!isCashier && (
+          <button
+            type="button"
+            onClick={() => setIsUxModalOpen(true)}
+            aria-label={`Workspace style: ${uxMode === 'regular' ? 'Regular' : 'Classic'}. Change workspace style`}
+            title={`Workspace style: ${uxMode === 'regular' ? 'Regular' : 'Classic'}`}
+            className="px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors border border-indigo-300/40 hover:bg-[#3f51b5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+          >
+            <span className="material-symbols-outlined text-[16px]">
+              {uxMode === 'regular' ? 'laptop_mac' : 'desktop_windows'}
+            </span>
+            <span className="hidden sm:inline text-[11px] font-medium tracking-wide">Workspace style</span>
+          </button>
+        )}
 
         {/* Global Theme Quick Toggle */}
         <button
@@ -389,7 +401,7 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                 className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
               >
                 <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">fullscreen</span>
-                Enter Focus Mode
+                {isFocusMode ? 'Exit Full Screen' : 'Full Screen Mode'}
               </button>
 
               <div className="py-1">
@@ -401,38 +413,42 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                   }}
                   className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">account_circle</span> My Profile Dashboard
+                  <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">account_circle</span> My Profile
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onSelectModule) onSelectModule('menu-manager');
-                    setIsUserMenuOpen(false);
-                  }}
-                  className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[18px] text-[#1e40af] dark:text-indigo-400">compass_calibration</span> Menu Navigation Studio
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onSelectModule) onSelectModule('profiles');
-                    setIsUserMenuOpen(false);
-                  }}
-                  className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">settings</span> System Settings
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onSelectModule) onSelectModule('system-parameters');
-                    setIsUserMenuOpen(false);
-                  }}
-                  className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[18px] text-[#3f51b5] dark:text-indigo-400">tune</span> System Parameters Studio
-                </button>
+                {canManageAdminSettings && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onSelectModule) onSelectModule('menu-manager');
+                        setIsUserMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[18px] text-[#1e40af] dark:text-indigo-400">compass_calibration</span> Navigation &amp; Menus
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onSelectModule) onSelectModule('profiles');
+                        setIsUserMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">settings</span> Store &amp; Terminal Settings
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onSelectModule) onSelectModule('system-parameters');
+                        setIsUserMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[18px] text-[#3f51b5] dark:text-indigo-400">tune</span> Advanced Settings
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -441,7 +457,7 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                   }}
                   className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">info</span> About SMRITI OS
+                  <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">info</span> About SMRITI
                 </button>
 
                 {onLogout && (

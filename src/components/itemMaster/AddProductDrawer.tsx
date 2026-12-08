@@ -24,6 +24,7 @@ import {
   AlertCircle,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
   RotateCcw,
   Layers,
   Sliders,
@@ -122,6 +123,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
 }) => {
   // Active operational mode (Simple default per specification)
   const [activeMode, setActiveMode] = useState<"SIMPLE" | "HYBRID" | "ADVANCED">(initialMode);
+  const [showMoreSimpleSections, setShowMoreSimpleSections] = useState(false);
 
   useEffect(() => {
     if (initialMode) {
@@ -491,7 +493,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
     try {
       const [lookups, vendorsRes, seriesRes] = await Promise.all([
         fetchGovernedLookupOptions(),
-        apiFetchV1<any>("/universal/parties/vendors?limit=100").catch(() => []),
+        apiFetchV1<any>("/purchase/vendors/?limit=100").catch(() => []),
         apiFetchV1<any>("/numbering/series").catch(() => []),
         smritiSystemParameterService.load().catch(() => {}),
       ]);
@@ -509,9 +511,17 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
       setUpperMaterialOptions(lookups.upper_material || []);
 
       if (Array.isArray(vendorsRes)) {
-        setVendorOptions(vendorsRes.map((v: any) => ({ id: v.id, code: v.code || v.vendor_code, name: v.name })));
+        setVendorOptions(vendorsRes.map((v: any) => ({
+          id: v.id,
+          code: v.code || v.vendor_code || v.partyCode || "",
+          name: v.name || v.tradeName || v.trade_name || v.legalName || v.legal_name || v.code || "",
+        })));
       } else if (vendorsRes?.items) {
-        setVendorOptions(vendorsRes.items.map((v: any) => ({ id: v.id, code: v.code || v.vendor_code, name: v.name })));
+        setVendorOptions(vendorsRes.items.map((v: any) => ({
+          id: v.id,
+          code: v.code || v.vendor_code || v.partyCode || "",
+          name: v.name || v.tradeName || v.trade_name || v.legalName || v.legal_name || v.code || "",
+        })));
       }
 
       if (Array.isArray(seriesRes)) {
@@ -1864,6 +1874,35 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
               </div>
             </div>
 
+            {/* Optional ERP Configuration Sections (Progressive Disclosure) */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowMoreSimpleSections((v) => !v)}
+                aria-expanded={showMoreSimpleSections}
+                className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition cursor-pointer"
+              >
+                <div>
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100 block">
+                    {showMoreSimpleSections
+                      ? "Hide extra product settings"
+                      : "More product settings (units, stock limits, supplier & sales rules)"}
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {showMoreSimpleSections
+                      ? "Collapse advanced inventory, supplier, and discount controls"
+                      : "Pre-filled with standard shop defaults — expand only if you want to customize"}
+                  </span>
+                </div>
+                <ChevronDown
+                  size={16}
+                  className={`text-slate-500 shrink-0 transition-transform ${showMoreSimpleSections ? "rotate-180" : ""}`}
+                />
+              </button>
+            </div>
+
+            {showMoreSimpleSections && (
+            <div className="space-y-6">
             {/* 6. UNITS */}
             <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 space-y-4">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center justify-between">
@@ -2265,6 +2304,8 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                 </div>
               </div>
             </div>
+            </div>
+            )}
           </div>
         )}
 

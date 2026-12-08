@@ -59,6 +59,7 @@ export const FioriLaunchpad: React.FC<FioriLaunchpadProps> = ({ currentUser, onS
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [showAllQuickActions, setShowAllQuickActions] = useState(false);
   const [showAllPersonalWorkspaces, setShowAllPersonalWorkspaces] = useState(false);
+  const [showTechnicalTools, setShowTechnicalTools] = useState(false);
   const [remoteMenus, setRemoteMenus] = useState<any[] | null>(null);
 
   // Asynchronously query PostgreSQL control plane (/api/v1/menus/resolved)
@@ -127,9 +128,17 @@ export const FioriLaunchpad: React.FC<FioriLaunchpadProps> = ({ currentUser, onS
     toggleFavorite(legacyFavorite ? "pos" : tile.id);
   };
 
-  // Search filtered tiles
+  // Search filtered tiles (hide technical/migration/duplicate tools from everyday grid unless toggled or searching)
+  const everydayTiles = useMemo(
+    () => visibleTiles.filter((t) => !t.isTechnicalTool),
+    [visibleTiles],
+  );
+  const technicalToolsCount = visibleTiles.length - everydayTiles.length;
+
   const filteredTiles = useMemo(() => {
-    if (!searchTerm.trim()) return visibleTiles;
+    if (!searchTerm.trim()) {
+      return showTechnicalTools ? visibleTiles : everydayTiles;
+    }
     const query = searchTerm.toLowerCase().trim();
     return visibleTiles.filter(
       (t) =>
@@ -138,7 +147,7 @@ export const FioriLaunchpad: React.FC<FioriLaunchpadProps> = ({ currentUser, onS
         t.group.toLowerCase().includes(query) ||
         (t.tag && t.tag.toLowerCase().includes(query))
     );
-  }, [visibleTiles, searchTerm]);
+  }, [visibleTiles, everydayTiles, showTechnicalTools, searchTerm]);
 
   // Group names from filtered tiles
   const groups = useMemo(() => {
@@ -306,8 +315,24 @@ export const FioriLaunchpad: React.FC<FioriLaunchpadProps> = ({ currentUser, onS
 
         <div className="relative z-10 rounded-xl border border-white/15 bg-black/20 px-5 py-4 text-left shrink-0">
           <div className="text-sm text-blue-100">Available to you</div>
-          <div className="mt-1 text-2xl font-bold">{visibleTiles.length} workspaces</div>
-          <div className="mt-1 text-xs text-blue-100/80">Filtered by your account access</div>
+          <div className="mt-1 text-2xl font-bold">
+            {(showTechnicalTools ? visibleTiles : everydayTiles).length} workspaces
+          </div>
+          <div className="mt-1 text-xs text-blue-100/80">
+            {showTechnicalTools ? "Showing all tools for your role" : "Everyday retail tasks"}
+          </div>
+          {technicalToolsCount > 0 && !searchTerm.trim() && (
+            <button
+              type="button"
+              onClick={() => setShowTechnicalTools((prev) => !prev)}
+              aria-expanded={showTechnicalTools}
+              className="mt-2 inline-flex items-center rounded-lg border border-white/25 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/20 transition cursor-pointer"
+            >
+              {showTechnicalTools
+                ? "Hide technical & advanced tools"
+                : `Show ${technicalToolsCount} technical & advanced tools`}
+            </button>
+          )}
         </div>
 
       </div>
