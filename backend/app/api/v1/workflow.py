@@ -28,7 +28,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
-from app.api.deps import get_company_db, get_db, get_tenant_context, TenantContext, get_current_user, require_role
+from app.api.deps import get_company_db, get_db, get_tenant_context, TenantContext, get_current_user
 from app.models.auth import User, UserRole
 from app.models.workflow import WorkflowEvent
 from app.services.purchase import PurchaseService
