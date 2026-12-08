@@ -35,43 +35,38 @@
   height: 0 !important;
 }
 
-/* Custom premium CSS-only overlay scrollbar for general/legacy scroll containers */
+/* Custom subtle visible scrollbar so horizontal/vertical overflow stays discoverable on touch and desktop */
 .custom-scrollbar {
-  scrollbar-width: none; /* Hidden by default in Firefox */
-  -ms-overflow-style: none; /* Hidden by default in IE/Edge */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--c-theme-primary) 28%, transparent) transparent;
 }
 
 .custom-scrollbar:hover {
-  scrollbar-width: thin; /* Show thin in Firefox on hover */
-  scrollbar-color: color-mix(in srgb, var(--c-theme-primary) 40%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--c-theme-primary) 50%, transparent) transparent;
 }
 
 /* Scrollbar layout configuration */
 .custom-scrollbar::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent; /* No layout-shifting background track */
-}
-
-/* Scrollbar thumb starting state (completely transparent/hidden) */
-.custom-scrollbar::-webkit-scrollbar-thumb {
   background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--c-theme-primary) 26%, transparent);
   border-radius: 9999px;
-  /* Note: transition properties do not natively animate Webkit scrollbars, 
-     so we rely on hover state styling for smooth fade-in appearance */
 }
 
-/* Fade-in scrollbar thumb on container hover */
+/* Brighter thumb highlight when container or scrollbar is hovered */
 .custom-scrollbar:hover::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--c-theme-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--c-theme-primary) 50%, transparent);
 }
 
-/* Brighter thumb highlight when user hovers directly over the scrollbar itself */
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--c-theme-primary) 75%, transparent) !important;
+  background: color-mix(in srgb, var(--c-theme-primary) 78%, transparent) !important;
 }
 
 /* Smooth, responsive animations for custom scrollbar overlay elements */

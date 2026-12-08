@@ -106,6 +106,48 @@ export const SIZE_SCALE_PRESETS: Record<string, { label: string; category: strin
 /** Footwear statutory GST rate: 5% for purchase/sale rate <= 2500, 18% for > 2500 */
 export const getFootwearGstRate = (rate: number): number => (rate <= 2500 ? 5 : 18);
 
+export function getNextMatrixFocusTarget(params: {
+  key: string;
+  rowIdx: number;
+  sizeIdx: number;
+  sizes: string[];
+  rowCount: number;
+  fieldType: "qty" | "rate";
+}): string | null {
+  const { key, rowIdx, sizeIdx, sizes, rowCount, fieldType } = params;
+  if (!sizes.length) return null;
+  if (key === "ArrowRight" || (key === "Enter" && fieldType === "qty")) {
+    if (sizeIdx + 1 < sizes.length) {
+      return `sw-${fieldType}-${rowIdx}-${sizes[sizeIdx + 1]}`;
+    }
+    if (fieldType === "qty") {
+      return `sw-rate-${rowIdx}-${sizes[0]}`;
+    }
+    if (rowIdx + 1 < rowCount) {
+      return `sw-qty-${rowIdx + 1}-${sizes[0]}`;
+    }
+  } else if (key === "ArrowLeft") {
+    if (sizeIdx - 1 >= 0) {
+      return `sw-${fieldType}-${rowIdx}-${sizes[sizeIdx - 1]}`;
+    }
+  } else if (key === "ArrowDown") {
+    if (fieldType === "qty") {
+      return `sw-rate-${rowIdx}-${sizes[sizeIdx]}`;
+    }
+    if (rowIdx + 1 < rowCount) {
+      return `sw-qty-${rowIdx + 1}-${sizes[sizeIdx]}`;
+    }
+  } else if (key === "ArrowUp") {
+    if (fieldType === "rate") {
+      return `sw-qty-${rowIdx}-${sizes[sizeIdx]}`;
+    }
+    if (rowIdx - 1 >= 0) {
+      return `sw-rate-${rowIdx - 1}-${sizes[sizeIdx]}`;
+    }
+  }
+  return null;
+}
+
 export const isFootwearCatalogItem = (
   info?: {
     category?: string;
@@ -1382,6 +1424,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   // ── Phase 2 States: Print Preview, More Actions Popover, Governed Modal ──
   const [showPrintPreview, setShowPrintPreview] = useState(false);
   const [showMoreActions, setShowMoreActions] = useState(false);
+  const [skipCostOnTab, setSkipCostOnTab] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
 
   // Global Grid Import & Paste States
@@ -4494,6 +4537,20 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                 Clone line
               </button>
             )}
+            <button
+              type="button"
+              id="sw-quick-qty-tab-btn"
+              aria-pressed={skipCostOnTab}
+              onClick={() => setSkipCostOnTab(prev => !prev)}
+              className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                skipCostOnTab
+                  ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/50 dark:text-indigo-200"
+                  : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300"
+              }`}
+              title="When active, Tab jumps directly across Qty cells (use Down Arrow or click to edit size Cost)"
+            >
+              Quick Qty Tab
+            </button>
             </div>
 
           </div>
@@ -4670,7 +4727,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                       </td>
 
                       {/* Size qty + per-size basic cost (Excl. GST) cells */}
-                      {sizes.map(sz => {
+                      {sizes.map((sz, sizeIdx) => {
                         const art = group.articleNo || group.style;
                         const availableSizes = art && group.shade
                           ? getAvailableSizesForArticleAndColor(articleCatalogIndex, art, group.shade)
@@ -4679,17 +4736,45 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                         const szQty = group.sizeQuantities[sz] || 0;
                         const szRate = group.sizeRates?.[sz];
 
+                        const focusMatrixTarget = (key: string, fieldType: "qty" | "rate") => {
+                          const targetId = getNextMatrixFocusTarget({
+                            key,
+                            rowIdx: idx,
+                            sizeIdx,
+                            sizes,
+                            rowCount: groupedDisplayLines.length,
+                            fieldType,
+                          });
+                          if (targetId) {
+                            const nextEl = document.getElementById(targetId) as HTMLInputElement | null;
+                            if (nextEl && !nextEl.disabled) {
+                              nextEl.focus();
+                              nextEl.select?.();
+                              return true;
+                            }
+                          }
+                          return false;
+                        };
+
                         return (
                           <td key={sz} className="p-0.5 border-r border-slate-100 dark:border-slate-800 text-center w-16 align-top">
                             <input
                               type="number"
                               min="0"
                               id={`sw-qty-${idx}-${sz}`}
+                              aria-label={`Quantity for ${art || `row ${idx + 1}`} size ${sz}`}
                               value={szQty || ""}
                               placeholder={isSizeAvailable ? "–" : "✕"}
                               disabled={!isSizeAvailable}
-                              title={!isSizeAvailable ? `Size ${sz} not available for ${art} in ${group.shade}` : `Size ${sz} Qty`}
+                              title={!isSizeAvailable ? `Size ${sz} not available for ${art} in ${group.shade}` : `Size ${sz} Qty (Arrow keys navigate matrix)`}
                               onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
+                              onKeyDown={e => {
+                                if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter"].includes(e.key)) {
+                                  if (focusMatrixTarget(e.key, "qty")) {
+                                    e.preventDefault();
+                                  }
+                                }
+                              }}
                               onChange={e => handleGroupSizeQtyChange(group, sz, parseInt(e.target.value, 10) || 0)}
                               className={`w-full border-none text-center h-6 font-mono font-bold text-xs outline-none ${
                                 !isSizeAvailable
@@ -4703,11 +4788,20 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                               <input
                                 type="number"
                                 min="0"
+                                tabIndex={skipCostOnTab ? -1 : undefined}
                                 id={`sw-rate-${idx}-${sz}`}
+                                aria-label={`Basic cost excluding GST for ${art || `row ${idx + 1}`} size ${sz}`}
                                 value={szRate !== undefined && szRate > 0 ? szRate : ""}
                                 placeholder={group.rate > 0 ? `₹${group.rate}` : "₹Cost"}
                                 title={`Basic cost (Excl. GST) for size ${sz}`}
                                 onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
+                                onKeyDown={e => {
+                                  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+                                    if (focusMatrixTarget(e.key, "rate")) {
+                                      e.preventDefault();
+                                    }
+                                  }
+                                }}
                                 onChange={e => handleGroupSizeRateChange(group, sz, parseFloat(e.target.value) || 0)}
                                 className="w-full border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 text-center h-4 font-mono text-[10px] text-slate-600 dark:text-slate-300 outline-none focus:bg-amber-50 dark:focus:bg-amber-950/30"
                               />

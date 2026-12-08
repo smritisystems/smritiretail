@@ -2126,19 +2126,19 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800">
               <tr>
-                <th className="py-2.5 px-2.5">#</th>
-                <th className="py-2.5 px-3">SKU / Barcode</th>
-                <th className="py-2.5 px-3">Product Name</th>
-                <th className="py-2.5 px-2 text-right">PO Qty</th>
-                <th className="py-2.5 px-2 text-right">Recv Qty</th>
-                <th className="py-2.5 px-2 text-right text-rose-500">Damaged</th>
-                <th className="py-2.5 px-2 text-right font-bold text-slate-900 dark:text-white">Accepted</th>
-                <th className="py-2.5 px-2 text-right">PO Rate (₹)</th>
-                <th className="py-2.5 px-2 text-right">Inv. Rate (₹)</th>
-                <th className="py-2.5 px-3 text-right font-bold text-indigo-600 dark:text-indigo-400">Landed Cost (₹)</th>
-                <th className="py-2.5 px-2 text-right">Margin</th>
-                <th className="py-2.5 px-2 text-center">Status</th>
-                <th className="py-2.5 px-2 text-center">Action</th>
+                <th scope="col" className="py-2.5 px-2.5">#</th>
+                <th scope="col" className="py-2.5 px-3">SKU / Barcode</th>
+                <th scope="col" className="py-2.5 px-3">Product Name</th>
+                <th scope="col" className="py-2.5 px-2 text-right">PO Qty</th>
+                <th scope="col" className="py-2.5 px-2 text-right">Recv Qty</th>
+                <th scope="col" className="py-2.5 px-2 text-right text-rose-500">Damaged</th>
+                <th scope="col" className="py-2.5 px-2 text-right font-bold text-slate-900 dark:text-white">Accepted</th>
+                <th scope="col" className="py-2.5 px-2 text-right">PO Rate (₹)</th>
+                <th scope="col" className="py-2.5 px-2 text-right">Inv. Rate (₹)</th>
+                <th scope="col" className="py-2.5 px-3 text-right font-bold text-indigo-600 dark:text-indigo-400">Landed Cost (₹)</th>
+                <th scope="col" className="py-2.5 px-2 text-right">Margin</th>
+                <th scope="col" className="py-2.5 px-2 text-center">Status</th>
+                <th scope="col" className="py-2.5 px-2 text-center">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2198,6 +2198,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
                         <td className="py-2.5 px-2 text-right font-mono">
                           <input
                             type="number"
+                            aria-label={`Received quantity for ${row.name || row.code}`}
                             min="0"
                             max={row.purchase_order_line_id ? row.remaining_quantity : undefined}
                             value={row.quantity_received}
@@ -2216,6 +2217,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
                         <td className="py-2.5 px-2 text-right font-mono text-rose-600 dark:text-rose-400">
                           <input
                             type="number"
+                            aria-label={`Damaged quantity for ${row.name || row.code}`}
                             min="0"
                             value={row.quantity_damaged}
                             onChange={(e) => updateLine(row.rowId, "quantity_damaged", parseFloat(e.target.value) || 0)}
@@ -2227,6 +2229,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
                         <td className="py-2.5 px-2 text-right font-mono">
                           <input
                             type="number"
+                            aria-label={`Invoice rate for ${row.name || row.code}`}
                             min="0"
                             step="0.01"
                             value={row.invoice_rate}

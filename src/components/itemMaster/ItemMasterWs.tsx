@@ -198,6 +198,7 @@ export const ItemMasterWs: React.FC<SmritiItemMasterWorkspaceProps> = ({
         <div className="flex-1 space-y-1">
           <button
             type="button"
+            aria-current={activeNav === "catalog" ? "page" : undefined}
             onClick={() => { setActiveNav("catalog"); setIsSidebarOpen(false); }}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-bold transition ${
               activeNav === "catalog"
@@ -211,6 +212,7 @@ export const ItemMasterWs: React.FC<SmritiItemMasterWorkspaceProps> = ({
 
           <button
             type="button"
+            aria-current={activeNav === "spreadsheet" ? "page" : undefined}
             onClick={() => { setActiveNav("spreadsheet"); setIsSidebarOpen(false); }}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-bold transition ${
               activeNav === "spreadsheet"
@@ -225,6 +227,7 @@ export const ItemMasterWs: React.FC<SmritiItemMasterWorkspaceProps> = ({
 
           <button
             type="button"
+            aria-current={activeNav === "view_config" ? "page" : undefined}
             onClick={() => setActiveNav("view_config")}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-bold transition ${
               activeNav === "view_config"
@@ -260,6 +263,7 @@ export const ItemMasterWs: React.FC<SmritiItemMasterWorkspaceProps> = ({
 
           <button
             type="button"
+            aria-current={activeNav === "imports" ? "page" : undefined}
             onClick={() => setActiveNav("imports")}
             className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition ${
               activeNav === "imports"
@@ -273,6 +277,7 @@ export const ItemMasterWs: React.FC<SmritiItemMasterWorkspaceProps> = ({
 
           <button
             type="button"
+            aria-current={activeNav === "bulk_sheet" ? "page" : undefined}
             onClick={() => setActiveNav("bulk_sheet")}
             className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition ${
               activeNav === "bulk_sheet"

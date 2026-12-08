@@ -806,13 +806,11 @@ const AppContent: React.FC = () => {
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.15 }}
               className="w-full h-full min-w-0 max-w-full"
-              style={{
-                transform: `scale(${globalZoom})`,
-                transformOrigin: "top left",
-                width: `${100 / globalZoom}%`,
-                height: `${100 / globalZoom}%`,
-                transition: "transform 0.15s ease-out, width 0.15s ease-out, height 0.15s ease-out",
-              }}
+              style={
+                globalZoom !== 1
+                  ? ({ zoom: globalZoom } as React.CSSProperties)
+                  : undefined
+              }
             >
               {renderTabSafe(activeTab)}
             </motion.div>

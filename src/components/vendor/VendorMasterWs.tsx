@@ -1182,10 +1182,10 @@ const VendorMasterWsBase: React.FC<VendorMasterWsProps> = ({ currentUser, onNoti
   });
 
   return (
-    <div className="flex h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans">
+    <div className="flex flex-col md:flex-row h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans">
       {/* ─────────────────── LEFT: VENDOR DIRECTORY LIST ─────────────────── */}
       {showVendorDirectory ? (
-      <div className="w-80 border-r border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900/50 flex flex-col shrink-0">
+      <aside aria-label="Vendor directory" className="w-full md:w-80 max-h-64 md:max-h-none border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900/50 flex flex-col shrink-0">
         {/* Header & Search */}
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
           <div className="flex items-center justify-between">
@@ -1219,6 +1219,7 @@ const VendorMasterWsBase: React.FC<VendorMasterWsProps> = ({ currentUser, onNoti
             <Search size={14} className="text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" />
             <input
               type="text"
+              aria-label="Search vendor directory"
               placeholder="Search vendor, code, GSTIN..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -1369,7 +1370,7 @@ const VendorMasterWsBase: React.FC<VendorMasterWsProps> = ({ currentUser, onNoti
             })
           )}
         </div>
-      </div>
+      </aside>
       ) : null}
 
       {/* ─────────────────── RIGHT: VENDOR 360 WORKSPACE ─────────────────── */}
@@ -1406,7 +1407,7 @@ const VendorMasterWsBase: React.FC<VendorMasterWsProps> = ({ currentUser, onNoti
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => setShowVendorDirectory((prev) => !prev)}
                   className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center space-x-1.5 transition shadow-xs"
@@ -1574,8 +1575,8 @@ const VendorMasterWsBase: React.FC<VendorMasterWsProps> = ({ currentUser, onNoti
               </div>
             )}
 
-            {/* 9-Tab Navigation Bar */}
-            <div className="flex items-center space-x-1 px-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/20 overflow-x-auto text-xs font-semibold">
+            {/* Vendor Detail Navigation Bar */}
+            <div role="tablist" aria-label="Vendor workspace sections" className="flex items-center space-x-1 px-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/20 overflow-x-auto text-xs font-semibold">
               {[
                 { id: "overview", label: "Overview", icon: <Building2 size={13} /> },
                 { id: "identity", label: "Statutory & Tax", icon: <ShieldCheck size={13} /> },
@@ -1590,6 +1591,9 @@ const VendorMasterWsBase: React.FC<VendorMasterWsProps> = ({ currentUser, onNoti
               ].map((tab) => (
                 <button
                   key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.id}
                   onClick={() => setActiveTab(tab.id as TabKey)}
                   className={`py-3 px-3.5 flex items-center space-x-1.5 border-b-2 transition whitespace-nowrap ${
                     activeTab === tab.id
