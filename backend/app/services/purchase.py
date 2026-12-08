@@ -1790,15 +1790,19 @@ class PurchaseService:
                             barcode=scanned_bc,
                             barcode_type=b_type,
                             barcode_purpose="RETAIL" if b_type in {"EAN13", "EAN8", "UPCA", "UPCE"} else "INTERNAL",
-                            encoding_standard="NONE" if b_type in {"EAN13", "EAN8", "UPCA", "UPCE"} else "CUSTOM",
-                            source="SUPPLIER",
                             is_primary=True,
-                            source_reference=receipt.receipt_no,
                         ),
-                        tenant_id=self.tenant.company_id,
-                        created_by=assigned_by or "GRN_POST",
+                        company_id=self.tenant.company_id,
+                        branch_id=self.tenant.branch_id,
                         commit=False,
                     )
+                    assigned_record.encoding_standard = (
+                        "NONE" if b_type in {"EAN13", "EAN8", "UPCA", "UPCE"} else "CUSTOM"
+                    )
+                    assigned_record.source = "SUPPLIER"
+                    assigned_record.source_reference = receipt.receipt_no
+                    assigned_record.assigned_at = date.today()
+                    assigned_record.assigned_by = assigned_by or "GRN_POST"
             else:
                 pool_stmt = (
                     select(ItemBarcode)
@@ -1844,15 +1848,17 @@ class PurchaseService:
                             barcode=gen_code,
                             barcode_type="CODE128",
                             barcode_purpose="INTERNAL",
-                            encoding_standard="CUSTOM",
-                            source="INTERNAL",
                             is_primary=True,
-                            source_reference=receipt.receipt_no,
                         ),
-                        tenant_id=self.tenant.company_id,
-                        created_by=assigned_by or "GRN_POST",
+                        company_id=self.tenant.company_id,
+                        branch_id=self.tenant.branch_id,
                         commit=False,
                     )
+                    assigned_record.encoding_standard = "CUSTOM"
+                    assigned_record.source = "INTERNAL"
+                    assigned_record.source_reference = receipt.receipt_no
+                    assigned_record.assigned_at = date.today()
+                    assigned_record.assigned_by = assigned_by or "GRN_POST"
 
             if assigned_record:
                 item_row.barcode = assigned_record.barcode

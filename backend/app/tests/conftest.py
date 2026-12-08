@@ -332,6 +332,13 @@ def _ensure_schema_compatibility_sync(cur):
         "ALTER TABLE IF EXISTS e_invoice_batches ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;",
         "ALTER TABLE IF EXISTS e_invoice_batches ADD COLUMN IF NOT EXISTS deleted_by VARCHAR(50);",
         "ALTER TABLE IF EXISTS e_invoice_batches ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;",
+        "ALTER TABLE IF EXISTS purchase_receipt_items ADD COLUMN IF NOT EXISTS barcode VARCHAR(100);",
+        "ALTER TABLE IF EXISTS barcode_print_jobs ADD COLUMN IF NOT EXISTS source_type VARCHAR(30) DEFAULT 'GRN';",
+        "ALTER TABLE IF EXISTS barcode_print_jobs ADD COLUMN IF NOT EXISTS grn_id VARCHAR(50);",
+        "ALTER TABLE IF EXISTS barcode_print_jobs ADD COLUMN IF NOT EXISTS reprint_reason TEXT;",
+        "ALTER TABLE IF EXISTS print_histories ADD COLUMN IF NOT EXISTS grn_id VARCHAR(50);",
+        "ALTER TABLE IF EXISTS print_histories ADD COLUMN IF NOT EXISTS grn_item_id VARCHAR(50);",
+        "ALTER TABLE IF EXISTS print_histories ADD COLUMN IF NOT EXISTS reprint_reason TEXT;",
     ]
     for stmt in schema_fixes:
         try:

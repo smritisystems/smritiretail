@@ -28,10 +28,20 @@ from app.api.v1.barcode import generate_footwear_3stub_zpl
 
 
 @pytest.fixture(autouse=True)
-async def override_db_and_tenant(db_session):
+async def override_db_and_tenant(db_session, monkeypatch):
     """
     Wire the test DB session into the app and clean all tables.
     """
+    from app.services.po_policy_config_service import POPolicyConfigService
+
+    orig_get_policy = POPolicyConfigService.get_policy
+
+    async def _legacy_open_print_policy(self, include_canonical: bool = False):
+        cfg = await orig_get_policy(self, include_canonical=include_canonical)
+        cfg.enforce_grn_only_label_printing = False
+        return cfg
+
+    monkeypatch.setattr(POPolicyConfigService, "get_policy", _legacy_open_print_policy)
     await clear_db(db_session)
 
     async def _get_db():

@@ -13,8 +13,8 @@ Classification: Internal
 """
 
 import unittest
-import asyncio
 import uuid
+import pytest
 from app.services.barcode_engine import (
     BarcodeCompiler,
     DpiEngine,
@@ -26,7 +26,6 @@ from app.services.barcode_engine import (
     render_svg,
 )
 from app.models.barcode import BarcodePrintJob
-from app.db.session import async_session, engine
 from sqlalchemy.future import select
 
 
@@ -142,91 +141,79 @@ class TestBarcodePrintEngine(unittest.TestCase):
         self.assertIn('height="50.7mm"', svg_str)
         self.assertIn("TATTLY THREADS", svg_str)
 
-    def test_barcode_print_job_db_persistence(self):
-        """Verify async persistence, status updating, and retrieval of BarcodePrintJob entity."""
-        async def run_db_test():
-            async with async_session() as session:
-                job_id = f"job-test-{uuid.uuid4().hex[:8]}"
-                test_job = BarcodePrintJob(
-                    id=job_id,
-                    requested_by="admin",
-                    printer_id="IMPACT by Honeywell IH-2",
-                    template_id="tattly-threads-footwear-100x50.7",
-                    target_dpi=203,
-                    target_protocol="ZPL",
-                    total_labels=3,
-                    total_items=1,
-                    status="READY",
-                    payload_stream="^XA^PW804^XZ",
-                    payload_hash="testhash123"
-                )
-                session.add(test_job)
-                await session.commit()
 
-                # Query back
-                stmt = select(BarcodePrintJob).where(BarcodePrintJob.id == job_id)
-                res = await session.execute(stmt)
-                loaded = res.scalars().first()
-                self.assertIsNotNone(loaded)
-                self.assertEqual(loaded.status, "READY")
-                self.assertEqual(loaded.printer_id, "IMPACT by Honeywell IH-2")
+@pytest.mark.asyncio
+async def test_barcode_print_job_db_persistence(db_session):
+    """Verify async persistence, status updating, and retrieval of BarcodePrintJob entity."""
+    job_id = f"job-test-{uuid.uuid4().hex[:8]}"
+    test_job = BarcodePrintJob(
+        id=job_id,
+        requested_by="admin",
+        printer_id="IMPACT by Honeywell IH-2",
+        template_id="tattly-threads-footwear-100x50.7",
+        target_dpi=203,
+        target_protocol="ZPL",
+        total_labels=3,
+        total_items=1,
+        status="READY",
+        payload_stream="^XA^PW804^XZ",
+        payload_hash="testhash123",
+    )
+    db_session.add(test_job)
+    await db_session.commit()
 
-                # Update status
-                loaded.status = "COMPLETED"
-                await session.commit()
+    stmt = select(BarcodePrintJob).where(BarcodePrintJob.id == job_id)
+    res = await db_session.execute(stmt)
+    loaded = res.scalars().first()
+    assert loaded is not None
+    assert loaded.status == "READY"
+    assert loaded.printer_id == "IMPACT by Honeywell IH-2"
 
-                # Verify update
-                res2 = await session.execute(stmt)
-                updated = res2.scalars().first()
-                self.assertEqual(updated.status, "COMPLETED")
+    loaded.status = "COMPLETED"
+    await db_session.commit()
 
-                # Cleanup test row
-                await session.delete(updated)
-                await session.commit()
-            await engine.dispose()
+    res2 = await db_session.execute(stmt)
+    updated = res2.scalars().first()
+    assert updated.status == "COMPLETED"
 
-        asyncio.run(run_db_test())
+    await db_session.delete(updated)
+    await db_session.commit()
 
-    def test_barcode_print_job_ack_status_transition(self):
-        """Verify print job acknowledgment handles success/failure status transitions."""
-        async def run_ack_test():
-            async with async_session() as session:
-                job_id = f"job-ack-{uuid.uuid4().hex[:8]}"
-                test_job = BarcodePrintJob(
-                    id=job_id,
-                    requested_by="admin",
-                    printer_id="Honeywell IH-2",
-                    template_id="tattly-threads-footwear-100x50.7",
-                    target_dpi=300,
-                    target_protocol="DPL",
-                    total_labels=1,
-                    total_items=1,
-                    status="READY",
-                    payload_stream="121100000200050TEST",
-                    payload_hash="acktest123"
-                )
-                session.add(test_job)
-                await session.commit()
 
-                # Simulate successful ACK
-                stmt = select(BarcodePrintJob).where(BarcodePrintJob.id == job_id)
-                res = await session.execute(stmt)
-                job = res.scalars().first()
-                job.status = "COMPLETED"
-                job.printer_id = "QZ Tray - IMPACT by Honeywell IH-2"
-                await session.commit()
+@pytest.mark.asyncio
+async def test_barcode_print_job_ack_status_transition(db_session):
+    """Verify print job acknowledgment handles success/failure status transitions."""
+    job_id = f"job-ack-{uuid.uuid4().hex[:8]}"
+    test_job = BarcodePrintJob(
+        id=job_id,
+        requested_by="admin",
+        printer_id="Honeywell IH-2",
+        template_id="tattly-threads-footwear-100x50.7",
+        target_dpi=300,
+        target_protocol="DPL",
+        total_labels=1,
+        total_items=1,
+        status="READY",
+        payload_stream="121100000200050TEST",
+        payload_hash="acktest123",
+    )
+    db_session.add(test_job)
+    await db_session.commit()
 
-                res_check = await session.execute(stmt)
-                checked = res_check.scalars().first()
-                self.assertEqual(checked.status, "COMPLETED")
-                self.assertIn("QZ Tray", checked.printer_id)
+    stmt = select(BarcodePrintJob).where(BarcodePrintJob.id == job_id)
+    res = await db_session.execute(stmt)
+    job = res.scalars().first()
+    job.status = "COMPLETED"
+    job.printer_id = "QZ Tray - IMPACT by Honeywell IH-2"
+    await db_session.commit()
 
-                # Cleanup
-                await session.delete(checked)
-                await session.commit()
-            await engine.dispose()
+    res_check = await db_session.execute(stmt)
+    checked = res_check.scalars().first()
+    assert checked.status == "COMPLETED"
+    assert "QZ Tray" in checked.printer_id
 
-        asyncio.run(run_ack_test())
+    await db_session.delete(checked)
+    await db_session.commit()
 
 
 if __name__ == "__main__":

@@ -165,7 +165,11 @@ async def test_confirm_promotes_provisional_article_and_links_po_line(db_session
         select(func.count()).select_from(Item).where(Item.item_code == "NEW-ARTICLE-01")
     ) == 0
 
-    result = await service.confirm_purchase_order(order.id, confirmed_by="test-approver")
+    result = await service.confirm_purchase_order(
+        order.id,
+        confirmed_by="test-approver",
+        allow_provisional_articles=True,
+    )
 
     persisted_line = await db_session.get(PurchaseOrderItem, line.id)
     promoted_item = await db_session.get(Item, persisted_line.item_id)
@@ -204,7 +208,11 @@ async def test_confirm_rejects_existing_sku_without_partial_master_writes(db_ses
     await db_session.commit()
 
     with pytest.raises(HTTPException) as exc_info:
-        await service.confirm_purchase_order(order.id, confirmed_by="test-approver")
+        await service.confirm_purchase_order(
+            order.id,
+            confirmed_by="test-approver",
+            allow_provisional_articles=True,
+        )
 
     assert exc_info.value.status_code == 409
     assert await db_session.scalar(
