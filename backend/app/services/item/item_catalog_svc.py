@@ -35,6 +35,7 @@ from fastapi import HTTPException
 
 from ..identity.engine import IdentityEngine
 from ..documents_engine import DocumentsEngine
+from ..gst_governance import resolve_default_gst_rate
 
 from ...models.item_master import (
     Item,
@@ -168,7 +169,7 @@ class ItemCatalogService:
         item_code: Optional[str] = None,
         item_name: Optional[str] = None,
         category: Optional[str] = None,
-        tax_rate: float = 18.00,
+        tax_rate: Optional[float] = None,
         mrp: float = 0.00,
         selling_price: float = 0.00,
         buying_price: Optional[float] = None,
@@ -214,6 +215,11 @@ class ItemCatalogService:
             # IM-001 Unified Catalog Controlled-Field Governance
             from ..catalog_validation import CatalogDimensionValidator, IM001ControlledFieldValidator
 
+            effective_tax_rate = (
+                Decimal(str(req.tax_rate))
+                if req.tax_rate is not None
+                else resolve_default_gst_rate(req.selling_price, req.mrp)
+            )
             governed_payload = {
                 "brand": req.brand,
                 "category": req.category,
@@ -224,7 +230,7 @@ class ItemCatalogService:
                 "vendor_code": req.vendor_code,
                 "uom": getattr(req, "uom", None) or req.primary_uom or "PCS",
                 "hsn_code": req.hsn_code,
-                "gst_rate_percent": float(req.tax_rate) if req.tax_rate is not None else None,
+                "gst_rate_percent": float(effective_tax_rate),
                 "gender": getattr(req, "gender", None),
                 "product_type": getattr(req, "product_type", None),
                 "heel_type": getattr(req, "heel_type", None),
@@ -356,7 +362,7 @@ class ItemCatalogService:
                     size=normalized_size,
                     vendor_code=normalized_vendor_code,
                     hsn_code=req.hsn_code or "0000",
-                    tax_rate=Decimal(str(req.tax_rate)),
+                    tax_rate=effective_tax_rate,
                     primary_uom=req.primary_uom or getattr(req, "uom", "PCS"),
                     uom=getattr(req, "uom", None) or req.primary_uom or "PCS",
                     mrp=Decimal(str(req.mrp)),
@@ -442,6 +448,8 @@ class ItemCatalogService:
                             color=getattr(v_data, "color", None) or (v_data.attributes_json.get("color") if v_data.attributes_json else None),
                             size=getattr(v_data, "size", None) or (v_data.attributes_json.get("size") if v_data.attributes_json else None),
                             attributes_json=v_data.attributes_json or {},
+                            hsn_code=item.hsn_code,
+                            tax_rate=Decimal(str(v_data.tax_rate)) if getattr(v_data, "tax_rate", None) is not None else item.tax_rate,
                             mrp=Decimal(str(v_data.mrp or item.mrp)),
                             selling_price=Decimal(str(v_data.selling_price or item.selling_price)),
                             cost_price=Decimal(str(v_data.cost_price or item.cost_price)),
@@ -516,6 +524,8 @@ class ItemCatalogService:
                         color=req.color,
                         size=req.size,
                         attributes_json=req.attributes_json or {},
+                        hsn_code=item.hsn_code,
+                        tax_rate=item.tax_rate,
                         mrp=item.mrp,
                         selling_price=item.selling_price,
                         cost_price=item.cost_price,
@@ -641,6 +651,8 @@ class ItemCatalogService:
                         prod_obj.size = var_item.size
                     if p_bc and not prod_obj.barcode:
                         prod_obj.barcode = p_bc
+                    if item.tax_rate is not None and (prod_obj.gst_percentage is None or prod_obj.gst_percentage == Decimal("0")):
+                        prod_obj.gst_percentage = item.tax_rate
 
                 # Ensure default PriceBookEntry exists
                 res_pb = await session.execute(
@@ -851,7 +863,7 @@ class ItemCatalogService:
             size=normalized_size,
             vendor_code=normalized_vendor,
             hsn_code=clean_hsn,
-            tax_rate=Decimal(str(tax_rate)),
+            tax_rate=Decimal(str(tax_rate)) if tax_rate is not None else resolve_default_gst_rate(selling_price, mrp),
             primary_uom=primary_uom,
             uom=kwargs.get("uom") or primary_uom or "PCS",
             mrp=Decimal(str(mrp)),
@@ -900,6 +912,8 @@ class ItemCatalogService:
                         variant_sku=v_sku,
                         variant_name=v_data.get("variant_name", "Standard Variant"),
                         attributes_json=v_data.get("attributes_json", {}),
+                        hsn_code=item.hsn_code,
+                        tax_rate=Decimal(str(v_data["tax_rate"])) if v_data.get("tax_rate") is not None else item.tax_rate,
                         mrp=Decimal(str(v_data.get("mrp", mrp))),
                         selling_price=Decimal(str(v_data.get("selling_price", selling_price))),
                         cost_price=Decimal(str(v_data.get("cost_price", cost_price))),

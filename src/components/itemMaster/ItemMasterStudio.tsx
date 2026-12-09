@@ -516,20 +516,38 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
       const currentEdits = { ...(nextCorrections.get(rowNum) || {}) };
       let rowModified = false;
 
-      // 1. Auto-apply near_match suggestions for master fields
+      // 1. Auto-apply near_match suggestions and fill blank GST % (5% <= Rs.2,500, 18% > Rs.2,500)
+      const mrp = parseFloat(currentEdits.mrp || row.mrp || 0);
+      const selling = parseFloat(currentEdits.selling_price || row.selling_price || 0);
+      const effectivePrice = selling > 0 ? selling : mrp;
+
       if (Array.isArray(row.field_failures)) {
         row.field_failures.forEach((ff: any) => {
           if (ff.near_match && !currentEdits[ff.field]) {
             currentEdits[ff.field] = ff.near_match;
             rowModified = true;
             fixedCount++;
+          } else if (
+            (ff.field === "GST_RATE_PERCENT" || ff.field === "gst_percentage") &&
+            (ff.value == null || String(ff.value).trim() === "") &&
+            !currentEdits.gst_percentage
+          ) {
+            currentEdits.gst_percentage = effectivePrice > 2500 ? "18" : "5";
+            rowModified = true;
+            fixedCount++;
           }
         });
       }
 
+      // Also catch blank GST when IM-001 validation is disabled or raw cell is empty
+      const rawRowGst = currentEdits.gst_percentage ?? row.gst_percentage ?? row.gstPercentage ?? row.tax_rate;
+      if ((rawRowGst == null || String(rawRowGst).trim() === "") && !currentEdits.gst_percentage) {
+        currentEdits.gst_percentage = effectivePrice > 2500 ? "18" : "5";
+        rowModified = true;
+        fixedCount++;
+      }
+
       // 2. Auto-fix selling price > MRP (clamp selling to MRP)
-      const mrp = parseFloat(currentEdits.mrp || row.mrp || 0);
-      const selling = parseFloat(currentEdits.selling_price || row.selling_price || 0);
       if (selling > mrp && mrp > 0) {
         currentEdits.selling_price = String(mrp);
         rowModified = true;

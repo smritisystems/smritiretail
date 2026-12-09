@@ -13,7 +13,7 @@ Classification: Internal
 """
 
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ItemBarcodeItem(BaseModel):
@@ -85,7 +85,17 @@ class ItemCreateRequest(BaseModel):
     size: Optional[str] = None
     vendor_code: Optional[str] = None
     hsn_code: Optional[str] = "0000"
-    tax_rate: float = 18.0
+    tax_rate: float = 5.0
+
+    @field_validator("tax_rate", mode="before")
+    @classmethod
+    def validate_create_tax_rate(cls, v: Any) -> float:
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return 5.0
+        val = float(str(v).strip().rstrip("%").strip())
+        if val < 0 or val > 100:
+            raise ValueError("GST Tax Rate must be between 0 and 100.")
+        return val
     primary_uom: str = "PCS"
     mrp: float = 0.0
     selling_price: float = 0.0
@@ -165,6 +175,18 @@ class ItemUpdateRequest(BaseModel):
     tax_rate: Optional[float] = None
     primary_uom: Optional[str] = None
     mrp: Optional[float] = None
+
+    @field_validator("tax_rate", mode="before")
+    @classmethod
+    def validate_update_tax_rate(cls, v: Any) -> Optional[float]:
+        if v is None:
+            return None
+        if isinstance(v, str) and not v.strip():
+            raise ValueError("GST Tax Rate cannot be blank.")
+        val = float(str(v).strip().rstrip("%").strip())
+        if val < 0 or val > 100:
+            raise ValueError("GST Tax Rate must be between 0 and 100.")
+        return val
     selling_price: Optional[float] = None
     cost_price: Optional[float] = None
     landed_cost_price: Optional[float] = None   # v2.2 alias for cost_price
@@ -259,7 +281,7 @@ class ItemResponse(BaseModel):
     size: Optional[str] = None
     vendor_code: Optional[str] = None
     hsn_code: Optional[str] = None
-    tax_rate: Optional[float] = 18.0
+    tax_rate: Optional[float] = 5.0
     primary_uom: Optional[str] = "PCS"
     mrp: Optional[float] = 0.0
     selling_price: Optional[float] = 0.0
@@ -382,6 +404,18 @@ class ItemStyleCreateRequest(BaseModel):
     hsn_code: Optional[str] = None
     tax_rate: Optional[float] = None
     primary_uom: str = "PRS"
+
+    @field_validator("tax_rate", mode="before")
+    @classmethod
+    def validate_style_tax_rate(cls, v: Any) -> Optional[float]:
+        if v is None:
+            return None
+        if isinstance(v, str) and not v.strip():
+            return 5.0
+        val = float(str(v).strip().rstrip("%").strip())
+        if val < 0 or val > 100:
+            raise ValueError("GST Tax Rate must be between 0 and 100.")
+        return val
     least_saleable_qty: float = 1.0
     gender: Optional[str] = None
     product_type: Optional[str] = None
@@ -407,6 +441,18 @@ class ItemStyleUpdateRequest(BaseModel):
     tax_rate: Optional[float] = None
     primary_uom: Optional[str] = None
     gender: Optional[str] = None
+
+    @field_validator("tax_rate", mode="before")
+    @classmethod
+    def validate_style_update_tax_rate(cls, v: Any) -> Optional[float]:
+        if v is None:
+            return None
+        if isinstance(v, str) and not v.strip():
+            raise ValueError("GST Tax Rate cannot be blank.")
+        val = float(str(v).strip().rstrip("%").strip())
+        if val < 0 or val > 100:
+            raise ValueError("GST Tax Rate must be between 0 and 100.")
+        return val
     product_type: Optional[str] = None
     heel_type: Optional[str] = None
     upper_material: Optional[str] = None
@@ -561,6 +607,18 @@ class ItemVariantResponse(BaseModel):
     hsn_code: Optional[str] = None
     tax_rate: Optional[float] = None
     mrp: Optional[float] = None
+
+    @field_validator("tax_rate", mode="before")
+    @classmethod
+    def validate_variant_update_tax_rate(cls, v: Any) -> Optional[float]:
+        if v is None:
+            return None
+        if isinstance(v, str) and not v.strip():
+            raise ValueError("GST Tax Rate cannot be blank.")
+        val = float(str(v).strip().rstrip("%").strip())
+        if val < 0 or val > 100:
+            raise ValueError("GST Tax Rate must be between 0 and 100.")
+        return val
     selling_price: Optional[float] = None
     cost_price: Optional[float] = None
     is_active: bool = True
@@ -585,6 +643,18 @@ class ItemVariantUpdateRequest(BaseModel):
     hsn_code: Optional[str] = None
     tax_rate: Optional[float] = None
     mrp: Optional[float] = None
+
+    @field_validator("tax_rate", mode="before")
+    @classmethod
+    def validate_variant_update_tax_rate(cls, v: Any) -> Optional[float]:
+        if v is None:
+            return None
+        if isinstance(v, str) and not v.strip():
+            raise ValueError("GST Tax Rate cannot be blank.")
+        val = float(str(v).strip().rstrip("%").strip())
+        if val < 0 or val > 100:
+            raise ValueError("GST Tax Rate must be between 0 and 100.")
+        return val
     selling_price: Optional[float] = None
     cost_price: Optional[float] = None
     primary_barcode: Optional[str] = None
@@ -652,3 +722,36 @@ class ItemBarcodeResponse(BaseModel):
 
 class ItemLookupsResponse(BaseModel):
     dimensions: Dict[str, List[Dict[str, Any]]]
+
+
+class BulkGstUpdateRequest(BaseModel):
+    mode: str = Field(
+        default="AUTO_FIX_MISSING_ZERO",
+        description="AUTO_FIX_MISSING_ZERO | SET_EXPLICIT",
+    )
+    target_gst_rate: Optional[float] = Field(
+        default=None,
+        description="Explicit GST percentage (0, 5, 18, 40) when mode is SET_EXPLICIT.",
+    )
+    use_price_slab: bool = Field(
+        default=True,
+        description="When auto-fixing, apply 5% for price <= Rs.2,500 and 18% for > Rs.2,500.",
+    )
+    include_retired_12: bool = Field(
+        default=False,
+        description="Also remediate legacy retired 12% slab items during AUTO_FIX_MISSING_ZERO.",
+    )
+    product_ids: Optional[List[str]] = Field(
+        default=None,
+        description="Optional list of product IDs to update; required for SET_EXPLICIT.",
+    )
+
+
+class BulkGstUpdateResponse(BaseModel):
+    mode: str
+    items_updated: int
+    variants_updated: int
+    products_updated: int
+    tax_profiles_updated: int
+    skipped_quarantine: int
+    rate_breakdown: Dict[str, int] = Field(default_factory=dict)

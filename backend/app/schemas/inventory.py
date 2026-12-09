@@ -129,6 +129,8 @@ class ProductBase(BaseModel):
                 raise ValueError(f"{label} must be a valid number.")
         if dec < 0:
             raise ValueError(f"{label} cannot be negative.")
+        if field == "gst_percentage" and dec > Decimal("100"):
+            raise ValueError(f"{label} cannot exceed 100%.")
         return dec
 
     @field_validator("buying_price", "cost_price", mode="before")
@@ -319,6 +321,8 @@ class ProductUpdate(BaseModel):
         if self.mrp is not None and self.price is not None:
             if self.mrp < self.price:
                 raise ValueError(f"MRP ({self.mrp}) must be greater than or equal to Selling Price ({self.price}).")
+        if self.gst_percentage is not None and (self.gst_percentage < Decimal("0") or self.gst_percentage > Decimal("100")):
+            raise ValueError("GST % must be between 0 and 100.")
         return self
 
 

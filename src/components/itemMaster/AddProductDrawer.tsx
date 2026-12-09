@@ -104,11 +104,10 @@ const FOOTWEAR_UOMS = [
 ];
 
 const GST_RATES = [
+  { rate: "5", label: "5% (Default / Footwear ≤ ₹2,500)" },
+  { rate: "18", label: "18% (Footwear > ₹2,500 / Standard)" },
+  { rate: "40", label: "40% (Luxury / Demerit Slab)" },
   { rate: "0", label: "0% (Exempt / Nil)" },
-  { rate: "5", label: "5% (Footwear MRP ≤ ₹1000)" },
-  { rate: "12", label: "12% (Standard Footwear)" },
-  { rate: "18", label: "18% (Footwear MRP > ₹1000)" },
-  { rate: "28", label: "28% (Luxury / Accessories)" },
 ];
 
 export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
@@ -187,7 +186,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
 
   // 4. Statutory Tax Profile (Zero silent hardcoded HSN/GST — user/master input)
   const [hsnCode, setHsnCode] = useState("");
-  const [gstRate, setGstRate] = useState("18");
+  const [gstRate, setGstRate] = useState("5");
   const [taxCategory, setTaxCategory] = useState("GOODS");
   const [taxInclusive, setTaxInclusive] = useState(true);
   const [taxExempt, setTaxExempt] = useState(false);
@@ -284,7 +283,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
       setMaximumDiscountPercent(initialProduct.maximum_discount_percent != null ? String(initialProduct.maximum_discount_percent) : "0");
       setHsnCode(initialProduct.hsn_code || "");
       setTaxCategory(initialProduct.tax_category || initialProduct.taxCategory || "GOODS");
-      setGstRate(initialProduct.gst_percentage != null ? String(initialProduct.gst_percentage) : (initialProduct.tax_rate != null ? String(initialProduct.tax_rate) : "18"));
+      setGstRate(initialProduct.gst_percentage != null ? String(initialProduct.gst_percentage) : (initialProduct.tax_rate != null ? String(initialProduct.tax_rate) : "5"));
       setStockUom(initialProduct.primary_uom || "PRS");
       setSalesUom(initialProduct.sales_uom || "");
       setPurchaseUom(initialProduct.purchase_uom || "");
@@ -341,7 +340,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
       setMaximumDiscountPercent("0");
       setHsnCode("");
       setTaxCategory("GOODS");
-      setGstRate("18");
+      setGstRate("5");
       setStockUom("PRS");
       setSalesUom("");
       setPurchaseUom("");
@@ -785,11 +784,16 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
         setIsSaving(false);
         return;
       }
+      if (gstRate.trim() === "" || isNaN(parseFloat(gstRate)) || parseFloat(gstRate) < 0 || parseFloat(gstRate) > 100) {
+        setFormError("GST Rate % is required and cannot be blank.");
+        setIsSaving(false);
+        return;
+      }
 
       const parsedMrp = baseMrp ? parseFloat(baseMrp) : 0.0;
       const parsedSelling = baseSellingPrice ? parseFloat(baseSellingPrice) : parsedMrp;
       const parsedCost = baseCostPrice ? parseFloat(baseCostPrice) : 0.0;
-      const parsedGst = gstRate ? parseFloat(gstRate) : 0.0;
+      const parsedGst = parseFloat(gstRate);
 
       // Item Master accepts a supplied barcode or leaves it blank; internal codes are assigned through the confirmed-PO workflow.
       const primaryBarcode = activeMode === "SIMPLE"
@@ -1025,6 +1029,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
     setDepartment("");
     setSizeGroup("");
     setTaxCategory("GOODS");
+    setGstRate("5");
     setBaseMrp("");
     setBaseSellingPrice("");
     setBaseCostPrice("");
@@ -1815,7 +1820,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
               <div className="grid grid-cols-3 gap-4 items-center">
                 <div>
                   <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    GST Rate %
+                    GST Rate % <span className="text-red-500">*</span>
                   </label>
                   <select
                     id="im-field-gst_rate"
@@ -1823,10 +1828,19 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                     onChange={(e) => setGstRate(e.target.value)}
                     className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#1a2234] text-slate-900 dark:text-white outline-hidden focus:ring-2 focus:ring-blue-500 font-semibold"
                   >
+                    {gstRate === "12" && (
+                      <option value="12">12% (Retired GST 2.0 Slab — Update to 5% or 18%)</option>
+                    )}
                     {GST_RATES.map((g) => (
                       <option key={g.rate} value={g.rate}>{g.label}</option>
                     ))}
                   </select>
+                  {((parseFloat(baseSellingPrice || baseMrp || "0") > 2500 && gstRate === "5") ||
+                    (parseFloat(baseSellingPrice || baseMrp || "0") > 0 && parseFloat(baseSellingPrice || baseMrp || "0") <= 2500 && gstRate === "18")) && (
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1">
+                      Note: Footwear above ₹2,500 is typically 18% (≤ ₹2,500 is 5%).
+                    </p>
+                  )}
                 </div>
 
                 <div>

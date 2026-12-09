@@ -16,7 +16,7 @@ from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db, get_db, get_current_user, require_role
+from ...api.deps import get_company_db, get_db, get_current_user, require_role, require_permission
 from ...models.auth import UserRole
 from ...services.item_domain_svc import ItemDomainService, BusinessLogicError
 from ...schemas.item_master import (
@@ -32,6 +32,8 @@ from ...schemas.item_master import (
     ItemBarcodeResponse,
     ItemLookupsResponse,
     ItemReadinessResponse,
+    BulkGstUpdateRequest,
+    BulkGstUpdateResponse,
 )
 
 router = APIRouter()
@@ -570,4 +572,44 @@ async def triage_catalog_review_items(
         "triage": result,
         "backfill": backfill,
     }
+
+
+@router.post(
+    "/item-domain/bulk-update-gst",
+    response_model=BulkGstUpdateResponse,
+    summary="Bulk Update or Auto-Fix Missing / Zero GST Rates Across Item Master",
+    dependencies=[Depends(require_permission("item_master", "EDIT"))],
+)
+async def bulk_update_item_master_gst(
+    req: BulkGstUpdateRequest,
+    db: AsyncSession = Depends(get_company_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Atomically updates GST rates across items, item_variants, products, and item_tax_profiles.
+    Supports setting an explicit slab on selected products or auto-fixing NULL/0% (and optionally 12%)
+    to 5% (<= Rs.2,500) / 18% (> Rs.2,500) while preserving QUAR-* quarantine items.
+    """
+    from decimal import Decimal
+    from ...services.gst_governance import bulk_update_gst_across_catalog
+
+    company_id = getattr(current_user, "company_id", "COMP-001")
+    try:
+        res = await bulk_update_gst_across_catalog(
+            db,
+            company_id=company_id,
+            mode=req.mode,
+            target_gst_rate=Decimal(str(req.target_gst_rate)) if req.target_gst_rate is not None else None,
+            use_price_slab=req.use_price_slab,
+            product_ids=req.product_ids,
+            include_retired_12=req.include_retired_12,
+        )
+        await db.commit()
+        return BulkGstUpdateResponse(**res)
+    except ValueError as val_err:
+        raise HTTPException(status_code=422, detail=str(val_err))
+    except Exception as exc:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+
 

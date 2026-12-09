@@ -37,6 +37,7 @@ import {
   Clock,
 } from "lucide-react";
 import { Product } from "../../types.ts";
+import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
 import { AddProductDrawer } from "./AddProductDrawer.tsx";
 import { VariantEditModal } from "./modals/VariantEditModal.tsx";
 import { BatchBarcodePrintModal } from "./modals/BatchBarcodePrintModal.tsx";
@@ -49,7 +50,7 @@ import {
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type QuickFilterType = "ALL" | "FOOTWEAR" | "JUST_IMPORTED" | "NO_BARCODE" | "NO_PRICE" | "INACTIVE";
+export type QuickFilterType = "ALL" | "FOOTWEAR" | "JUST_IMPORTED" | "NO_BARCODE" | "ZERO_MISSING_GST" | "LEGACY_12_GST" | "NO_PRICE" | "INACTIVE";
 export type DateFilterType = "ALL" | "TODAY" | "YESTERDAY" | "LAST_7_DAYS" | "LAST_30_DAYS" | "THIS_MONTH" | "CUSTOM";
 
 interface SmritiItemCatalogGridProps {
@@ -318,6 +319,8 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [printModalProducts, setPrintModalProducts] = useState<Product[]>([]);
   const [printModalTitle, setPrintModalTitle] = useState("Batch Barcodes");
+  const [bulkGstRate, setBulkGstRate] = useState<string>("5");
+  const [isUpdatingBulkGst, setIsUpdatingBulkGst] = useState(false);
 
   // React to new active import batch coming from parent
   useEffect(() => {
@@ -339,9 +342,21 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
     return activeImportBatch || ImportBatchManager.getLatestBatch();
   }, [selectedBatchId, activeImportBatch]);
 
+  const getProductGstVal = (p: Product): number | null => {
+    const raw = (p as any).gst_percentage ?? p.gstPercentage;
+    if (raw === null || raw === undefined || String(raw).trim() === "") return null;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : null;
+  };
+
   // Quick preset counts
   const footwearCount = useMemo(() => products.filter(p => (p.category || "").toLowerCase() === "footwear").length, [products]);
   const missingBarcodeCount = useMemo(() => products.filter(p => !p.barcode || p.barcode.trim() === "").length, [products]);
+  const zeroMissingGstCount = useMemo(() => products.filter(p => {
+    const g = getProductGstVal(p);
+    return g === null || g === 0;
+  }).length, [products]);
+  const legacy12GstCount = useMemo(() => products.filter(p => getProductGstVal(p) === 12).length, [products]);
   const noPriceCount = useMemo(() => products.filter(p => p.mrp == null && p.price == null).length, [products]);
   const inactiveCount = useMemo(() => products.filter(p => p.isActive === false || (p as any).is_active === false).length, [products]);
   const justImportedCount = useMemo(() => {
@@ -390,6 +405,11 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
       // 1. Quick presets
       if (quickFilter === "FOOTWEAR" && (p.category || "").toLowerCase() !== "footwear") return false;
       if (quickFilter === "NO_BARCODE" && p.barcode && p.barcode.trim() !== "") return false;
+      if (quickFilter === "ZERO_MISSING_GST") {
+        const g = getProductGstVal(p);
+        if (g !== null && g !== 0) return false;
+      }
+      if (quickFilter === "LEGACY_12_GST" && getProductGstVal(p) !== 12) return false;
       if (quickFilter === "NO_PRICE" && (p.mrp != null || p.price != null)) return false;
       if (quickFilter === "INACTIVE" && (p.isActive !== false && (p as any).is_active !== false)) return false;
 
@@ -595,6 +615,61 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
     setIsPrintModalOpen(true);
   };
 
+  const handleBulkApplyGst = async () => {
+    const ids = products
+      .filter(p => selectedIds.has(p.id || p.code))
+      .map(p => p.id)
+      .filter((id): id is string => Boolean(id));
+    if (ids.length === 0 || isUpdatingBulkGst) return;
+    setIsUpdatingBulkGst(true);
+    try {
+      const res = await apiFetchV1<any>("/item-domain/bulk-update-gst", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "SET_EXPLICIT",
+          target_gst_rate: Number(bulkGstRate),
+          product_ids: ids,
+        }),
+      });
+      await onRefreshProducts?.();
+      setSelectedIds(new Set());
+      onNotification?.(
+        "GST Updated",
+        `Updated ${res.products_updated} SKU(s) and ${res.variants_updated} variant(s) to ${bulkGstRate}% GST.`,
+        "success"
+      );
+    } catch (err: any) {
+      onNotification?.("GST Update Failed", err?.message || "Could not update GST rate.", "error");
+    } finally {
+      setIsUpdatingBulkGst(false);
+    }
+  };
+
+  const handleAutoFixMissingZeroGst = async (includeRetired12 = false) => {
+    if (isUpdatingBulkGst) return;
+    setIsUpdatingBulkGst(true);
+    try {
+      const res = await apiFetchV1<any>("/item-domain/bulk-update-gst", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "AUTO_FIX_MISSING_ZERO",
+          use_price_slab: true,
+          include_retired_12: includeRetired12,
+        }),
+      });
+      await onRefreshProducts?.();
+      onNotification?.(
+        "GST Auto-Remediated",
+        `Updated ${res.items_updated} style(s), ${res.variants_updated} variant(s), and ${res.products_updated} SKU(s) (5% ≤ ₹2,500 / 18% > ₹2,500).`,
+        "success"
+      );
+    } catch (err: any) {
+      onNotification?.("GST Auto-Fix Failed", err?.message || "Could not remediate GST rates.", "error");
+    } finally {
+      setIsUpdatingBulkGst(false);
+    }
+  };
+
   const handleRefresh = async () => {
     if (!onRefreshProducts) return;
     setIsRefreshing(true);
@@ -782,6 +857,8 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
           ...(currentBatch ? [{ id: "JUST_IMPORTED", label: `✨ Just Imported`, count: justImportedCount, alert: false, isSpecial: true }] : []),
           { id: "FOOTWEAR", label: `👟 Footwear`, count: footwearCount },
           { id: "NO_BARCODE", label: `⚠️ Missing Barcode`, count: missingBarcodeCount, alert: missingBarcodeCount > 0 },
+          { id: "ZERO_MISSING_GST", label: `🧾 0% / Blank GST`, count: zeroMissingGstCount, alert: zeroMissingGstCount > 0 },
+          ...(legacy12GstCount > 0 ? [{ id: "LEGACY_12_GST", label: `📜 Legacy 12% GST`, count: legacy12GstCount, alert: true }] : []),
           { id: "NO_PRICE", label: `🏷️ Unset Price`, count: noPriceCount, alert: noPriceCount > 0 },
           { id: "INACTIVE", label: `🔴 Inactive`, count: inactiveCount },
         ].map((pill) => (
@@ -809,6 +886,18 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
             </span>
           </button>
         ))}
+        {zeroMissingGstCount > 0 && (
+          <button
+            type="button"
+            disabled={isUpdatingBulkGst}
+            onClick={() => handleAutoFixMissingZeroGst(false)}
+            title="Auto-set 0%/Blank GST SKUs to 5% (≤ ₹2,500) or 18% (> ₹2,500)"
+            className="ml-auto px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white shadow-xs transition cursor-pointer flex items-center gap-1"
+          >
+            <Sparkles size={11} />
+            <span>{isUpdatingBulkGst ? "Fixing GST..." : `Fix ${zeroMissingGstCount} Zero/Blank GST`}</span>
+          </button>
+        )}
       </div>
 
       {/* ── Just Imported Isolation Banner ─────────────────────────────────── */}
@@ -1372,6 +1461,28 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
               <Printer size={13} />
               <span>Print Barcodes</span>
             </button>
+            <div className="flex items-center gap-1.5 bg-slate-800 rounded-lg px-2 py-1 border border-slate-700">
+              <span className="text-[11px] text-slate-300 font-medium">GST:</span>
+              <select
+                aria-label="Bulk GST Rate"
+                value={bulkGstRate}
+                onChange={(e) => setBulkGstRate(e.target.value)}
+                className="bg-slate-900 text-white text-xs font-semibold rounded px-1.5 py-0.5 border border-slate-700 outline-none"
+              >
+                <option value="5">5%</option>
+                <option value="18">18%</option>
+                <option value="40">40%</option>
+                <option value="0">0%</option>
+              </select>
+              <button
+                type="button"
+                disabled={isUpdatingBulkGst}
+                onClick={handleBulkApplyGst}
+                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-[11px] font-bold text-white transition cursor-pointer"
+              >
+                {isUpdatingBulkGst ? "Saving..." : "Apply GST"}
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => handleBulkExportSelected("xlsx")}

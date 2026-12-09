@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from .barcode_classification_svc import BarcodeClassificationService, DEFAULT_CLASSIFICATIONS
+from .gst_governance import resolve_default_gst_rate, sync_variant_tax_to_linked_records
 from ..models.item_master import (
     Item,
     ItemStyle,
@@ -239,7 +240,7 @@ class ItemDomainService:
             brand=req.brand,
             vendor_code=req.vendor_code,
             hsn_code=req.hsn_code,
-            tax_rate=Decimal(str(req.tax_rate)) if req.tax_rate is not None else Decimal("0.00"),
+            tax_rate=Decimal(str(req.tax_rate)) if req.tax_rate is not None else resolve_default_gst_rate(),
             primary_uom=req.primary_uom or "PRS",
             uom=req.primary_uom or "PRS",
             least_saleable_qty=Decimal(str(req.least_saleable_qty or 1.0)),
@@ -711,7 +712,7 @@ class ItemDomainService:
                 size=size_clean,
                 attributes_json=attr_bag,
                 hsn_code=req.hsn_code or style.hsn_code,
-                tax_rate=Decimal(str(req.tax_rate)) if req.tax_rate is not None else style.tax_rate,
+                tax_rate=Decimal(str(req.tax_rate)) if req.tax_rate is not None else (style.tax_rate if style.tax_rate is not None else resolve_default_gst_rate(req.selling_price, req.mrp)),
                 mrp=Decimal(str(req.mrp or 0.0)),
                 selling_price=Decimal(str(req.selling_price or req.mrp or 0.0)),
                 cost_price=Decimal(str(req.cost_price or 0.0)),
@@ -2282,6 +2283,16 @@ class ItemDomainService:
                 prod.barcode = req.primary_barcode
             if req.secondary_barcodes is not None:
                 prod.secondary_barcodes = req.secondary_barcodes
+
+        if req.tax_rate is not None or req.hsn_code is not None:
+            await sync_variant_tax_to_linked_records(
+                session,
+                company_id=company_id,
+                variant=variant,
+                product=prod,
+                gst_rate=variant.tax_rate if req.tax_rate is not None else None,
+                hsn_code=variant.hsn_code if req.hsn_code is not None else None,
+            )
 
         await session.commit()
         return await cls.get_variant(session, variant.id, company_id=company_id)

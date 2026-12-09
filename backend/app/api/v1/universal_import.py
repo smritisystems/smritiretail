@@ -491,7 +491,44 @@ async def preview_universal_import(
             # Part 6: HSN / GST Soft Validation (Human Review Flag)
             upper_mat = _text(row, "upper_material", "upperMaterial", "UPPER_MATERIAL", "Upper_Material", "upper") or ""
             row_hsn = _text(row, "hsn", "hsn_code", "HSN_CODE", "HSN") or ""
-            row_tax = _safe_float(row.get("gstPercentage", row.get("gst_percentage", row.get("tax_rate", row.get("gst", row.get("GST_RATE_PERCENT", 18))))), 18.0)
+            from ...services.gst_governance import parse_non_blank_gst_rate
+            raw_preview_tax = (
+                row.get("gstPercentage")
+                or row.get("gst_percentage")
+                or row.get("tax_rate")
+                or row.get("taxRate")
+                or row.get("gst")
+                or row.get("GST %")
+                or row.get("GST_RATE_PERCENT")
+                or row.get("product_tax")
+                or row.get("PRODUCT_TAX")
+            )
+            try:
+                parsed_preview_tax, preview_tax_defaulted = parse_non_blank_gst_rate(
+                    raw_preview_tax,
+                    selling_price=selling_val,
+                    mrp=mrp_val,
+                    default_when_blank=True,
+                )
+                row_tax = float(parsed_preview_tax)
+                if preview_tax_defaulted:
+                    tax_default_msg = (
+                        f"Blank GST % will default to {row_tax:g}% "
+                        f"({'<= Rs. 2,500' if row_tax <= 5 else '> Rs. 2,500'} slab)."
+                    )
+                    row_consistency_warnings.setdefault(index - 1, []).append(tax_default_msg)
+                    if tax_default_msg not in all_consistency_warnings:
+                        all_consistency_warnings.append(tax_default_msg)
+            except ValueError as tax_err:
+                row_tax = 5.0
+                row_structured_errors.append({
+                    "row_number": row_num,
+                    "field": "gst_percentage",
+                    "code": "INVALID_GST_RATE",
+                    "message": str(tax_err),
+                    "original_value": str(raw_preview_tax or ""),
+                    "suggested_action": "Enter a valid GST % (0, 5, 18, or 40).",
+                })
             synthetic_keywords = ("synthetic", "rubber", "plastic", "pvc", "pu", "faux", "mesh", "textile", "canvas")
             if any(kw in upper_mat.lower() for kw in synthetic_keywords) and row_hsn.strip().startswith("6403"):
                 hsn_msg = (
@@ -1142,17 +1179,45 @@ async def commit_universal_import(
                             flag_requires_review = True
                             requires_review_reasons.append("Missing HSN code in source data.")
                         uom = _text(row, "uom", "UOM") or "PRS"
-                        tax_rate_raw = row.get("gstPercentage", row.get("gst_percentage", row.get("tax_rate", row.get("taxRate", row.get("gst", row.get("GST_RATE_PERCENT", row.get("product_tax", row.get("PRODUCT_TAX"))))))))
-                        if tax_rate_raw is not None and str(tax_rate_raw).strip() != "":
-                            tax_rate = _safe_float(tax_rate_raw, 0.0)
-                        else:
-                            tax_rate = 0.0
-                            flag_requires_review = True
-                            requires_review_reasons.append("Missing GST tax rate in source data.")
                         buying_price = _safe_float(row.get("buyingPrice", row.get("buying_price", row.get("BUYING_PRICE", 0))))
                         cost_price = _safe_float(row.get("costPrice", row.get("cost_price", row.get("cost", row.get("COST_PRICE", row.get("LANDED_COST_PRICE", 0))))))
                         mrp = _safe_float(row.get("mrp", row.get("MRP", row.get("planned_mrp", row.get("PLANNED_MRP", 0)))))
                         selling_price = _safe_float(row.get("sellingPrice", row.get("selling_price", row.get("price", row.get("SELLING_PRICE", 0)))))
+                        from ...services.gst_governance import parse_non_blank_gst_rate
+                        tax_rate_raw = (
+                            row.get("gstPercentage")
+                            if row.get("gstPercentage") not in (None, "")
+                            else row.get("gst_percentage")
+                            if row.get("gst_percentage") not in (None, "")
+                            else row.get("tax_rate")
+                            if row.get("tax_rate") not in (None, "")
+                            else row.get("taxRate")
+                            if row.get("taxRate") not in (None, "")
+                            else row.get("gst")
+                            if row.get("gst") not in (None, "")
+                            else row.get("GST %")
+                            if row.get("GST %") not in (None, "")
+                            else row.get("GST_RATE_PERCENT")
+                            if row.get("GST_RATE_PERCENT") not in (None, "")
+                            else row.get("product_tax", row.get("PRODUCT_TAX"))
+                        )
+                        try:
+                            resolved_tax_dec, tax_was_defaulted = parse_non_blank_gst_rate(
+                                tax_rate_raw,
+                                selling_price=selling_price,
+                                mrp=mrp,
+                                default_when_blank=True,
+                            )
+                        except ValueError as tax_val_err:
+                            raise HTTPException(
+                                status_code=422,
+                                detail={"row_number": row.get("rowNumber", index), "message": str(tax_val_err)},
+                            )
+                        tax_rate = float(resolved_tax_dec)
+                        if tax_was_defaulted:
+                            commit_row_warnings.setdefault(index - 1, []).append(
+                                f"Blank GST % defaulted to {tax_rate:g}%."
+                            )
                         image_url = _text(row, "imageUrl", "image_url", "primary_image_url", "IMAGE_LINK", "image_link", "imageName", "image_name", "image")
 
                         # 2. v2.2: First-class attribute extraction (promoted from attributes_json blob)
@@ -1404,7 +1469,11 @@ async def commit_universal_import(
                                 item_id=item.id,
                                 variant_sku=clean_sku,
                                 variant_name=f"{style_code} {color} {size}".strip() or item.item_name,
+                                color=color or None,
+                                size=size or None,
                                 attributes_json=attrs,
+                                hsn_code=item.hsn_code,
+                                tax_rate=Decimal(str(tax_rate)),
                                 mrp=Decimal(str(row_mrp)),
                                 selling_price=Decimal(str(row_selling)),
                                 cost_price=Decimal(str(row_cost)),
@@ -1445,6 +1514,15 @@ async def commit_universal_import(
                                         variant.selling_price = Decimal(str(row_selling))
                                         if row_cost > 0:
                                             variant.cost_price = Decimal(str(row_cost))
+                                        if tax_rate_raw is not None and str(tax_rate_raw).strip() != "":
+                                            from ...services.gst_governance import sync_variant_tax_to_linked_records
+                                            await sync_variant_tax_to_linked_records(
+                                                db,
+                                                company_id=company_id,
+                                                variant=variant,
+                                                gst_rate=Decimal(str(tax_rate)),
+                                                hsn_code=hsn,
+                                            )
                                     results.append({
                                         "row_number": row.get("rowNumber", index),
                                         "status": "UPDATED_EXISTING_MATCH",
@@ -1610,6 +1688,8 @@ async def commit_universal_import(
                                     prod_obj.price = variant.selling_price
                                 if variant.cost_price:
                                     prod_obj.cost_price = variant.cost_price
+                                if variant.tax_rate is not None and (prod_obj.gst_percentage is None or prod_obj.gst_percentage == Decimal("0")):
+                                    prod_obj.gst_percentage = variant.tax_rate
 
                         # 4. Warehouse Location
                         wh_code = _text(row, "warehouse_code", "WAREHOUSE_CODE", "warehouse_id")

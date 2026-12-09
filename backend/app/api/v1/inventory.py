@@ -666,7 +666,19 @@ async def update_product(
             detail=f"Immutable product identity cannot be changed after creation: {fields}",
         )
 
-    return await repo.update(product, update_data)
+    updated_product = await repo.update(product, update_data)
+    if "gst_percentage" in update_data or "hsn_code" in update_data:
+        from ...services.gst_governance import sync_variant_tax_to_linked_records
+        await sync_variant_tax_to_linked_records(
+            db,
+            company_id=tenant_ctx.company_id,
+            product=updated_product,
+            gst_rate=updated_product.gst_percentage if "gst_percentage" in update_data else None,
+            hsn_code=updated_product.hsn_code if "hsn_code" in update_data else None,
+        )
+        await db.commit()
+        await db.refresh(updated_product)
+    return updated_product
 
 
 @router.delete(

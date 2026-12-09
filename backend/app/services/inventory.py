@@ -342,7 +342,7 @@ class InventoryService:
             size=getattr(product_in, "size", None),
             vendor_code=getattr(product_in, "vendor_code", None),
             hsn_code=getattr(product_in, "hsn_code", None),
-            tax_rate=float(getattr(product_in, "gst_percentage", None)) if getattr(product_in, "gst_percentage", None) is not None else None,
+            tax_rate=float(getattr(product_in, "gst_percentage", None)) if getattr(product_in, "gst_percentage", None) is not None else 5.0,
             primary_uom=(
                 getattr(product_in, "uom", None)
                 or attrs.get("uom")
