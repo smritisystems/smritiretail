@@ -13,6 +13,31 @@
  */
 
 import React, { useState, useCallback } from 'react';
+import {
+  Menu,
+  PanelLeftOpen,
+  PanelLeftClose,
+  Home,
+  LayoutGrid,
+  ArrowLeft,
+  Search,
+  Laptop,
+  Monitor,
+  Moon,
+  Sun,
+  Maximize2,
+  Minimize2,
+  Keyboard,
+  Bell,
+  ChevronDown,
+  Check,
+  UserCircle,
+  Compass,
+  Settings,
+  SlidersHorizontal,
+  Info,
+  LogOut,
+} from 'lucide-react';
 import { useActiveField } from '../../context/ActiveFieldContext.tsx';
 import { useDrillDown } from '../drilldown/drilldown_store.tsx';
 import { CompanySelector } from '../layout/CompanySelector.tsx';
@@ -88,21 +113,21 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   return (
     <header
       aria-hidden={isMobileViewport && isMobileNavOpen ? true : undefined}
-      className={`bg-[#24389c] text-white h-12 px-3 flex items-center justify-between border-b border-[#3f51b5] select-none shadow-sm z-30 relative shrink-0 ${isMobileViewport && isMobileNavOpen ? 'pointer-events-none' : ''}`}
+      className={`bg-theme-primary-active text-white h-12 px-3 flex items-center justify-between border-b border-white/15 select-none shadow-sm z-30 relative shrink-0 ${isMobileViewport && isMobileNavOpen ? 'pointer-events-none' : ''}`}
     >
       {/* Brand Title */}
       <button
         type="button"
         onClick={onNavigateHome}
         aria-label="Go to SMRITI home"
-        className="flex items-center gap-2 px-2 py-1 hover:bg-[#3f51b5] rounded-md transition-colors text-left shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+        className="flex items-center gap-2 px-2 py-1 hover:bg-white/15 rounded-md transition-colors text-left shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
       >
-        <div className="w-7 h-7 bg-white text-[#24389c] font-black text-xs flex items-center justify-center rounded-md tracking-tighter shadow-xs">
+        <div className="w-7 h-7 bg-white text-theme-primary-active font-black text-xs flex items-center justify-center rounded-md tracking-tighter shadow-xs">
           S
         </div>
         <div className="hidden sm:block leading-none">
           <span className="font-bold text-sm tracking-wide block">SMRITI</span>
-          <span className="text-[9px] text-indigo-200 tracking-wider font-mono">RETAIL OS</span>
+          <span className="text-[9px] text-white/75 tracking-wider font-mono">RETAIL OS</span>
         </div>
       </button>
 
@@ -114,11 +139,15 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
           aria-label={isMobileViewport ? (isMobileNavOpen ? 'Close navigation menu' : 'Open navigation menu') : (isNavRailCollapsed ? 'Expand navigation rail' : 'Collapse navigation rail')}
           aria-controls="workspace-navigation"
           aria-expanded={isMobileViewport ? isMobileNavOpen : !isNavRailCollapsed}
-          className="p-1.5 hover:bg-[#3f51b5] rounded-md transition-colors text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+          className="p-1.5 hover:bg-white/15 rounded-md transition-colors text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
         >
-          <span className="material-symbols-outlined text-[20px]">
-            {isMobileViewport ? 'menu' : isNavRailCollapsed ? 'side_navigation' : 'menu_open'}
-          </span>
+          {isMobileViewport ? (
+            <Menu size={18} />
+          ) : isNavRailCollapsed ? (
+            <PanelLeftOpen size={18} />
+          ) : (
+            <PanelLeftClose size={18} />
+          )}
         </button>
       )}
 
@@ -135,7 +164,7 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
         <>
           <div className="hidden sm:flex min-w-0 items-center gap-2">
             {/* Separator */}
-            <div className="h-4 w-px bg-indigo-400/40 mx-1" />
+            <div className="h-4 w-px bg-white/25 mx-1" />
 
             {/* Internal Shell Stack Navigation */}
             <div className="flex items-center gap-1">
@@ -144,9 +173,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                 onClick={onNavigateHome}
                 title="Go to Home Summary"
                 aria-label="Go to Home Summary"
-                className="p-1.5 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white"
+                className="p-1.5 hover:bg-white/15 rounded-md transition-colors text-white/85 hover:text-white"
               >
-                <span className="material-symbols-outlined text-[18px]">home</span>
+                <Home size={16} />
               </button>
               {onSelectModule && (
                 <button
@@ -154,9 +183,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                   onClick={() => onSelectModule('launchpad')}
                   title="Open Fiori Launchpad (All Apps)"
                   aria-label="Open Fiori Launchpad"
-                  className="p-1.5 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white"
+                  className="p-1.5 hover:bg-white/15 rounded-md transition-colors text-white/85 hover:text-white"
                 >
-                  <span className="material-symbols-outlined text-[18px]">apps</span>
+                  <LayoutGrid size={16} />
                 </button>
               )}
               {canNavigateBack && onNavigateBack && (
@@ -164,10 +193,10 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                   type="button"
                   onClick={onNavigateBack}
                   title="Go Back"
-                aria-label="Go back"
-                  className="p-1.5 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white"
+                  aria-label="Go back"
+                  className="p-1.5 hover:bg-white/15 rounded-md transition-colors text-white/85 hover:text-white"
                 >
-                  <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+                  <ArrowLeft size={16} />
                 </button>
               )}
             </div>
@@ -183,19 +212,17 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="w-full bg-[#3f51b5]/60 hover:bg-[#3f51b5] text-white text-xs rounded-md pl-8 pr-16 py-1.5 border border-indigo-400/30 hover:border-white transition-all flex items-center justify-between text-left group"
+              className="w-full bg-white/12 hover:bg-white/20 text-white text-xs rounded-md pl-8 pr-16 py-1.5 border border-white/20 hover:border-white/50 transition-all flex items-center justify-between text-left group"
             >
-              <span className="material-symbols-outlined absolute left-2.5 text-indigo-300 group-hover:text-white text-[18px]">
-                search
-              </span>
-              <span className="truncate text-indigo-100 group-hover:text-white">
+              <Search size={15} className="absolute left-2.5 text-white/75 group-hover:text-white" />
+              <span className="truncate text-white/85 group-hover:text-white">
                 {activeCategory === "product" ? `Search Products / Barcode (${fieldLabel})...` :
                  activeCategory === "customer" ? `Search Customers / Mobile (${fieldLabel})...` :
                  activeCategory === "supplier" ? `Search Suppliers (${fieldLabel})...` :
                  activeCategory === "invoice" ? `Search Invoices (${fieldLabel})...` :
                  "Omni-Search (Item, Barcode, PO, Invoice, Customer)..."}
               </span>
-              <span className="text-[10px] font-mono bg-white/10 px-1.5 py-0.5 rounded border border-white/20 text-indigo-200">
+              <span className="text-[10px] font-mono bg-white/15 px-1.5 py-0.5 rounded border border-white/25 text-white/90">
                 Ctrl+K
               </span>
             </button>
@@ -211,9 +238,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             onClick={() => setSearchOpen(true)}
             aria-label="Open global search"
             title="Open global search"
-            className="p-1.5 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            className="p-1.5 hover:bg-white/15 rounded-md transition-colors text-white/85 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
           >
-            <span className="material-symbols-outlined text-[20px]">search</span>
+            <Search size={17} />
           </button>
         )}
 
@@ -226,11 +253,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             onClick={() => setIsUxModalOpen(true)}
             aria-label={`Workspace style: ${uxMode === 'regular' ? 'Regular' : 'Classic'}. Change workspace style`}
             title={`Workspace style: ${uxMode === 'regular' ? 'Regular' : 'Classic'}`}
-            className="px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors border border-indigo-300/40 hover:bg-[#3f51b5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            className="px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors border border-white/25 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
           >
-            <span className="material-symbols-outlined text-[16px]">
-              {uxMode === 'regular' ? 'laptop_mac' : 'desktop_windows'}
-            </span>
+            {uxMode === 'regular' ? <Laptop size={15} /> : <Monitor size={15} />}
             <span className="hidden sm:inline text-[11px] font-medium tracking-wide">Workspace style</span>
           </button>
         )}
@@ -240,11 +265,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
           type="button"
           onClick={toggleTheme}
           title={`Active Preset: ${activePreset.label} (${theme.toUpperCase()}). Click to switch light/dark mode.`}
-          className="hidden md:flex p-1.5 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white items-center gap-1.5 text-xs cursor-pointer"
+          className="hidden md:flex p-1.5 hover:bg-white/15 rounded-md transition-colors text-white/85 hover:text-white items-center gap-1.5 text-xs cursor-pointer"
         >
-          <span className="material-symbols-outlined text-[18px]">
-            {theme === 'dark' ? 'dark_mode' : 'light_mode'}
-          </span>
+          {theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
           <span className="hidden xl:inline text-[11px] font-mono">
             {activePreset.label}
           </span>
@@ -256,12 +279,10 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
           onClick={onToggleFocusMode}
           title={isFocusMode ? 'Exit Full Screen Focus Mode' : 'Enter Focus Mode (Full Screen Data Entry)'}
           className={`hidden md:flex p-1.5 rounded-md transition-colors items-center gap-1 text-xs ${
-            isFocusMode ? 'bg-[#abf4ac] text-[#002107] font-semibold' : 'hover:bg-[#3f51b5] text-indigo-100'
+            isFocusMode ? 'bg-emerald-300 text-emerald-950 font-semibold' : 'hover:bg-white/15 text-white/85 hover:text-white'
           }`}
         >
-          <span className="material-symbols-outlined text-[18px]">
-            {isFocusMode ? 'fullscreen_exit' : 'fullscreen'}
-          </span>
+          {isFocusMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           <span className="hidden lg:inline text-[11px]">
             {isFocusMode ? 'Focus Active' : 'Focus Mode'}
           </span>
@@ -274,11 +295,11 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             onClick={() => shortcutCtx.setPaletteOpen(true)}
             aria-label="Keyboard shortcuts"
             title="Keyboard shortcuts (? or Alt+Space)"
-            className="flex items-center gap-1 px-2 py-1 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            className="flex items-center gap-1 px-2 py-1 hover:bg-white/15 rounded-md transition-colors text-white/85 hover:text-white text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
           >
-            <span className="material-symbols-outlined text-[17px]">keyboard</span>
+            <Keyboard size={16} />
             <span className="hidden lg:inline text-[11px] font-medium">Shortcuts</span>
-            <kbd className="text-[10px] font-mono bg-white/15 px-1 rounded border border-white/25 text-indigo-100">?</kbd>
+            <kbd className="text-[10px] font-mono bg-white/15 px-1 rounded border border-white/25 text-white/90">?</kbd>
           </button>
         )}
 
@@ -294,11 +315,11 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             aria-expanded={isNotificationsOpen}
             aria-haspopup="dialog"
             title="Activity in this session"
-            className="p-1.5 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white relative"
+            className="p-1.5 hover:bg-white/15 rounded-md transition-colors text-white/85 hover:text-white relative"
           >
-            <span className="material-symbols-outlined text-[20px]">notifications</span>
+            <Bell size={17} />
             {unreadCount > 0 && (
-              <span className="absolute top-1 right-1 bg-[#ba1a1a] text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center border border-[#24389c]">
+              <span className="absolute top-0.5 right-0.5 bg-theme-error text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center border border-white/30">
                 {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
@@ -306,31 +327,31 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
 
           {/* Notifications Dropdown */}
           {isNotificationsOpen && (
-            <div role="dialog" aria-label="Activity in this session" className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1rem)] bg-white dark:bg-slate-900 text-[#0b1c30] dark:text-slate-100 rounded-xl shadow-xl border border-[#c5c5d4] dark:border-slate-700 py-2 z-50 overflow-hidden">
-              <div className="px-4 py-2 border-b border-[#c5c5d4] dark:border-slate-700 flex items-center justify-between bg-[#f8f9ff] dark:bg-slate-800">
-                <span className="font-semibold text-xs text-[#24389c] dark:text-indigo-400">Activity in this session</span>
-                {unreadCount > 0 && <span className="text-[10px] bg-[#3f51b5] text-white px-2 py-0.5 rounded-full font-bold">{unreadCount} unread</span>}
+            <div role="dialog" aria-label="Activity in this session" className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1rem)] bg-theme-surface-1 text-theme-body rounded-xl shadow-xl border border-theme-border py-2 z-50 overflow-hidden">
+              <div className="px-4 py-2 border-b border-theme-divider flex items-center justify-between bg-theme-surface-2">
+                <span className="font-semibold text-xs text-theme-primary">Activity in this session</span>
+                {unreadCount > 0 && <span className="text-[10px] bg-theme-primary text-white px-2 py-0.5 rounded-full font-bold">{unreadCount} unread</span>}
               </div>
               <div className="max-h-64 overflow-y-auto">
                 {notifications.length === 0 ? (
-                  <p className="px-4 py-6 text-center text-xs text-[#757684] dark:text-slate-400">No activity in this session.</p>
+                  <p className="px-4 py-6 text-center text-xs text-theme-muted">No activity in this session.</p>
                 ) : notifications.map((n) => (
                   <button
                     key={n.id}
                     type="button"
                     onClick={() => markAsRead(n.id)}
                     aria-label={`${n.read ? '' : 'Unread: '}${n.title}. ${n.message}`}
-                    className={`w-full text-left px-4 py-2.5 hover:bg-[#eff4ff] dark:hover:bg-slate-800 border-b border-[#c5c5d4]/40 dark:border-slate-800 transition-colors ${n.read ? '' : 'bg-blue-50/60 dark:bg-slate-800/60'}`}
+                    className={`w-full text-left px-4 py-2.5 hover:bg-theme-surface-hover border-b border-theme-divider transition-colors ${n.read ? '' : 'bg-theme-selection/60'}`}
                   >
-                    <span className="flex items-center justify-between gap-3 text-xs font-semibold text-[#0b1c30] dark:text-slate-200">
+                    <span className="flex items-center justify-between gap-3 text-xs font-semibold text-theme-body">
                       <span className="truncate">{n.title}</span>
-                      <span className="shrink-0 text-[10px] font-normal text-[#757684] dark:text-slate-400">{n.timestamp.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+                      <span className="shrink-0 text-[10px] font-normal text-theme-muted">{n.timestamp.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
                     </span>
-                    <span className="block text-[11px] text-[#454652] dark:text-slate-400 mt-0.5 leading-snug">{n.message}</span>
+                    <span className="block text-[11px] text-theme-muted mt-0.5 leading-snug">{n.message}</span>
                   </button>
                 ))}
               </div>
-              <div className="px-4 py-1.5 bg-[#f8f9ff] dark:bg-slate-800 text-center border-t border-[#c5c5d4] dark:border-slate-700">
+              <div className="px-4 py-1.5 bg-theme-surface-2 text-center border-t border-theme-divider">
                 <button
                   type="button"
                   onClick={() => {
@@ -338,7 +359,7 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                     setIsNotificationsOpen(false);
                   }}
                   disabled={unreadCount === 0}
-                  className="text-xs font-medium text-[#24389c] dark:text-indigo-400 hover:underline"
+                  className="text-xs font-medium text-theme-primary hover:underline disabled:opacity-50"
                 >
                   Mark all as read
                 </button>
@@ -358,31 +379,31 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             aria-label={`Open account menu for ${displayUserName}`}
             aria-expanded={isUserMenuOpen}
             aria-haspopup="dialog"
-            className="flex items-center gap-1.5 p-1 hover:bg-[#3f51b5] rounded-md transition-colors text-left"
+            className="flex items-center gap-1.5 p-1 hover:bg-white/15 rounded-md transition-colors text-left"
           >
-            <div className="w-7 h-7 rounded-full bg-[#abf4ac] text-[#002107] font-bold text-xs flex items-center justify-center shadow-xs">
+            <div className="w-7 h-7 rounded-full bg-emerald-300 text-emerald-950 font-bold text-xs flex items-center justify-center shadow-xs">
               {displayUserName.slice(0, 2).toUpperCase()}
             </div>
             <div className="hidden md:block leading-none pr-1">
               <span className="text-xs font-semibold block">{displayUserName}</span>
-              <span className="text-[9px] text-indigo-200">{displayUserRole}</span>
+              <span className="text-[9px] text-white/75">{displayUserRole}</span>
             </div>
-            <span className="material-symbols-outlined text-[16px] text-indigo-200">arrow_drop_down</span>
+            <ChevronDown size={14} className="text-white/75" />
           </button>
 
           {/* User Menu Dropdown */}
           {isUserMenuOpen && (
-            <div role="dialog" aria-label="Account options" className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1rem)] bg-white dark:bg-slate-900 text-[#0b1c30] dark:text-slate-100 rounded-xl shadow-xl border border-[#c5c5d4] dark:border-slate-700 py-2 z-50 overflow-hidden">
-              <div className="px-4 py-3 bg-[#f8f9ff] dark:bg-slate-800 border-b border-[#c5c5d4] dark:border-slate-700">
-                <div className="font-semibold text-sm text-[#24389c] dark:text-indigo-400">{displayUserName}</div>
-                <div className="text-xs text-[#454652] dark:text-slate-400">{displayUserRole}</div>
+            <div role="dialog" aria-label="Account options" className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1rem)] bg-theme-surface-1 text-theme-body rounded-xl shadow-xl border border-theme-border py-2 z-50 overflow-hidden">
+              <div className="px-4 py-3 bg-theme-surface-2 border-b border-theme-divider">
+                <div className="font-semibold text-sm text-theme-primary">{displayUserName}</div>
+                <div className="text-xs text-theme-muted">{displayUserRole}</div>
               </div>
 
               {/* Theme & Visual Presets Picker */}
-              <div className="px-3 py-2 bg-[#f8f9ff]/50 dark:bg-slate-800/40 border-b border-[#c5c5d4]/50 dark:border-slate-800">
-                <div className="text-[10px] font-mono uppercase tracking-wider text-[#757684] dark:text-slate-400 font-bold mb-1.5 flex items-center justify-between">
+              <div className="px-3 py-2 bg-theme-surface-2/60 border-b border-theme-divider">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-theme-muted font-bold mb-1.5 flex items-center justify-between">
                   <span>Theme Preset</span>
-                  <span className="font-semibold text-[9px] uppercase px-1.5 py-0.2 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">{activePreset.mode}</span>
+                  <span className="font-semibold text-[9px] uppercase px-1.5 py-0.2 rounded bg-theme-selection text-theme-selection-text border border-theme-border">{activePreset.mode}</span>
                 </div>
                 <div className="space-y-0.5">
                   {presets.map((p) => {
@@ -394,15 +415,15 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                         onClick={() => setPreset(p.id)}
                         className={`w-full text-left px-2 py-1 rounded-md text-[11px] flex items-center justify-between transition-colors cursor-pointer ${
                           isAct
-                            ? 'bg-[#3f51b5] text-white font-semibold shadow-2xs'
-                            : 'text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-700/60'
+                            ? 'bg-theme-primary text-white font-semibold shadow-2xs'
+                            : 'text-theme-body hover:bg-theme-surface-hover'
                         }`}
                       >
                         <div className="flex items-center gap-1.5">
                           <span className="w-2.5 h-2.5 rounded-full border border-white/20 shrink-0" style={{ background: p.swatchAccent }} />
                           <span className="truncate">{p.label}</span>
                         </div>
-                        {isAct && <span className="material-symbols-outlined text-[14px]">check</span>}
+                        {isAct && <Check size={14} />}
                       </button>
                     );
                   })}
@@ -415,9 +436,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                   setIsUserMenuOpen(false);
                   onToggleFocusMode();
                 }}
-                className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
+                className="w-full px-4 py-2 text-left text-xs text-theme-body hover:bg-theme-surface-hover flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">fullscreen</span>
+                <Maximize2 size={15} className="text-theme-muted" />
                 {isFocusMode ? 'Exit Full Screen' : 'Full Screen Mode'}
               </button>
 
@@ -428,9 +449,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                     if (onSelectModule) onSelectModule('user-profile');
                     setIsUserMenuOpen(false);
                   }}
-                  className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
+                  className="w-full px-4 py-2 text-left text-xs text-theme-body hover:bg-theme-surface-hover flex items-center gap-2 cursor-pointer transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">account_circle</span> My Profile
+                  <UserCircle size={15} className="text-theme-muted" /> My Profile
                 </button>
                 {canManageAdminSettings && (
                   <>
@@ -440,9 +461,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                         if (onSelectModule) onSelectModule('menu-manager');
                         setIsUserMenuOpen(false);
                       }}
-                      className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
+                      className="w-full px-4 py-2 text-left text-xs text-theme-body hover:bg-theme-surface-hover flex items-center gap-2 cursor-pointer transition-colors"
                     >
-                      <span className="material-symbols-outlined text-[18px] text-[#1e40af] dark:text-indigo-400">compass_calibration</span> Navigation &amp; Menus
+                      <Compass size={15} className="text-theme-primary" /> Navigation &amp; Menus
                     </button>
                     <button
                       type="button"
@@ -450,9 +471,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                         if (onSelectModule) onSelectModule('profiles');
                         setIsUserMenuOpen(false);
                       }}
-                      className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
+                      className="w-full px-4 py-2 text-left text-xs text-theme-body hover:bg-theme-surface-hover flex items-center gap-2 cursor-pointer transition-colors"
                     >
-                      <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">settings</span> Store &amp; Terminal Settings
+                      <Settings size={15} className="text-theme-muted" /> Store &amp; Terminal Settings
                     </button>
                     <button
                       type="button"
@@ -460,9 +481,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                         if (onSelectModule) onSelectModule('system-parameters');
                         setIsUserMenuOpen(false);
                       }}
-                      className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
+                      className="w-full px-4 py-2 text-left text-xs text-theme-body hover:bg-theme-surface-hover flex items-center gap-2 cursor-pointer transition-colors"
                     >
-                      <span className="material-symbols-outlined text-[18px] text-[#3f51b5] dark:text-indigo-400">tune</span> Advanced Settings
+                      <SlidersHorizontal size={15} className="text-theme-primary" /> Advanced Settings
                     </button>
                   </>
                 )}
@@ -472,22 +493,22 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                     if (onSelectModule) onSelectModule('about-smriti');
                     setIsUserMenuOpen(false);
                   }}
-                  className="w-full px-4 py-2 text-left text-xs text-[#0b1c30] dark:text-slate-200 hover:bg-[#eff4ff] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
+                  className="w-full px-4 py-2 text-left text-xs text-theme-body hover:bg-theme-surface-hover flex items-center gap-2 cursor-pointer transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[18px] text-[#3d425f] dark:text-slate-400">info</span> About SMRITI
+                  <Info size={15} className="text-theme-muted" /> About SMRITI
                 </button>
 
                 {onLogout && (
-                  <div className="pt-1 mt-1 border-t border-[#c5c5d4]/50 dark:border-slate-800">
+                  <div className="pt-1 mt-1 border-t border-theme-divider">
                     <button
                       type="button"
                       onClick={() => {
                         setIsUserMenuOpen(false);
                         onLogout();
                       }}
-                      className="w-full px-4 py-2 text-left text-xs font-semibold text-[#ba1a1a] dark:text-rose-400 hover:bg-[#ffdad6]/40 dark:hover:bg-rose-950/40 flex items-center gap-2 cursor-pointer transition-colors"
+                      className="w-full px-4 py-2 text-left text-xs font-semibold text-theme-error hover:bg-theme-error-bg flex items-center gap-2 cursor-pointer transition-colors"
                     >
-                      <span className="material-symbols-outlined text-[18px] text-[#ba1a1a] dark:text-rose-400">logout</span> Log Out Session
+                      <LogOut size={15} className="text-theme-error" /> Log Out Session
                     </button>
                   </div>
                 )}
@@ -502,9 +523,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             type="button"
             onClick={onLogout}
             title="Logout Session"
-            className="hidden md:inline-flex p-1.5 hover:bg-[#ba1a1a] rounded-md transition-colors text-indigo-100 hover:text-white cursor-pointer ml-0.5"
+            className="hidden md:inline-flex p-1.5 hover:bg-theme-error rounded-md transition-colors text-white/85 hover:text-white cursor-pointer ml-0.5"
           >
-            <span className="material-symbols-outlined text-[18px]">logout</span>
+            <LogOut size={16} />
           </button>
         )}
       </div>
