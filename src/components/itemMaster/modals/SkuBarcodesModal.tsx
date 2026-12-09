@@ -10,6 +10,7 @@
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
  * Classification: Internal
+ * Capability    : @SmritiCapability(entity="product", capability="product.sku_barcode_modal", role="CANONICAL")
  */
 
 import React, { useEffect, useMemo, useState } from "react";

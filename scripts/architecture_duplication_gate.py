@@ -21,11 +21,21 @@ import psycopg2
 sys.stdout.reconfigure(encoding="utf-8")
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+try:
+    from dotenv import dotenv_values
+    _env_file = os.path.join(REPO_ROOT, ".env")
+    if os.path.exists(_env_file):
+        for _k, _v in dotenv_values(_env_file).items():
+            if _v is not None and _k not in os.environ:
+                os.environ[_k] = _v
+except ImportError:
+    pass
+
 SRC_COMPONENTS = os.path.join(REPO_ROOT, "src", "components")
 BACKEND_API_V1 = os.path.join(REPO_ROOT, "backend", "app", "api", "v1")
 MAIN_PY = os.path.join(REPO_ROOT, "backend", "app", "main.py")
 DB_PORT = os.getenv("POSTGRES_PORT", "2781")
-DB_CONN = os.getenv("DATABASE_URL") or f"postgresql://postgres:postgres@localhost:{DB_PORT}/smritisys"
+DB_CONN = (os.getenv("DATABASE_URL") or f"postgresql://postgres:postgres@localhost:{DB_PORT}/smritisys").replace("+asyncpg", "")
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
 from lib.certificate_manager import PreflightCertificateManager

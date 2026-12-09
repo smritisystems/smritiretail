@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1209-F598A4",
+  "entity": "product",
+  "capability": "product.barcode_classification",
+  "asset_type": "service",
+  "proposed_name": "barcode_classification_svc.py",
+  "target_file_path": "backend/app/services/barcode_classification_svc.py",
+  "decision": "CREATE_NEW_CANONICAL",
+  "canonical_owner": "backend/app/services/barcode_classification_svc.py",
+  "content_hash": "c6faae9cfa01bff0d1943e491b72034f58dc9e7586998639650bedd5e2afd3c4",
+  "git_commit": "11ba030041ccf11894d1de83f1b21e61292eaf31",
+  "issued_at": "2026-12-09T09:18:46.845011+00:00",
+  "expires_at": "2026-12-16T09:18:46.845011+00:00",
+  "status": "ISSUED"
+}

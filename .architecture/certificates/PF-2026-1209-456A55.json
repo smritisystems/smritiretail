@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1209-456A55",
+  "entity": "product",
+  "capability": "product.item_master_template_xlsx",
+  "asset_type": "service",
+  "proposed_name": "itemMasterTemplateGenerator.ts",
+  "target_file_path": "src/services/itemMasterTemplateGenerator.ts",
+  "decision": "CREATE_NEW_CANONICAL",
+  "canonical_owner": "src/services/itemMasterTemplateGenerator.ts",
+  "content_hash": "bd67900b5ec1a900244f66170adb909571941c152e90c1225d6225b5d7db9d5f",
+  "git_commit": "11ba030041ccf11894d1de83f1b21e61292eaf31",
+  "issued_at": "2026-12-09T09:18:55.906841+00:00",
+  "expires_at": "2026-12-16T09:18:55.906841+00:00",
+  "status": "ISSUED"
+}

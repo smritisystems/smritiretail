@@ -60,16 +60,17 @@ Documents the end-to-end delivery of:
 
 ## 8. Tests Executed
 - `npm run lint` (`tsc --noEmit`): exit `0`.
-- `npx vitest run src/tests/itemMasterTemplateModernization.test.ts src/tests/itemMasterBarcodeClassificationAndPoGs1.test.tsx src/tests/itemMasterStudioIntake.test.ts src/tests/headerMap.test.ts src/tests/aliasMap.test.ts src/tests/poSizewiseTaxAndWorkOrderPrint.test.tsx`: `6/6` files, `36/36` tests passed.
-- `python -m ruff check --select E9,F821,F823,F811,F401 app/api/v1/universal_import.py` & `py_compile`: exit `0`.
-- `npm run version:check` & `npm run governance:all`: exit `0`.
-- Control/Tenant Alembic upgrades (`smritisys` -> `v1601`, `smriti001`–`smriti004` -> `v1608`): exit `0`, ORM column/index parity verified (`0` missing/extra columns).
+- `npm run validate-registry` & `npm run validate-launchpad`: exit `0` (`118` form components compliant, `data-field-key="barcode"` verified on `SkuBarcodesModal.tsx`).
+- `npx vitest run src/tests/poSizewiseTaxAndWorkOrderPrint.test.tsx src/tests/itemMasterBarcodeClassificationAndPoGs1.test.tsx src/tests/itemMasterTemplateModernization.test.ts`: `3/3` files, `14/14` tests passed (including `PoSizewiseTab.loadData()` GST preservation).
+- `ruff check --select=E,W,F --ignore=E501` on all changed backend Python files: `0` changed-line hits.
+- `npm run version:check`, `npm run governance:all`, and `npm run architecture:check`: exit `0` (`11/11` architecture checks passed, `0` violations).
+- Control/Tenant Alembic upgrades (`smritisys` -> `v1601`, `smriti001`–`smriti004` -> `v1608`): exit `0`, ORM column/index parity verified (`0` missing/extra columns) and `CH-28` Item Master `5.00%` GST recovery verified.
 
 ## 9. Verification Results
-All TypeScript, Vitest, governance (`34/34` print components, `147/147` canonical fields), FastAPI `TestClient` `/templates/item-master.xlsx` + `/parse-spreadsheet` (`200 OK`), and Postgres migration parity checks passed.
+All TypeScript, Vitest, Registry, Launchpad, Ruff, governance (`34/34` print components, `147/147` canonical fields), architecture (`11/11` checks, `0` violations), FastAPI `TestClient` `/templates/item-master.xlsx` + `/parse-spreadsheet` (`200 OK`), Docker container rebuild (`smriti-api` & `smriti-web` healthy), and Postgres migration parity checks passed.
 
 ## 10. Known Limitations
-- Legacy tenant databases not listed in `smriti001`–`smriti004` (`smriti_auth_*` synthetic test tenants) were left untouched.
+- Legacy synthetic test tenant databases (`smriti_auth_*`) outside `smriti001`–`smriti004` were left untouched.
 
 ## 11. Future Work
 - Complete live Chromium UI click-through once an admin session is logged in on `http://localhost:8101/`.
@@ -79,3 +80,4 @@ All TypeScript, Vitest, governance (`34/34` print components, `147/147` canonica
 
 ## 13. Related RFCs
 - SMRITI Item Master Intake & Footwear Size-wise Procurement Blueprint.
+- Implementation Plan: `docs/implementation/inventory/Inventory_Barcode_Classification_And_Import_Template_Plan_v7.1.0.md`

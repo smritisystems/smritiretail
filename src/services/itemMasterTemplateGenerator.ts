@@ -10,6 +10,7 @@
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
  * Classification: Internal
+ * Capability    : @SmritiCapability(entity="product", capability="product.item_master_template_xlsx", role="CANONICAL")
  */
 
 import {

@@ -1420,6 +1420,8 @@ async def commit_universal_import(
                         extra_secondary_barcodes: List[str] = []
                         primary_assigned_barcode: Optional[str] = clean_barcode or None
                         skipped_row_from_barcode = False
+                        added_any_barcode = False
+                        matched_existing_bcs: List[ItemBarcode] = []
                         for bc_entry in import_bc_entries:
                             entry_val = str(bc_entry.get("barcode") or "").strip()
                             if not entry_val:
@@ -1465,6 +1467,7 @@ async def commit_universal_import(
                                             "message": "Skipped existing item match",
                                             "warnings": commit_row_warnings.get(index - 1, []),
                                         })
+                                    matched_existing_bcs.append(existing_bc)
                                     continue
                             else:
                                 tax_inc = _text(row, "tax_inclusive_yn", "TAX_INCLUSIVE_YN").upper() == "Y" if _text(row, "tax_inclusive_yn", "TAX_INCLUSIVE_YN") else None
@@ -1494,6 +1497,7 @@ async def commit_universal_import(
                                         default_classification="UNREGISTERED",
                                     )
                                     await db.flush()
+                                    added_any_barcode = True
                                     if created_bc_obj.is_primary:
                                         primary_assigned_barcode = created_bc_obj.barcode
                                     else:
@@ -1505,6 +1509,17 @@ async def commit_universal_import(
                                     )
                         if skipped_row_from_barcode:
                             continue
+                        if not added_any_barcode and matched_existing_bcs:
+                            first_match = matched_existing_bcs[0]
+                            raise _SkipRowSavepoint({
+                                "row_number": row.get("rowNumber", index),
+                                "status": "SKIPPED_EXISTING_MATCH",
+                                "item_id": first_match.item_id,
+                                "variant_id": first_match.variant_id,
+                                "barcode": first_match.barcode,
+                                "message": "Skipped existing item match",
+                                "warnings": commit_row_warnings.get(index - 1, []),
+                            })
 
                         # 3b. Synchronize variant to products table (Requirement 8)
                         if variant:
@@ -1916,19 +1931,21 @@ async def commit_universal_import(
 async def download_item_master_template(
     company_id: Optional[str] = Query("COMP-001"),
     warehouse_id: Optional[str] = Query(None),
-    layout: str = Query("modern", description="modern (default) or legacy"),
+    layout: str = Query("legacy", description="legacy (Standard v2.2) or modern (3col/1col barcode classification)"),
     barcode_mode: str = Query("3col", description="3col (GS1/Unregistered/EAN) or 1col (Barcode + Classification dropdown)"),
     db: AsyncSession = Depends(get_company_db),
     _current_user: Any = Depends(get_current_user),
 ):
     """
     Generate and stream an Item Master Excel workbook (.xlsx):
-    - Modern layout (default): clean variant + SKU + explicit GS1/Unregistered/EAN (or 1-col dropdown) columns,
+    - Legacy layout (default for backward-compatible v2.2 callers): `Item Master Template` + `Validation Lists`.
+    - Modern layout (`layout=modern`): clean variant + SKU + explicit GS1/Unregistered/EAN (or 1-col dropdown) columns,
       frozen headers, 2 realistic sample rows, and a live `Barcode_Lookup_Reference` sheet.
-    - Legacy layout (`layout=legacy`): historical Standard v2.2 template.
     """
-    effective_company = company_id or "COMP-001"
-    if (layout or "modern").strip().lower() != "legacy":
+    effective_company = company_id if isinstance(company_id, str) and company_id.strip() else "COMP-001"
+    raw_layout = layout if isinstance(layout, str) else "legacy"
+    raw_barcode_mode = barcode_mode if isinstance(barcode_mode, str) else "3col"
+    if raw_layout.strip().lower() == "modern":
         from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
         from openpyxl.utils import get_column_letter
         from openpyxl.worksheet.datavalidation import DataValidation
@@ -1936,7 +1953,7 @@ async def download_item_master_template(
         classifications = await BarcodeClassificationService.list_classifications(
             db, company_id=effective_company, active_only=True
         )
-        mode_norm = "1col" if (barcode_mode or "").strip().lower() == "1col" else "3col"
+        mode_norm = "1col" if raw_barcode_mode.strip().lower() == "1col" else "3col"
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "Item_Master_Import"

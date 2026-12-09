@@ -1473,7 +1473,10 @@ class ItemDomainService:
                 default_classification="UNREGISTERED",
             )
         except ValueError as exc:
-            raise BusinessLogicError(message=str(exc), code="SMRITI-BARCODE-CLASSIFICATION-ERROR")
+            msg = str(exc)
+            if "already has active primary barcode" in msg:
+                raise BusinessLogicError(message=msg, code="SMRITI-PRIMARY-BARCODE-COLLISION")
+            raise BusinessLogicError(message=msg, code="SMRITI-BARCODE-CLASSIFICATION-ERROR")
 
         if barcode_obj.is_primary:
             prod = await session.scalar(

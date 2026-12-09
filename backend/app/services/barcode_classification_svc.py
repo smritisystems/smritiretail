@@ -10,6 +10,7 @@ Modified     : 2026-12-09
 Copyright    : © SMRITIBooks.com. All Rights Reserved.
 License      : Proprietary Commercial Software
 Classification: Internal
+Capability   : smriti_capability(entity="product", capability="product.barcode_classification", role="CANONICAL")
 """
 
 import re

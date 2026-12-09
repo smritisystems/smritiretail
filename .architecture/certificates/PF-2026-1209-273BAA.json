@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1209-273BAA",
+  "entity": "product",
+  "capability": "product.sku_barcode_modal",
+  "asset_type": "component",
+  "proposed_name": "SkuBarcodesModal.tsx",
+  "target_file_path": "src/components/itemMaster/modals/SkuBarcodesModal.tsx",
+  "decision": "CREATE_NEW_CANONICAL",
+  "canonical_owner": "src/components/itemMaster/modals/SkuBarcodesModal.tsx",
+  "content_hash": "e2f191461302bbfb491376f1b6658ed76b3af2526ace96d944eeba6826946405",
+  "git_commit": "11ba030041ccf11894d1de83f1b21e61292eaf31",
+  "issued_at": "2026-12-09T09:18:51.380164+00:00",
+  "expires_at": "2026-12-16T09:18:51.380164+00:00",
+  "status": "ISSUED"
+}

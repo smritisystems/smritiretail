@@ -22,9 +22,23 @@ from typing import Dict, Any, Optional
 import psycopg2
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+try:
+    from dotenv import dotenv_values
+    _env_file = os.path.join(REPO_ROOT, ".env")
+    if os.path.exists(_env_file):
+        for _k, _v in dotenv_values(_env_file).items():
+            if _v is not None and _k not in os.environ:
+                os.environ[_k] = _v
+except ImportError:
+    pass
+
 CERT_DIR = os.path.join(REPO_ROOT, ".architecture", "certificates")
 _PG_PORT = os.getenv("POSTGRES_PORT", "2781")
-DB_CONN = os.getenv("CONTROL_PLANE_URL", f"postgresql://postgres:postgres@localhost:{_PG_PORT}/smritisys")
+DB_CONN = (
+    os.getenv("CONTROL_PLANE_URL")
+    or os.getenv("DATABASE_URL")
+    or f"postgresql://postgres:postgres@localhost:{_PG_PORT}/smritisys"
+).replace("+asyncpg", "")
 
 
 def get_current_git_commit() -> str:
