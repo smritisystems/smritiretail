@@ -33,6 +33,7 @@ import { PurchBrowseDlg } from "./PurchBrowseDlg.tsx";
 import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
 import type { LookupResult } from "../../context/F2DispatcherContext.tsx";
 import { POProductExplainModal } from "./POProductExplainModal.tsx";
+import { ConfirmDialog } from "../ui/index.ts";
 import { POApprovalReasonDialog } from "./POApprovalReasonDialog.tsx";
 import { POVendorChangeDialog } from "./POVendorChangeDialog.tsx";
 import { POValidationSummary } from "./POValidationSummary.tsx";
@@ -385,6 +386,12 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
   const [_showPolicyConfig, setShowPolicyConfig] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showPrintPreview, setShowPrintPreview] = useState(false);
+  const [duplicateConfirm, setDuplicateConfirm] = useState<{
+    product: Product;
+    rowIndex: number;
+    entryPath: POLineDecisionState["entryPath"];
+    existingLineNo: number;
+  } | null>(null);
 
   // SMRITI Global Grid Input Standard State
   const [isGlobalImportOpen, setIsGlobalImportOpen] = useState(false);
@@ -1245,20 +1252,11 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
     setPOWorkflowState("LINE_ADDED");
   };
 
-  const evaluateAndAddProduct = async (product: Product, rowIndex: number, entryPath: POLineDecisionState["entryPath"]) => {
-    // Duplicate product detection
-    const productRef = product.barcode || product.code || product.id || "";
-    if (header.supplierId && productRef) {
-      const existingRefs = lineItems
-        .filter((l, i) => i !== rowIndex && l.stockNo?.trim())
-        .map(l => l.stockNo);
-      if (existingRefs.includes(productRef)) {
-        if (!window.confirm(
-          `"${product.name}" is already in the PO (line ${existingRefs.indexOf(productRef) + 1}).\n\nAdd it again?`
-        )) return;
-      }
-    }
-
+  const continueAddProductAfterDuplicateCheck = async (
+    product: Product,
+    rowIndex: number,
+    entryPath: POLineDecisionState["entryPath"]
+  ) => {
     const decision = await evaluateProductForVendor(product, rowIndex, entryPath);
     if (decision?.action === "BLOCK") {
       setExplainDecision(decision);
@@ -1278,6 +1276,27 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
 
     const isRO = decision?.action === "READ_ONLY";
     _addProductToLine(product, rowIndex, isRO);
+  };
+
+  const evaluateAndAddProduct = async (product: Product, rowIndex: number, entryPath: POLineDecisionState["entryPath"]) => {
+    // Duplicate product detection
+    const productRef = product.barcode || product.code || product.id || "";
+    if (header.supplierId && productRef) {
+      const existingRefs = lineItems
+        .filter((l, i) => i !== rowIndex && l.stockNo?.trim())
+        .map(l => l.stockNo);
+      if (existingRefs.includes(productRef)) {
+        setDuplicateConfirm({
+          product,
+          rowIndex,
+          entryPath,
+          existingLineNo: existingRefs.indexOf(productRef) + 1,
+        });
+        return;
+      }
+    }
+
+    await continueAddProductAfterDuplicateCheck(product, rowIndex, entryPath);
   };
 
   const handleSelectProduct = async (product: Product) => {
@@ -4329,6 +4348,30 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
             }));
           }
         }}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(duplicateConfirm)}
+        title="Item Already Added to PO"
+        message={
+          duplicateConfirm
+            ? `"${duplicateConfirm.product.name}" is already listed on line ${duplicateConfirm.existingLineNo}. Add another entry for it?`
+            : ""
+        }
+        confirmLabel="Add Again"
+        variant="warning"
+        onConfirm={() => {
+          const pending = duplicateConfirm;
+          setDuplicateConfirm(null);
+          if (pending) {
+            void continueAddProductAfterDuplicateCheck(
+              pending.product,
+              pending.rowIndex,
+              pending.entryPath
+            );
+          }
+        }}
+        onCancel={() => setDuplicateConfirm(null)}
       />
     </div>
   );

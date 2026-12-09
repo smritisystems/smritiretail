@@ -73,6 +73,7 @@ import { recordAuditAction } from "../lib/apiFetch.ts";
 import { apiFetchV1 } from "../lib/apiFetchV1.ts";
 import { dispatchToQzTray } from "../utils/qzTrayClient.ts";
 import { parseCsv } from "../utils/csv.ts";
+import { ConfirmDialog } from "./ui";
 import {
   PSVPartnerSalesReportWorkflow,
   PSVPartnerSalesReportsPanel,
@@ -831,6 +832,7 @@ function PsvFloorSuite({
   const [closeResult, setCloseResult] = useState<PSVDailySaleCloseResponse | null>(null);
   const [closingDay, setClosingDay] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
+  const [discardTarget, setDiscardTarget] = useState<PSVCustomerDraft | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
   const companyId = typeof window !== "undefined"
@@ -1043,11 +1045,19 @@ function PsvFloorSuite({
     setSaleError(null);
   };
 
-  const discardDraft = (draft: PSVCustomerDraft) => {
-    if (draft.lines.length && !window.confirm(`Discard ${draft.name}? Draft items have not changed stock.`)) return;
+  const executeDiscardDraft = (draft: PSVCustomerDraft) => {
+    setDiscardTarget(null);
     const remaining = drafts.filter((item) => item.id !== draft.id);
     setDrafts(remaining);
     if (activeDraftId === draft.id) setActiveDraftId(remaining[0]?.id || "");
+  };
+
+  const discardDraft = (draft: PSVCustomerDraft) => {
+    if (draft.lines.length) {
+      setDiscardTarget(draft);
+      return;
+    }
+    executeDiscardDraft(draft);
   };
 
   const finalizeSale = async () => {
@@ -1369,6 +1379,22 @@ function PsvFloorSuite({
           </section>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(discardTarget)}
+        title="Discard Customer Draft?"
+        message={
+          discardTarget
+            ? `Discard ${discardTarget.name}? Draft items have not changed store stock.`
+            : ""
+        }
+        confirmLabel="Discard Draft"
+        variant="warning"
+        onConfirm={() => {
+          if (discardTarget) executeDiscardDraft(discardTarget);
+        }}
+        onCancel={() => setDiscardTarget(null)}
+      />
     </section>
   );
 }

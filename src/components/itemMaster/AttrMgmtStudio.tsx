@@ -39,6 +39,7 @@ import {
   setCustomFieldLabel,
   getCustomFieldLabels
 } from "../../lib/headerMapping/HeaderAliasRegistry.ts";
+import { ConfirmDialog } from "../ui/index.ts";
 
 interface SmritiAttributeManagementStudioProps {
   onNotification?: (title: string, message: string, type?: "success" | "error") => void;
@@ -58,6 +59,7 @@ export const AttrMgmtStudio: React.FC<SmritiAttributeManagementStudioProps> = ({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isEditingDefinition, setIsEditingDefinition] = useState<boolean>(false);
   const [aliasRefreshTrigger, setAliasRefreshTrigger] = useState<number>(0);
+  const [confirmDeactivate, setConfirmDeactivate] = useState<boolean>(false);
 
   // Form state for creating/editing attribute
   const [formState, setFormState] = useState<{
@@ -195,8 +197,8 @@ export const AttrMgmtStudio: React.FC<SmritiAttributeManagementStudioProps> = ({
     }
   };
 
-  const handleDeactivateAttribute = async () => {
-    if (!selectedDefinition || !window.confirm(`Deactivate attribute '${selectedDefinition.label}'? Existing historical values will be preserved.`)) return;
+  const executeDeactivateAttribute = async () => {
+    if (!selectedDefinition) return;
     setIsSaving(true);
     try {
       await apiFetchV1(`/attributes/definitions/${selectedDefinition.id}`, { method: "DELETE" });
@@ -209,6 +211,11 @@ export const AttrMgmtStudio: React.FC<SmritiAttributeManagementStudioProps> = ({
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleDeactivateAttribute = () => {
+    if (!selectedDefinition) return;
+    setConfirmDeactivate(true);
   };
 
   const handleMoveAttribute = async (attributeId: string, direction: -1 | 1) => {
@@ -710,6 +717,18 @@ export const AttrMgmtStudio: React.FC<SmritiAttributeManagementStudioProps> = ({
         )}
 
       </div>
+      <ConfirmDialog
+        isOpen={confirmDeactivate}
+        title="Deactivate Attribute"
+        message={`Deactivate attribute '${selectedDefinition?.label ?? ""}'? Existing historical values will be preserved.`}
+        confirmLabel="Deactivate"
+        variant="warning"
+        onConfirm={() => {
+          setConfirmDeactivate(false);
+          void executeDeactivateAttribute();
+        }}
+        onCancel={() => setConfirmDeactivate(false)}
+      />
     </div>
   );
 };

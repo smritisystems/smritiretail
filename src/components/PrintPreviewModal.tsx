@@ -469,6 +469,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
 
   // Fullscreen and Detached Popout States
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [popoutNotice, setPopoutNotice] = useState<string | null>(null);
 
   const handleToggleFullscreen = () => {
     setIsFullscreen(prev => !prev);
@@ -484,9 +485,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
     const printContent = printPreviewRef.current.innerHTML;
     const popoutWin = window.open("", "_blank", "width=960,height=1020,menubar=no,toolbar=no,location=no,status=no");
     if (!popoutWin) {
-      alert("Pop-up window blocked. Please allow pop-ups for SMRITI Retail OS to view detached preview.");
+      setPopoutNotice("Pop-up window blocked by browser. Please allow pop-ups for this site to view the detached preview.");
       return;
     }
+    setPopoutNotice(null);
     
     popoutWin.document.open();
     popoutWin.document.write(`
@@ -1097,6 +1099,13 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
             </button>
           </div>
         </div>
+
+        {popoutNotice && (
+          <div role="alert" className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs font-semibold text-amber-900 flex items-center justify-between gap-2">
+            <span>{popoutNotice}</span>
+            <button type="button" onClick={() => setPopoutNotice(null)} className="underline text-[11px] font-bold">Dismiss</button>
+          </div>
+        )}
 
         {/* Workspace Splitted Panel */}
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden">

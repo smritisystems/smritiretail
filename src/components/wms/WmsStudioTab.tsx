@@ -25,6 +25,7 @@ import { IPOStudioModal } from "../warehouse/IPOStudioModal.tsx";
 import { RFIDFittingRoomStudioModal } from "../inventory/RFIDFittingRoomStudioModal.tsx";
 import { LabelPrintModal } from "../warehouse/LabelPrintModal.tsx";
 import { WarehouseLocationManager } from "./WarehouseLocationManager.tsx";
+import { ConfirmDialog } from "../ui/index.ts";
 import { WmsRfScanTerminal } from "./WmsRfScanTerminal.tsx";
 import { GRID_PROFILES } from "../../services/gridInput/gridProfiles.ts";
 import type { ParsedGridRow, GridImportMode } from "../../services/gridInput/types.ts";
@@ -246,6 +247,12 @@ export const WmsStudioTab: React.FC<{
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedWarehouseFilter, setSelectedWarehouseFilter] = useState<string>("ALL");
+  const [wmsConfirmAction, setWmsConfirmAction] = useState<
+    | { kind: "audit"; auditId: string }
+    | { kind: "cycle_count" }
+    | { kind: "dispatch"; supervisorOverride: boolean }
+    | null
+  >(null);
 
   // Transfer creation form state
   const [sourceWh, setSourceWh] = useState("");
@@ -778,10 +785,7 @@ export const WmsStudioTab: React.FC<{
     }
   };
 
-  const handleReconcileAudit = async (auditId: string) => {
-    if (!confirm("Are you sure you want to reconcile this physical audit? This will post batch stock adjustments and write-off/surplus movements to the ledger.")) {
-      return;
-    }
+  const executeReconcileAudit = async (auditId: string) => {
     try {
       setIsReconciling(true);
       const res = await apiFetchV1<StockAudit>(`/wms/audits/${auditId}/reconcile`, {
@@ -795,6 +799,10 @@ export const WmsStudioTab: React.FC<{
     } finally {
       setIsReconciling(false);
     }
+  };
+
+  const handleReconcileAudit = (auditId: string) => {
+    setWmsConfirmAction({ kind: "audit", auditId });
   };
 
   const getWarehouseName = (id: string) => {
@@ -918,11 +926,8 @@ export const WmsStudioTab: React.FC<{
     }
   };
 
-  const handleReconcileCycleCount = async () => {
+  const executeReconcileCycleCount = async () => {
     if (!selectedCycleCount) return;
-    if (!confirm(`Are you sure you want to reconcile cycle count ${selectedCycleCount.plan_no}? This will post immutable StockMovement adjustments to the bin ledger.`)) {
-      return;
-    }
     const targetWh = selectedCycleCount.warehouse_id;
     try {
       setIsReconciling(true);
@@ -937,6 +942,11 @@ export const WmsStudioTab: React.FC<{
     } finally {
       setIsReconciling(false);
     }
+  };
+
+  const handleReconcileCycleCount = () => {
+    if (!selectedCycleCount) return;
+    setWmsConfirmAction({ kind: "cycle_count" });
   };
 
   // WMS Phase 7: Shipping Dock & Dispatch Manifest Handlers
@@ -1046,18 +1056,9 @@ export const WmsStudioTab: React.FC<{
     }
   };
 
-  const handleConfirmDispatch = async (supervisorOverride: boolean = false) => {
+  const executeConfirmDispatch = async (supervisorOverride: boolean = false) => {
     if (!selectedManifest) return;
     const targetWh = selectedManifest.warehouse_id;
-    if (
-      !confirm(
-        supervisorOverride
-          ? `Authorize partial dispatch with supervisor override for Manifest ${selectedManifest.manifest_no}?`
-          : `Confirm truck departure and dispatch Manifest ${selectedManifest.manifest_no}? This will finalize the Gate Pass.`
-      )
-    ) {
-      return;
-    }
 
     try {
       setLoading(true);
@@ -1077,6 +1078,11 @@ export const WmsStudioTab: React.FC<{
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleConfirmDispatch = (supervisorOverride: boolean = false) => {
+    if (!selectedManifest) return;
+    setWmsConfirmAction({ kind: "dispatch", supervisorOverride });
   };
 
   return (
@@ -3429,6 +3435,44 @@ export const WmsStudioTab: React.FC<{
           />
         )}
       </div>
+      <ConfirmDialog
+        isOpen={wmsConfirmAction !== null}
+        title={
+          wmsConfirmAction?.kind === "audit"
+            ? "Reconcile Physical Audit"
+            : wmsConfirmAction?.kind === "cycle_count"
+              ? "Reconcile Cycle Count"
+              : wmsConfirmAction?.supervisorOverride
+                ? "Authorize Partial Dispatch"
+                : "Confirm Manifest Dispatch"
+        }
+        message={
+          wmsConfirmAction?.kind === "audit"
+            ? "Are you sure you want to reconcile this physical audit? This will post batch stock adjustments and write-off/surplus movements to the ledger."
+            : wmsConfirmAction?.kind === "cycle_count"
+              ? `Are you sure you want to reconcile cycle count ${selectedCycleCount?.plan_no ?? ""}? This will post immutable StockMovement adjustments to the bin ledger.`
+              : wmsConfirmAction?.supervisorOverride
+                ? `Authorize partial dispatch with supervisor override for Manifest ${selectedManifest?.manifest_no ?? ""}?`
+                : `Confirm truck departure and dispatch Manifest ${selectedManifest?.manifest_no ?? ""}? This will finalize the Gate Pass.`
+        }
+        confirmLabel={
+          wmsConfirmAction?.kind === "dispatch" ? "Confirm Dispatch" : "Reconcile & Post"
+        }
+        variant="warning"
+        onConfirm={() => {
+          const action = wmsConfirmAction;
+          setWmsConfirmAction(null);
+          if (!action) return;
+          if (action.kind === "audit") {
+            void executeReconcileAudit(action.auditId);
+          } else if (action.kind === "cycle_count") {
+            void executeReconcileCycleCount();
+          } else {
+            void executeConfirmDispatch(action.supervisorOverride);
+          }
+        }}
+        onCancel={() => setWmsConfirmAction(null)}
+      />
     </div>
   );
 };

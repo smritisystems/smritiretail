@@ -81,6 +81,7 @@ export const CrmStudioTab: React.FC<CrmStudioTabProps> = ({ currentUser }) => {
   const [customersCount, setCustomersCount] = useState<number>(0);
   const [campaignsCount, setCampaignsCount] = useState<number>(2);
   const [crmLoading, setCrmLoading] = useState<boolean>(true);
+  const [crmNotice, setCrmNotice] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadCrmStats() {
@@ -112,9 +113,10 @@ export const CrmStudioTab: React.FC<CrmStudioTabProps> = ({ currentUser }) => {
 
   const handleUpdateLeadStatus = (leadId: string, nextStatus: string) => {
     if (isReadOnly) {
-      alert("Access Denied: Read-only operators cannot update lead pipeline stages.");
+      setCrmNotice("View-only access: your role cannot change lead pipeline stages.");
       return;
     }
+    setCrmNotice(null);
     setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: nextStatus } : l));
     recordAuditAction("UPDATE", "crm_leads", leadId, `Updated lead status to: ${nextStatus}`);
   };
@@ -128,6 +130,12 @@ export const CrmStudioTab: React.FC<CrmStudioTabProps> = ({ currentUser }) => {
           <ShieldAlert size={16} className="text-amber-600 shrink-0" />
           <span className="font-mono uppercase tracking-wider font-bold">Read-Only Mode:</span>
           <span>Operating under a Read-Only Report User role. CRM conversions and pipeline modifications are locked.</span>
+        </div>
+      )}
+
+      {crmNotice && (
+        <div role="alert" className="bg-rose-50 border border-rose-200 px-4 py-2 rounded-xl text-rose-800 text-xs font-semibold">
+          {crmNotice}
         </div>
       )}
 

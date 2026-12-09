@@ -41,6 +41,7 @@ export const LoyaltyStudioTab: React.FC<LoyaltyStudioTabProps> = ({ currentUser 
   const [activeSubTab, setActiveSubTab] = useState<"dashboard" | "wallets" | "tiers" | "rules">("dashboard");
   const [searchQuery, setSearchQuery] = useState("");
   const [pointsRate, setPointsRate] = useState(1);
+  const [loyaltyNotice, setLoyaltyNotice] = useState<string | null>(null);
 
   // Seed Data
   const [wallets, setWallets] = useState<Wallet[]>([
@@ -57,9 +58,10 @@ export const LoyaltyStudioTab: React.FC<LoyaltyStudioTabProps> = ({ currentUser 
 
   const handleUpdateRules = (rate: number) => {
     if (isReadOnly) {
-      alert("Access Denied: Read-only operators cannot modify point conversion parameters.");
+      setLoyaltyNotice("View-only access: your role cannot modify point conversion settings.");
       return;
     }
+    setLoyaltyNotice(null);
     setPointsRate(rate);
     recordAuditAction("UPDATE", "loyalty_rules", "points_rate", `Updated loyalty points earning rate to: 1 INR = ${rate} Points`);
   };
@@ -73,6 +75,12 @@ export const LoyaltyStudioTab: React.FC<LoyaltyStudioTabProps> = ({ currentUser 
           <ShieldAlert size={16} className="text-amber-600 shrink-0" />
           <span className="font-mono uppercase tracking-wider font-bold">Read-Only Mode:</span>
           <span>Operating under a Read-Only Report User role. Point balances and wallet tiering are frozen.</span>
+        </div>
+      )}
+
+      {loyaltyNotice && (
+        <div role="alert" className="bg-rose-50 border border-rose-200 px-4 py-2 rounded-xl text-rose-800 text-xs font-semibold">
+          {loyaltyNotice}
         </div>
       )}
 

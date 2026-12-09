@@ -137,6 +137,7 @@ export const VendorChallan281Modal: React.FC<VendorChallan281ModalProps> = ({
   const [submittingDeposit, setSubmittingDeposit] = useState<boolean>(false);
   const [challanNo, setChallanNo] = useState<string>("");
   const [bsrCode, setBsrCode] = useState<string>("");
+  const [copiedAscii, setCopiedAscii] = useState<boolean>(false);
   const [challanDate, setChallanDate] = useState<string>(new Date().toISOString().split("T")[0]);
   const [tdsSection, setTdsSection] = useState<string>("194Q");
   const [majorHead, setMajorHead] = useState<string>("0021");
@@ -228,17 +229,18 @@ export const VendorChallan281Modal: React.FC<VendorChallan281ModalProps> = ({
   const handleRecordChallan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (depositTotal <= 0) {
-      alert("Total remittance amount must be greater than ₹0.00");
+      setErrorMsg("Total remittance amount must be greater than ₹0.00.");
       return;
     }
     if (bsrCode.trim().length !== 7 || !/^\d{7}$/.test(bsrCode.trim())) {
-      alert("BSR code must be exactly 7 numeric digits (e.g. 0002134)");
+      setErrorMsg("BSR code must be exactly 7 numeric digits (e.g. 0002134).");
       return;
     }
     if (!challanNo.trim()) {
-      alert("Please provide Challan Serial Number (e.g. 00142)");
+      setErrorMsg("Please provide a Challan Serial Number (e.g. 00142).");
       return;
     }
+    setErrorMsg(null);
 
     setSubmittingDeposit(true);
     try {
@@ -1081,12 +1083,13 @@ export const VendorChallan281Modal: React.FC<VendorChallan281ModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  navigator.clipboard.writeText(previewContent);
-                  alert("Copied NSDL ASCII content to clipboard!");
+                  navigator.clipboard?.writeText(previewContent);
+                  setCopiedAscii(true);
+                  setTimeout(() => setCopiedAscii(false), 2500);
                 }}
                 className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
               >
-                Copy to Clipboard
+                {copiedAscii ? "Copied to Clipboard" : "Copy to Clipboard"}
               </button>
               <button
                 type="button"

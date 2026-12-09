@@ -39,6 +39,7 @@ import {
   updateCustomerPriceGroup, 
   deleteCustomerPriceGroup 
 } from "../../services/customerStore.ts";
+import { ConfirmDialog } from "../ui/index.ts";
 
 export interface SmritiCustomerPriceGroupModalProps {
   isOpen: boolean;
@@ -93,6 +94,7 @@ export const SmritiCustomerPriceGroupModal: React.FC<SmritiCustomerPriceGroupMod
   onNotification
 }) => {
   const [groups, setGroups] = useState<CustomerPriceGroup[]>(() => getCustomerPriceGroups());
+  const [confirmDeleteCode, setConfirmDeleteCode] = useState<string | null>(null);
   const [selectedCode, setSelectedCode] = useState<string>(() => selectedGroupCode || "CPP");
   const [formData, setFormData] = useState<CustomerPriceGroup>(() => {
     const existing = groups.find(g => g.code.toUpperCase() === (selectedGroupCode || "CPP").toUpperCase());
@@ -214,20 +216,22 @@ export const SmritiCustomerPriceGroupModal: React.FC<SmritiCustomerPriceGroupMod
     setTimeout(() => setSuccessMessage(null), 3000);
   };
 
+  const executeDelete = (codeToDelete: string) => {
+    const updated = deleteCustomerPriceGroup(codeToDelete);
+    setGroups(updated);
+    const next = updated[0] || DEFAULT_FORM_STATE;
+    setSelectedCode(next.code);
+    setFormData(next);
+    setSuccessMessage(`Customer Price Group [${codeToDelete}] deleted.`);
+    if (onNotification) {
+      onNotification("Customer Price Group Deleted", `Price Group ${codeToDelete} removed from catalogue.`, "info");
+    }
+    setTimeout(() => setSuccessMessage(null), 3000);
+  };
+
   const handleDelete = () => {
     if (!selectedCode) return;
-    if (confirm(`Are you sure you want to delete Customer Price Group [${selectedCode}]?`)) {
-      const updated = deleteCustomerPriceGroup(selectedCode);
-      setGroups(updated);
-      const next = updated[0] || DEFAULT_FORM_STATE;
-      setSelectedCode(next.code);
-      setFormData(next);
-      setSuccessMessage(`Customer Price Group [${selectedCode}] deleted.`);
-      if (onNotification) {
-        onNotification("Customer Price Group Deleted", `Price Group ${selectedCode} removed from catalogue.`, "info");
-      }
-      setTimeout(() => setSuccessMessage(null), 3000);
-    }
+    setConfirmDeleteCode(selectedCode);
   };
 
   // Keyboard navigation & Shortcuts (Alt+O = Save, Alt+C = Cancel, Alt+A = Add, Alt+E = Edit, Alt+D = Delete, Alt+X/Escape = Exit)
@@ -609,6 +613,19 @@ export const SmritiCustomerPriceGroupModal: React.FC<SmritiCustomerPriceGroupMod
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        isOpen={confirmDeleteCode !== null}
+        title="Delete Customer Price Group"
+        message={`Are you sure you want to delete Customer Price Group [${confirmDeleteCode ?? ""}]?`}
+        confirmLabel="Delete Group"
+        variant="danger"
+        onConfirm={() => {
+          const target = confirmDeleteCode;
+          setConfirmDeleteCode(null);
+          if (target) executeDelete(target);
+        }}
+        onCancel={() => setConfirmDeleteCode(null)}
+      />
     </div>
   );
 };

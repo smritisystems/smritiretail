@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { apiFetchV1 } from "../lib/apiFetchV1";
 import { VariantTemplate, AttributeGroup, AttributeDefinition, Product } from "../types.js";
+import { ConfirmDialog } from "./ui/index.ts";
 
 interface VariantTplSectionProps {
   products: Product[];
@@ -56,6 +57,7 @@ export const VariantTplSec: React.FC<VariantTplSectionProps> = ({
   const [gstRates, setGstRates] = useState<{ code: string; name: string; rate: number }[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<VariantTemplate | null>(null);
   const [loading, setLoading] = useState(false);
+  const [deleteTemplateId, setDeleteTemplateId] = useState<string | null>(null);
 
   // Form states for Templates
   const [styleCode, setStyleCode] = useState("");
@@ -260,8 +262,7 @@ export const VariantTplSec: React.FC<VariantTplSectionProps> = ({
     }
   };
 
-  const handleDeleteTemplate = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this template definition?")) return;
+  const executeDeleteTemplate = async (id: string) => {
     try {
       await apiFetchV1(`/attributes/templates/${id}`, { method: "DELETE" });
       onNotification("Deleted", "Template has been removed.", "success");
@@ -270,6 +271,10 @@ export const VariantTplSec: React.FC<VariantTplSectionProps> = ({
     } catch (err: any) {
       onNotification("Error", err.message || "Could not delete template.", "error");
     }
+  };
+
+  const handleDeleteTemplate = (id: string) => {
+    setDeleteTemplateId(id);
   };
 
   const handleEditTemplate = (t: VariantTemplate) => {
@@ -1000,7 +1005,19 @@ export const VariantTplSec: React.FC<VariantTplSectionProps> = ({
         </div>
 
       </div>
-
+      <ConfirmDialog
+        isOpen={deleteTemplateId !== null}
+        title="Delete Variant Template"
+        message="Are you sure you want to delete this template definition?"
+        confirmLabel="Delete Template"
+        variant="danger"
+        onConfirm={() => {
+          const targetId = deleteTemplateId;
+          setDeleteTemplateId(null);
+          if (targetId) void executeDeleteTemplate(targetId);
+        }}
+        onCancel={() => setDeleteTemplateId(null)}
+      />
     </div>
   );
 };

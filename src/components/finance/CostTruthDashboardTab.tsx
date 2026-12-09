@@ -31,6 +31,7 @@ import {
   ArrowRight,
   Percent,
 } from "lucide-react";
+import { ConfirmDialog } from "../ui/index.ts";
 
 interface CostTruthDashboardTabProps {
   currentUser?: any;
@@ -85,6 +86,7 @@ export const CostTruthDashboardTab: React.FC<CostTruthDashboardTabProps> = ({
   const [reportData, setReportData] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [recalculating, setRecalculating] = useState<boolean>(false);
+  const [confirmRecalculate, setConfirmRecalculate] = useState<boolean>(false);
 
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
@@ -144,10 +146,7 @@ export const CostTruthDashboardTab: React.FC<CostTruthDashboardTabProps> = ({
     }
   }, [activeSubTab, searchQuery, fetchSubReport]);
 
-  const handleRecalculateWac = async () => {
-    if (!window.confirm("Execute rolling WAC recalculation from stock movement history? This will calibrate current stock valuations without modifying historical invoices.")) {
-      return;
-    }
+  const executeRecalculateWac = async () => {
     setRecalculating(true);
     try {
       const res = await apiFetchV1<{ status: string; data: any }>("/cost/recalculate-wac-backfill", {
@@ -171,6 +170,10 @@ export const CostTruthDashboardTab: React.FC<CostTruthDashboardTabProps> = ({
     } finally {
       setRecalculating(false);
     }
+  };
+
+  const handleRecalculateWac = () => {
+    setConfirmRecalculate(true);
   };
 
   return (
@@ -610,6 +613,18 @@ export const CostTruthDashboardTab: React.FC<CostTruthDashboardTabProps> = ({
           )}
         </div>
       )}
+      <ConfirmDialog
+        isOpen={confirmRecalculate}
+        title="Recalculate Rolling WAC"
+        message="Execute rolling WAC recalculation from stock movement history? This will calibrate current stock valuations without modifying historical invoices."
+        confirmLabel="Recalculate WAC"
+        variant="warning"
+        onConfirm={() => {
+          setConfirmRecalculate(false);
+          void executeRecalculateWac();
+        }}
+        onCancel={() => setConfirmRecalculate(false)}
+      />
     </div>
   );
 };

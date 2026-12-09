@@ -38,6 +38,7 @@ export const FieldExplorerTab: React.FC<FieldExplorerTabProps> = ({ fields }) =>
   const [selectedFields, setSelectedFields] = useState<string[]>(["item_code", "standard_rate", "hsn_code"]);
   const [barcodeFormat, setBarcodeFormat] = useState("CODE128");
   const [labelSize, setLabelSize] = useState("50x25");
+  const [printFeedback, setPrintFeedback] = useState<string | null>(null);
 
   const docTypes = useMemo(() => {
     return ["All", ...Array.from(new Set(fields.map(f => f.docType)))];
@@ -235,12 +236,17 @@ export const FieldExplorerTab: React.FC<FieldExplorerTabProps> = ({ fields }) =>
 
         {/* Action triggers */}
         <button
-          onClick={() => alert("Simulated print payload dispatched to Brother/Zebra TCP raw channel.")}
+          onClick={() => setPrintFeedback("Simulated print payload dispatched to Brother/Zebra TCP raw channel.")}
           className="w-full bg-[#2563EB] hover:bg-opacity-95 text-theme-body font-bold uppercase py-2.5 rounded-lg transition-all flex items-center justify-center space-x-2 mt-4"
         >
           <span className="material-symbols-outlined text-sm">print</span>
           <span>Dispatch Print Test (.PRN)</span>
         </button>
+        {printFeedback && (
+          <div role="status" className="mt-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-medium">
+            {printFeedback}
+          </div>
+        )}
       </div>
 
     </div>

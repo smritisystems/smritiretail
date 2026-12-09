@@ -19,6 +19,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { X, Plus, Edit2, Trash2, Check, MapPin, Building, Phone, Mail, User, ShieldCheck, AlertCircle } from "lucide-react";
 import { CorporateStoreItem, normalizeStoreAddress, StoreAddressItem } from "./types.ts";
 import { apiFetchV1 } from "../../../lib/apiFetchV1.ts";
+import { ConfirmDialog } from "../../ui/index.ts";
 
 interface StoreAddressModalProps {
   isOpen: boolean;
@@ -53,6 +54,7 @@ export const StoreAddressModal: React.FC<StoreAddressModalProps> = ({
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [deactivateTargetId, setDeactivateTargetId] = useState<string | null>(null);
   const [postalLookup, setPostalLookup] = useState<PostalLookupState | null>(null);
   const postalLookupRequest = useRef(0);
 
@@ -209,10 +211,7 @@ export const StoreAddressModal: React.FC<StoreAddressModalProps> = ({
     }
   };
 
-  const handleDeactivate = async (addrId: string) => {
-    if (!confirm("Are you sure you want to deactivate this address? Historical transactions will remain preserved.")) {
-      return;
-    }
+  const executeDeactivate = async (addrId: string) => {
     setSaving(true);
     try {
       if (customerId && store?.id && !store.id.startsWith("loc-ref-")) {
@@ -230,6 +229,10 @@ export const StoreAddressModal: React.FC<StoreAddressModalProps> = ({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleDeactivate = (addrId: string) => {
+    setDeactivateTargetId(addrId);
   };
 
   const handleSaveAddress = async (e: React.FormEvent) => {
@@ -713,6 +716,19 @@ export const StoreAddressModal: React.FC<StoreAddressModalProps> = ({
           </button>
         </div>
       </div>
+      <ConfirmDialog
+        isOpen={deactivateTargetId !== null}
+        title="Deactivate Address"
+        message="Are you sure you want to deactivate this address? Historical transactions will remain preserved."
+        confirmLabel="Deactivate"
+        variant="warning"
+        onConfirm={() => {
+          const targetId = deactivateTargetId;
+          setDeactivateTargetId(null);
+          if (targetId) void executeDeactivate(targetId);
+        }}
+        onCancel={() => setDeactivateTargetId(null)}
+      />
     </div>
   );
 };

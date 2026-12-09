@@ -27,6 +27,7 @@ import React, { useState, useEffect } from "react";
 import { apiFetchV1 } from "../lib/apiFetchV1";
 import { Search, Plus, Trash2, Box, RefreshCw, Barcode } from "lucide-react";
 import { Product } from "../types.js";
+import { ConfirmDialog } from "./ui/index.ts";
 
 interface BarcodeMappingSectionProps {
   products: Product[];
@@ -40,6 +41,7 @@ export const BarcodeMappingSection: React.FC<BarcodeMappingSectionProps> = ({ pr
   const [newBarcodeValue, setNewBarcodeValue] = useState("");
   const [newBarcodeType, setNewBarcodeType] = useState("EAN-13");
   const [isAdding, setIsAdding] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<{ productId: string; barcodeValue: string } | null>(null);
 
   // Filter products for mapping
   const filteredProducts = products.filter(p => 
@@ -69,8 +71,7 @@ export const BarcodeMappingSection: React.FC<BarcodeMappingSectionProps> = ({ pr
     }
   };
 
-  const handleRemoveBarcode = async (productId: string, barcodeValue: string) => {
-    if (!confirm("Remove this barcode alias?")) return;
+  const executeRemoveBarcode = async (productId: string, barcodeValue: string) => {
     try {
       await apiFetchV1(`/inventory/${productId}/barcodes/${encodeURIComponent(barcodeValue)}`, {
         method: "DELETE"
@@ -80,6 +81,10 @@ export const BarcodeMappingSection: React.FC<BarcodeMappingSectionProps> = ({ pr
     } catch (err: any) {
       onNotification("Error", err.message || "Failed to remove barcode", "error");
     }
+  };
+
+  const handleRemoveBarcode = (productId: string, barcodeValue: string) => {
+    setRemoveTarget({ productId, barcodeValue });
   };
 
   return (
@@ -218,6 +223,19 @@ export const BarcodeMappingSection: React.FC<BarcodeMappingSectionProps> = ({ pr
           )}
         </div>
       </div>
+      <ConfirmDialog
+        isOpen={removeTarget !== null}
+        title="Remove Barcode Alias"
+        message={`Remove barcode alias "${removeTarget?.barcodeValue ?? ""}"?`}
+        confirmLabel="Remove"
+        variant="danger"
+        onConfirm={() => {
+          const target = removeTarget;
+          setRemoveTarget(null);
+          if (target) void executeRemoveBarcode(target.productId, target.barcodeValue);
+        }}
+        onCancel={() => setRemoveTarget(null)}
+      />
     </div>
   );
 };

@@ -27,6 +27,7 @@ import { AddEditGstModal, GstRegistrationEntry } from "../corporateWorkspace/Add
 import { CorporateStoreNetwork } from "./CorporateStoreNetwork.tsx";
 import type { CustomerCompanyRelationship } from "../types.ts";
 import type { CorporateStoreItem, StoreCodeLookupItem } from "./types.ts";
+import { ConfirmDialog } from "../../ui/index.ts";
 
 export interface Customer360DashboardViewProps {
   customerId?: string;
@@ -143,6 +144,13 @@ export const Customer360DashboardView: React.FC<Customer360DashboardViewProps> =
   const [editingGstRegistration, setEditingGstRegistration] = useState<GstRegistrationEntry | null>(null);
   const [gstRegistrationRows, setGstRegistrationRows] = useState<any[]>([]);
   const [gstRegistrationError, setGstRegistrationError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    variant: "danger" | "warning";
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
   const [selectedRelationshipId, setSelectedRelationshipId] = useState(() =>
     companyRelationships.find(relationship =>
       !relationship.is_deleted && !relationship.isDeleted && !relationship.id.startsWith("rel-COMP-")
@@ -363,12 +371,26 @@ export const Customer360DashboardView: React.FC<Customer360DashboardViewProps> =
     };
     onCustomerChange?.("mailingAddresses", [...mailingAddresses, address]);
   };
-  const removeMailingAddress = (addressIndex: number) => {
-    const address = mailingAddresses[addressIndex];
-    if (address?.id && !window.confirm("Remove this saved address? It will be deactivated when you save the customer.")) return;
+  const executeRemoveMailingAddress = (addressIndex: number) => {
+    setConfirmAction(null);
     const updated = mailingAddresses.filter((_, index) => index !== addressIndex);
     if (updated.length && !updated.some(item => item.isDefault)) updated[0].isDefault = true;
     onCustomerChange?.("mailingAddresses", updated);
+  };
+
+  const removeMailingAddress = (addressIndex: number) => {
+    const address = mailingAddresses[addressIndex];
+    if (address?.id) {
+      setConfirmAction({
+        title: "Remove Saved Address?",
+        message: "Remove this saved address? It will be deactivated when you save the customer.",
+        confirmLabel: "Remove Address",
+        variant: "warning",
+        onConfirm: () => executeRemoveMailingAddress(addressIndex),
+      });
+      return;
+    }
+    executeRemoveMailingAddress(addressIndex);
   };
 
   const saveGstRegistration = async (entry: GstRegistrationEntry) => {
@@ -407,8 +429,9 @@ export const Customer360DashboardView: React.FC<Customer360DashboardViewProps> =
     }
   };
 
-  const deactivateGstRegistration = async (registrationId: string) => {
-    if (!id || !window.confirm("Deactivate this GST registration? Historical invoices will remain unchanged.")) return;
+  const executeDeactivateGstRegistration = async (registrationId: string) => {
+    if (!id) return;
+    setConfirmAction(null);
     setGstRegistrationError(null);
     try {
       await apiFetchV1(`/crm/customers/${encodeURIComponent(id)}/gst-registrations/${encodeURIComponent(registrationId)}`, {
@@ -419,6 +442,17 @@ export const Customer360DashboardView: React.FC<Customer360DashboardViewProps> =
     } catch (error: any) {
       setGstRegistrationError(error?.message || "GST registration could not be deactivated.");
     }
+  };
+
+  const deactivateGstRegistration = (registrationId: string) => {
+    if (!id) return;
+    setConfirmAction({
+      title: "Deactivate GST Registration?",
+      message: "Deactivate this GST registration? Historical invoices will remain unchanged.",
+      confirmLabel: "Deactivate",
+      variant: "danger",
+      onConfirm: () => executeDeactivateGstRegistration(registrationId),
+    });
   };
 
   const saveCompanyRelationship = async () => {
@@ -825,6 +859,17 @@ export const Customer360DashboardView: React.FC<Customer360DashboardViewProps> =
         onClose={() => setIsGstEditorOpen(false)}
         initialData={editingGstRegistration}
         onSave={entry => { void saveGstRegistration(entry); }}
+      />
+      <ConfirmDialog
+        isOpen={Boolean(confirmAction)}
+        title={confirmAction?.title ?? "Confirm Action"}
+        message={confirmAction?.message ?? ""}
+        confirmLabel={confirmAction?.confirmLabel ?? "Confirm"}
+        variant={confirmAction?.variant ?? "warning"}
+        onConfirm={() => {
+          void confirmAction?.onConfirm();
+        }}
+        onCancel={() => setConfirmAction(null)}
       />
     </main>
   );

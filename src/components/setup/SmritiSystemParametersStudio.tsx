@@ -36,6 +36,7 @@ import {
   RefreshCw,
   FolderTree,
 } from "lucide-react";
+import { ConfirmDialog } from "../ui/index.ts";
 
 interface Props {
   isOpen?: boolean;
@@ -52,6 +53,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
   const [mutabilityFilter, setMutabilityFilter] = useState<string>("ALL");
   const [profileFilter, setProfileFilter] = useState<string>("ALL");
   const [dirtyValues, setDirtyValues] = useState<Record<string, any>>({});
+  const [confirmSeedProfile, setConfirmSeedProfile] = useState<"RETAIL" | "DISTRIBUTOR" | null>(null);
   const [toastMessage, setToastMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const fetchParameters = useCallback(async () => {
@@ -164,10 +166,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
     }
   };
 
-  const handleSeed = async (profile: "RETAIL" | "DISTRIBUTOR") => {
-    if (!window.confirm(`Initialize all 828 system parameters with ${profile} blueprint profile? Existing custom values will be preserved.`)) {
-      return;
-    }
+  const executeSeed = async (profile: "RETAIL" | "DISTRIBUTOR") => {
     setSeeding(true);
     try {
       const res = await smritiSystemParameterService.seedProfile(profile, false);
@@ -187,6 +186,10 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
     } finally {
       setSeeding(false);
     }
+  };
+
+  const handleSeed = (profile: "RETAIL" | "DISTRIBUTOR") => {
+    setConfirmSeedProfile(profile);
   };
 
   if (!isOpen) return null;
@@ -611,6 +614,19 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
         </footer>
 
       </div>
+      <ConfirmDialog
+        isOpen={confirmSeedProfile !== null}
+        title="Initialize System Parameters"
+        message={`Initialize all 828 system parameters with ${confirmSeedProfile ?? ""} blueprint profile? Existing custom values will be preserved.`}
+        confirmLabel="Initialize Profile"
+        variant="warning"
+        onConfirm={() => {
+          const profile = confirmSeedProfile;
+          setConfirmSeedProfile(null);
+          if (profile) void executeSeed(profile);
+        }}
+        onCancel={() => setConfirmSeedProfile(null)}
+      />
     </div>
   );
 };

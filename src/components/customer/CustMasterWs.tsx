@@ -73,6 +73,7 @@ import { GstRegistrationEntry } from "./corporateWorkspace/AddEditGstModal.tsx";
 import { SmritiCustomerPriceGroupModal } from "./CustPriceGroupDlg.tsx";
 import { StoreCodeLookupItem } from "./corporate360/types.ts";
 import { CustomerDeactivateModal } from "./lifecycle/CustomerDeactivateModal.tsx";
+import { ConfirmDialog } from "../ui/index.ts";
 import { CustomerDeleteConfirmationModal } from "./lifecycle/CustomerDeleteConfirmationModal.tsx";
 import { CustomerMergeModal } from "./lifecycle/CustomerMergeModal.tsx";
 import { EnterpriseCustomerSearchModal } from "./lifecycle/EnterpriseCustomerSearchModal.tsx";
@@ -813,6 +814,11 @@ export const CustMasterWs: React.FC<SmritiCustomerMasterWorkspaceProps> = ({
   const [customerGstRegistrations, setCustomerGstRegistrations] = useState<CustomerGSTRegistrationOption[]>([]);
   const [gstRegistrations, setGstRegistrations] = useState<GstRegistrationEntry[]>([]);
   const [isLoadingGstRegistrations, setIsLoadingGstRegistrations] = useState<boolean>(false);
+  const [discardConfirm, setDiscardConfirm] = useState<{
+    title: string;
+    message: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   // Model C: Customer Company Relationships
   const [companyRelationships, setCompanyRelationships] = useState<CustomerCompanyRelationship[]>([]);
@@ -1751,11 +1757,8 @@ export const CustMasterWs: React.FC<SmritiCustomerMasterWorkspaceProps> = ({
     );
   };
 
-  const handleCancelEdit = () => {
-    if (isDirty) {
-      const confirmDiscard = window.confirm("You have unsaved changes. Discard all modifications and return to view mode?");
-      if (!confirmDiscard) return;
-    }
+  const executeCancelEdit = () => {
+    setDiscardConfirm(null);
     if (originalCustomerRef.current) {
       setCurrentCustomer(JSON.parse(JSON.stringify(originalCustomerRef.current)));
       currentCustomerRef.current = originalCustomerRef.current;
@@ -1766,8 +1769,20 @@ export const CustMasterWs: React.FC<SmritiCustomerMasterWorkspaceProps> = ({
     onNotification?.("Modifications Discarded", "Customer record returned to view mode.", "info");
   };
 
-  const startCustomerDraft = (parent?: RetailCustomerRecord) => {
-    if (isDirty && !window.confirm("Discard unsaved customer changes and create a new customer?")) return;
+  const handleCancelEdit = () => {
+    if (isDirty) {
+      setDiscardConfirm({
+        title: "Discard Unsaved Changes?",
+        message: "You have unsaved changes. Discard all modifications and return to view mode?",
+        onConfirm: executeCancelEdit,
+      });
+      return;
+    }
+    executeCancelEdit();
+  };
+
+  const executeStartCustomerDraft = (parent?: RetailCustomerRecord) => {
+    setDiscardConfirm(null);
     const draft: RetailCustomerRecord = {
       ...createEmptyCustomer(1),
       id: `cust-draft-${Date.now()}`,
@@ -1991,47 +2006,61 @@ export const CustMasterWs: React.FC<SmritiCustomerMasterWorkspaceProps> = ({
     setLifecycleMode("view");
   };
 
+  const startCustomerDraft = (parent?: RetailCustomerRecord) => {
+    if (isDirty) {
+      setDiscardConfirm({
+        title: "Create New Customer?",
+        message: "Discard unsaved changes on the current customer record and start a new customer?",
+        onConfirm: () => executeStartCustomerDraft(parent),
+      });
+      return;
+    }
+    executeStartCustomerDraft(parent);
+  };
+
+  const executeNavigateIndex = (newIdx: number) => {
+    setDiscardConfirm(null);
+    const target = customers[newIdx];
+    if (target) {
+      setCurrentIndex(newIdx);
+      setActiveCustomerId(target.id);
+      activeCustomerIdRef.current = target.id;
+      setCurrentCustomer(JSON.parse(JSON.stringify(target)));
+      currentCustomerRef.current = target;
+      originalCustomerRef.current = JSON.parse(JSON.stringify(target));
+      setIsDirty(false);
+      isDirtyRef.current = false;
+      setLifecycleMode("view");
+    }
+  };
+
   const handlePrev = () => {
     if (currentIndex > 0) {
-      if (isDirty) {
-        const confirmDiscard = window.confirm("You have unsaved changes. Discard changes to navigate?");
-        if (!confirmDiscard) return;
-      }
       const newIdx = currentIndex - 1;
-      const target = customers[newIdx];
-      if (target) {
-        setCurrentIndex(newIdx);
-        setActiveCustomerId(target.id);
-        activeCustomerIdRef.current = target.id;
-        setCurrentCustomer(JSON.parse(JSON.stringify(target)));
-        currentCustomerRef.current = target;
-        originalCustomerRef.current = JSON.parse(JSON.stringify(target));
-        setIsDirty(false);
-        isDirtyRef.current = false;
-        setLifecycleMode("view");
+      if (isDirty) {
+        setDiscardConfirm({
+          title: "Discard Changes & Navigate?",
+          message: "You have unsaved customer changes. Discard them and load the previous customer?",
+          onConfirm: () => executeNavigateIndex(newIdx),
+        });
+        return;
       }
+      executeNavigateIndex(newIdx);
     }
   };
 
   const handleNext = () => {
     if (currentIndex < customers.length - 1) {
-      if (isDirty) {
-        const confirmDiscard = window.confirm("You have unsaved changes. Discard changes to navigate?");
-        if (!confirmDiscard) return;
-      }
       const newIdx = currentIndex + 1;
-      const target = customers[newIdx];
-      if (target) {
-        setCurrentIndex(newIdx);
-        setActiveCustomerId(target.id);
-        activeCustomerIdRef.current = target.id;
-        setCurrentCustomer(JSON.parse(JSON.stringify(target)));
-        currentCustomerRef.current = target;
-        originalCustomerRef.current = JSON.parse(JSON.stringify(target));
-        setIsDirty(false);
-        isDirtyRef.current = false;
-        setLifecycleMode("view");
+      if (isDirty) {
+        setDiscardConfirm({
+          title: "Discard Changes & Navigate?",
+          message: "You have unsaved customer changes. Discard them and load the next customer?",
+          onConfirm: () => executeNavigateIndex(newIdx),
+        });
+        return;
       }
+      executeNavigateIndex(newIdx);
     }
   };
 
@@ -2254,7 +2283,17 @@ export const CustMasterWs: React.FC<SmritiCustomerMasterWorkspaceProps> = ({
               onCancelEdit={handleCancelEdit}
               onSelectCustomer={item => {
                 if (item.id === currentCustomer?.id) return;
-                if (isDirty && !window.confirm("Discard unsaved customer changes and open another customer?")) return;
+                if (isDirty) {
+                  setDiscardConfirm({
+                    title: "Discard Unsaved Changes?",
+                    message: "Discard unsaved customer changes and open another customer?",
+                    onConfirm: () => {
+                      setDiscardConfirm(null);
+                      void handleOpenDirectoryCustomer(item, "360");
+                    },
+                  });
+                  return;
+                }
                 void handleOpenDirectoryCustomer(item, "360");
               }}
               isSaving={isSaving}
@@ -3278,6 +3317,16 @@ export const CustMasterWs: React.FC<SmritiCustomerMasterWorkspaceProps> = ({
           setDirectoryRelationship("all");
           setDirectoryPage(0);
         }}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(discardConfirm)}
+        title={discardConfirm?.title ?? "Discard Changes?"}
+        message={discardConfirm?.message ?? ""}
+        confirmLabel="Discard"
+        variant="warning"
+        onConfirm={() => discardConfirm?.onConfirm()}
+        onCancel={() => setDiscardConfirm(null)}
       />
 
     </div>

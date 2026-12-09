@@ -198,6 +198,8 @@ export const ProcurementVisualReportsTab: React.FC<ProcurementVisualReportsTabPr
   const [drawerConfig, setDrawerConfig] = useState<ProcurementDashboardConfigPayload>(config);
   const [drawerTab, setDrawerTab] = useState<"charts" | "filters" | "layout" | "theme">("charts");
   const [drawerWidget, setDrawerWidget] = useState<string>("purchase_spend_trend");
+  const [addingMeasure, setAddingMeasure] = useState<boolean>(false);
+  const [newMeasureName, setNewMeasureName] = useState<string>("");
 
   // Row 1 Global Filters
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("COMP-001");
@@ -2090,22 +2092,53 @@ export const ProcurementVisualReportsTab: React.FC<ProcurementVisualReportsTabPr
                             />
                           </span>
                         ))}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const newM = prompt("Enter measure name (e.g., Spend Value, Invoice Qty):");
-                            if (newM && newM.trim()) {
-                              setDrawerConfig((prev) => ({
-                                ...prev,
-                                selected_measures: [...(prev.selected_measures || []), newM.trim()],
-                              }));
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-dashed border-slate-300 text-slate-600 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
-                        >
-                          <Plus size={12} />
-                          <span>Add Measure</span>
-                        </button>
+                        {addingMeasure ? (
+                          <div className="inline-flex items-center gap-1">
+                            <input
+                              type="text"
+                              aria-label="New measure name"
+                              value={newMeasureName}
+                              onChange={(e) => setNewMeasureName(e.target.value)}
+                              placeholder="Measure name..."
+                              className="h-7 w-36 rounded border border-slate-300 bg-white px-2 text-[11px] text-slate-900"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (newMeasureName.trim()) {
+                                  setDrawerConfig((prev) => ({
+                                    ...prev,
+                                    selected_measures: [...(prev.selected_measures || []), newMeasureName.trim()],
+                                  }));
+                                }
+                                setNewMeasureName("");
+                                setAddingMeasure(false);
+                              }}
+                              className="px-2 py-1 rounded bg-blue-600 text-white text-[11px] font-bold"
+                            >
+                              Add
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNewMeasureName("");
+                                setAddingMeasure(false);
+                              }}
+                              className="px-1.5 py-1 rounded border border-slate-300 text-[11px] text-slate-600"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setAddingMeasure(true)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-dashed border-slate-300 text-slate-600 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
+                          >
+                            <Plus size={12} />
+                            <span>Add Measure</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 

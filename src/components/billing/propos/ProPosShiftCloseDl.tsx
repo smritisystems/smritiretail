@@ -18,6 +18,7 @@ import { CashDenominations, POSZReportData } from "./types.ts";
 import ProPosDenomination, { calculateDenominationTotal } from "./ProPosDenomination.tsx";
 import ProPosShiftHandoverSlip from "./ProPosShiftHandoverSlip.tsx";
 import { apiFetchV1 } from "../../../lib/apiFetchV1.ts";
+import { ConfirmDialog } from "../../ui/index.ts";
 import { getRetailBusinessDate } from "../../../utils/formatters.ts";
 import {
   Lock,
@@ -58,6 +59,7 @@ export const SmritiProPosShiftCloseModal: React.FC<SmritiProPosShiftCloseModalPr
   const [zReportData, setZReportData] = useState<POSZReportData | null>(null);
   const [closedResult, setClosedResult] = useState<POSZReportData | null>(null);
   const [showHandoverSlip, setShowHandoverSlip] = useState<boolean>(false);
+  const [confirmZeroOpen, setConfirmZeroOpen] = useState<boolean>(false);
 
   // Denominations State
   const [denominations, setDenominations] = useState<CashDenominations>({
@@ -125,14 +127,15 @@ export const SmritiProPosShiftCloseModal: React.FC<SmritiProPosShiftCloseModalPr
       return;
     }
     if (countedCash === 0 && expectedCash > 0) {
-      const confirmZero = window.confirm(
-        "Physical cash counted is ₹0.00 while expected cash is ₹" +
-          expectedCash.toFixed(2) +
-          ". Are you sure you want to close the shift with a shortage?"
-      );
-      if (!confirmZero) return;
+      setConfirmZeroOpen(true);
+      return;
     }
 
+    await executeCloseShift();
+  };
+
+  const executeCloseShift = async () => {
+    setConfirmZeroOpen(false);
     setClosing(true);
     try {
       const backendDenominations = {
@@ -562,6 +565,18 @@ export const SmritiProPosShiftCloseModal: React.FC<SmritiProPosShiftCloseModalPr
         )}
 
       </div>
+
+      <ConfirmDialog
+        isOpen={confirmZeroOpen}
+        title="Zero Cash Count Warning"
+        message={`Physical cash counted is ₹0.00 while expected cash is ₹${expectedCash.toFixed(2)}. Close the shift with this shortage?`}
+        confirmLabel="Finalize Closeout"
+        variant="danger"
+        onConfirm={() => {
+          void executeCloseShift();
+        }}
+        onCancel={() => setConfirmZeroOpen(false)}
+      />
     </div>
   );
 

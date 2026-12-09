@@ -45,6 +45,7 @@ import {
   Square,
   TrendingDown
 } from "lucide-react";
+import { ConfirmDialog } from "../ui/index.ts";
 
 export interface ReplenishmentTaskItem {
   task_id: string;
@@ -232,6 +233,7 @@ export const WarehouseLocationManager: React.FC<WarehouseLocationManagerProps> =
   const [replenishmentTasks, setReplenishmentTasks] = useState<ReplenishmentTaskItem[]>([]);
   const [replenishmentResponse, setReplenishmentResponse] = useState<ReplenishmentTasksResponse | null>(null);
   const [replenishmentLoading, setReplenishmentLoading] = useState(false);
+  const [deleteLocationTarget, setDeleteLocationTarget] = useState<WarehouseLocationItem | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
   const [taskQtyOverrides, setTaskQtyOverrides] = useState<Record<string, number>>({});
   const [replenishmentExecuting, setReplenishmentExecuting] = useState(false);
@@ -607,10 +609,7 @@ export const WarehouseLocationManager: React.FC<WarehouseLocationManagerProps> =
   };
 
   // Delete Location
-  const handleDeleteLocation = async (loc: WarehouseLocationItem) => {
-    if (!window.confirm(`Are you sure you want to remove storage location '${loc.code}' (${loc.name})?`)) {
-      return;
-    }
+  const executeDeleteLocation = async (loc: WarehouseLocationItem) => {
     try {
       await apiFetchV1(`/wms/locations/${loc.id}`, { method: "DELETE" });
       onNotification?.("Location Removed", `Location '${loc.code}' deleted.`, "info");
@@ -618,6 +617,10 @@ export const WarehouseLocationManager: React.FC<WarehouseLocationManagerProps> =
     } catch (err: any) {
       onNotification?.("Error", err.message || "Failed to delete location.", "error");
     }
+  };
+
+  const handleDeleteLocation = (loc: WarehouseLocationItem) => {
+    setDeleteLocationTarget(loc);
   };
 
   // Inspect Live Stock in Bin
@@ -2272,6 +2275,19 @@ export const WarehouseLocationManager: React.FC<WarehouseLocationManagerProps> =
           </div>
         </div>
       )}
+      <ConfirmDialog
+        isOpen={deleteLocationTarget !== null}
+        title="Remove Storage Location"
+        message={`Are you sure you want to remove storage location '${deleteLocationTarget?.code ?? ""}' (${deleteLocationTarget?.name ?? ""})?`}
+        confirmLabel="Remove Location"
+        variant="danger"
+        onConfirm={() => {
+          const target = deleteLocationTarget;
+          setDeleteLocationTarget(null);
+          if (target) void executeDeleteLocation(target);
+        }}
+        onCancel={() => setDeleteLocationTarget(null)}
+      />
     </div>
   );
 };

@@ -30,6 +30,7 @@ export const CertGenModal: React.FC<CertificateModalProps> = ({
 }) => {
   const [certData, setCertData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [printStatus, setPrintStatus] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -137,6 +138,12 @@ export const CertGenModal: React.FC<CertificateModalProps> = ({
           </div>
         )}
 
+        {printStatus && (
+          <div role="status" className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
+            {printStatus}
+          </div>
+        )}
+
         <div className="flex items-center gap-3">
           <button
             onClick={onClose}
@@ -145,7 +152,7 @@ export const CertGenModal: React.FC<CertificateModalProps> = ({
             Close Window
           </button>
           <button
-            onClick={() => alert(`Certificate ${certData?.certificate_id} ready for printing.`)}
+            onClick={() => setPrintStatus(`Certificate ${certData?.certificate_id ?? ""} ready for printing.`)}
             className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-2 shadow"
           >
             <Download className="w-4 h-4" />

@@ -41,6 +41,7 @@ import {
   ComputedOn,
   RateOrAmount
 } from "../../services/smritiSalesFactorService";
+import { ConfirmDialog } from "../ui/index.ts";
 
 interface SmritiDefineSalesFactorsModalProps {
   isOpen: boolean;
@@ -62,6 +63,11 @@ export const SmritiDefineSalesFactorsModal: React.FC<SmritiDefineSalesFactorsMod
   const [editingFactor, setEditingFactor] = useState<SmritiSalesFactor | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<"IDLE" | "SYNCING" | "SYNCHRONIZED" | "OFFLINE_CACHE">("IDLE");
+  const [confirmAction, setConfirmAction] = useState<
+    | { type: "delete"; id: string; code: string }
+    | { type: "reset" }
+    | null
+  >(null);
 
   // Load factors on open and sync from backend
   useEffect(() => {
@@ -200,8 +206,7 @@ export const SmritiDefineSalesFactorsModal: React.FC<SmritiDefineSalesFactorsMod
     onFactorsUpdated?.();
   };
 
-  const handleDeleteFactor = async (id: string, code: string) => {
-    if (!window.confirm(`Are you sure you want to delete sales factor [${code}]?`)) return;
+  const executeDeleteFactor = async (id: string, code: string) => {
     const res = await SmritiSalesFactorService.deleteFactor(id);
     onNotification?.(
       "Factor Deleted",
@@ -214,12 +219,19 @@ export const SmritiDefineSalesFactorsModal: React.FC<SmritiDefineSalesFactorsMod
     onFactorsUpdated?.();
   };
 
-  const handleResetDefaults = () => {
-    if (!window.confirm("Reset all sales factors to factory standard defaults?")) return;
+  const handleDeleteFactor = (id: string, code: string) => {
+    setConfirmAction({ type: "delete", id, code });
+  };
+
+  const executeResetDefaults = () => {
     SmritiSalesFactorService.resetToDefaults();
     onNotification?.("Factors Reset", "Sales factors reverted to factory standards.", "info");
     loadFactors();
     onFactorsUpdated?.();
+  };
+
+  const handleResetDefaults = () => {
+    setConfirmAction({ type: "reset" });
   };
 
   if (!isOpen) return null;
@@ -785,6 +797,28 @@ export const SmritiDefineSalesFactorsModal: React.FC<SmritiDefineSalesFactorsMod
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        isOpen={confirmAction !== null}
+        title={confirmAction?.type === "reset" ? "Reset Sales Factors" : "Delete Sales Factor"}
+        message={
+          confirmAction?.type === "reset"
+            ? "Reset all sales factors to factory standard defaults?"
+            : `Are you sure you want to delete sales factor [${confirmAction?.code ?? ""}]?`
+        }
+        confirmLabel={confirmAction?.type === "reset" ? "Reset Defaults" : "Delete Factor"}
+        variant="danger"
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (!action) return;
+          if (action.type === "reset") {
+            executeResetDefaults();
+          } else {
+            void executeDeleteFactor(action.id, action.code);
+          }
+        }}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 };

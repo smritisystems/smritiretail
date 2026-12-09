@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AttributeDefinition, AttributeGroup } from "../types.js";
 import { apiFetchV1 } from "../lib/apiFetchV1";
+import { ConfirmDialog } from "./ui/index.ts";
 
 interface AttributeManagerSectionProps {
   onNotification: (title: string, message: string, type?: "success" | "error") => void;
@@ -65,6 +66,11 @@ export const AttributeManagerSection: React.FC<AttributeManagerSectionProps> = (
   // Form states for Mappings
   const [mappingCategory, setMappingCategory] = useState("Apparel");
   const [mappingGroupId, setMappingGroupId] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { kind: "def"; id: string }
+    | { kind: "group"; id: string }
+    | null
+  >(null);
 
   const fetchAll = async () => {
     setLoading(true);
@@ -171,8 +177,7 @@ export const AttributeManagerSection: React.FC<AttributeManagerSectionProps> = (
     }
   };
 
-  const handleDeleteDef = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this attribute definition? It may affect templates.")) return;
+  const executeDeleteDef = async (id: string) => {
     try {
       await apiFetchV1(`/attributes/definitions/${id}`, { method: "DELETE" });
       onNotification("Deleted", "Attribute definition deleted.", "success");
@@ -180,6 +185,10 @@ export const AttributeManagerSection: React.FC<AttributeManagerSectionProps> = (
     } catch (err: any) {
       onNotification("Error", err.message || "Failed to delete definition.", "error");
     }
+  };
+
+  const handleDeleteDef = (id: string) => {
+    setConfirmDelete({ kind: "def", id });
   };
 
   const handleEditDef = (def: any) => {
@@ -242,8 +251,7 @@ export const AttributeManagerSection: React.FC<AttributeManagerSectionProps> = (
     }
   };
 
-  const handleDeleteGroup = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this attribute group?")) return;
+  const executeDeleteGroup = async (id: string) => {
     try {
       await apiFetchV1(`/attributes/groups/${id}`, { method: "DELETE" });
       onNotification("Deleted", "Attribute group deleted.", "success");
@@ -251,6 +259,10 @@ export const AttributeManagerSection: React.FC<AttributeManagerSectionProps> = (
     } catch (err: any) {
       onNotification("Error", err.message || "Failed to delete group.", "error");
     }
+  };
+
+  const handleDeleteGroup = (id: string) => {
+    setConfirmDelete({ kind: "group", id });
   };
 
   const handleEditGroup = (g: AttributeGroup) => {
@@ -747,7 +759,28 @@ export const AttributeManagerSection: React.FC<AttributeManagerSectionProps> = (
         </div>
 
       </div>
-
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete?.kind === "group" ? "Delete Attribute Group" : "Delete Attribute Definition"}
+        message={
+          confirmDelete?.kind === "group"
+            ? "Are you sure you want to delete this attribute group?"
+            : "Are you sure you want to delete this attribute definition? It may affect templates."
+        }
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={() => {
+          const target = confirmDelete;
+          setConfirmDelete(null);
+          if (!target) return;
+          if (target.kind === "group") {
+            void executeDeleteGroup(target.id);
+          } else {
+            void executeDeleteDef(target.id);
+          }
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </div>
   );
 };

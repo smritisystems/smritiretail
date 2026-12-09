@@ -78,6 +78,7 @@ import { BundlingModal } from "../pricing/BundlingModal.tsx";
 import { MarkdownPlanningModal } from "../pricing/MarkdownPlanningModal.tsx";
 import { withCapability } from "../../types/architecture";
 import { getTenantCompanyContext } from "../../lib/apiFetchV1";
+import { ConfirmDialog } from "../ui/index.ts";
 
 interface Props {
   onClose?: () => void;
@@ -101,6 +102,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
   const [showPricingStudioModal, setShowPricingStudioModal] = useState<boolean>(false);
   const [showBundlingModal, setShowBundlingModal] = useState<boolean>(false);
   const [showMarkdownModal, setShowMarkdownModal] = useState<boolean>(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
   // Builder State
   const [selectedRecipe, setSelectedRecipe] = useState<string | null>(null);
@@ -373,8 +375,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
   };
 
   // Delete Promotion
-  const handleDeletePromotion = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to delete scheme "${name}"?`)) return;
+  const executeDeletePromotion = async (id: string, name: string) => {
     try {
       await SmritiSalesPromotionService.deleteScheme(id);
       loadPromotions();
@@ -382,6 +383,10 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     } catch {
       onNotification?.("Delete Failed", "Failed to delete scheme", "error");
     }
+  };
+
+  const handleDeletePromotion = (id: string, name: string) => {
+    setDeleteTarget({ id, name });
   };
 
   // Toggle Active State
@@ -1900,6 +1905,19 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
         </div>,
         document.body
       )}
+      <ConfirmDialog
+        isOpen={deleteTarget !== null}
+        title="Delete Promotion Scheme"
+        message={`Are you sure you want to delete scheme "${deleteTarget?.name ?? ""}"?`}
+        confirmLabel="Delete Scheme"
+        variant="danger"
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target) void executeDeletePromotion(target.id, target.name);
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

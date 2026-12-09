@@ -21,6 +21,7 @@ import {
   persistSecurityConfiguration,
   getPasswordSecurityConfig,
 } from "../../services/securityStore.ts";
+import { ConfirmDialog } from "../ui/index.ts";
 
 interface DataRule {
   id: string;
@@ -61,6 +62,7 @@ export const DataAccessView: React.FC<DataAccessViewProps> = ({ onNotification }
   ]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [notification, setNotification] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
@@ -105,8 +107,7 @@ export const DataAccessView: React.FC<DataAccessViewProps> = ({ onNotification }
     }
   };
 
-  const handleReset = () => {
-    if (!window.confirm("Reset all data access rules to default values? This cannot be undone.")) return;
+  const executeReset = () => {
     setRules(prev => prev.map(r => ({
       ...r,
       enabled: r.id === "hideCostPrice" || r.id === "restrictDashboardReports",
@@ -114,6 +115,10 @@ export const DataAccessView: React.FC<DataAccessViewProps> = ({ onNotification }
     setDirty(true);
     setNotification({ type: "success", text: "Rules reset to default values." });
     setTimeout(() => setNotification(null), 3000);
+  };
+
+  const handleReset = () => {
+    setConfirmReset(true);
   };
 
   return (
@@ -207,6 +212,18 @@ export const DataAccessView: React.FC<DataAccessViewProps> = ({ onNotification }
         )}
 
       </div>
+      <ConfirmDialog
+        isOpen={confirmReset}
+        title="Reset Data Access Rules"
+        message="Reset all data access rules to default values? This cannot be undone."
+        confirmLabel="Reset Rules"
+        variant="danger"
+        onConfirm={() => {
+          setConfirmReset(false);
+          executeReset();
+        }}
+        onCancel={() => setConfirmReset(false)}
+      />
     </div>
   );
 };

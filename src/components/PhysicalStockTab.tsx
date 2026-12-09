@@ -28,6 +28,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { apiFetchV1 } from "../lib/apiFetchV1";
+import { ConfirmDialog } from "./ui";
 import {
   ClipboardList, Plus, RefreshCw, CheckCircle, AlertTriangle,
   ChevronRight, Package, BarChart3, Loader2, Save, Pencil, X, ScanLine,
@@ -293,10 +294,11 @@ const CompleteBtn: React.FC<{
   onCompleted: () => void;
 }> = ({ sessionId, status, onCompleted }) => {
   const [loading, setLoading] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   if (status !== "IN_PROGRESS") return null;
 
   const complete = async () => {
-    if (!window.confirm("Mark this session as Completed? No further edits will be allowed.")) return;
+    setConfirmOpen(false);
     setLoading(true);
     try {
       await apiFetchV1(`/physical-stock/sessions/${sessionId}/complete`, { method: "PATCH" });
@@ -310,15 +312,28 @@ const CompleteBtn: React.FC<{
   };
 
   return (
-    <button
-      id="phy-complete-btn"
-      onClick={complete}
-      disabled={loading}
-      className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg px-3 py-1.5 text-sm font-medium transition-colors"
-    >
-      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-      Complete Session
-    </button>
+    <>
+      <button
+        id="phy-complete-btn"
+        onClick={() => setConfirmOpen(true)}
+        disabled={loading}
+        className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg px-3 py-1.5 text-sm font-medium transition-colors"
+      >
+        {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+        Complete Session
+      </button>
+      <ConfirmDialog
+        isOpen={confirmOpen}
+        title="Mark Session Completed?"
+        message="Mark this physical stock count session as Completed? Further edits will be locked."
+        confirmLabel="Complete Session"
+        variant="warning"
+        onConfirm={() => {
+          void complete();
+        }}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </>
   );
 };
 
@@ -443,6 +458,7 @@ const SessionDetailPanel: React.FC<{
   const [detail,    setDetail]    = useState<SessionDetail | null>(null);
   const [loading,   setLoading]   = useState(true);
   const [approving, setApproving] = useState(false);
+  const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
   const [error,     setError]     = useState<string | null>(null);
   const [filter,    setFilter]    = useState<"all" | "missing" | "variance">("all");
 
@@ -508,7 +524,7 @@ const SessionDetailPanel: React.FC<{
   };
 
   const handleApprove = async () => {
-    if (!window.confirm("Approve this stock count session? This action cannot be undone.")) return;
+    setApproveConfirmOpen(false);
     setApproving(true);
     try {
       await apiFetchV1(`/physical-stock/sessions/${sessionId}/approve`, { method: "PATCH" });
@@ -555,7 +571,7 @@ const SessionDetailPanel: React.FC<{
             {detail?.status === "COMPLETED" && (
               <button
                 id="phy-approve-btn"
-                onClick={handleApprove}
+                onClick={() => setApproveConfirmOpen(true)}
                 disabled={approving}
                 className="flex items-center gap-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white rounded-lg px-3 py-1.5 text-sm font-medium transition-colors"
               >
@@ -745,6 +761,18 @@ const SessionDetailPanel: React.FC<{
             title={`Physical Stock Count #${detail?.take_no || ""}`}
           />
         )}
+
+        <ConfirmDialog
+          isOpen={approveConfirmOpen}
+          title="Approve Stock Count Session?"
+          message="Approve this completed physical stock count session and post stock variance? This action cannot be undone."
+          confirmLabel="Approve Session"
+          variant="danger"
+          onConfirm={() => {
+            void handleApprove();
+          }}
+          onCancel={() => setApproveConfirmOpen(false)}
+        />
       </div>
     </div>
   );

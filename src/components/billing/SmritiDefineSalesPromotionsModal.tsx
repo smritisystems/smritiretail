@@ -60,6 +60,7 @@ import {
   SmritiPromoLevel,
   SmritiPromoCategory
 } from "../../services/smritiSalesPromotionService";
+import { ConfirmDialog } from "../ui/index.ts";
 
 interface SmritiDefineSalesPromotionsModalProps {
   isOpen: boolean;
@@ -80,6 +81,11 @@ export const SmritiDefineSalesPromotionsModal: React.FC<SmritiDefineSalesPromoti
   const [editingPromo, setEditingPromo] = useState<SmritiDefinedSalesPromotion | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<"IDLE" | "SYNCING" | "SYNCHRONIZED" | "OFFLINE_CACHE">("IDLE");
+  const [confirmAction, setConfirmAction] = useState<
+    | { type: "delete"; id: string; code: string }
+    | { type: "reset" }
+    | null
+  >(null);
 
   // Load promotions on open and sync from backend
   useEffect(() => {
@@ -197,8 +203,7 @@ export const SmritiDefineSalesPromotionsModal: React.FC<SmritiDefineSalesPromoti
     onCatalogUpdated?.();
   };
 
-  const handleDeletePromo = async (id: string, code: string) => {
-    if (!window.confirm(`Are you sure you want to delete promotion scheme [${code}]?`)) return;
+  const executeDeletePromo = async (id: string, code: string) => {
     const res = await SmritiSalesPromotionService.deleteScheme(id);
     onNotification?.(
       "Promotion Deleted",
@@ -211,12 +216,19 @@ export const SmritiDefineSalesPromotionsModal: React.FC<SmritiDefineSalesPromoti
     onCatalogUpdated?.();
   };
 
-  const handleResetDefaults = () => {
-    if (!window.confirm("Reset all sales promotions to factory standard schemes?")) return;
+  const handleDeletePromo = (id: string, code: string) => {
+    setConfirmAction({ type: "delete", id, code });
+  };
+
+  const executeResetDefaults = () => {
     SmritiSalesPromotionService.resetToDefaults();
     onNotification?.("Catalogue Reset", "Sales promotions reverted to factory defaults.", "info");
     loadPromotions();
     onCatalogUpdated?.();
+  };
+
+  const handleResetDefaults = () => {
+    setConfirmAction({ type: "reset" });
   };
 
   if (!isOpen) return null;
@@ -683,6 +695,28 @@ export const SmritiDefineSalesPromotionsModal: React.FC<SmritiDefineSalesPromoti
         </div>
 
       </div>
+      <ConfirmDialog
+        isOpen={confirmAction !== null}
+        title={confirmAction?.type === "reset" ? "Reset Promotion Catalogue" : "Delete Promotion Scheme"}
+        message={
+          confirmAction?.type === "reset"
+            ? "Reset all sales promotions to factory standard schemes?"
+            : `Are you sure you want to delete promotion scheme [${confirmAction?.code ?? ""}]?`
+        }
+        confirmLabel={confirmAction?.type === "reset" ? "Reset Defaults" : "Delete Scheme"}
+        variant="danger"
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (!action) return;
+          if (action.type === "reset") {
+            executeResetDefaults();
+          } else {
+            void executeDeletePromo(action.id, action.code);
+          }
+        }}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 };
