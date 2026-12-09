@@ -14,7 +14,7 @@
  * Shared by the canonical Billing Workspace for POS, credit, wholesale, and tax invoices.
  */
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from "react";
 import { Product, Customer, POSProfile, Shift } from "../../types.ts";
 import { apiFetchV1, getTenantCompanyContext, normalizeBranchId, normalizeCompanyId } from "../../lib/apiFetchV1.ts";
 import { toBusinessErrorMessage } from "../../lib/businessError.ts";
@@ -56,31 +56,46 @@ import {
   toCanonicalPaymentMode,
   channelRequiresStoreLocation
 } from "./types.ts";
-import { SmritiF2AdvancedItemSearch, SmritiF2SelectedItem } from "./SmritiF2AdvancedItemSearch.tsx";
-import {
-  SmritiF6PromotionalDiscountsModal,
-  SmritiBillLevelPromoState
-} from "./SmritiF6PromotionalDiscountsModal.tsx";
-import { SmritiDefineSalesPromotionsModal } from "./SmritiDefineSalesPromotionsModal.tsx";
-import { SmritiDefineSalesFactorsModal } from "../pricing/SmritiDefineSalesFactorsModal.tsx";
+import type { SmritiF2SelectedItem } from "./SmritiF2AdvancedItemSearch.tsx";
+import type { SmritiBillLevelPromoState } from "./SmritiF6PromotionalDiscountsModal.tsx";
 import { SmritiSalesFactor, SmritiSalesFactorService } from "../../services/smritiSalesFactorService.ts";
 import {
   SmritiSalesPromotionService,
   ItemPromoResolutionResult
 } from "../../services/smritiSalesPromotionService.ts";
-import { SmritiDefineBillPrefixModal } from "./SmritiDefineBillPrefixModal.tsx";
 import { smritiSystemParameterService } from "../../services/smritiSystemParameterService.ts";
 import {
   SmritiBillPrefixService,
   BillPrefixResolveResult
 } from "../../services/smritiBillPrefixService.ts";
 import { SmritiInvoiceSettlementModal } from "./InvoiceSettlementD.tsx";
-import { BarcodeCSVImportModal, ResolvedCartItem } from "./BarcodeCSVImportModal.tsx";
-import { BulkAddItemsModal } from "./modals/BulkAddItemsModal.tsx";
-import {
-  SourceBillingSelectionModal,
-  type SelectedSourceBilling,
-} from "./modals/SourceBillingSelectionModal.tsx";
+import type { ResolvedCartItem } from "./BarcodeCSVImportModal.tsx";
+import type { SelectedSourceBilling } from "./modals/SourceBillingSelectionModal.tsx";
+
+const SmritiF2AdvancedItemSearch = React.lazy(() =>
+  import("./SmritiF2AdvancedItemSearch.tsx").then((m) => ({ default: m.SmritiF2AdvancedItemSearch }))
+);
+const SmritiF6PromotionalDiscountsModal = React.lazy(() =>
+  import("./SmritiF6PromotionalDiscountsModal.tsx").then((m) => ({ default: m.SmritiF6PromotionalDiscountsModal }))
+);
+const SmritiDefineSalesPromotionsModal = React.lazy(() =>
+  import("./SmritiDefineSalesPromotionsModal.tsx").then((m) => ({ default: m.SmritiDefineSalesPromotionsModal }))
+);
+const SmritiDefineSalesFactorsModal = React.lazy(() =>
+  import("../pricing/SmritiDefineSalesFactorsModal.tsx").then((m) => ({ default: m.SmritiDefineSalesFactorsModal }))
+);
+const SmritiDefineBillPrefixModal = React.lazy(() =>
+  import("./SmritiDefineBillPrefixModal.tsx").then((m) => ({ default: m.SmritiDefineBillPrefixModal }))
+);
+const BarcodeCSVImportModal = React.lazy(() =>
+  import("./BarcodeCSVImportModal.tsx").then((m) => ({ default: m.BarcodeCSVImportModal }))
+);
+const BulkAddItemsModal = React.lazy(() =>
+  import("./modals/BulkAddItemsModal.tsx").then((m) => ({ default: m.BulkAddItemsModal }))
+);
+const SourceBillingSelectionModal = React.lazy(() =>
+  import("./modals/SourceBillingSelectionModal.tsx").then((m) => ({ default: m.SourceBillingSelectionModal }))
+);
 import { BillingGridColumnSettings } from "./BillingGridColumnSettings.tsx";
 import {
   DEFAULT_BILLING_GRID_LAYOUT,
@@ -94,7 +109,11 @@ import {
   type SourceBarcodeQuantityResult,
 } from "../../utils/sourceBillingQuantities.ts";
 import { PrintPreviewModal } from "../PrintPreviewModal.tsx";
-import { InvoicingTransactionBrowserModal, InvoicingBrowserTab } from "./InvoicingTransactionBrowserModal.tsx";
+import type { InvoicingBrowserTab } from "./InvoicingTransactionBrowserModal.tsx";
+
+const InvoicingTransactionBrowserModal = React.lazy(() =>
+  import("./InvoicingTransactionBrowserModal.tsx").then((m) => ({ default: m.InvoicingTransactionBrowserModal }))
+);
 import { TransactionAttachmentPanel } from "../common/TransactionAttachmentPanel.tsx";
 import type { TransactionAttachment } from "../../domain/attachment";
 import { BillingMobileCartCards } from "./BillingMobileCartCards.tsx";
@@ -6830,33 +6849,43 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
       {/* MODALS */}
 
-      <BulkAddItemsModal
-        isOpen={showBulkAddItemsModal}
-        onClose={() => setShowBulkAddItemsModal(false)}
-        products={liveProducts}
-        salesperson={directEntry.staff}
-        onCommitItems={handleBulkItemsImport}
-      />
+      {showBulkAddItemsModal && (
+        <Suspense fallback={null}>
+          <BulkAddItemsModal
+            isOpen={showBulkAddItemsModal}
+            onClose={() => setShowBulkAddItemsModal(false)}
+            products={liveProducts}
+            salesperson={directEntry.staff}
+            onCommitItems={handleBulkItemsImport}
+          />
+        </Suspense>
+      )}
 
-      <BarcodeCSVImportModal
-        isOpen={showBarcodeCSVImportModal}
-        onClose={() => setShowBarcodeCSVImportModal(false)}
-        customer={headerState.customer}
-        onImportConfirmed={handleBarcodeCSVImport}
-      />
+      {showBarcodeCSVImportModal && (
+        <Suspense fallback={null}>
+          <BarcodeCSVImportModal
+            isOpen={showBarcodeCSVImportModal}
+            onClose={() => setShowBarcodeCSVImportModal(false)}
+            customer={headerState.customer}
+            onImportConfirmed={handleBarcodeCSVImport}
+          />
+        </Suspense>
+      )}
 
       {sourceBillingModalType && headerState.customer && (
-        <SourceBillingSelectionModal
-          key={sourceBillingModalType}
-          sourceType={sourceBillingModalType}
-          customerId={headerState.customer.id}
-          customerName={headerState.customer.name}
-          onClose={() => {
-            setSourceBillingModalType(null);
-            setHeaderState(prev => ({ ...prev, billingSource: "DIRECT" }));
-          }}
-          onUseSource={usePreparedBillingSource}
-        />
+        <Suspense fallback={null}>
+          <SourceBillingSelectionModal
+            key={sourceBillingModalType}
+            sourceType={sourceBillingModalType}
+            customerId={headerState.customer.id}
+            customerName={headerState.customer.name}
+            onClose={() => {
+              setSourceBillingModalType(null);
+              setHeaderState(prev => ({ ...prev, billingSource: "DIRECT" }));
+            }}
+            onUseSource={usePreparedBillingSource}
+          />
+        </Suspense>
       )}
 
       {/* 1. Settlement Modal */}
@@ -6875,58 +6904,74 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
 
       {/* 3. SMRITI F2 Advanced Item Search & Invoicing Browser */}
-      <SmritiF2AdvancedItemSearch
-        isOpen={showSmritiItemSearchModal}
-        products={liveProducts}
-        initialSearchQuery={directEntry.stockNo || directEntry.itemDescription}
-        onSelectProduct={(item: SmritiF2SelectedItem) => {
-          setDirectEntry({
-            ...directEntry,
-            stockNo: item.stockNo,
-            barcode: item.barcode || item.stockNo,
-            itemDescription: item.name,
-            rate: String(item.rate || item.mrp || 0)
-          });
-          setShowSmritiItemSearchModal(false);
-          directStockNoRef.current?.focus();
-        }}
-        onClose={() => setShowSmritiItemSearchModal(false)}
-      />
+      {showSmritiItemSearchModal && (
+        <Suspense fallback={null}>
+          <SmritiF2AdvancedItemSearch
+            isOpen={showSmritiItemSearchModal}
+            products={liveProducts}
+            initialSearchQuery={directEntry.stockNo || directEntry.itemDescription}
+            onSelectProduct={(item: SmritiF2SelectedItem) => {
+              setDirectEntry({
+                ...directEntry,
+                stockNo: item.stockNo,
+                barcode: item.barcode || item.stockNo,
+                itemDescription: item.name,
+                rate: String(item.rate || item.mrp || 0)
+              });
+              setShowSmritiItemSearchModal(false);
+              directStockNoRef.current?.focus();
+            }}
+            onClose={() => setShowSmritiItemSearchModal(false)}
+          />
+        </Suspense>
+      )}
 
       {/* 3b. SMRITI F6 Promotional Discounts & Sales Schemes Modal */}
-      <SmritiF6PromotionalDiscountsModal
-        isOpen={showF6PromoModal}
-        onClose={() => setShowF6PromoModal(false)}
-        items={items}
-        subtotal={summaryTotals.salesValue}
-        billLevelPromo={billLevelPromo}
-        onApplyPromos={(updatedItems, updatedBillPromo) => {
-          if (sourceBillingSelection) {
-            onNotification?.("Source Pricing Locked", "Discounts and promotional overrides are not allowed on source-backed invoices.", "error");
-            return;
-          }
-          setItems(updatedItems);
-          setIsManualBillPromoOverride(true);
-          setBillLevelPromo(updatedBillPromo);
-          onNotification?.("Discounts Applied", `Applied ${updatedBillPromo.code} bill discount and updated line item promos.`, "success");
-        }}
-        onNotification={onNotification}
-      />
+      {showF6PromoModal && (
+        <Suspense fallback={null}>
+          <SmritiF6PromotionalDiscountsModal
+            isOpen={showF6PromoModal}
+            onClose={() => setShowF6PromoModal(false)}
+            items={items}
+            subtotal={summaryTotals.salesValue}
+            billLevelPromo={billLevelPromo}
+            onApplyPromos={(updatedItems, updatedBillPromo) => {
+              if (sourceBillingSelection) {
+                onNotification?.("Source Pricing Locked", "Discounts and promotional overrides are not allowed on source-backed invoices.", "error");
+                return;
+              }
+              setItems(updatedItems);
+              setIsManualBillPromoOverride(true);
+              setBillLevelPromo(updatedBillPromo);
+              onNotification?.("Discounts Applied", `Applied ${updatedBillPromo.code} bill discount and updated line item promos.`, "success");
+            }}
+            onNotification={onNotification}
+          />
+        </Suspense>
+      )}
 
       {/* 3c. SMRITI Define Sales Promotions Master Modal */}
-      <SmritiDefineSalesPromotionsModal
-        isOpen={showDefinePromosModal}
-        onClose={() => setShowDefinePromosModal(false)}
-        onNotification={onNotification}
-      />
+      {showDefinePromosModal && (
+        <Suspense fallback={null}>
+          <SmritiDefineSalesPromotionsModal
+            isOpen={showDefinePromosModal}
+            onClose={() => setShowDefinePromosModal(false)}
+            onNotification={onNotification}
+          />
+        </Suspense>
+      )}
 
       {/* 3d. SMRITI Define Sales Factors & Customer Price Groups Modal */}
-      <SmritiDefineSalesFactorsModal
-        isOpen={showDefineFactorsModal}
-        onClose={() => setShowDefineFactorsModal(false)}
-        onFactorsUpdated={refreshSalesFactors}
-        onNotification={onNotification}
-      />
+      {showDefineFactorsModal && (
+        <Suspense fallback={null}>
+          <SmritiDefineSalesFactorsModal
+            isOpen={showDefineFactorsModal}
+            onClose={() => setShowDefineFactorsModal(false)}
+            onFactorsUpdated={refreshSalesFactors}
+            onNotification={onNotification}
+          />
+        </Suspense>
+      )}
 
       {/* 4. Recall Suspended Invoices Modal */}
       {showRecallModal && (
@@ -7185,41 +7230,49 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       )}
 
       {/* 7. Commercial Transactions & Audit Browser Modal (F4 / Alt+6) */}
-      <InvoicingTransactionBrowserModal
-        key={`${transactionBrowserOpenVersion}:${headerState.customer?.isDependant ? headerState.customer.id : "all"}:${transactionBrowserTab}:${transactionBrowserInvoiceStatus || "all"}`}
-        isOpen={showTransactionBrowserModal}
-        onClose={() => setShowTransactionBrowserModal(false)}
-        customerId={headerState.customer?.isDependant ? headerState.customer.id : undefined}
-        invoiceStatus={transactionBrowserInvoiceStatus}
-        initialTab={transactionBrowserTab}
-        onSelectDocument={handleSelectDocumentFromBrowser}
-        onPrintPdf={(docId) => void openCanonicalInvoicePrint(docId)}
-        onNotification={(title, msg, type) => onNotification?.(title, msg, type === "error" ? "error" : "success")}
-      />
+      {showTransactionBrowserModal && (
+        <Suspense fallback={null}>
+          <InvoicingTransactionBrowserModal
+            key={`${transactionBrowserOpenVersion}:${headerState.customer?.isDependant ? headerState.customer.id : "all"}:${transactionBrowserTab}:${transactionBrowserInvoiceStatus || "all"}`}
+            isOpen={showTransactionBrowserModal}
+            onClose={() => setShowTransactionBrowserModal(false)}
+            customerId={headerState.customer?.isDependant ? headerState.customer.id : undefined}
+            invoiceStatus={transactionBrowserInvoiceStatus}
+            initialTab={transactionBrowserTab}
+            onSelectDocument={handleSelectDocumentFromBrowser}
+            onPrintPdf={(docId) => void openCanonicalInvoicePrint(docId)}
+            onNotification={(title, msg, type) => onNotification?.(title, msg, type === "error" ? "error" : "success")}
+          />
+        </Suspense>
+      )}
 
       {/* 8. Shoper 9 Parity: Define Bill Prefix Management Studio Modal */}
-      <SmritiDefineBillPrefixModal
-        isOpen={showDefinePrefixModal}
-        onClose={() => setShowDefinePrefixModal(false)}
-        onSaved={() => {
-          const txType = headerState.transaction === "Cash" ? "SALES_CASH" : "SALES_CREDIT";
-          void SmritiBillPrefixService.resolveActivePrefix({
-            transactionType: txType,
-            terminalId: (currentUser as any)?.terminalId || "COMMON",
-            branchId: headerState.deliveryLocationId || undefined,
-            billType: headerState.billType
-          }).then(res => {
-            setResolvedPrefixInfo(res);
-            setHeaderState(prev => ({
-              ...prev,
-              docPrefix: res.prefix,
-              docNo: res.formattedDocNo
-            }));
-          });
-        }}
-        terminalId={(currentUser as any)?.terminalId || "COMMON"}
-        companyCode={(currentUser as any)?.companyCode || currentUser?.companyId || "SMRITI"}
-      />
+      {showDefinePrefixModal && (
+        <Suspense fallback={null}>
+          <SmritiDefineBillPrefixModal
+            isOpen={showDefinePrefixModal}
+            onClose={() => setShowDefinePrefixModal(false)}
+            onSaved={() => {
+              const txType = headerState.transaction === "Cash" ? "SALES_CASH" : "SALES_CREDIT";
+              void SmritiBillPrefixService.resolveActivePrefix({
+                transactionType: txType,
+                terminalId: (currentUser as any)?.terminalId || "COMMON",
+                branchId: headerState.deliveryLocationId || undefined,
+                billType: headerState.billType
+              }).then(res => {
+                setResolvedPrefixInfo(res);
+                setHeaderState(prev => ({
+                  ...prev,
+                  docPrefix: res.prefix,
+                  docNo: res.formattedDocNo
+                }));
+              });
+            }}
+            terminalId={(currentUser as any)?.terminalId || "COMMON"}
+            companyCode={(currentUser as any)?.companyCode || currentUser?.companyId || "SMRITI"}
+          />
+        </Suspense>
+      )}
 
       {pendingScanConfirmation && (
         <div className="fixed inset-0 bg-scrim/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">

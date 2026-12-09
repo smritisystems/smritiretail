@@ -22,6 +22,7 @@ import { useTheme } from '../../contexts/ThemeContext.tsx';
 import { useLayoutEngine } from '../../layout_engine/layout_store.tsx';
 import { UxSwitcherModal } from './UxSwitcherModal.tsx';
 import { useOptionalNotifications } from '../../notifications/notification_store.tsx';
+import { useOptionalShortcuts } from '../../contexts/ShortcutContext.tsx';
 export { ENTERPRISE_MENU_ITEMS, type MenuItemDef };
 
 interface GlobalHeaderProps {
@@ -66,6 +67,7 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   const { theme, toggleTheme, activePreset, setPreset, presets } = useTheme();
   const { uxMode, resolvedNavigationIds } = useLayoutEngine();
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useOptionalNotifications();
+  const shortcutCtx = useOptionalShortcuts();
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isUxModalOpen, setIsUxModalOpen] = useState(false);
@@ -264,6 +266,21 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             {isFocusMode ? 'Focus Active' : 'Focus Mode'}
           </span>
         </button>
+
+        {/* Keyboard Shortcuts Cheat-Sheet Trigger (? / Alt+Space) */}
+        {shortcutCtx && (
+          <button
+            type="button"
+            onClick={() => shortcutCtx.setPaletteOpen(true)}
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts (? or Alt+Space)"
+            className="flex items-center gap-1 px-2 py-1 hover:bg-[#3f51b5] rounded-md transition-colors text-indigo-100 hover:text-white text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+          >
+            <span className="material-symbols-outlined text-[17px]">keyboard</span>
+            <span className="hidden lg:inline text-[11px] font-medium">Shortcuts</span>
+            <kbd className="text-[10px] font-mono bg-white/15 px-1 rounded border border-white/25 text-indigo-100">?</kbd>
+          </button>
+        )}
 
         {/* Notifications Drawer */}
         <div className="relative">

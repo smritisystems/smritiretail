@@ -16,8 +16,9 @@
  * Target UI    : SMRITI GRN Studio — Operator-First Inward Landed Cost, Freight & PPV Engine
  */
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { ScrollableGridShell } from "../ui/index.ts";
 import {
   Package,
   PackageCheck,
@@ -50,21 +51,44 @@ import {
   X,
   MapPin,
 } from "lucide-react";
-import { CreateDebitNoteModal } from "../CreateDebitNoteDlg.tsx";
 import { AddCostComponentModal } from "./AddCostComponentModal.tsx";
-import { CostAllocationPreviewModal } from "./CostAllocationPreviewModal.tsx";
-import { WhyThisCostModal } from "./WhyThisCostModal.tsx";
 import { GrnPostedSuccessModal } from "./GrnPostedSuccessModal.tsx";
-import { GrnPrintModal, GrnPrintReceiptData } from "./GrnPrintModal.tsx";
+import type { GrnPrintReceiptData } from "./GrnPrintModal.tsx";
 import { AddProductToGrnModal, SelectedGrnProduct } from "./AddProductToGrnModal.tsx";
-import { GrnCameraScannerModal } from "./GrnCameraScannerModal.tsx";
-import { GrnCsvImportModal, ParsedGrnCsvRow } from "./GrnCsvImportModal.tsx";
-import { GlobalGridImportModal } from "../gridInput/GlobalGridImportModal";
+import type { ParsedGrnCsvRow } from "./GrnCsvImportModal.tsx";
 import { GRID_PROFILES } from "../../services/gridInput/gridProfiles";
 import { ParsedGridRow, GridImportMode } from "../../services/gridInput/types";
-import { ThreeWayMatchingModal } from "./ThreeWayMatchingModal.tsx";
-import { RMAManagementModal } from "./RMAManagementModal.tsx";
-import { ProcurementReportsModal } from "./ProcurementReportsModal.tsx";
+
+const CreateDebitNoteModal = React.lazy(() =>
+  import("../CreateDebitNoteDlg.tsx").then((m) => ({ default: m.CreateDebitNoteModal }))
+);
+const CostAllocationPreviewModal = React.lazy(() =>
+  import("./CostAllocationPreviewModal.tsx").then((m) => ({ default: m.CostAllocationPreviewModal }))
+);
+const WhyThisCostModal = React.lazy(() =>
+  import("./WhyThisCostModal.tsx").then((m) => ({ default: m.WhyThisCostModal }))
+);
+const GrnPrintModal = React.lazy(() =>
+  import("./GrnPrintModal.tsx").then((m) => ({ default: m.GrnPrintModal }))
+);
+const GrnCameraScannerModal = React.lazy(() =>
+  import("./GrnCameraScannerModal.tsx").then((m) => ({ default: m.GrnCameraScannerModal }))
+);
+const GrnCsvImportModal = React.lazy(() =>
+  import("./GrnCsvImportModal.tsx").then((m) => ({ default: m.GrnCsvImportModal }))
+);
+const GlobalGridImportModal = React.lazy(() =>
+  import("../gridInput/GlobalGridImportModal").then((m) => ({ default: m.GlobalGridImportModal }))
+);
+const ThreeWayMatchingModal = React.lazy(() =>
+  import("./ThreeWayMatchingModal.tsx").then((m) => ({ default: m.ThreeWayMatchingModal }))
+);
+const RMAManagementModal = React.lazy(() =>
+  import("./RMAManagementModal.tsx").then((m) => ({ default: m.RMAManagementModal }))
+);
+const ProcurementReportsModal = React.lazy(() =>
+  import("./ProcurementReportsModal.tsx").then((m) => ({ default: m.ProcurementReportsModal }))
+);
 import {
   InwardCostItem,
   InwardCostTypeOption,
@@ -2155,8 +2179,9 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
           onRemoveLine={handleRemoveLine}
         />
 
-        <div
-          className="hidden md:block overflow-x-auto focus:outline-hidden"
+        <ScrollableGridShell
+          className="hidden md:block"
+          scrollClassName="hidden md:block overflow-x-auto focus:outline-hidden"
           tabIndex={0}
           onPaste={handleTableContainerPaste}
           title="Click here to paste (Ctrl+V) tabular data from Excel, Google Sheets, or CSV"
@@ -2340,7 +2365,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
               )}
             </tbody>
           </table>
-        </div>
+        </ScrollableGridShell>
       </div>
 
       {/* Barcode Scanner & Inward Tools Card */}
@@ -3418,18 +3443,26 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
         defaultVehicle={vehicleNumber}
       />
 
-      <CostAllocationPreviewModal
-        isOpen={isPreviewOpen}
-        onClose={() => setIsPreviewOpen(false)}
-        onConfirm={() => onNotification?.("Allocation Confirmed", "Landed costs mapped to SKU batches.", "success")}
-        previewData={previewData}
-      />
+      {isPreviewOpen && (
+        <Suspense fallback={null}>
+          <CostAllocationPreviewModal
+            isOpen={isPreviewOpen}
+            onClose={() => setIsPreviewOpen(false)}
+            onConfirm={() => onNotification?.("Allocation Confirmed", "Landed costs mapped to SKU batches.", "success")}
+            previewData={previewData}
+          />
+        </Suspense>
+      )}
 
-      <WhyThisCostModal
-        isOpen={isWhyThisCostOpen}
-        onClose={() => setIsWhyThisCostOpen(false)}
-        data={whyThisCostData}
-      />
+      {isWhyThisCostOpen && (
+        <Suspense fallback={null}>
+          <WhyThisCostModal
+            isOpen={isWhyThisCostOpen}
+            onClose={() => setIsWhyThisCostOpen(false)}
+            data={whyThisCostData}
+          />
+        </Suspense>
+      )}
 
       <GrnPostedSuccessModal
         isOpen={isSuccessModalOpen}
@@ -3480,113 +3513,145 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
         existingLines={grnLines}
       />
 
-      <GrnCameraScannerModal
-        isOpen={isCameraScannerOpen}
-        onClose={() => setIsCameraScannerOpen(false)}
-        onScan={handleProcessBarcode}
-        audioFeedback={scannerSound}
-      />
+      {isCameraScannerOpen && (
+        <Suspense fallback={null}>
+          <GrnCameraScannerModal
+            isOpen={isCameraScannerOpen}
+            onClose={() => setIsCameraScannerOpen(false)}
+            onScan={handleProcessBarcode}
+            audioFeedback={scannerSound}
+          />
+        </Suspense>
+      )}
 
-      <GrnCsvImportModal
-        isOpen={isCsvImportOpen}
-        onClose={() => setIsCsvImportOpen(false)}
-        onImport={handleCsvImportConfirmed}
-        existingPoLines={grnLines.map((l) => ({
-          code: l.code,
-          product_id: l.product_id,
-          name: l.name,
-          size: l.size,
-          color: l.color,
-          cost_price: l.cost_price,
-          quantity_ordered: l.quantity_ordered,
-          mrp: l.mrp,
-          gst_rate: l.gst_rate,
-        }))}
-      />
+      {isCsvImportOpen && (
+        <Suspense fallback={null}>
+          <GrnCsvImportModal
+            isOpen={isCsvImportOpen}
+            onClose={() => setIsCsvImportOpen(false)}
+            onImport={handleCsvImportConfirmed}
+            existingPoLines={grnLines.map((l) => ({
+              code: l.code,
+              product_id: l.product_id,
+              name: l.name,
+              size: l.size,
+              color: l.color,
+              cost_price: l.cost_price,
+              quantity_ordered: l.quantity_ordered,
+              mrp: l.mrp,
+              gst_rate: l.gst_rate,
+            }))}
+          />
+        </Suspense>
+      )}
 
-      <GlobalGridImportModal
-        isOpen={showGlobalGridImportModal}
-        onClose={() => setShowGlobalGridImportModal(false)}
-        profile={GRID_PROFILES.PURCHASE}
-        title="Inward Goods (GRN) Fast Import & Resolution"
-        existingRowCount={grnLines.length}
-        initialRawText={globalImportInitialText}
-        onCommit={handleGlobalGridImportCommit}
-      />
+      {showGlobalGridImportModal && (
+        <Suspense fallback={null}>
+          <GlobalGridImportModal
+            isOpen={showGlobalGridImportModal}
+            onClose={() => setShowGlobalGridImportModal(false)}
+            profile={GRID_PROFILES.PURCHASE}
+            title="Inward Goods (GRN) Fast Import & Resolution"
+            existingRowCount={grnLines.length}
+            initialRawText={globalImportInitialText}
+            onCommit={handleGlobalGridImportCommit}
+          />
+        </Suspense>
+      )}
 
-      <GrnPrintModal
-        isOpen={isPrintModalOpen}
-        onClose={() => setIsPrintModalOpen(false)}
-        receiptData={printReceiptData}
-      />
+      {isPrintModalOpen && (
+        <Suspense fallback={null}>
+          <GrnPrintModal
+            isOpen={isPrintModalOpen}
+            onClose={() => setIsPrintModalOpen(false)}
+            receiptData={printReceiptData}
+          />
+        </Suspense>
+      )}
 
-      <CreateDebitNoteModal
-        isOpen={isDebitNoteOpen}
-        onClose={() => setIsDebitNoteOpen(false)}
-        suppliers={suppliersList}
-        defaultSupplierId={supplierId}
-        defaultClaimAmount={totalPpvAmount > 0 ? totalPpvAmount : undefined}
-        defaultReason={
-          ppvLines.length > 0
-            ? `Price variance claim for SKU ${ppvLines[0].row.code}: PO Rate ₹${ppvLines[0].row.cost_price} vs Billed Rate ₹${ppvLines[0].row.invoice_rate}`
-            : undefined
-        }
-        onSuccess={() => {
-          onNotification?.("Debit Note Claim Issued", "Rate variance debit note recorded for supplier.", "success");
-          setIsDebitNoteOpen(false);
-        }}
-      />
+      {isDebitNoteOpen && (
+        <Suspense fallback={null}>
+          <CreateDebitNoteModal
+            isOpen={isDebitNoteOpen}
+            onClose={() => setIsDebitNoteOpen(false)}
+            suppliers={suppliersList}
+            defaultSupplierId={supplierId}
+            defaultClaimAmount={totalPpvAmount > 0 ? totalPpvAmount : undefined}
+            defaultReason={
+              ppvLines.length > 0
+                ? `Price variance claim for SKU ${ppvLines[0].row.code}: PO Rate ₹${ppvLines[0].row.cost_price} vs Billed Rate ₹${ppvLines[0].row.invoice_rate}`
+                : undefined
+            }
+            onSuccess={() => {
+              onNotification?.("Debit Note Claim Issued", "Rate variance debit note recorded for supplier.", "success");
+              setIsDebitNoteOpen(false);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <ThreeWayMatchingModal
-        isOpen={showThreeWayMatch}
-        onClose={() => setShowThreeWayMatch(false)}
-        context={{
-          po_no: selectedOrder?.order_no || selectedOrder?.order_number || referencePo || selectedOrderId || "DIRECT",
-          po_date: (selectedOrder as PurchaseOrderOption & { created_at?: string })?.created_at || grnDate,
-          grn_no: grnNumber,
-          grn_date: grnDate,
-          vendor_invoice_no: invoiceNumber,
-          vendor_invoice_date: invoiceDate,
-          vendor_name: supplierName,
-          vendor_gstin: (() => {
-            const matched = suppliersList.find(
-              (s) => s.id === supplierId || s.name === supplierName || s.supplier_name === supplierName
-            );
-            return (
-              matched?.gst_number ||
-              matched?.gstin ||
-              (selectedOrder as any)?.vendor_gstin ||
-              (selectedOrder as any)?.supplier?.gst_number ||
-              ""
-            );
-          })(),
-          items: grnLines.map((line) => ({
-            id: line.rowId,
-            item_code: line.code,
-            item_name: line.name,
-            po_qty: line.quantity_ordered,
-            po_rate: line.cost_price,
-            grn_accepted_qty: Math.max(0, line.quantity_received - line.quantity_damaged),
-            grn_damaged_qty: line.quantity_damaged,
-            invoice_qty: line.quantity_received,
-            invoice_rate: line.invoice_rate,
-            gst_rate: line.gst_rate,
-          })),
-        }}
-        onNotification={onNotification}
-      />
+      {showThreeWayMatch && (
+        <Suspense fallback={null}>
+          <ThreeWayMatchingModal
+            isOpen={showThreeWayMatch}
+            onClose={() => setShowThreeWayMatch(false)}
+            context={{
+              po_no: selectedOrder?.order_no || selectedOrder?.order_number || referencePo || selectedOrderId || "DIRECT",
+              po_date: (selectedOrder as PurchaseOrderOption & { created_at?: string })?.created_at || grnDate,
+              grn_no: grnNumber,
+              grn_date: grnDate,
+              vendor_invoice_no: invoiceNumber,
+              vendor_invoice_date: invoiceDate,
+              vendor_name: supplierName,
+              vendor_gstin: (() => {
+                const matched = suppliersList.find(
+                  (s) => s.id === supplierId || s.name === supplierName || s.supplier_name === supplierName
+                );
+                return (
+                  matched?.gst_number ||
+                  matched?.gstin ||
+                  (selectedOrder as any)?.vendor_gstin ||
+                  (selectedOrder as any)?.supplier?.gst_number ||
+                  ""
+                );
+              })(),
+              items: grnLines.map((line) => ({
+                id: line.rowId,
+                item_code: line.code,
+                item_name: line.name,
+                po_qty: line.quantity_ordered,
+                po_rate: line.cost_price,
+                grn_accepted_qty: Math.max(0, line.quantity_received - line.quantity_damaged),
+                grn_damaged_qty: line.quantity_damaged,
+                invoice_qty: line.quantity_received,
+                invoice_rate: line.invoice_rate,
+                gst_rate: line.gst_rate,
+              })),
+            }}
+            onNotification={onNotification}
+          />
+        </Suspense>
+      )}
 
-      <RMAManagementModal
-        isOpen={rmaTargetLine !== null}
-        onClose={() => setRmaTargetLine(null)}
-        onNotification={onNotification}
-      />
+      {rmaTargetLine !== null && (
+        <Suspense fallback={null}>
+          <RMAManagementModal
+            isOpen={rmaTargetLine !== null}
+            onClose={() => setRmaTargetLine(null)}
+            onNotification={onNotification}
+          />
+        </Suspense>
+      )}
 
-      <ProcurementReportsModal
-        isOpen={showReportsModal}
-        onClose={() => setShowReportsModal(false)}
-        onReceivePO={(po: any) => handleSelectOrder(typeof po === "string" ? po : (po?.id || ""))}
-      />
+      {showReportsModal && (
+        <Suspense fallback={null}>
+          <ProcurementReportsModal
+            isOpen={showReportsModal}
+            onClose={() => setShowReportsModal(false)}
+            onReceivePO={(po: any) => handleSelectOrder(typeof po === "string" ? po : (po?.id || ""))}
+          />
+        </Suspense>
+      )}
 
       {/* View 0: High-Speed Goods Receipt Desktop Terminal (Shoper 9 Parity) */}
       {subView === "create" && workspaceMode === "desktop" && (

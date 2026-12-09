@@ -13,20 +13,43 @@
  * Capability    : @SmritiCapability("SALES", "UNIFIED_CANONICAL_BILLING")
  */
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { Product, POSProfile, Shift, Customer } from "../../types.ts";
-import { SmritiProPosEodReport } from "./propos/ProPosEodReportVie.tsx";
-import { SmritiDailyReportsDashboard } from "./propos/ProPosDailyReports.tsx";
-import { SalesStudioTab } from "../SalesStudioTab.tsx";
 import { BillingTerm } from "./BillingTerm.tsx";
-import { GiftCardLifecycleModal } from "../pos/GiftCardLifecycleModal.tsx";
-import { GiftVoucherModal } from "../pos/GiftVoucherModal.tsx";
-import { ProPosReconciliationDlg } from "./propos/ProPosReconciliationDlg.tsx";
-import { ProPosSupervisorAuthModal } from "./propos/ProPosSupervisorAuthModal.tsx";
-import { DynamicPricingStudioModal } from "./propos/DynamicPricingStudioModal.tsx";
-import { OmniOrderStudioModal } from "../pos/OmniOrderStudioModal.tsx";
-import { PackingSlipManagementModal } from "./modals/PackingSlipManagementModal.tsx";
-import { BillingProfileConfigModal } from "./modals/BillingProfileConfigModal.tsx";
+
+const SmritiProPosEodReport = React.lazy(() =>
+  import("./propos/ProPosEodReportVie.tsx").then((m) => ({ default: m.SmritiProPosEodReport }))
+);
+const SmritiDailyReportsDashboard = React.lazy(() =>
+  import("./propos/ProPosDailyReports.tsx").then((m) => ({ default: m.SmritiDailyReportsDashboard }))
+);
+const SalesStudioTab = React.lazy(() =>
+  import("../SalesStudioTab.tsx").then((m) => ({ default: m.SalesStudioTab }))
+);
+const GiftCardLifecycleModal = React.lazy(() =>
+  import("../pos/GiftCardLifecycleModal.tsx").then((m) => ({ default: m.GiftCardLifecycleModal }))
+);
+const GiftVoucherModal = React.lazy(() =>
+  import("../pos/GiftVoucherModal.tsx").then((m) => ({ default: m.GiftVoucherModal }))
+);
+const ProPosReconciliationDlg = React.lazy(() =>
+  import("./propos/ProPosReconciliationDlg.tsx").then((m) => ({ default: m.ProPosReconciliationDlg }))
+);
+const ProPosSupervisorAuthModal = React.lazy(() =>
+  import("./propos/ProPosSupervisorAuthModal.tsx").then((m) => ({ default: m.ProPosSupervisorAuthModal }))
+);
+const DynamicPricingStudioModal = React.lazy(() =>
+  import("./propos/DynamicPricingStudioModal.tsx").then((m) => ({ default: m.DynamicPricingStudioModal }))
+);
+const OmniOrderStudioModal = React.lazy(() =>
+  import("../pos/OmniOrderStudioModal.tsx").then((m) => ({ default: m.OmniOrderStudioModal }))
+);
+const PackingSlipManagementModal = React.lazy(() =>
+  import("./modals/PackingSlipManagementModal.tsx").then((m) => ({ default: m.PackingSlipManagementModal }))
+);
+const BillingProfileConfigModal = React.lazy(() =>
+  import("./modals/BillingProfileConfigModal.tsx").then((m) => ({ default: m.BillingProfileConfigModal }))
+);
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
 import {
   Receipt,
@@ -365,23 +388,29 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
       <div className="flex-1 min-w-0 overflow-hidden relative">
         {auxView === "SALES_MANAGEMENT" ? (
           <div className="h-full overflow-auto">
-            <SalesStudioTab
-              products={products}
-              currentUser={currentUser}
-              onNotification={showToast}
-              onSalesOrderWorkspaceChange={handleSalesOrderWorkspaceChange}
-            />
+            <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading Sales Management...</div>}>
+              <SalesStudioTab
+                products={products}
+                currentUser={currentUser}
+                onNotification={showToast}
+                onSalesOrderWorkspaceChange={handleSalesOrderWorkspaceChange}
+              />
+            </Suspense>
           </div>
         ) : auxView === "EOD_Z_REPORT" ? (
-          <SmritiProPosEodReport
-            onCommitCloseout={(eod) => {
-              showToast("Register Closed", `Z-Report committed for shift ${eod.shiftId}`, "success");
-              setAuxView("WORKSPACE");
-            }}
-            onNotification={showToast}
-          />
+          <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading EOD Z-Report...</div>}>
+            <SmritiProPosEodReport
+              onCommitCloseout={(eod) => {
+                showToast("Register Closed", `Z-Report committed for shift ${eod.shiftId}`, "success");
+                setAuxView("WORKSPACE");
+              }}
+              onNotification={showToast}
+            />
+          </Suspense>
         ) : auxView === "SHIFT_REPORTS" ? (
-          <SmritiDailyReportsDashboard />
+          <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading Daily Reports...</div>}>
+            <SmritiDailyReportsDashboard />
+          </Suspense>
         ) : (
           <div className="h-full min-w-0 overflow-hidden">
             <BillingTerm
@@ -496,105 +525,107 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Gift Card Lifecycle Modal */}
-      {showGiftCardModal && (
-        <GiftCardLifecycleModal
-          isOpen={showGiftCardModal}
-          onClose={() => setShowGiftCardModal(false)}
-          onNotification={(title, msg, type) => showToast(title, msg, type === "info" ? "info" : type)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {/* Gift Card Lifecycle Modal */}
+        {showGiftCardModal && (
+          <GiftCardLifecycleModal
+            isOpen={showGiftCardModal}
+            onClose={() => setShowGiftCardModal(false)}
+            onNotification={(title, msg, type) => showToast(title, msg, type === "info" ? "info" : type)}
+          />
+        )}
 
-      {/* Gift Voucher Modal */}
-      {showGiftVoucherModal && (
-        <GiftVoucherModal
-          isOpen={showGiftVoucherModal}
-          onClose={() => setShowGiftVoucherModal(false)}
-          onNotification={(title, msg, type) => showToast(title, msg, type === "info" ? "info" : type)}
-        />
-      )}
+        {/* Gift Voucher Modal */}
+        {showGiftVoucherModal && (
+          <GiftVoucherModal
+            isOpen={showGiftVoucherModal}
+            onClose={() => setShowGiftVoucherModal(false)}
+            onNotification={(title, msg, type) => showToast(title, msg, type === "info" ? "info" : type)}
+          />
+        )}
 
-      {/* Offline Sync & Reconciliation Dialog */}
-      {showReconModal && (
-        <ProPosReconciliationDlg
-          isOpen={showReconModal}
-          onClose={() => setShowReconModal(false)}
-          onNotification={(title, msg, type) => showToast(title, msg, type)}
-        />
-      )}
+        {/* Offline Sync & Reconciliation Dialog */}
+        {showReconModal && (
+          <ProPosReconciliationDlg
+            isOpen={showReconModal}
+            onClose={() => setShowReconModal(false)}
+            onNotification={(title, msg, type) => showToast(title, msg, type)}
+          />
+        )}
 
-      {/* POS Supervisor PIN Override Modal */}
-      {showSupervisorPinModal && (
-        <ProPosSupervisorAuthModal
-          isOpen={showSupervisorPinModal}
-          onClose={() => setShowSupervisorPinModal(false)}
-          actionType="PRICE_OVERRIDE"
-          actionTitle="POS Supervisor Authorization"
-          actionDescription="Authorize cashier override, negative cash drawer, or price adjustment."
-          onAuthorized={(authResult) => {
-            showToast("Supervisor Authorized", `Authorized by ${authResult.supervisor_name}`, "success");
-            setShowSupervisorPinModal(false);
-          }}
-          onNotification={(title, msg, type) => showToast(title, msg, type)}
-        />
-      )}
+        {/* POS Supervisor PIN Override Modal */}
+        {showSupervisorPinModal && (
+          <ProPosSupervisorAuthModal
+            isOpen={showSupervisorPinModal}
+            onClose={() => setShowSupervisorPinModal(false)}
+            actionType="PRICE_OVERRIDE"
+            actionTitle="POS Supervisor Authorization"
+            actionDescription="Authorize cashier override, negative cash drawer, or price adjustment."
+            onAuthorized={(authResult) => {
+              showToast("Supervisor Authorized", `Authorized by ${authResult.supervisor_name}`, "success");
+              setShowSupervisorPinModal(false);
+            }}
+            onNotification={(title, msg, type) => showToast(title, msg, type)}
+          />
+        )}
 
-      {/* Dynamic Pricing Studio Modal */}
-      {showDynamicPricingModal && (
-        <DynamicPricingStudioModal
-          isOpen={showDynamicPricingModal}
-          onClose={() => setShowDynamicPricingModal(false)}
-          onNotification={(title, msg, type) => showToast(title, msg, type)}
-        />
-      )}
+        {/* Dynamic Pricing Studio Modal */}
+        {showDynamicPricingModal && (
+          <DynamicPricingStudioModal
+            isOpen={showDynamicPricingModal}
+            onClose={() => setShowDynamicPricingModal(false)}
+            onNotification={(title, msg, type) => showToast(title, msg, type)}
+          />
+        )}
 
-      {/* Omnichannel Orders Studio Modal */}
-      {showOmniOrderModal && (
-        <OmniOrderStudioModal
-          isOpen={showOmniOrderModal}
-          onClose={() => setShowOmniOrderModal(false)}
-          onNotification={(title, msg, type) => showToast(title, msg, type)}
-        />
-      )}
+        {/* Omnichannel Orders Studio Modal */}
+        {showOmniOrderModal && (
+          <OmniOrderStudioModal
+            isOpen={showOmniOrderModal}
+            onClose={() => setShowOmniOrderModal(false)}
+            onNotification={(title, msg, type) => showToast(title, msg, type)}
+          />
+        )}
 
-      {/* B2B Packing Slips Studio Modal */}
-      {showPackingSlipModal && (
-        <PackingSlipManagementModal
-          isOpen={showPackingSlipModal}
-          onClose={() => {
-            setShowPackingSlipModal(false);
-            setPackingSlipCustomerId(undefined);
-          }}
-          customerId={packingSlipCustomerId}
-          customers={customers}
-          products={products}
-          currentUser={currentUser}
-          onNotification={(title, msg, type) => showToast(title, msg, type)}
-        />
-      )}
+        {/* B2B Packing Slips Studio Modal */}
+        {showPackingSlipModal && (
+          <PackingSlipManagementModal
+            isOpen={showPackingSlipModal}
+            onClose={() => {
+              setShowPackingSlipModal(false);
+              setPackingSlipCustomerId(undefined);
+            }}
+            customerId={packingSlipCustomerId}
+            customers={customers}
+            products={products}
+            currentUser={currentUser}
+            onNotification={(title, msg, type) => showToast(title, msg, type)}
+          />
+        )}
 
-      {showBillingPolicyModal && (
-        <BillingProfileConfigModal
-          isOpen={showBillingPolicyModal}
-          onClose={() => setShowBillingPolicyModal(false)}
-          activeProfile={
-            billingProfileData?.billing_profile === "B2C_ONLY" || (!billingProfileData?.billing_profile && initialMode === "RETAIL_POS")
-              ? "B2C_ONLY"
-              : "B2B_ONLY"
-          }
-          effectiveConfig={billingEffectiveConfiguration}
-          customOverrides={billingProfileData?.custom_overrides || {}}
-          history={billingProfileData?.history || []}
-          canManage={canManageBillingPolicy}
-          onConfigSaved={() => {
-            void refreshBillingPolicyConfiguration().catch(error => {
-              console.error("[BillingWorkspace] Saved billing policy could not be refreshed:", error);
-              showToast("Settings Saved", "The policy was saved, but the displayed effective values could not be refreshed.", "warning");
-            });
-          }}
-          onNotification={showToast}
-        />
-      )}
+        {showBillingPolicyModal && (
+          <BillingProfileConfigModal
+            isOpen={showBillingPolicyModal}
+            onClose={() => setShowBillingPolicyModal(false)}
+            activeProfile={
+              billingProfileData?.billing_profile === "B2C_ONLY" || (!billingProfileData?.billing_profile && initialMode === "RETAIL_POS")
+                ? "B2C_ONLY"
+                : "B2B_ONLY"
+            }
+            effectiveConfig={billingEffectiveConfiguration}
+            customOverrides={billingProfileData?.custom_overrides || {}}
+            history={billingProfileData?.history || []}
+            canManage={canManageBillingPolicy}
+            onConfigSaved={() => {
+              void refreshBillingPolicyConfiguration().catch(error => {
+                console.error("[BillingWorkspace] Saved billing policy could not be refreshed:", error);
+                showToast("Settings Saved", "The policy was saved, but the displayed effective values could not be refreshed.", "warning");
+              });
+            }}
+            onNotification={showToast}
+          />
+        )}
+      </Suspense>
 
     </div>
   );

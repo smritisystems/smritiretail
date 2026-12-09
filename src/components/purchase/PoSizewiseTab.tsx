@@ -41,6 +41,7 @@ import React, {
   useCallback,
 } from "react";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { ScrollableGridShell } from "../ui/index.ts";
 import { PurchBrowseDlg } from "./PurchBrowseDlg.tsx";
 import { POPrintPreviewModal, resolveFootwearAttributes } from "./POPrintPreviewModal.tsx";
 import { useF2Screen, useF2Dispatcher } from "../../context/F2DispatcherContext.tsx";
@@ -3622,8 +3623,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           </div>
 
           {/* ── Editable Items Grid ── */}
-          <div
-            className="flex-1 overflow-auto relative focus:outline-none"
+          <ScrollableGridShell
+            className="flex-1 min-h-0 flex flex-col"
+            scrollClassName="flex-1 overflow-auto relative focus:outline-none"
             tabIndex={0}
             onPaste={handleTableContainerPaste}
           >
@@ -4055,7 +4057,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                 </tr>
               </tbody>
             </table>
-          </div>
+          </ScrollableGridShell>
 
           {/* ── Compact totals and expandable summaries ── */}
           <div className="bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 shrink-0">

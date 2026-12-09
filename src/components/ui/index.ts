@@ -28,3 +28,7 @@ export {
   type CardGridSkeletonProps,
   WorkspaceLoadingSkeleton,
 } from "./Skeleton";
+export {
+  ScrollableGridShell,
+  type ScrollableGridShellProps,
+} from "./ScrollableGridShell";

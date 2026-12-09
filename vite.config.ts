@@ -136,8 +136,11 @@ export default defineConfig({
             return "smriti-engines";
           }
 
-          // ── SMRITI: Billing (largest standalone workspace) ───────────────
-          if (id.includes("BillingWorkspace") || id.includes("/billing/")) {
+          // ── SMRITI: Billing Core Workspace (keeps lazy modals in own chunks) ─
+          if (
+            normalizedId.endsWith("/billing/BillingWorkspace.tsx") ||
+            normalizedId.endsWith("/billing/BillingTerm.tsx")
+          ) {
             return "smriti-billing";
           }
 

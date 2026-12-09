@@ -65,7 +65,7 @@ const DEFAULT_SHORTCUTS: KeyboardShortcut[] = [
   {
     id: "open_palette",
     name: "Open Command Palette / Help",
-    description: "Open the searchable command palette and keyboard shortcuts manager",
+    description: "Open the searchable command palette and keyboard shortcuts manager (Alt+Space or ?)",
     defaultKey: { key: " ", ctrl: false, alt: true, shift: false, meta: false }, // Alt + Space
     currentKey: { key: " ", ctrl: false, alt: true, shift: false, meta: false },
     category: "Global",
@@ -396,13 +396,22 @@ export const ShortcutProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // Central Event Listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Never intercept when user is typing in form inputs, textareas, or content-editable areas
+      // Never intercept when user is typing in form inputs, textareas, selects, or content-editable areas
       const target = e.target as HTMLElement;
       if (
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
         target?.isContentEditable
       ) {
+        return;
+      }
+
+      // Single-key '?' opens/toggles shortcut cheat-sheet palette safely outside text entry
+      if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPaletteOpen((prev) => !prev);
         return;
       }
 
@@ -508,4 +517,8 @@ export const useShortcuts = () => {
     throw new Error("useShortcuts must be used within a ShortcutProvider");
   }
   return context;
+};
+
+export const useOptionalShortcuts = (): ShortcutContextType | null => {
+  return useContext(ShortcutContext) ?? null;
 };

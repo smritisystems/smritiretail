@@ -13,9 +13,10 @@
  */
 
 import React, { useMemo, useState, useEffect } from "react";
-import { ExternalLink, Search, X, Clock, Star } from "lucide-react";
+import { ExternalLink, Search, X, Clock, Star, Keyboard } from "lucide-react";
 import { useWorkspace } from "../../contexts/WorkspaceContext.tsx";
 import { useLayoutEngine } from "../../layout_engine/layout_store.tsx";
+import { useOptionalShortcuts } from "../../contexts/ShortcutContext.tsx";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
 import type { TileData } from "./launchpadCatalog.ts";
 import {
@@ -69,6 +70,7 @@ export const EXPRESS_STORE_TILE_IDS = new Set([
 export const FioriLaunchpad: React.FC<FioriLaunchpadProps> = ({ currentUser, onSelectModule }) => {
   const { popOutExternalWindow } = useWorkspace();
   const { preferences, recentlyUsed, toggleFavorite, isExpressMode, toggleExpressMode } = useLayoutEngine();
+  const shortcutCtx = useOptionalShortcuts();
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [showAllQuickActions, setShowAllQuickActions] = useState(false);
   const [showAllPersonalWorkspaces, setShowAllPersonalWorkspaces] = useState(false);
@@ -382,6 +384,35 @@ export const FioriLaunchpad: React.FC<FioriLaunchpadProps> = ({ currentUser, onS
         </div>
 
       </div>
+
+      {isExpressMode && (
+        <div
+          role="region"
+          aria-label="Express store keyboard shortcuts"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-xs text-emerald-900 dark:text-emerald-200"
+        >
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-[11px] text-emerald-800 dark:text-emerald-300">
+              <Keyboard size={14} />
+              Express Counter Hotkeys
+            </span>
+            <span className="inline-flex items-center gap-1"><kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 font-mono text-[10px] font-bold">F2</kbd> Lookup Item</span>
+            <span className="inline-flex items-center gap-1"><kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 font-mono text-[10px] font-bold">Ctrl+K</kbd> Omni-Search</span>
+            <span className="inline-flex items-center gap-1"><kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 font-mono text-[10px] font-bold">F8</kbd> Settlement</span>
+            <span className="inline-flex items-center gap-1"><kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 font-mono text-[10px] font-bold">F9</kbd> Hold Bill</span>
+          </div>
+          {shortcutCtx && (
+            <button
+              type="button"
+              onClick={() => shortcutCtx.setPaletteOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition cursor-pointer"
+            >
+              <span>All Shortcuts</span>
+              <kbd className="font-mono text-[10px] px-1 rounded bg-emerald-100 dark:bg-emerald-800">?</kbd>
+            </button>
+          )}
+        </div>
+      )}
 
       {!searchTerm && personalWorkspaces.length > 0 && (
         <section className="bg-white dark:bg-slate-900 border border-[#e2e8f0] dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3" aria-labelledby="launchpad-personal-heading">
