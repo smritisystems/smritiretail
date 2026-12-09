@@ -1483,7 +1483,7 @@ class ItemDomainService:
                         Product.item_variant_id == variant.id,
                         Product.sku == variant.variant_sku,
                     ),
-                    Product.is_deleted == False,
+                    Product.is_deleted.is_(False),
                 )
             )
             if prod:
@@ -1508,7 +1508,7 @@ class ItemDomainService:
             select(ItemBarcode).where(
                 ItemBarcode.id == barcode_id,
                 ItemBarcode.company_id == company_id,
-                ItemBarcode.is_deleted == False,
+                ItemBarcode.is_deleted.is_(False),
             )
         )
         if not bc:
@@ -1532,8 +1532,8 @@ class ItemDomainService:
                     select(ItemBarcode).where(
                         ItemBarcode.company_id == company_id,
                         ItemBarcode.variant_id == variant_id,
-                        ItemBarcode.is_deleted == False,
-                        ItemBarcode.is_active == True,
+                        ItemBarcode.is_deleted.is_(False),
+                        ItemBarcode.is_active.is_(True),
                     ).order_by(ItemBarcode.created_at.asc())
                 )
             ).scalars().all()
@@ -1551,7 +1551,7 @@ class ItemDomainService:
                 select(Product).where(
                     Product.company_id == company_id,
                     Product.item_variant_id == variant_id,
-                    Product.is_deleted == False,
+                    Product.is_deleted.is_(False),
                 )
             )
             if prod and prod.barcode and prod.barcode.strip().upper() == removed_val.strip().upper():

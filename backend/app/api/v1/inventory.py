@@ -29,7 +29,7 @@ from ...api.deps import (
 )
 from ...models.auth import User, UserRole
 from ...models.inventory import Product, StockMovement, ProductBatchStock, Warehouse
-from ...models.item_master import ItemBarcode
+from ...models.item_master import Item, ItemBarcode, ItemVariant
 from ...models.sales import SalesInvoice
 from ...services.stock_movement_types import (
     ALL_MOVEMENT_TYPES, INFLOW_MOVEMENT_TYPES, OUTFLOW_MOVEMENT_TYPES, SIGNED_MOVEMENT_TYPES
@@ -69,6 +69,10 @@ async def _serialize_products_with_barcodes(
 
     bc_by_variant: dict[str, list[ItemBarcode]] = {}
     bc_by_item: dict[str, list[ItemBarcode]] = {}
+    variant_tax_map: dict[str, ItemVariant] = {}
+    item_tax_map: dict[str, Item] = {}
+    all_item_ids: set[str] = {p.item_id for p in products if getattr(p, "item_id", None)}
+
     if variant_ids or item_ids:
         conds = []
         if variant_ids:
@@ -79,8 +83,8 @@ async def _serialize_products_with_barcodes(
             select(ItemBarcode)
             .where(
                 ItemBarcode.company_id == company_id,
-                ItemBarcode.is_deleted == False,
-                ItemBarcode.is_active == True,
+                ItemBarcode.is_deleted.is_(False),
+                ItemBarcode.is_active.is_(True),
                 or_(*conds),
             )
             .order_by(ItemBarcode.is_primary.desc(), ItemBarcode.created_at.asc())
@@ -92,9 +96,51 @@ async def _serialize_products_with_barcodes(
             elif row.item_id:
                 bc_by_item.setdefault(row.item_id, []).append(row)
 
+    if variant_ids:
+        var_stmt = select(ItemVariant).where(
+            ItemVariant.company_id == company_id,
+            ItemVariant.id.in_(variant_ids),
+            ItemVariant.is_deleted.is_(False),
+        )
+        for v_row in (await db.execute(var_stmt)).scalars().all():
+            variant_tax_map[v_row.id] = v_row
+            if v_row.item_id:
+                all_item_ids.add(v_row.item_id)
+
+    if all_item_ids:
+        item_stmt = select(Item).where(
+            Item.company_id == company_id,
+            Item.id.in_(list(all_item_ids)),
+            Item.is_deleted.is_(False),
+        )
+        for it_row in (await db.execute(item_stmt)).scalars().all():
+            item_tax_map[it_row.id] = it_row
+
     results: list[ProductResponse] = []
     for p in products:
         resp = ProductResponse.model_validate(p)
+        v_obj = variant_tax_map.get(p.item_variant_id or "") if getattr(p, "item_variant_id", None) else None
+        resolved_item_id = getattr(p, "item_id", None) or (v_obj.item_id if v_obj else None)
+        i_obj = item_tax_map.get(resolved_item_id or "") if resolved_item_id else None
+
+        # Recover Item Master / Variant GST rate if product cache is unset or stale 0 when Item/Variant holds a positive rate
+        var_tax = v_obj.tax_rate if v_obj and v_obj.tax_rate is not None else None
+        item_tax = i_obj.tax_rate if i_obj and i_obj.tax_rate is not None else None
+        authoritative_tax = var_tax if (var_tax is not None and var_tax > Decimal("0")) else item_tax
+        if resp.gst_percentage is None and (var_tax is not None or item_tax is not None):
+            resp.gst_percentage = var_tax if var_tax is not None else item_tax
+        elif (
+            resp.gst_percentage is not None
+            and resp.gst_percentage == Decimal("0")
+            and authoritative_tax is not None
+            and authoritative_tax > Decimal("0")
+        ):
+            resp.gst_percentage = authoritative_tax
+
+        if (not resp.hsn_code or resp.hsn_code == "0000") and (v_obj or i_obj):
+            cand_hsn = (v_obj.hsn_code if v_obj else None) or (i_obj.hsn_code if i_obj else None) or (i_obj.hsn_sac_code if i_obj else None)
+            if cand_hsn and str(cand_hsn).strip():
+                resp.hsn_code = str(cand_hsn).strip().replace(".", "")
         matched = (
             bc_by_variant.get(p.item_variant_id or "", [])
             if getattr(p, "item_variant_id", None)

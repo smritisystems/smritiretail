@@ -521,14 +521,12 @@ async def preview_universal_import(
 
             # Check DB barcodes across all classified barcodes in the row (case-insensitive)
             db_bc = None
-            db_bc_matched_value = barcode
             db_bc_conflicts: List[Tuple[str, Dict[str, Any]]] = []
             for cand_bc in preview_barcodes_to_check:
                 found_bc = await UniversalItemMasterService.lookup_by_barcode(db, cand_bc)
                 if found_bc:
                     if db_bc is None:
                         db_bc = found_bc
-                        db_bc_matched_value = cand_bc
                     db_bc_conflicts.append((cand_bc, found_bc))
 
             # Check DB SKU
@@ -552,8 +550,8 @@ async def preview_universal_import(
                             ItemBarcode.company_id == company_id,
                             ItemBarcode.variant_id == existing_var.id,
                             func.upper(func.btrim(ItemBarcode.classification_code)) == "GS1",
-                            ItemBarcode.is_active == True,
-                            ItemBarcode.is_deleted == False,
+                            ItemBarcode.is_active.is_(True),
+                            ItemBarcode.is_deleted.is_(False),
                         )
                     )
                 ).scalars().first()
@@ -949,7 +947,7 @@ async def commit_universal_import(
                         select(ItemBarcode).where(
                             ItemBarcode.company_id == company_id,
                             func.upper(func.btrim(ItemBarcode.barcode)) == cand_bc.strip().upper(),
-                            ItemBarcode.is_deleted == False,
+                            ItemBarcode.is_deleted.is_(False),
                         )
                     )).scalars().first()
                     if existing_bc:
@@ -1240,14 +1238,22 @@ async def commit_universal_import(
                                 current_attrs = dict(item.attributes_json or {})
                                 current_attrs.update(footwear_nested_attrs)
                                 item.attributes_json = current_attrs
-                            if v22_gender and not item.gender:                   item.gender = v22_gender
-                            if v22_purchase_class and not item.purchase_class:   item.purchase_class = v22_purchase_class
-                            if v22_product_type and not item.product_type:       item.product_type = v22_product_type
-                            if v22_design_attr and not item.design_attribute:    item.design_attribute = v22_design_attr
-                            if v22_heel_type and not item.heel_type:             item.heel_type = v22_heel_type
-                            if v22_upper_material and not item.upper_material:   item.upper_material = v22_upper_material
-                            if v22_outsole and not item.outsole_material:        item.outsole_material = v22_outsole
-                            if v22_collection_type and not item.collection_type: item.collection_type = v22_collection_type
+                            if v22_gender and not item.gender:
+                                item.gender = v22_gender
+                            if v22_purchase_class and not item.purchase_class:
+                                item.purchase_class = v22_purchase_class
+                            if v22_product_type and not item.product_type:
+                                item.product_type = v22_product_type
+                            if v22_design_attr and not item.design_attribute:
+                                item.design_attribute = v22_design_attr
+                            if v22_heel_type and not item.heel_type:
+                                item.heel_type = v22_heel_type
+                            if v22_upper_material and not item.upper_material:
+                                item.upper_material = v22_upper_material
+                            if v22_outsole and not item.outsole_material:
+                                item.outsole_material = v22_outsole
+                            if v22_collection_type and not item.collection_type:
+                                item.collection_type = v22_collection_type
                             # IM-008/009 flags (always set — last import row wins on update)
                             item.is_inventory_yn = v22_is_inventory
                             item.is_billable_yn  = v22_is_billable
@@ -1258,7 +1264,7 @@ async def commit_universal_import(
                             item_stmt = select(Item).where(
                                 Item.company_id == company_id,
                                 func.upper(Item.item_code) == style_code,
-                                Item.is_deleted == False
+                                Item.is_deleted.is_(False),
                             )
                             existing_item = (await db.execute(item_stmt)).scalars().first()
                             if existing_item:
@@ -1274,14 +1280,22 @@ async def commit_universal_import(
                                     current_attrs = dict(item.attributes_json or {})
                                     current_attrs.update(footwear_nested_attrs)
                                     item.attributes_json = current_attrs
-                                if v22_gender and not item.gender:                   item.gender = v22_gender
-                                if v22_purchase_class and not item.purchase_class:   item.purchase_class = v22_purchase_class
-                                if v22_product_type and not item.product_type:       item.product_type = v22_product_type
-                                if v22_design_attr and not item.design_attribute:    item.design_attribute = v22_design_attr
-                                if v22_heel_type and not item.heel_type:             item.heel_type = v22_heel_type
-                                if v22_upper_material and not item.upper_material:   item.upper_material = v22_upper_material
-                                if v22_outsole and not item.outsole_material:        item.outsole_material = v22_outsole
-                                if v22_collection_type and not item.collection_type: item.collection_type = v22_collection_type
+                                if v22_gender and not item.gender:
+                                    item.gender = v22_gender
+                                if v22_purchase_class and not item.purchase_class:
+                                    item.purchase_class = v22_purchase_class
+                                if v22_product_type and not item.product_type:
+                                    item.product_type = v22_product_type
+                                if v22_design_attr and not item.design_attribute:
+                                    item.design_attribute = v22_design_attr
+                                if v22_heel_type and not item.heel_type:
+                                    item.heel_type = v22_heel_type
+                                if v22_upper_material and not item.upper_material:
+                                    item.upper_material = v22_upper_material
+                                if v22_outsole and not item.outsole_material:
+                                    item.outsole_material = v22_outsole
+                                if v22_collection_type and not item.collection_type:
+                                    item.collection_type = v22_collection_type
                                 item.is_inventory_yn = v22_is_inventory
                                 item.is_billable_yn  = v22_is_billable
                                 item.is_service_yn   = v22_is_service
@@ -1380,7 +1394,7 @@ async def commit_universal_import(
                         variant_stmt = select(ItemVariant).where(
                             ItemVariant.company_id == company_id,
                             ItemVariant.variant_sku == clean_sku,
-                            ItemVariant.is_deleted == False
+                            ItemVariant.is_deleted.is_(False),
                         )
                         variant = (await db.execute(variant_stmt)).scalars().first()
                         if not variant:
@@ -1413,7 +1427,7 @@ async def commit_universal_import(
                             bc_stmt = select(ItemBarcode).where(
                                 ItemBarcode.company_id == company_id,
                                 func.upper(func.btrim(ItemBarcode.barcode)) == entry_val.upper(),
-                                ItemBarcode.is_deleted == False,
+                                ItemBarcode.is_deleted.is_(False),
                             )
                             existing_bc = (await db.execute(bc_stmt)).scalars().first()
                             if existing_bc:
@@ -1458,8 +1472,8 @@ async def commit_universal_import(
                                     select(ItemBarcode).where(
                                         ItemBarcode.company_id == company_id,
                                         ItemBarcode.variant_id == variant.id,
-                                        ItemBarcode.is_primary == True,
-                                        ItemBarcode.is_deleted == False,
+                                        ItemBarcode.is_primary.is_(True),
+                                        ItemBarcode.is_deleted.is_(False),
                                     )
                                 )).scalars().first()
                                 is_primary_flag = False if existing_primary_bc else True
@@ -1497,7 +1511,7 @@ async def commit_universal_import(
                             eff_branch = getattr(item, "branch_id", None) or eff_valid_branch
                             if eff_branch:
                                 br_match = (await db.execute(
-                                    select(Branch.id).where(Branch.id == eff_branch, Branch.is_deleted == False)
+                                    select(Branch.id).where(Branch.id == eff_branch, Branch.is_deleted.is_(False))
                                 )).scalars().first()
                                 if not br_match:
                                     eff_branch = None
@@ -1512,7 +1526,7 @@ async def commit_universal_import(
                             p_stmt = select(Product).where(
                                 Product.company_id == company_id,
                                 or_(*lookup_conditions),
-                                Product.is_deleted == False
+                                Product.is_deleted.is_(False),
                             )
                             prod_obj = (await db.execute(p_stmt)).scalars().first()
                             sec_bc = extra_secondary_barcodes
@@ -1523,7 +1537,7 @@ async def commit_universal_import(
                                         select(Product.id).where(
                                             Product.company_id == company_id,
                                             Product.barcode == target_barcode,
-                                            Product.is_deleted == False
+                                            Product.is_deleted.is_(False),
                                         )
                                     )).scalars().first()
                                     if bc_collision:
@@ -1568,7 +1582,7 @@ async def commit_universal_import(
                                             Product.company_id == company_id,
                                             Product.barcode == clean_barcode,
                                             Product.id != prod_obj.id,
-                                            Product.is_deleted == False
+                                            Product.is_deleted.is_(False),
                                         )
                                     )).scalars().first()
                                     if not bc_collision:
@@ -1590,16 +1604,16 @@ async def commit_universal_import(
                             try:
                                 loc_stmt = select(ItemWarehouseLocation).where(
                                     ItemWarehouseLocation.item_id == item.id,
-                                    ItemWarehouseLocation.is_deleted == False
+                                    ItemWarehouseLocation.is_deleted.is_(False),
                                 )
                                 existing_locs = list((await db.execute(loc_stmt)).scalars().all())
-                                target_loc = next((l for l in existing_locs if l.warehouse_id == wh_code), None)
+                                target_loc = next((loc for loc in existing_locs if loc.warehouse_id == wh_code), None)
                                 if target_loc:
                                     target_loc.min_reorder_level = Decimal(str(reorder))
                                 else:
                                     # Update default placeholder location (e.g. auto-seeded by DB trigger with 0 reorder)
                                     placeholder_loc = next(
-                                        (l for l in existing_locs if float(l.min_reorder_level or 0) == 0.0),
+                                        (loc for loc in existing_locs if float(loc.min_reorder_level or 0) == 0.0),
                                         None
                                     )
                                     if placeholder_loc:
@@ -1623,8 +1637,8 @@ async def commit_universal_import(
                             if not pb_id:
                                 pb_stmt = select(PriceBook).where(
                                     PriceBook.company_id == company_id,
-                                    PriceBook.is_default == True,
-                                    PriceBook.is_deleted == False
+                                    PriceBook.is_default.is_(True),
+                                    PriceBook.is_deleted.is_(False),
                                 )
                                 default_pb = (await db.execute(pb_stmt)).scalars().first()
                                 if not default_pb:
@@ -1648,7 +1662,7 @@ async def commit_universal_import(
                                     PriceBookEntry.item_id == item.id,
                                     PriceBookEntry.variant_id == variant.id,
                                     PriceBookEntry.min_quantity == Decimal("1.0000"),
-                                    PriceBookEntry.is_deleted == False
+                                    PriceBookEntry.is_deleted.is_(False),
                                 )
                                 existing_pbe = (await db.execute(pbe_stmt)).scalars().first()
                                 if existing_pbe:
@@ -1675,7 +1689,7 @@ async def commit_universal_import(
                                     PriceBookEntry.item_id == item.id,
                                     PriceBookEntry.variant_id.is_(None),
                                     PriceBookEntry.min_quantity == Decimal("1.0000"),
-                                    PriceBookEntry.is_deleted == False
+                                    PriceBookEntry.is_deleted.is_(False),
                                 )
                                 existing_item_pbe = (await db.execute(item_pbe_stmt)).scalars().first()
                                 if existing_item_pbe:

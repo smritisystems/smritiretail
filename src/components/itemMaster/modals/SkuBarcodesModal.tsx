@@ -311,6 +311,7 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
             </select>
             <input
               type="text"
+              data-field-key="barcode"
               aria-label="New barcode value"
               value={newBarcode}
               onChange={(e) => setNewBarcode(e.target.value)}

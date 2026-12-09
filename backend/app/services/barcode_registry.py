@@ -215,8 +215,8 @@ class BarcodeRegistryService:
                     ItemBarcode.company_id == company_id,
                     ItemBarcode.variant_id == variant.id,
                     func.upper(func.btrim(ItemBarcode.classification_code)) == "GS1",
-                    ItemBarcode.is_active == True,
-                    ItemBarcode.is_deleted == False,
+                    ItemBarcode.is_active.is_(True),
+                    ItemBarcode.is_deleted.is_(False),
                     ItemBarcode.id != record.id,
                 ))
             ).scalars().first()

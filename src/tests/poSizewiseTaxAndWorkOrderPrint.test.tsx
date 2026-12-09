@@ -398,4 +398,88 @@ describe("Size-wise PO Product Name removal, Item Master Tax Precedence & Work O
     expect(html).not.toContain("Grand Total");
     expect(html).not.toContain("₹");
   });
+
+  it("5. PoSizewiseTab loadData preserves gst_percentage from /inventory/ fetch without false Missing GST warnings", async () => {
+    mockApiFetchV1.mockImplementation(async (path: string) => {
+      if (path.includes("/inventory/")) {
+        return {
+          items: [
+            {
+              id: "inv-ch28",
+              code: "CH-28-BEIGE-40",
+              name: "CH-28 Beige 40",
+              style_code: "CH-28",
+              color: "BEIGE",
+              size: "40",
+              price: "999.00",
+              cost_price: "520.00",
+              mrp: "999.00",
+              gst_percentage: "5.00",
+              hsn_code: "64032012",
+              category: "Footwear",
+            },
+            {
+              id: "inv-boot18",
+              code: "BOOT18-BLK-40",
+              name: "Boot 18 Black 40",
+              style_code: "BOOT18",
+              color: "BLACK",
+              size: "40",
+              price: "3499.00",
+              cost_price: "1900.00",
+              mrp: "3499.00",
+              gst_percentage: "18.00",
+              hsn_code: "6403",
+              category: "Footwear",
+            },
+          ],
+        };
+      }
+      if (path.includes("/purchase/orders/next-number")) return { suggested_order_no: "002" };
+      if (path.includes("/warehouses")) return [];
+      return [];
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <F2DispatcherProvider>
+            <PoSizewiseTab
+              products={[]}
+              suppliers={[{ id: "sup-1", name: "Alpha Shoe Factory", payment_terms: "30 Days" }]}
+              sizes={["40", "41"]}
+              initialHeader={{ supplierId: "sup-1", supplierName: "Alpha Shoe Factory", orderNumber: "002" }}
+              onClose={() => {}}
+            />
+          </F2DispatcherProvider>
+        );
+      });
+
+      const artInput = container.querySelector<HTMLInputElement>("#sw-article-0")!;
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+        setter.call(artInput, "CH-28");
+        artInput.dispatchEvent(new Event("input", { bubbles: true }));
+        artInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(container.querySelector<HTMLInputElement>("#sw-tax-0")!.value).toBe("5");
+      expect(container.querySelector("#sw-missing-tax-banner")).toBeNull();
+
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+        setter.call(artInput, "BOOT18");
+        artInput.dispatchEvent(new Event("input", { bubbles: true }));
+        artInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(container.querySelector<HTMLInputElement>("#sw-tax-0")!.value).toBe("18");
+      expect(container.querySelector("#sw-missing-tax-banner")).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
 });

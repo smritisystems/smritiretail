@@ -150,7 +150,7 @@ class BarcodeClassificationService:
                 select(MasterValue).where(
                     MasterValue.master_type_id == master_type.id,
                     or_(MasterValue.company_id == company_id, MasterValue.company_id.is_(None)),
-                    or_(MasterValue.is_deleted == False, MasterValue.is_deleted.is_(None)),
+                    or_(MasterValue.is_deleted.is_(False), MasterValue.is_deleted.is_(None)),
                 )
             )
         ).scalars().all()
@@ -193,12 +193,12 @@ class BarcodeClassificationService:
                 or_(MasterValue.company_id == company_id, MasterValue.company_id.is_(None))
                 if company_id
                 else MasterValue.company_id.is_(None),
-                or_(MasterValue.is_deleted == False, MasterValue.is_deleted.is_(None)),
+                or_(MasterValue.is_deleted.is_(False), MasterValue.is_deleted.is_(None)),
             )
             .order_by(MasterValue.sort_order.asc(), MasterValue.code.asc())
         )
         if active_only:
-            stmt = stmt.where(MasterValue.active == True)
+            stmt = stmt.where(MasterValue.active.is_(True))
         rows = (await session.execute(stmt)).scalars().all()
         return [
             {
@@ -394,7 +394,7 @@ class BarcodeClassificationService:
                 select(ItemBarcode).where(
                     ItemBarcode.company_id == company_id,
                     func.upper(func.btrim(ItemBarcode.barcode)) == normalized_bc,
-                    ItemBarcode.is_deleted == False,
+                    ItemBarcode.is_deleted.is_(False),
                 )
             )
         ).scalars().first()
@@ -410,8 +410,8 @@ class BarcodeClassificationService:
                         ItemBarcode.company_id == company_id,
                         ItemBarcode.variant_id == variant_id,
                         func.upper(func.btrim(ItemBarcode.classification_code)) == class_code,
-                        ItemBarcode.is_active == True,
-                        ItemBarcode.is_deleted == False,
+                        ItemBarcode.is_active.is_(True),
+                        ItemBarcode.is_deleted.is_(False),
                     )
                 )
             ).scalars().first()
@@ -427,8 +427,8 @@ class BarcodeClassificationService:
                     select(ItemBarcode).where(
                         ItemBarcode.company_id == company_id,
                         ItemBarcode.variant_id == variant_id,
-                        ItemBarcode.is_primary == True,
-                        ItemBarcode.is_deleted == False,
+                        ItemBarcode.is_primary.is_(True),
+                        ItemBarcode.is_deleted.is_(False),
                     )
                 )
             ).scalars().all()
