@@ -183,7 +183,7 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
   const fetchPartners = async () => {
     try {
       const data = await apiFetchV1("/exchange/partners");
-      setPartners(data);
+      setPartners(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error(err);
     }
@@ -192,7 +192,7 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
   const fetchLogs = async () => {
     try {
       const data = await apiFetchV1("/exchange/logs");
-      setLogs(data);
+      setLogs(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error(err);
     }
@@ -215,9 +215,9 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
         communication: partner.communication,
         schedule: partner.schedule,
         ipAllowlist: partner.ipAllowlist,
-        allowedBranches: partner.allowedBranches.join(","),
-        expiryDate: partner.expiryDate.split("T")[0],
-        allowedFields: partner.allowedFields,
+        allowedBranches: (partner.allowedBranches || []).join(","),
+        expiryDate: (partner.expiryDate || "").split("T")[0],
+        allowedFields: partner.allowedFields || [],
         mappings: pMappings
       });
       setMappingPairs(pairs.length > 0 ? pairs : [{ external: "", internal: "" }]);
@@ -571,11 +571,11 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
                       </p>
                     </div>
                     <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                      partner.isActive 
+                      partner.isActive !== false
                         ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20" 
                         : "bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20"
                     }`}>
-                      {partner.isActive ? "Active" : "Revoked"}
+                      {partner.isActive !== false ? "Active" : "Revoked"}
                     </span>
                   </div>
 
@@ -602,8 +602,8 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
                       <span className="text-slate-400 flex items-center gap-1">
                         <Globe className="h-3 w-3" /> IP Restriction:
                       </span>
-                      <span className="font-mono text-slate-700 truncate max-w-[150px]" title={partner.ipAllowlist}>
-                        {partner.ipAllowlist}
+                      <span className="font-mono text-slate-700 truncate max-w-[150px]" title={partner.ipAllowlist || "*"}>
+                        {partner.ipAllowlist || "*"}
                       </span>
                     </div>
 
@@ -612,7 +612,7 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
                         <Shield className="h-3 w-3" /> Branches allowed:
                       </span>
                       <span className="font-medium text-slate-800">
-                        {partner.allowedBranches.join(", ")}
+                        {(partner.allowedBranches || []).join(", ") || "All"}
                       </span>
                     </div>
 
@@ -621,18 +621,21 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
                         <Key className="h-2.5 w-2.5" /> API Credential
                       </div>
                       <div className="flex items-center justify-between font-mono text-xs bg-white border border-slate-200 rounded px-1.5 py-1 text-slate-700">
-                        <span className="truncate max-w-[170px]" title={partner.apiKey}>
-                          ••••••••••••{partner.apiKey.slice(-6)}
+                        <span className="truncate max-w-[170px]" title={partner.apiKey ? "Masked API credential" : "Managed securely on Gateway"}>
+                          {partner.apiKey ? `••••••••••••${partner.apiKey.slice(-6)}` : "Gateway Token (Masked)"}
                         </span>
-                        <button 
-                          onClick={() => {
-                            navigator.clipboard.writeText(partner.apiKey);
-                            onNotification("Credential Copied", "API Token copied safely.", "success");
-                          }}
-                          className="text-[10px] text-blue-600 hover:underline"
-                        >
-                          Copy
-                        </button>
+                        {partner.apiKey && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(partner.apiKey);
+                              onNotification("Credential Copied", "API Token copied safely.", "success");
+                            }}
+                            className="text-[10px] text-blue-600 hover:underline"
+                          >
+                            Copy
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -640,7 +643,7 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
 
                 <div className="bg-slate-50 px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs">
                   <span className="text-slate-400">
-                    Last sync: {partner.lastSync !== "-" ? new Date(partner.lastSync).toLocaleDateString() : "Never"}
+                    Last sync: {partner.lastSync && partner.lastSync !== "-" ? new Date(partner.lastSync).toLocaleDateString() : "Never"}
                   </span>
                   <button
                     onClick={() => startEditPartner(partner)}
@@ -950,7 +953,7 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
                 {validationResult && (
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-mono text-slate-400">
-                      Checksum: {validationResult.checksum.slice(0, 15)}...
+                      Checksum: {(validationResult.checksum || "").slice(0, 15)}...
                     </span>
                   </div>
                 )}
@@ -1237,14 +1240,14 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
                       </td>
                       <td className="p-3 text-center text-slate-800 font-mono">{log.rowCount} rows</td>
                       <td className="p-3 text-center font-mono">
-                        {log.errorCount > 0 ? (
+                        {log.errorCount > 0 && log.rowCount > 0 ? (
                           <span className="text-red-600 font-bold">{((log.errorCount / log.rowCount) * 100).toFixed(0)}% ({log.errorCount})</span>
                         ) : (
                           <span className="text-emerald-600">0%</span>
                         )}
                       </td>
-                      <td className="p-3 text-slate-600">{log.importedBy}</td>
-                      <td className="p-3 text-slate-600">{log.approvedBy}</td>
+                      <td className="p-3 text-slate-600">{log.importedBy || "System"}</td>
+                      <td className="p-3 text-slate-600">{log.approvedBy || "—"}</td>
                       <td className="p-3">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                           log.status === "Success"
