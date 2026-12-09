@@ -44,6 +44,17 @@ import {
   Info
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { downloadExportBlob } from "../../services/globalExportService.ts";
+import {
+  BarcodeClassificationRefOption,
+  DEFAULT_BARCODE_LOOKUP_OPTIONS,
+  generateItemMasterTemplateCsv,
+  generateItemMasterTemplateTsv,
+  generateItemMasterTemplateXlsx,
+  ItemMasterTemplateFileFormat,
+  ItemMasterTemplateLayout,
+  parseItemMasterXlsxToTsv,
+} from "../../services/itemMasterTemplateGenerator.ts";
 import { HeaderMappingEngine } from "../../lib/headerMapping/HeaderMappingEngine.ts";
 import { ColumnMappingResult } from "../../lib/headerMapping/types.ts";
 import { GridInputEngine } from "../../services/gridInput/gridInputEngine.ts";
@@ -108,11 +119,21 @@ const FIELD_LABEL: Record<string, string> = {
   GST_RATE_PERCENT: 'GST %',
   tax_rate: 'GST Tax Rate',
   style_code: 'Style / Article Code',
+  code: 'SKU',
   sku: 'Variant SKU',
-  barcode: 'Barcode (EAN-13 / UPC)',
+  name: 'Item Name',
+  colour: 'Color',
+  barcode: 'Barcode',
+  barcode_classification: 'Barcode Classification',
+  gs1_barcode: 'GS1 Barcode',
+  unregistered_barcode: 'Unregistered Barcode',
+  ean_barcode: 'EAN Barcode',
   mrp: 'Maximum Retail Price (MRP)',
+  price: 'Sale Price',
   selling_price: 'Selling Price',
   cost_price: 'Cost Price',
+  gst_percentage: 'GST %',
+  hsn_code: 'HSN Code',
   vendor_code: 'Supplier / Vendor Code',
   warehouse_code: 'Warehouse Location',
   hsn: 'HSN Code',
@@ -155,6 +176,12 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [hasHeaderRow, setHasHeaderRow] = useState<boolean>(true);
   const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
+  const [barcodeClassifications, setBarcodeClassifications] = useState<BarcodeClassificationRefOption[]>(
+    DEFAULT_BARCODE_LOOKUP_OPTIONS
+  );
+  const [defaultBarcodeClassification, setDefaultBarcodeClassification] = useState<string>("UNREGISTERED");
+  const [templateFormat, setTemplateFormat] = useState<ItemMasterTemplateLayout>("3col");
+  const [templateFileFormat, setTemplateFileFormat] = useState<ItemMasterTemplateFileFormat>("xlsx");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // ── 1. Listen to global visibility changes ────────────────────────────────
@@ -170,9 +197,22 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
     const fetchMetadata = async () => {
       setIsLoadingMetadata(true);
       try {
-        const defs = await apiFetchV1("/attributes/definitions");
+        const [defs, bcValues] = await Promise.all([
+          apiFetchV1("/attributes/definitions"),
+          apiFetchV1<any>("/masters/lookup/barcode_classification/values?activeOnly=true").catch(() => null),
+        ]);
         if (isMounted && Array.isArray(defs)) {
           setDynamicDefinitions(defs);
+        }
+        const rawVals = Array.isArray(bcValues) ? bcValues : bcValues?.values;
+        if (isMounted && Array.isArray(rawVals) && rawVals.length > 0) {
+          setBarcodeClassifications(
+            rawVals.map((v: any) => ({
+              code: String(v.code || "").trim().toUpperCase(),
+              name: String(v.name || v.code || "").trim(),
+              data: v.data && typeof v.data === "object" ? v.data : undefined,
+            })).filter((v: { code: string }) => Boolean(v.code))
+          );
         }
       } catch (err) {
         console.warn("[ItemMasterStudio] Metadata load notice:", err);
@@ -191,10 +231,17 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
   }, [dynamicDefinitions, visibilityVersion]);
 
   const mappingEngine = useMemo<HeaderMappingEngine>(() => {
+    const ALWAYS_ENABLED_IMPORT_KEYS = new Set([
+      "barcode",
+      "barcode_classification",
+      "gs1_barcode",
+      "unregistered_barcode",
+      "ean_barcode",
+    ]);
     const unifiedHeaderFields = getUnifiedHeaderMappingFields(dynamicDefinitions)
       .filter(f => {
         const cleanKey = f.key.replace(/^attr_/, "");
-        return isFieldGloballyVisible(cleanKey) || isFieldGloballyVisible(f.key);
+        return ALWAYS_ENABLED_IMPORT_KEYS.has(cleanKey) || isFieldGloballyVisible(cleanKey) || isFieldGloballyVisible(f.key);
       });
     return new HeaderMappingEngine(unifiedHeaderFields);
   }, [dynamicDefinitions, visibilityVersion]);
@@ -308,12 +355,17 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
           Object.assign(obj, edits);
           if (Object.keys(edits).length > 0) hasAnyData = true;
         }
+        // Apply dropdown default classification for single-column Barcode sheets when explicit classification is omitted
+        const hasWideBarcodes = Boolean(obj.gs1_barcode || obj.unregistered_barcode || obj.ean_barcode);
+        if (obj.barcode && !obj.barcode_classification && !hasWideBarcodes && defaultBarcodeClassification) {
+          obj.barcode_classification = defaultBarcodeClassification;
+        }
         return { obj, hasAnyData };
       })
       .filter(item => item.hasAnyData && !userSkips.has(item.obj.rowNumber))
       .map(item => item.obj);
     },
-    [headerDetection.dataRows, effectiveMapping, rowCorrections, skippedByUser]
+    [headerDetection.dataRows, effectiveMapping, rowCorrections, skippedByUser, defaultBarcodeClassification]
   );
 
   // ── 8. Run Server-Side Preview Validation ─────────────────────────────────
@@ -535,14 +587,39 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
   };
 
   // ── 12. File Upload & Template Download ───────────────────────────────────
+  const loadSpreadsheetFile = async (file: File) => {
+    const fileName = (file.name || "").toLowerCase();
+    if (fileName.endsWith(".xlsx") || fileName.endsWith(".xlsm")) {
+      const ab = await file.arrayBuffer();
+      let tsvText = "";
+      try {
+        tsvText = await parseItemMasterXlsxToTsv(ab);
+      } catch {
+        const formData = new FormData();
+        formData.append("file", file);
+        const parsed = await apiFetchV1<{ tsv?: string }>("/universal-import/parse-spreadsheet", {
+          method: "POST",
+          body: formData,
+        });
+        tsvText = parsed?.tsv || "";
+      }
+      if (!tsvText.trim()) {
+        throw new Error("The uploaded Excel workbook contains no readable rows.");
+      }
+      setRawText(tsvText);
+    } else {
+      const text = await file.text();
+      setRawText(text);
+    }
+    setRowCorrections(new Map());
+    setSkippedByUser(new Set());
+  };
+
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      setRawText(text);
-      setRowCorrections(new Map());
-      setSkippedByUser(new Set());
+      await loadSpreadsheetFile(file);
     } catch (err: any) {
       onNotification?.("File Read Error", err?.message || "Could not read file.", "error");
     } finally {
@@ -556,36 +633,36 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      setRawText(text);
-      setRowCorrections(new Map());
-      setSkippedByUser(new Set());
+      await loadSpreadsheetFile(file);
     } catch (err: any) {
       onNotification?.("File Drop Error", err?.message || "Could not read file.", "error");
     }
   };
 
-  const handleDownloadTemplate = () => {
-    const headers = [
-      "StyleCode", "ProductName", "Brand", "Gender", "ProductType", "HeelType",
-      "UpperMaterial", "Color", "Size", "Barcode", "MRP", "CostPrice", "SellingPrice",
-      "GST_Rate", "HSN", "VendorCode", "WarehouseCode"
-    ];
-    const sampleRow = [
-      "ART-1001", "Classic Leather Derby", "Apex", "Men", "Formal Shoes", "Low Heel",
-      "Genuine Leather", "Black", "42", "8901234567890", "2999", "1200", "2499",
-      "18", "6403", "V-001", "WH-MAIN"
-    ];
-    const tsvContent = `${headers.join("\t")}\n${sampleRow.join("\t")}\n`;
-    const blob = new Blob([tsvContent], { type: "text/tab-separated-values;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", "Item_Master_Import_Template.tsv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const handleDownloadTemplate = (
+    fileFormat: ItemMasterTemplateFileFormat = templateFileFormat,
+    layout: ItemMasterTemplateLayout = templateFormat
+  ) => {
+    const layoutTag = layout === "3col" ? "3Col" : "1Col";
+    if (fileFormat === "xlsx") {
+      const bytes = generateItemMasterTemplateXlsx(layout, barcodeClassifications);
+      const bufferCopy = new Uint8Array(bytes.length);
+      bufferCopy.set(bytes);
+      const blob = new Blob([bufferCopy], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      downloadExportBlob(blob, `SMRITI_Item_Master_Template_${layoutTag}.xlsx`);
+      return;
+    }
+
+    const textContent =
+      fileFormat === "csv" ? generateItemMasterTemplateCsv(layout) : generateItemMasterTemplateTsv(layout);
+    const mimeType =
+      fileFormat === "csv"
+        ? "text/csv;charset=utf-8;"
+        : "text/tab-separated-values;charset=utf-8;";
+    const blob = new Blob([textContent], { type: mimeType });
+    downloadExportBlob(blob, `SMRITI_Item_Master_Template_${layoutTag}.${fileFormat}`);
   };
 
   // ── 13. Dynamic 7-Metric Calculations ─────────────────────────────────────
@@ -912,7 +989,7 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
+            accept=".xlsx,.xlsm,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/tab-separated-values,text/plain"
             onChange={handleFileSelect}
             className="hidden"
           />
@@ -920,35 +997,64 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
           {isDraggingFile && (
             <div className="absolute inset-0 z-30 bg-blue-500/10 dark:bg-blue-400/10 border-2 border-dashed border-blue-500 rounded-lg flex flex-col items-center justify-center backdrop-blur-xs pointer-events-none">
               <span className="material-symbols-outlined text-4xl text-blue-500 mb-2">upload_file</span>
-              <p className="text-xs font-bold text-blue-600 dark:text-blue-400">Drop CSV or TSV file here</p>
+              <p className="text-xs font-bold text-blue-600 dark:text-blue-400">Drop Excel (.xlsx), CSV, or TSV file here</p>
             </div>
           )}
 
-          <div className="bg-[#f2f4f6] dark:bg-[#131b2e] px-4 py-2.5 border-b border-[#c6c6cd] dark:border-[#45464d] flex items-center justify-between shrink-0">
+          <div className="bg-[#f2f4f6] dark:bg-[#131b2e] px-4 py-2.5 border-b border-[#c6c6cd] dark:border-[#45464d] flex items-center justify-between shrink-0 flex-wrap gap-2">
             <h3 className="text-xs font-bold text-[#191c1e] dark:text-white flex items-center gap-1.5 uppercase tracking-wider">
               <span className="material-symbols-outlined text-[#515f74] text-base">content_paste</span>
               Raw Matrix Input
             </h3>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="flex items-center gap-1 px-2 py-0.5 bg-[#e0e3e5] dark:bg-[#45464d] hover:bg-[#d0d3d5] text-[#191c1e] dark:text-[#eff1f3] text-[10px] font-semibold rounded transition"
-                title="Upload CSV, TSV or TXT file"
+                title="Upload Excel (.xlsx), CSV, TSV or TXT file"
               >
                 <span className="material-symbols-outlined text-[13px]">upload_file</span>
                 Upload
               </button>
+              <select
+                aria-label="Template barcode layout"
+                value={templateFormat}
+                onChange={e => setTemplateFormat(e.target.value as ItemMasterTemplateLayout)}
+                className="px-1.5 py-0.5 bg-white dark:bg-[#2d3133] border border-[#c6c6cd] dark:border-[#45464d] text-[#191c1e] dark:text-[#eff1f3] text-[10px] font-semibold rounded outline-none"
+                title="Choose barcode layout (3 columns GS1/Unregistered/EAN vs 1 column + type)"
+              >
+                <option value="3col">3-Col (GS1 / Unreg / EAN)</option>
+                <option value="1col">1-Col + Type</option>
+              </select>
+              <select
+                aria-label="Template file format"
+                value={templateFileFormat}
+                onChange={e => setTemplateFileFormat(e.target.value as ItemMasterTemplateFileFormat)}
+                className="px-1.5 py-0.5 bg-white dark:bg-[#2d3133] border border-[#c6c6cd] dark:border-[#45464d] text-[#191c1e] dark:text-[#eff1f3] text-[10px] font-semibold rounded outline-none"
+                title="Download format (.xlsx workbook, .csv, or .tsv)"
+              >
+                <option value="xlsx">Excel (.xlsx)</option>
+                <option value="csv">CSV (.csv)</option>
+                <option value="tsv">TSV (.tsv)</option>
+              </select>
               <button
                 type="button"
-                onClick={handleDownloadTemplate}
-                className="flex items-center gap-1 px-2 py-0.5 bg-[#e0e3e5] dark:bg-[#45464d] hover:bg-[#d0d3d5] text-[#191c1e] dark:text-[#eff1f3] text-[10px] font-semibold rounded transition"
-                title="Download standard TSV template"
+                onClick={() => handleDownloadTemplate(templateFileFormat, templateFormat)}
+                className="flex items-center gap-1 px-2 py-0.5 bg-[#1565c0] hover:bg-[#0d47a1] text-white text-[10px] font-semibold rounded transition"
+                title="Download modernized Item Master template"
               >
                 <span className="material-symbols-outlined text-[13px]">download</span>
                 Template
               </button>
             </div>
+          </div>
+
+          <div className="bg-[#f8fafc] dark:bg-[#1a2234] px-3 py-1.5 border-b border-[#e2e8f0] dark:border-[#334155] text-[10px] text-[#475569] dark:text-[#cbd5e1] flex items-start gap-1.5 shrink-0">
+            <Info size={12} className="text-[#1565c0] dark:text-[#90caf9] shrink-0 mt-0.5" />
+            <span>
+              Paste barcodes under <strong>GS1</strong>, <strong>Unregistered</strong>, or <strong>EAN</strong> (any case).
+              Multiple barcodes: separate rows or comma-separated in <em>Unregistered</em>/<em>EAN</em>. Leave <strong>GS1</strong> blank if unassigned.
+            </span>
           </div>
 
           <div className="flex-1 p-2 relative">
@@ -959,29 +1065,44 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
                 setRowCorrections(new Map());
                 setSkippedByUser(new Set());
               }}
-              placeholder="Paste tab-delimited or CSV rows from Excel / Google Sheets here...
+              placeholder="Paste tab-delimited or CSV rows from Excel / Google Sheets here, or upload a .xlsx / .csv / .tsv file...
 
-Example Columns:
-StyleCode	ProductName	Brand	Gender	ProductType	HeelType	UpperMaterial	Color	Size	Barcode	MRP	CostPrice	SellingPrice	GST_Rate	HSN"
+Default 3-Column Header:
+Style / Article Code	Item Name	Brand	Category	Color	Size	SKU	GS1	Unregistered	EAN	MRP	Cost Price	Sale Price	HSN	GST %"
               className="w-full h-full resize-none border-none p-3 font-mono text-xs text-[#191c1e] dark:text-[#eff1f3] bg-transparent outline-none leading-relaxed placeholder-[#76777d]"
             />
 
             {!rawText && (
               <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center opacity-40">
                 <span className="material-symbols-outlined text-4xl mb-1 text-[#76777d]">grid_on</span>
-                <p className="text-xs font-semibold text-[#191c1e] dark:text-white text-center max-w-[220px]">
-                  Copy rows in Excel (Ctrl+C) and paste them here (Ctrl+V), or drag &amp; drop a CSV/TSV file.
+                <p className="text-xs font-semibold text-[#191c1e] dark:text-white text-center max-w-[235px]">
+                  Copy rows in Excel (Ctrl+C) and paste here (Ctrl+V), or drop the .xlsx / .csv / .tsv template.
                 </p>
               </div>
             )}
           </div>
 
           {/* Left Footer Bar */}
-          <div className="bg-[#eceef0] dark:bg-[#131b2e] px-4 py-2 border-t border-[#c6c6cd] dark:border-[#45464d] flex justify-between items-center shrink-0 text-xs">
-            <div className="flex items-center gap-3">
+          <div className="bg-[#eceef0] dark:bg-[#131b2e] px-4 py-2 border-t border-[#c6c6cd] dark:border-[#45464d] flex justify-between items-center shrink-0 text-xs flex-wrap gap-2">
+            <div className="flex items-center gap-3 flex-wrap">
               <span className="font-mono text-[#515f74] dark:text-[#bec6e0] font-bold">
                 {headerDetection.dataRows.length} data rows
               </span>
+              <label className="flex items-center gap-1.5 text-[11px] text-[#515f74] dark:text-[#bec6e0] border-l border-[#c6c6cd] dark:border-[#45464d] pl-3">
+                <span className="font-semibold">Default Barcode Type:</span>
+                <select
+                  aria-label="Default Barcode Type"
+                  value={defaultBarcodeClassification}
+                  onChange={e => setDefaultBarcodeClassification(e.target.value)}
+                  className="px-1.5 py-0.5 rounded border border-[#c6c6cd] dark:border-[#45464d] bg-white dark:bg-[#2d3133] text-[#191c1e] dark:text-[#eff1f3] text-[11px] font-semibold outline-none"
+                >
+                  {barcodeClassifications.map(c => (
+                    <option key={c.code} value={c.code}>
+                      {c.name} ({c.code})
+                    </option>
+                  ))}
+                </select>
+              </label>
               {matrix.length > 0 && (
                 <label className="flex items-center gap-1.5 cursor-pointer text-xs select-none border-l border-[#c6c6cd] dark:border-[#45464d] pl-3">
                   <input

@@ -1,5 +1,17 @@
 <!--
 
+## [Unreleased] - 2026-12-09 - Inventory & Purchase: System Lookup Barcode Classification, Size-wise PO Strict GS1 & Modernized Import Templates
+
+### Added
+- **System Lookup Barcode Classification (`GS1`, `UNREGISTERED`, `EAN`)**:
+  - Added control migration `v1601_seed_barcode_classification_lookup` (`master_types`: `barcode_classification`) and tenant migration `v1608_barcode_classification_registry` (`master_values` seeds + `item_barcodes.classification_code` / `classification_value_id` + partial unique indexes `uq_barcodes_one_active_gs1_per_variant` and `uq_barcodes_company_barcode_upper`).
+  - Added `BarcodeClassificationService`, `SkuBarcodesModal.tsx` (`+N more` badge & management modal in `ItemCatalogGrid.tsx`), lookup-driven validation in `ItemDomainService`, `BarcodeRegistryService`, `BarcodeResolverService`, and `/api/v1/universal-import/`.
+- **Modernized Item Master Import Templates (`.xlsx`, `.csv`, `.tsv`)**:
+  - Created `src/services/itemMasterTemplateGenerator.ts` supporting default `3-Col (GS1 / Unregistered / EAN)` and `1-Col (Barcode + Barcode Classification)` Excel workbooks with frozen header row, `@` text formatting, 2 footwear sample rows, and live `Barcode_Lookup_Reference` sheet + client `.xlsx` parser (`parseItemMasterXlsxToTsv`).
+  - Upgraded `/api/v1/universal-import/templates/item-master.xlsx` and added `POST /api/v1/universal-import/parse-spreadsheet` (`openpyxl`), wired into `ItemMasterStudio.tsx` and `unifiedFieldCatalog.ts`.
+- **Size-wise PO Isolation, Item Master GST Precedence & Work Order Print**:
+  - Removed Product Name column from Size-wise PO grids and PO print formats while preserving backend `product_name`, enforced strict Item Master `GS1`-only resolution in `PoSizewiseTab.tsx` / `articleFiltering.ts`, honored Item Master GST rate over `5%` defaults (flagging missing tax), and removed monetary totals/rates and buyer GS1 from `SupplierProductionWorkOrderA4.tsx`.
+
 ## [6.99.33] - 2026-11-03 - Billing: QR Codes, Direct Discount Editing, Instant Dropdowns & PO Billed Item Reconciliation v6.99.20
 
 ### Added

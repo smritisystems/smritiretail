@@ -49,6 +49,7 @@ type DetectionHint = {
 type CsvRow = {
   barcode: string;
   sku: string;
+  classificationCode?: string;
   state: "READY" | "INVALID" | "DUPLICATE" | "UNKNOWN_SKU" | "IMPORTED" | "ERROR";
   message?: string;
 };
@@ -56,6 +57,7 @@ type CsvRow = {
 export interface ParsedBarcodeRow {
   barcode: string;
   sku: string;
+  classificationCode?: string;
   state: "READY" | "INVALID";
 }
 
@@ -90,20 +92,31 @@ export function parseBarcodeDelimitedText(text: string): ParsedBarcodeRow[] {
     "itemno",
   ]);
 
+  const CLASS_ALIASES = new Set([
+    "classification",
+    "classificationcode",
+    "barcodeclassification",
+    "barcodeclass",
+    "type",
+    "barcodetype",
+  ]);
+
   const normalize = (val: string) => val.toLowerCase().replace(/[\s_\-]/g, "");
 
   const row0 = matrix[0] || [];
   let barcodeIndex = row0.findIndex((cell) => BARCODE_ALIASES.has(normalize(cell)));
   let skuIndex = row0.findIndex((cell) => SKU_ALIASES.has(normalize(cell)));
+  let classIndex = row0.findIndex((cell) => CLASS_ALIASES.has(normalize(cell)));
 
   let dataRows: string[][];
   if (barcodeIndex >= 0) {
     // Row 0 has a recognized header
     dataRows = matrix.slice(1);
   } else {
-    // Headerless fallback: col 0 is barcode, col 1 is sku (if exists)
+    // Headerless fallback: col 0 is barcode, col 1 is sku (if exists), col 2 is classification
     barcodeIndex = 0;
     skuIndex = 1;
+    classIndex = 2;
     dataRows = matrix;
   }
 
@@ -111,10 +124,23 @@ export function parseBarcodeDelimitedText(text: string): ParsedBarcodeRow[] {
   for (const row of dataRows) {
     const rawBarcode = (row[barcodeIndex] || "").trim();
     const rawSku = skuIndex >= 0 && skuIndex < row.length ? (row[skuIndex] || "").trim() : "";
+    const rawCls = classIndex >= 0 && classIndex < row.length ? (row[classIndex] || "").trim() : "";
+    const normCls = rawCls.toUpperCase();
+    const classificationCode =
+      normCls === "GS1"
+        ? "GS1"
+        : normCls === "EAN" || normCls === "EAN13" || normCls === "EAN-13"
+          ? "EAN"
+          : normCls === "UNREGISTERED" || normCls === "INTERNAL"
+            ? "UNREGISTERED"
+            : rawCls
+              ? normCls
+              : undefined;
     if (!rawBarcode && !rawSku) continue;
     results.push({
       barcode: rawBarcode,
       sku: rawSku,
+      classificationCode,
       state: rawBarcode ? "READY" : "INVALID",
     });
   }
@@ -145,6 +171,12 @@ export const BarcodeManagementTab: React.FC = () => {
   const [selectedId, setSelectedId] = useState("");
   const [barcode, setBarcode] = useState("");
   const [barcodeSource, setBarcodeSource] = useState("GS1 / Supplier-issued");
+  const [classificationCode, setClassificationCode] = useState("GS1");
+  const [classificationOptions, setClassificationOptions] = useState<Array<{ code: string; name: string }>>([
+    { code: "GS1", name: "GS1" },
+    { code: "UNREGISTERED", name: "Unregistered" },
+    { code: "EAN", name: "EAN" },
+  ]);
   const [barcodeType, setBarcodeType] = useState("EAN13");
   const [barcodePurpose, setBarcodePurpose] = useState("RETAIL");
   const [encodingStandard, setEncodingStandard] = useState("NONE");
@@ -173,6 +205,16 @@ export const BarcodeManagementTab: React.FC = () => {
     void loadRecords().catch((error: Error) => setNotice({ kind: "error", text: error.message }));
   }, [query, status]);
 
+  useEffect(() => {
+    apiFetchV1("/masters/lookup/barcode_classification/values?activeOnly=true")
+      .then((res) => {
+        if (Array.isArray(res) && res.length > 0) {
+          setClassificationOptions(res.map((v: any) => ({ code: String(v.code).toUpperCase(), name: String(v.name || v.code) })));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const intake = async () => {
     if (!barcode.trim()) return;
     setBusy(true);
@@ -181,7 +223,14 @@ export const BarcodeManagementTab: React.FC = () => {
       if (detection && typeof detection === "object") setDetectionHint(detection as DetectionHint);
       await apiFetchV1("/barcode-registry/intake", {
         method: "POST",
-        body: JSON.stringify({ barcode: barcode.trim(), barcode_type: barcodeType, barcode_purpose: barcodePurpose, encoding_standard: encodingStandard, source: barcodeSource === "GS1 / Supplier-issued" ? "GS1_IMPORT" : barcodeSource === "My business / Internal" ? "INTERNAL" : "OTHER" }),
+        body: JSON.stringify({
+          barcode: barcode.trim(),
+          barcode_type: barcodeType,
+          barcode_purpose: barcodePurpose,
+          encoding_standard: classificationCode === "GS1" ? "GS1" : encodingStandard,
+          classification_code: classificationCode,
+          source: barcodeSource === "GS1 / Supplier-issued" ? "GS1_IMPORT" : barcodeSource === "My business / Internal" ? "INTERNAL" : "OTHER",
+        }),
       });
       setBarcode("");
       setNotice({ kind: "success", text: "Barcode added to the unassigned queue." });
@@ -217,16 +266,18 @@ export const BarcodeManagementTab: React.FC = () => {
             sku: row.sku || undefined,
             barcode_type: "EAN13",
             barcode_purpose: "RETAIL",
-            encoding_standard: "NONE",
-            source: "GS1_IMPORT",
+            encoding_standard: (row.classificationCode || classificationCode) === "GS1" ? "GS1" : "NONE",
+            classification_code: row.classificationCode || classificationCode,
+            source: (row.classificationCode || classificationCode) === "GS1" ? "GS1_IMPORT" : "MANUAL",
           })),
         }),
       });
       const previewRows = Array.isArray(preview?.rows) ? preview.rows : [];
       setCsvRows(
-        previewRows.map((row: { barcode: string; sku?: string | null; state: CsvRow["state"]; message?: string }) => ({
+        previewRows.map((row: { barcode: string; sku?: string | null; state: CsvRow["state"]; message?: string }, idx: number) => ({
           barcode: row.barcode,
           sku: row.sku || "",
+          classificationCode: parsedRows[idx]?.classificationCode || classificationCode,
           state: row.state,
           message: row.message,
         }))
@@ -273,8 +324,9 @@ export const BarcodeManagementTab: React.FC = () => {
             sku: row.sku || undefined,
             barcode_type: "EAN13",
             barcode_purpose: "RETAIL",
-            encoding_standard: "NONE",
-            source: "GS1_IMPORT",
+            encoding_standard: (row.classificationCode || classificationCode) === "GS1" ? "GS1" : "NONE",
+            classification_code: row.classificationCode || classificationCode,
+            source: (row.classificationCode || classificationCode) === "GS1" ? "GS1_IMPORT" : "MANUAL",
           })),
           approval_reason: approvalReason.trim(),
         }),
@@ -427,6 +479,20 @@ export const BarcodeManagementTab: React.FC = () => {
               <option>GS1 / Supplier-issued</option>
               <option>My business / Internal</option>
               <option>Other</option>
+            </select>
+            <label className="block text-xs text-theme-muted">Barcode classification</label>
+            <select
+              data-field-key="barcode_registry_classification"
+              aria-label="Barcode classification"
+              value={classificationCode}
+              onChange={(event) => setClassificationCode(event.target.value)}
+              className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg px-3 py-2 text-sm"
+            >
+              {classificationOptions.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.code === "GS1" ? "GS1" : opt.code === "EAN" ? "EAN" : opt.code === "UNREGISTERED" ? "Unregistered" : opt.name}
+                </option>
+              ))}
             </select>
             <details className="border border-theme-divider rounded-lg px-3 py-2">
               <summary className="cursor-pointer text-xs text-theme-muted">Advanced barcode classification</summary>

@@ -98,6 +98,27 @@ export const STANDARD_LOOKUP_PRESETS: Record<string, StandardLookupPreset[]> = {
     { code: "GST_28", name: "28% GST (Luxury / High Tier)", description: "Luxury watches, automobiles, air conditioning and sin goods" },
   ],
 
+  barcode_classification: [
+    {
+      code: "GS1",
+      name: "Registered GS1 Barcode",
+      description: "Verified GS1-registered company GTIN barcode (at most one active per SKU/variant)",
+      data: { is_gs1_verified: true, allow_in_sizewise_po: true, allow_multiple_per_variant: false },
+    },
+    {
+      code: "UNREGISTERED",
+      name: "Unregistered Barcode",
+      description: "Internal or unverified temporary/vendor barcode (multiple allowed per SKU)",
+      data: { is_gs1_verified: false, allow_in_sizewise_po: false, allow_multiple_per_variant: true },
+    },
+    {
+      code: "EAN",
+      name: "Manufacturer EAN / UPC Barcode",
+      description: "Manufacturer retail EAN/UPC barcode without GS1 registry proof (multiple allowed per SKU)",
+      data: { is_gs1_verified: false, allow_in_sizewise_po: false, allow_multiple_per_variant: true },
+    },
+  ],
+
   uom: [
     { code: "PCS", name: "Pieces (Pcs)", description: "Individual single unit retail item" },
     { code: "PAIR", name: "Pair (Pr)", description: "Two-piece unit (Footwear, socks, gloves)" },

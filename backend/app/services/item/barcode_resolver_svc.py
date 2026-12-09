@@ -24,7 +24,7 @@ SRP: Resolves a scan/search key to a fully priced, inventoried item payload.
 from datetime import date
 from typing import Any, Dict, Optional
 
-from sqlalchemy import select, or_, and_, case
+from sqlalchemy import select, or_, and_, case, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -78,7 +78,7 @@ class BarcodeResolverService:
         stmt = (
             select(ItemBarcode)
             .where(
-                ItemBarcode.barcode == clean_bc,
+                func.upper(func.btrim(ItemBarcode.barcode)) == clean_bc.upper(),
                 ItemBarcode.is_active == True,
                 ItemBarcode.is_deleted == False,
             )

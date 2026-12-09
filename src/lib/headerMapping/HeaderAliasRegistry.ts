@@ -52,15 +52,51 @@ export const SMRITI_ITEM_MASTER_FIELDS: SmritiFieldDefinition[] = [
   {
     key: "barcode",
     label: "BARCODE",
-    required: true,
+    required: false,
     aliases: [
-      "barcode", "barcode no", "barcode number", "barcode code", "ean",
+      "barcode", "barcode no", "barcode number", "barcode code",
       "ean code", "ean13", "ean 13", "upc", "upc code"
     ],
-    description: "EAN / UPC scanner barcode",
+    description: "Single-column retail barcode (paired with optional Barcode Classification)",
     additionalTargets: [
       { target: "sku", targetLabel: "SKU", condition: "sku_mode === 'BARCODE'", transform: "identity" }
     ]
+  },
+  {
+    key: "barcode_classification",
+    label: "BARCODE CLASSIFICATION",
+    required: false,
+    aliases: [
+      "barcode classification", "barcode_classification", "classification_code", "barcode class"
+    ],
+    description: "System lookup classification: GS1, UNREGISTERED, or EAN (case-insensitive)"
+  },
+  {
+    key: "gs1_barcode",
+    label: "GS1 BARCODE",
+    required: false,
+    aliases: [
+      "gs1", "gs1 barcode", "gs1_barcode", "gs1 gtin", "registered gs1"
+    ],
+    description: "Verified GS1-registered barcode (max 1 active per SKU)"
+  },
+  {
+    key: "unregistered_barcode",
+    label: "UNREGISTERED BARCODE",
+    required: false,
+    aliases: [
+      "unregistered", "unregistered barcode", "unregistered_barcode", "internal barcode"
+    ],
+    description: "Unregistered/internal barcodes (comma-separated allowed)"
+  },
+  {
+    key: "ean_barcode",
+    label: "EAN BARCODE",
+    required: false,
+    aliases: [
+      "ean", "ean barcode", "ean_barcode", "manufacturer ean"
+    ],
+    description: "Manufacturer EAN barcodes (comma-separated allowed)"
   },
   {
     key: "brand",

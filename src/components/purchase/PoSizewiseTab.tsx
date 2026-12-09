@@ -76,6 +76,8 @@ import {
   type ArticleMappingDraft,
   type ArticleMappingOption,
   getArticleDisplayLabelFromIndex,
+  extractItemMasterGstRate,
+  extractItemMasterGs1Barcode,
   extractProductDimensions,
   resolveVariantFromIndex,
   resolveByBarcodeOrSkuFromIndex,
@@ -85,6 +87,7 @@ import {
   DEFAULT_SIZEWISE_SIZES,
   SIZE_SCALE_PRESETS,
   getFootwearGstRate,
+  isTaxRateMissing,
   getNextMatrixFocusTarget,
   isFootwearCatalogItem,
   computeSizewiseLineNetValue,
@@ -411,13 +414,21 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   const [lines, setLines] = useState<SizewisePOLine[]>(() => {
     return initialLines && initialLines.length > 0
       ? initialLines
-      : [buildBlankLine(0, sizes, header.deliveryDate, header.commonTaxPercent)];
+      : [buildBlankLine(0, sizes, header.deliveryDate, undefined)];
   });
 
   // Derived presentation model: Groups canonical lines by Article + Color for live display
   const groupedDisplayLines = useMemo(
-    () => buildGroupedSizewiseLines(lines, sizes, header.commonTaxPercent),
-    [lines, sizes, header.commonTaxPercent]
+    () => buildGroupedSizewiseLines(lines, sizes, undefined),
+    [lines, sizes]
+  );
+
+  const missingTaxGroups = useMemo(
+    () =>
+      groupedDisplayLines.filter(
+        group => Boolean(group.articleNo || group.itemCode || group.totalQty > 0) && isTaxRateMissing(group.taxPercent)
+      ),
+    [groupedDisplayLines]
   );
 
   useEffect(() => {
@@ -562,6 +573,8 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               costPrice: p.cost_price ? parseFloat(p.cost_price) : 0,
               mrp: p.mrp ? parseFloat(p.mrp) : parseFloat(p.price || 0),
               barcode: p.barcode,
+              gs1Barcode: p.gs1_barcode ?? p.gs1Barcode ?? undefined,
+              barcodes: Array.isArray(p.barcodes) ? p.barcodes : undefined,
               brand: p.brand,
               styleCode: p.style_code,
               color: p.color,
@@ -887,6 +900,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           const matchedVariant = art ? resolveVariantFromIndex(articleCatalogIndex, art, col, "") : undefined;
           const origProduct = matchedProduct || matchedVariant?.originalProduct;
           const fwAttrs = resolveFootwearAttributes(origProduct || item);
+          const prevGs1 = (item.gs1_barcode || item.gs1Barcode || extractItemMasterGs1Barcode(origProduct) || "").trim();
 
           const sizeRatesMap: Record<string, number> = {};
           activeSizes.forEach(sz => {
@@ -902,6 +916,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               itemCode: rawCode,
               articleNo: art,
               barcode: item.barcode || origProduct?.barcode || "",
+              gs1Barcode: prevGs1,
               product: rawName,
               brand: item.brand || origProduct?.brand || "",
               style: art,
@@ -912,7 +927,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               totalQty,
               rate,
               stockOnHand: Number(item.stock || item.stockOnHand || origProduct?.stock || 0),
-              taxPercent: Number(item.gst_rate || item.tax_percent || item.taxPercent || header.commonTaxPercent),
+              taxPercent: extractItemMasterGstRate(item) ?? (origProduct ? extractItemMasterGstRate(origProduct) : undefined),
               netValue: computeSizewiseLineNetValue(sizeQtys, sizeRatesMap, rate, activeSizes),
               deliveryDate: item.delivery_date || header.deliveryDate,
               originalProduct: origProduct,
@@ -941,6 +956,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             existing.netValue = computeSizewiseLineNetValue(existing.sizeQuantities, existing.sizeRates, existing.rate, activeSizes);
             if (!existing.barcode && (item.barcode || origProduct?.barcode)) {
               existing.barcode = item.barcode || origProduct?.barcode;
+            }
+            if (!existing.gs1Barcode && prevGs1) {
+              existing.gs1Barcode = prevGs1;
             }
             if (!existing.originalProduct && origProduct) existing.originalProduct = origProduct;
             if (!existing.heelType && fwAttrs.heels !== "—") existing.heelType = fwAttrs.heels;
@@ -987,7 +1005,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     setEditingOrderNo(null);
     setEditingStatus(null);
     onClearOrderToEdit?.();
-    setLines([buildBlankLine(0, sizes, header.deliveryDate, header.commonTaxPercent)]);
+    setLines([buildBlankLine(0, sizes, header.deliveryDate, undefined)]);
     try {
       const nextRes: any = await apiFetchV1(
         `/purchase/orders/next-number?prefix=${encodeURIComponent(header.prefix || "PO")}`
@@ -1080,18 +1098,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       const newShade = keepColor ? currColor : (availableColors.length === 1 ? availableColors[0] : "");
       const matchedVariant = newShade ? resolveVariantFromIndex(articleCatalogIndex, summary.article, newShade, "") : undefined;
       const fwAttrs = resolveFootwearAttributes(matchedVariant?.originalProduct || (summary as any));
-      const effRate = summary.costPrice || lines[idx]?.rate || 0;
-      const isFw = isFootwearCatalogItem({
-        category: (summary as any).category || lines[idx]?.provisionalCategory,
-        unit: matchedVariant?.unit || lines[idx]?.unit,
-        product: summary.name || lines[idx]?.product,
-        department: header.department,
-        scaleKey: selectedScaleKey,
-        originalProduct: matchedVariant?.originalProduct || lines[idx]?.originalProduct,
-      });
-      const resolvedTax = isFw && effRate > 0
-        ? getFootwearGstRate(effRate)
-        : (summary.gstPercentage !== undefined ? summary.gstPercentage : lines[idx]?.taxPercent);
+      const resolvedTax = matchedVariant?.gstPercentage !== undefined
+        ? matchedVariant.gstPercentage
+        : (extractItemMasterGstRate(matchedVariant?.originalProduct) ?? summary.gstPercentage);
 
       updateLine(idx, {
         articleNo: summary.article,
@@ -1104,6 +1113,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         taxPercent: resolvedTax,
         imageUrl: summary.imageUrl || lines[idx]?.imageUrl,
         shade: newShade,
+        gs1Barcode: matchedVariant?.gs1Barcode ?? extractItemMasterGs1Barcode(matchedVariant?.originalProduct) ?? summary.gs1Barcode ?? undefined,
         originalProduct: matchedVariant?.originalProduct || lines[idx]?.originalProduct,
         heelType: fwAttrs.heels !== "—" ? fwAttrs.heels : lines[idx]?.heelType,
         upperMaterial: fwAttrs.upperMaterial !== "—" ? fwAttrs.upperMaterial : lines[idx]?.upperMaterial,
@@ -1115,6 +1125,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         style: val,
         itemCode: lines[idx]?.isNewArticle ? (lines[idx]?.itemCode || val) : val,
         isNewArticle: strictItemMasterOnly ? false : !!art,
+        gs1Barcode: undefined,
         originalProduct: undefined,
       });
     }
@@ -1125,23 +1136,19 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     const art = lines[idx]?.articleNo || lines[idx]?.style;
     const variant = art ? resolveVariantFromIndex(articleCatalogIndex, art, shadeVal, "") : undefined;
     const fwAttrs = resolveFootwearAttributes(variant?.originalProduct);
-    const effRate = variant ? (variant.costPrice || lines[idx]?.rate || 0) : 0;
-    const isFw = isFootwearCatalogItem({
-      category: lines[idx]?.provisionalCategory,
-      unit: variant?.unit || lines[idx]?.unit,
-      product: variant?.name || lines[idx]?.product,
-      department: header.department,
-      scaleKey: selectedScaleKey,
-      originalProduct: variant?.originalProduct || lines[idx]?.originalProduct,
-    });
+    const variantSummary = art ? getArticleSummaryFromIndex(articleCatalogIndex, art) : undefined;
+    const itemMasterTax = variant
+      ? (variant.gstPercentage !== undefined
+          ? variant.gstPercentage
+          : (extractItemMasterGstRate(variant.originalProduct) ?? variantSummary?.gstPercentage))
+      : undefined;
     updateLine(idx, {
       shade: shadeVal,
       ...(variant ? {
         rate: variant.costPrice || lines[idx]?.rate,
-        taxPercent: isFw && effRate > 0
-          ? getFootwearGstRate(effRate)
-          : (variant.gstPercentage !== undefined ? variant.gstPercentage : lines[idx]?.taxPercent),
+        taxPercent: itemMasterTax,
         imageUrl: variant.imageUrl || lines[idx]?.imageUrl,
+        gs1Barcode: variant.gs1Barcode ?? extractItemMasterGs1Barcode(variant.originalProduct) ?? undefined,
         originalProduct: variant.originalProduct || lines[idx]?.originalProduct,
         heelType: fwAttrs.heels !== "—" ? fwAttrs.heels : lines[idx]?.heelType,
         upperMaterial: fwAttrs.upperMaterial !== "—" ? fwAttrs.upperMaterial : lines[idx]?.upperMaterial,
@@ -1166,19 +1173,15 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             if (qty > 0 && (!sizeRates[sz] || sizeRates[sz] <= 0) && fallbackRate > 0) {
               sizeRates[sz] = fallbackRate;
             }
-            const effSizeRate = sizeRates[sz] || fallbackRate;
-            const isFw = isFootwearCatalogItem({
-              category: line.provisionalCategory,
-              unit: line.unit,
-              product: line.product,
-              department: header.department,
-              scaleKey: selectedScaleKey,
-              originalProduct: line.originalProduct,
-            });
-            const nextTax = isFw && effSizeRate > 0 ? getFootwearGstRate(effSizeRate) : line.taxPercent;
+            const itemMasterSizeTax = szVariant?.gstPercentage !== undefined
+              ? szVariant.gstPercentage
+              : extractItemMasterGstRate(szVariant?.originalProduct);
+            const nextTax = isTaxRateMissing(line.taxPercent) ? itemMasterSizeTax : line.taxPercent;
+            const sizeGs1 = szVariant?.gs1Barcode ?? extractItemMasterGs1Barcode(szVariant?.originalProduct);
+            const nextGs1 = line.gs1Barcode || sizeGs1 || "";
             const totalQty = sizes.reduce((s, s2) => s + (sizeQuantities[s2] || 0), 0);
             const netValue = computeSizewiseLineNetValue(sizeQuantities, sizeRates, line.rate, sizes);
-            return { ...line, sizeQuantities, sizeRates, taxPercent: nextTax, totalQty, netValue };
+            return { ...line, sizeQuantities, sizeRates, taxPercent: nextTax, gs1Barcode: nextGs1 || line.gs1Barcode, totalQty, netValue };
           }
           // Zero out from other members of the same group to maintain single source of truth for that size
           if (group.memberLineIndices.includes(i) && line.sizeQuantities?.[sz]) {
@@ -1202,23 +1205,14 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         prev.map((line, i) => {
           if (i === targetIdx) {
             const sizeRates = { ...(line.sizeRates || {}), [sz]: safeRate };
-            const isFw = isFootwearCatalogItem({
-              category: line.provisionalCategory,
-              unit: line.unit,
-              product: line.product,
-              department: header.department,
-              scaleKey: selectedScaleKey,
-              originalProduct: line.originalProduct,
-            });
-            const nextTax = isFw && safeRate > 0 ? getFootwearGstRate(safeRate) : line.taxPercent;
             const netValue = computeSizewiseLineNetValue(line.sizeQuantities, sizeRates, line.rate, sizes);
-            return { ...line, sizeRates, taxPercent: nextTax, netValue };
+            return { ...line, sizeRates, netValue };
           }
           return line;
         })
       );
     },
-    [sizes, header.department, selectedScaleKey]
+    [sizes]
   );
 
   const handleGroupRateChange = useCallback(
@@ -1232,27 +1226,18 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                 updatedSizeRates[sz] = newRate;
               }
             });
-            const isFw = isFootwearCatalogItem({
-              category: line.provisionalCategory,
-              unit: line.unit,
-              product: line.product,
-              department: header.department,
-              scaleKey: selectedScaleKey,
-              originalProduct: line.originalProduct,
-            });
-            const nextTax = isFw && newRate > 0 ? getFootwearGstRate(newRate) : line.taxPercent;
             const netValue = computeSizewiseLineNetValue(line.sizeQuantities, updatedSizeRates, newRate, sizes);
-            return { ...line, rate: newRate, sizeRates: updatedSizeRates, taxPercent: nextTax, netValue };
+            return { ...line, rate: newRate, sizeRates: updatedSizeRates, netValue };
           }
           return line;
         })
       );
     },
-    [sizes, header.department, selectedScaleKey]
+    [sizes]
   );
 
   const handleGroupTaxChange = useCallback(
-    (group: GroupedSizewiseDisplayRow, newTax: number) => {
+    (group: GroupedSizewiseDisplayRow, newTax: number | undefined) => {
       setLines(prev =>
         prev.map((line, i) => {
           if (group.memberLineIndices.includes(i)) {
@@ -1384,7 +1369,10 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     const articleNo = value.articleNo.trim();
     const rate = Number(value.rate) || 0;
     const mrp = Number(value.mrp) || 0;
-    const taxPercent = Number(value.gstRate) || 0;
+    const trimmedGst = value.gstRate.trim();
+    const taxPercent = trimmedGst === ""
+      ? undefined
+      : (Number.isFinite(Number(trimmedGst)) ? Number(trimmedGst) : undefined);
     setLines(prev => prev.map((line, index) => {
       if (!articleMappingTarget.lineIndices.includes(index)) return line;
       const sizeQuantities = line.sizeQuantities || {};
@@ -1428,7 +1416,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         {
           const remaining = prev.filter((_, i) => !group.memberLineIndices.includes(i));
           if (remaining.length === 0) {
-            return [buildBlankLine(0, sizes, header.deliveryDate, header.commonTaxPercent)];
+            return [buildBlankLine(0, sizes, header.deliveryDate, undefined)];
           }
           return remaining.map((line, i) => ({ ...line, sNo: i + 1, id: `sw-line-${i + 1}` }));
         }
@@ -1511,12 +1499,15 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             ? prev[activeRowIndex]
             : [...prev].reverse().find(line => line.articleNo || line.product))
           : undefined;
+        const resolvedTax = !isTaxRateMissing(source?.taxPercent)
+          ? source?.taxPercent
+          : (defaultArticleProfile?.gst_rate == null ? undefined : Number(defaultArticleProfile.gst_rate));
         return {
-          ...buildBlankLine(prev.length, sizes, header.deliveryDate, source?.taxPercent ?? header.commonTaxPercent),
+          ...buildBlankLine(prev.length, sizes, header.deliveryDate, resolvedTax),
           product: source?.product || defaultArticleProfile?.product_name || "",
           brand: source?.brand || defaultArticleProfile?.brand || "",
           unit: source?.unit || defaultArticleProfile?.uom || "Pcs",
-          taxPercent: source?.taxPercent ?? Number(defaultArticleProfile?.gst_rate ?? header.commonTaxPercent),
+          taxPercent: resolvedTax,
           provisionalCategory: source?.provisionalCategory || defaultArticleProfile?.category || "",
           provisionalHsnCode: source?.provisionalHsnCode || defaultArticleProfile?.hsn_code || "",
           heelType: source?.heelType || defaultArticleProfile?.heel_type || "",
@@ -1542,7 +1533,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     setLines(prev => {
       const remaining = prev.filter((_, i) => i !== idx);
       if (remaining.length === 0) {
-        return [buildBlankLine(0, sizes, header.deliveryDate, header.commonTaxPercent)];
+        return [buildBlankLine(0, sizes, header.deliveryDate, undefined)];
       }
       return remaining.map((line, i) => ({ ...line, sNo: i + 1, id: `sw-line-${i + 1}` }));
     });
@@ -1592,12 +1583,13 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       ? SIZE_SCALE_PRESETS[profile.size_scale_key]?.sizes || sizes
       : sizes;
     if (!target) {
+      const profileTax = profile.gst_rate == null ? undefined : Number(profile.gst_rate);
       const newLine = {
-        ...buildBlankLine(lines.length, profileSizes, header.deliveryDate, Number(profile.gst_rate ?? header.commonTaxPercent)),
+        ...buildBlankLine(lines.length, profileSizes, header.deliveryDate, profileTax),
         product: profile.product_name || "",
         brand: profile.brand || "",
         unit: profile.uom || "Pcs",
-        taxPercent: Number(profile.gst_rate ?? header.commonTaxPercent),
+        taxPercent: profileTax,
         provisionalCategory: profile.category || "",
         provisionalHsnCode: profile.hsn_code || "",
         heelType: profile.heel_type || "",
@@ -1616,7 +1608,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       brand: profile.brand || target?.brand || "",
       provisionalCategory: profile.category || target?.provisionalCategory || "",
       provisionalHsnCode: profile.hsn_code || target?.provisionalHsnCode || "",
-      taxPercent: profile.gst_rate == null ? target?.taxPercent ?? header.commonTaxPercent : Number(profile.gst_rate),
+      taxPercent: profile.gst_rate == null ? target?.taxPercent : Number(profile.gst_rate),
       unit: profile.uom || target?.unit || "Pcs",
       heelType: profile.heel_type || target?.heelType || "",
       upperMaterial: profile.upper_material || target?.upperMaterial || "",
@@ -1669,7 +1661,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         /shoe|sneaker|boot|footwear/i.test(product.category || "");
 
       const rate = product.costPrice || product.price || 0;
-      const taxPercent = isFootwear ? getFootwearGstRate(rate) : (product.gstPercentage ?? product.taxRate ?? header.commonTaxPercent ?? 18);
+      const taxPercent = extractItemMasterGstRate(product);
       const unit = isFootwear ? "Pair" : (product.unit || "Pcs");
 
       let currentSizes = sizes;
@@ -1699,6 +1691,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                   itemCode,
                   articleNo,
                   barcode: product.barcode || "",
+                  gs1Barcode: extractItemMasterGs1Barcode(product) ?? undefined,
                   product: product.name,
                   brand: product.brand || "",
                   style: product.styleCode || extracted.article || "",
@@ -1755,7 +1748,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       isOptimized: Boolean(currentImage && (currentImage.includes("/images/spif-") || currentImage.endsWith(".webp"))),
       uploadError: null,
     });
-  }, [lines, articleImageMap]);
+  }, [lines, articleImageMap, articleCatalogIndex]);
 
   const handleApplyImage = useCallback((newUrl: string, scope: "articleColor" | "article" | "itemCode" | "rowOnly") => {
     const { rowIndex, itemCode, articleNo, color } = imageModalState;
@@ -2113,14 +2106,14 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       // Ensure there is at least one row to populate into
       setLines(prev => {
         if (prev.length === 0) {
-          return [buildBlankLine(0, sizes, header.deliveryDate, header.commonTaxPercent)];
+          return [buildBlankLine(0, sizes, header.deliveryDate, undefined)];
         }
         return prev;
       });
       populateProductToLine(product, activeRowIndex);
       setShowBrowseModal(false);
     },
-    [activeRowIndex, populateProductToLine, sizes, header.deliveryDate, header.commonTaxPercent]
+    [activeRowIndex, populateProductToLine, sizes, header.deliveryDate]
   );
 
   const handleSelectCatalogArticle = useCallback(
@@ -2146,23 +2139,26 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         costPrice:  parseFloat(rec.cost_price || 0),
         mrp:        parseFloat(rec.mrp || rec.price || 0),
         barcode:    rec.barcode || "",
+        gs1Barcode: rec.gs1_barcode ?? rec.gs1Barcode ?? undefined,
+        barcodes:   Array.isArray(rec.barcodes) ? rec.barcodes : undefined,
         brand:      rec.brand || "",
         styleCode:  rec.style_code || rec.style || "",
         color:      rec.color || rec.shade || "",
         size:       rec.size || "",
         stock:      Number(rec.stock || rec.stock_on_hand || 0),
         category:   rec.category || "",
+        gstPercentage: extractItemMasterGstRate(rec),
       };
       // Ensure a row exists to populate
       setLines(prev => {
         if (prev.length === 0) {
-          return [buildBlankLine(0, sizes, header.deliveryDate, header.commonTaxPercent)];
+          return [buildBlankLine(0, sizes, header.deliveryDate, undefined)];
         }
         return prev;
       });
       populateProductToLine(mappedProduct, activeRowIndex);
     },
-    [activeRowIndex, populateProductToLine, sizes, header.deliveryDate, header.commonTaxPercent]
+    [activeRowIndex, populateProductToLine, sizes, header.deliveryDate]
   );
 
   useF2Screen({
@@ -2337,6 +2333,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         const matchedVariant = art ? resolveVariantFromIndex(articleCatalogIndex, art, col, "") : undefined;
         const origProduct = matchedProduct || matchedVariant?.originalProduct;
         const fwAttrs = resolveFootwearAttributes(origProduct || item);
+        const editGs1 = (item.gs1_barcode || item.gs1Barcode || extractItemMasterGs1Barcode(origProduct) || "").trim();
 
         if (!groupedPoMap.has(groupKey)) {
           groupedPoMap.set(groupKey, {
@@ -2345,6 +2342,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             itemCode: rawCode,
             articleNo: art,
             barcode: item.barcode || origProduct?.barcode || "",
+            gs1Barcode: editGs1,
             product: rawName,
             brand: item.brand || origProduct?.brand || "",
             style: art,
@@ -2354,7 +2352,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             totalQty,
             rate,
             stockOnHand: Number(item.stock || item.stockOnHand || origProduct?.stock || 0),
-            taxPercent: Number(item.tax_percent || item.taxPercent || header.commonTaxPercent),
+            taxPercent: extractItemMasterGstRate(item) ?? (origProduct ? extractItemMasterGstRate(origProduct) : undefined),
             netValue: totalQty * rate,
             deliveryDate: item.delivery_date || header.deliveryDate,
             originalProduct: origProduct,
@@ -2379,6 +2377,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           existing.netValue = existing.totalQty * existing.rate;
           if (!existing.barcode && (item.barcode || origProduct?.barcode)) {
             existing.barcode = item.barcode || origProduct?.barcode;
+          }
+          if (!existing.gs1Barcode && editGs1) {
+            existing.gs1Barcode = editGs1;
           }
           if (!existing.originalProduct && origProduct) existing.originalProduct = origProduct;
           if (!existing.heelType && fwAttrs.heels !== "—") existing.heelType = fwAttrs.heels;
@@ -2423,39 +2424,52 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   }, [lines, executeCopyPreviousPO]);
 
   // ── Phase 2: Statutory Print Data Mapping ──────────────────────────────
-  const printHeader: PurchaseOrderHeader = useMemo(() => ({
-    documentType: (header.documentType as any) || "Purchase Order",
-    prefix: header.prefix,
-    orderNumber: header.orderNumber,
-    orderDate: header.orderDate,
-    supplierId: header.supplierId,
-    supplierName: header.supplierName || selectedSupplier?.name || "Selected Supplier",
-    billTo: "Main Store",
-    deliveryDate: header.deliveryDate,
-    leadTimeDays: header.leadTimeDays,
-    deliveryLocation: header.deliveryLocation,
-    commonTaxPercent: header.commonTaxPercent || 5,
-    paymentTerms: header.paymentTerms || selectedSupplier?.payment_terms || "120 Days",
-    freightCharges: header.freightCharges,
-    specialInstructions: header.specialInstructions,
-    supplierReference: header.supplierReference,
-    currency: header.currency,
-    buyer: header.buyer,
-    department: header.department,
-    freightAmount: header.freightAmount,
-    otherCharges: header.otherCharges,
-    businessTerms: header.businessTerms ?? DEFAULT_BUSINESS_TERMS,
-  }), [header, selectedSupplier]);
+  const printHeader: PurchaseOrderHeader = useMemo(() => {
+    const activeTaxRates = lines
+      .filter(l => Boolean((l.itemCode || l.articleNo) && l.totalQty > 0))
+      .map(l => l.taxPercent);
+    const hasMissingLineTax = activeTaxRates.some(tp => isTaxRateMissing(tp));
+    const unanimousTax =
+      !hasMissingLineTax && activeTaxRates.length > 0 && activeTaxRates.every(tp => Number(tp) === Number(activeTaxRates[0]))
+        ? Number(activeTaxRates[0])
+        : undefined;
+    return {
+      documentType: (header.documentType as any) || "Purchase Order",
+      prefix: header.prefix,
+      orderNumber: header.orderNumber,
+      orderDate: header.orderDate,
+      supplierId: header.supplierId,
+      supplierName: header.supplierName || selectedSupplier?.name || "Selected Supplier",
+      billTo: "Main Store",
+      deliveryDate: header.deliveryDate,
+      leadTimeDays: header.leadTimeDays,
+      deliveryLocation: header.deliveryLocation,
+      commonTaxPercent: unanimousTax as number,
+      paymentTerms: header.paymentTerms || selectedSupplier?.payment_terms || "120 Days",
+      freightCharges: header.freightCharges,
+      specialInstructions: header.specialInstructions,
+      supplierReference: header.supplierReference,
+      currency: header.currency,
+      buyer: header.buyer,
+      department: header.department,
+      freightAmount: header.freightAmount,
+      otherCharges: header.otherCharges,
+      businessTerms: header.businessTerms ?? DEFAULT_BUSINESS_TERMS,
+    };
+  }, [header, lines, selectedSupplier]);
 
   const printLineItems: PurchaseOrderLineItem[] = useMemo(() => {
     return lines.filter(l => Boolean((l.itemCode || l.articleNo) && l.totalQty > 0)).flatMap((l, idx) => {
+      const effectiveTaxPct = isTaxRateMissing(l.taxPercent) ? undefined : Number(l.taxPercent);
+      const calcTaxPct = effectiveTaxPct ?? 0;
       const activeSizes = Object.entries(l.sizeQuantities).filter(([_, qty]) => qty > 0);
       if (activeSizes.length === 0) {
+        const lineGs1 = (l.gs1Barcode || extractItemMasterGs1Barcode(l.originalProduct) || "").trim() || undefined;
         return [{
           id: `${l.id}-1`,
           sNo: idx + 1,
           stockNo: l.itemCode,
-          barcode: l.barcode,
+          barcode: lineGs1,
           product: l.product,
           brand: l.brand,
           style: l.style,
@@ -2472,11 +2486,11 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           discountAmount: 0,
           value: l.totalQty * l.rate,
           stockOnHand: l.stockOnHand,
-          taxPercent: l.taxPercent,
-          taxAmount: (l.totalQty * l.rate * l.taxPercent) / 100,
+          taxPercent: effectiveTaxPct as number,
+          taxAmount: (l.totalQty * l.rate * calcTaxPct) / 100,
           addOnPercent: 0,
           addOnAmount: 0,
-          totalValue: l.netValue + ((l.totalQty * l.rate * l.taxPercent) / 100),
+          totalValue: l.netValue + ((l.totalQty * l.rate * calcTaxPct) / 100),
           deliveryDate: l.deliveryDate,
           originalProduct: l.originalProduct,
           imageUrl: l.imageUrl || resolveLineImage(l, articleImageMap),
@@ -2488,11 +2502,19 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       }
       return activeSizes.map(([sz, qty]) => {
         const effRate = l.sizeRates?.[sz] && l.sizeRates[sz] > 0 ? l.sizeRates[sz] : l.rate;
+        const art = (l.articleNo || l.style || "").trim();
+        const col = (l.shade || "").trim();
+        const szVar = art && col ? resolveVariantFromIndex(articleCatalogIndex, art, col, sz) : undefined;
+        const szGs1 = (
+          szVar
+            ? (szVar.gs1Barcode || extractItemMasterGs1Barcode(szVar.originalProduct) || "")
+            : (l.gs1Barcode || "")
+        ).trim() || undefined;
         return {
           id: `${l.id}-${sz}`,
           sNo: idx + 1,
           stockNo: l.itemCode,
-          barcode: l.barcode,
+          barcode: szGs1,
           product: l.product,
           brand: l.brand,
           style: l.style,
@@ -2509,11 +2531,11 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           discountAmount: 0,
           value: qty * effRate,
           stockOnHand: l.stockOnHand,
-          taxPercent: l.taxPercent,
-          taxAmount: (qty * effRate * l.taxPercent) / 100,
+          taxPercent: effectiveTaxPct as number,
+          taxAmount: (qty * effRate * calcTaxPct) / 100,
           addOnPercent: 0,
           addOnAmount: 0,
-          totalValue: qty * effRate * (1 + l.taxPercent / 100),
+          totalValue: qty * effRate * (1 + calcTaxPct / 100),
           deliveryDate: l.deliveryDate,
           originalProduct: l.originalProduct,
           imageUrl: l.imageUrl || resolveLineImage(l, articleImageMap),
@@ -2524,31 +2546,34 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         };
       });
     });
-  }, [lines, articleImageMap]);
+  }, [lines, articleImageMap, articleCatalogIndex]);
 
   const printSizePivotRows: PurchaseOrderSizePivotRow[] = useMemo(() => {
-    return groupedDisplayLines.filter(g => Boolean((g.itemCode || g.articleNo) && g.totalQty > 0)).map(g => ({
-      id: g.groupKey,
-      sNo: g.sNo,
-      articleNo: g.articleNo || g.itemCode,
-      product: g.product,
-      brand: g.brand,
-      style: g.style,
-      color: g.shade,
-      sizeQuantities: g.sizeQuantities,
-      sizeRates: g.sizeRates,
-      totalQty: g.totalQty,
-      gstPercent: g.taxPercent,
-      rate: g.rate,
-      totalValue: g.netValue,
-      taxAmount: (g.netValue * g.taxPercent) / 100,
-      imageUrl: g.imageUrl || resolveLineImage({ articleNo: g.articleNo, itemCode: g.itemCode, shade: g.shade }, articleImageMap),
-      photoUrl: g.imageUrl || resolveLineImage({ articleNo: g.articleNo, itemCode: g.itemCode, shade: g.shade }, articleImageMap),
-      originalProduct: g.originalProduct,
-      heelType: (g as any).heelType || (g as any).heel_type || g.originalProduct?.attributes?.heel_type || (g.originalProduct as any)?.heel_type,
-      upperMaterial: (g as any).upperMaterial || (g as any).upper_material || g.originalProduct?.attributes?.upper_material || (g.originalProduct as any)?.upper_material,
-      outsoleMaterial: (g as any).outsoleMaterial || (g as any).outsole_material || g.originalProduct?.attributes?.outsole_material || (g.originalProduct as any)?.outsole_material,
-    }));
+    return groupedDisplayLines.filter(g => Boolean((g.itemCode || g.articleNo) && g.totalQty > 0)).map(g => {
+      const effectiveGstPct = isTaxRateMissing(g.taxPercent) ? undefined : Number(g.taxPercent);
+      return {
+        id: g.groupKey,
+        sNo: g.sNo,
+        articleNo: g.articleNo || g.itemCode,
+        product: g.product,
+        brand: g.brand,
+        style: g.style,
+        color: g.shade,
+        sizeQuantities: g.sizeQuantities,
+        sizeRates: g.sizeRates,
+        totalQty: g.totalQty,
+        gstPercent: effectiveGstPct as number,
+        rate: g.rate,
+        totalValue: g.netValue,
+        taxAmount: (g.netValue * (effectiveGstPct ?? 0)) / 100,
+        imageUrl: g.imageUrl || resolveLineImage({ articleNo: g.articleNo, itemCode: g.itemCode, shade: g.shade }, articleImageMap),
+        photoUrl: g.imageUrl || resolveLineImage({ articleNo: g.articleNo, itemCode: g.itemCode, shade: g.shade }, articleImageMap),
+        originalProduct: g.originalProduct,
+        heelType: (g as any).heelType || (g as any).heel_type || g.originalProduct?.attributes?.heel_type || (g.originalProduct as any)?.heel_type,
+        upperMaterial: (g as any).upperMaterial || (g as any).upper_material || g.originalProduct?.attributes?.upper_material || (g.originalProduct as any)?.upper_material,
+        outsoleMaterial: (g as any).outsoleMaterial || (g as any).outsole_material || g.originalProduct?.attributes?.outsole_material || (g.originalProduct as any)?.outsole_material,
+      };
+    });
   }, [groupedDisplayLines, articleImageMap]);
 
   // ── Import via Global Grid Input & Resolution Standard ──────────────────
@@ -2560,7 +2585,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       committedRows,
       sizes,
       header.deliveryDate,
-      header.commonTaxPercent,
+      undefined,
       mode === "REPLACE" ? 0 : lines.filter((l) => l.itemCode).length
     );
 
@@ -2642,7 +2667,24 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         onNotification?.("Validation Error", `Row #${l.sNo}: Unit rate cannot be negative.`, "error");
         return;
       }
-      if (l.taxPercent < 0 || l.taxPercent > 28) {
+      if (isTaxRateMissing(l.taxPercent)) {
+        const rowCol = (l.shade || "").trim();
+        const hasVariantTaxes = !l.isNewArticle && rowCol && sizes.some(sz => Number(l.sizeQuantities?.[sz]) > 0) &&
+          sizes
+            .filter(sz => Number(l.sizeQuantities?.[sz]) > 0)
+            .every(sz => {
+              const szV = resolveVariantFromIndex(articleCatalogIndex, art, rowCol, sz);
+              return !isTaxRateMissing(szV?.gstPercentage ?? extractItemMasterGstRate(szV?.originalProduct));
+            });
+        if (!hasVariantTaxes) {
+          onNotification?.(
+            "Missing GST / Tax Rate",
+            `Row #${l.sNo} (${art || code}): Tax rate is missing in Item Master. Enter a GST % (0-28) or update Item Master; 5% is not applied automatically.`,
+            "error"
+          );
+          return;
+        }
+      } else if (Number(l.taxPercent) < 0 || Number(l.taxPercent) > 28) {
         onNotification?.("Validation Error", `Row #${l.sNo}: Tax % must be between 0% and 28%.`, "error");
         return;
       }
@@ -2727,21 +2769,20 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             const szRate = (l.sizeRates?.[sz] !== undefined && l.sizeRates[sz] > 0)
               ? l.sizeRates[sz]
               : (szVar?.costPrice || l.rate);
-            const isFw = isFootwearCatalogItem({
-              category: l.provisionalCategory,
-              unit: szVar?.unit || l.unit,
-              product: szVar?.name || l.product,
-              department: header.department,
-              scaleKey: selectedScaleKey,
-              originalProduct: prodRef,
-            });
-            const szGst = isFw && szRate > 0
-              ? getFootwearGstRate(szRate)
-              : (szVar?.gstPercentage !== undefined
+            const itemMasterSzGst =
+              szVar?.gstPercentage !== undefined
                 ? szVar.gstPercentage
-                : (l.taxPercent || getFootwearGstRate(szRate)));
+                : extractItemMasterGstRate(prodRef);
+            const szGst = !isTaxRateMissing(l.taxPercent)
+              ? Number(l.taxPercent)
+              : Number(itemMasterSzGst);
             const effectiveCode = szVar?.code || prodRef?.code || `${art}${col ? `-${col}` : ""}-${sz}`;
             const effectiveName = szVar?.name || prodRef?.name || `${art} ${col} (${sz})`;
+            const szGs1 = (
+              szVar
+                ? (szVar.gs1Barcode || extractItemMasterGs1Barcode(szVar.originalProduct) || "")
+                : (extractItemMasterGs1Barcode(prodRef) || l.gs1Barcode || "")
+            ).trim();
             return {
               product_id: prodRef?.id || undefined,
               variant_id: (prodRef as any)?.item_variant_id || (prodRef as any)?.variant_id || undefined,
@@ -2749,6 +2790,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               is_new_article: false,
               article_no: art,
               product_name: effectiveName,
+              ...(szGs1 ? { gs1_barcode: szGs1, barcode: szGs1 } : {}),
               brand: szVar?.brand || l.brand,
               color: szVar?.color || col,
               size: sz,
@@ -2779,6 +2821,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
 
         const effectiveCode = (l.itemCode || "").trim() || (col ? `${art}-${col}` : art);
         const effectiveName = (l.product || "").trim() || (col ? `${art} ${col}` : art);
+        const lineGs1 = (l.gs1Barcode || extractItemMasterGs1Barcode(l.originalProduct) || "").trim();
         return [{
           product_id: !l.isNewArticle ? (l.originalProduct?.id || undefined) : undefined,
           variant_id: !l.isNewArticle ? ((l.originalProduct as any)?.item_variant_id || (l.originalProduct as any)?.variant_id || undefined) : undefined,
@@ -2786,6 +2829,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           is_new_article: !!l.isNewArticle,
           article_no: art,
           product_name: effectiveName,
+          ...(lineGs1 ? { gs1_barcode: lineGs1, barcode: lineGs1 } : {}),
           category: l.provisionalCategory,
           brand: l.brand,
           color: col,
@@ -3623,6 +3667,27 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               />
           </div>
 
+          {/* ── Missing GST/Tax Rate Warning Banner ── */}
+          {missingTaxGroups.length > 0 && (
+            <div
+              id="sw-missing-tax-banner"
+              role="alert"
+              className="mx-4 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200"
+            >
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[18px] text-rose-600 dark:text-rose-400">warning</span>
+                <span>
+                  <strong>Missing GST / Tax Rate ({missingTaxGroups.length} item{missingTaxGroups.length === 1 ? "" : "s"}):</strong>{" "}
+                  Tax rate is missing in Item Master for{" "}
+                  <span className="font-mono font-bold">
+                    {missingTaxGroups.map(g => g.articleNo || g.itemCode || `Row #${g.sNo}`).join(", ")}
+                  </span>
+                  . Fixed 5% default is not applied automatically — enter Tax % or update Item Master before saving.
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* ── Editable Items Grid ── */}
           <ScrollableGridShell
             className="flex-1 min-h-0 flex flex-col"
@@ -3631,7 +3696,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             onPaste={handleTableContainerPaste}
           >
             <table
-            className="w-full border-collapse text-xs min-w-[1100px]"
+            className="w-full border-collapse text-xs min-w-[960px]"
               id="sw-items-grid"
             >
               <thead className="sticky top-0 z-30 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 uppercase text-[10px] font-bold leading-tight tracking-wider border-b border-slate-300 dark:border-slate-700">
@@ -3640,7 +3705,6 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                   <th className="px-2 py-1 min-w-[170px] md:sticky md:left-8 z-20 bg-slate-100 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700">
                     Article No.
                   </th>
-                  <th className="px-2 py-1 min-w-[180px] border-r border-slate-200 dark:border-slate-700">Product Name</th>
                   <th className="px-2 py-1 min-w-[120px] border-r border-slate-200 dark:border-slate-700">Color</th>
                   {/* Size columns group header */}
                   <th
@@ -3660,7 +3724,6 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                   {/* spacers for fixed left cols */}
                   <td className="w-8 min-w-8 md:sticky md:left-0 z-20 border-r border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-700" />
                   <td className="md:sticky md:left-8 z-20 border-r border-slate-200 dark:border-slate-700 bg-indigo-50 dark:bg-indigo-950" />
-                  <td className="border-r border-slate-200 dark:border-slate-700" />
                   <td className="border-r border-slate-200 dark:border-slate-700" />
                   {/* size labels */}
                   {sizes.map(sz => (
@@ -3722,33 +3785,21 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                               New Article
                             </span>
                           )}
-                        </div>
-                      </td>
-
-                      {/* Product Name */}
-                      <td className="p-1 border-r border-slate-100 dark:border-slate-800">
-                        <div className="flex min-w-0 items-center gap-1">
-                          <input
-                            type="text"
-                            id={`sw-product-${idx}`}
-                            name={`sw-product-${idx}`}
-                            aria-label={`Product name for line ${idx + 1}`}
-                            list="sw-product-names-datalist"
-                            value={group.product}
-                            placeholder="Product name"
-                            onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
-                            onChange={e => handleGroupProductChange(group, e.target.value)}
-                            className="w-full min-w-0 bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 rounded px-2 h-7 font-medium text-xs outline-none"
-                          />
                           <button
                             type="button"
                             onClick={() => openArticleMappingReview(group)}
                             title={strictItemMasterOnly ? "Review or select Item Master match" : "Review product match or create a provisional article"}
-                            aria-label={`Review product mapping for ${group.product || "this line"}`}
-                            className="shrink-0 rounded border border-indigo-200 px-1.5 py-1 text-[9px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                            aria-label={`Review item mapping for ${group.articleNo || group.itemCode || `line ${idx + 1}`}`}
+                            className="shrink-0 rounded border border-indigo-200 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
                           >
                             Map
                           </button>
+                        </div>
+                        <div
+                          className="mt-0.5 px-1.5 text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate"
+                          title={group.gs1Barcode ? `Verified GS1 Barcode: ${group.gs1Barcode}` : "No verified GS1 barcode assigned yet"}
+                        >
+                          GS1: <span className={group.gs1Barcode ? "font-semibold text-emerald-700 dark:text-emerald-300" : "text-slate-400"}>{group.gs1Barcode || "—"}</span>
                         </div>
                       </td>
 
@@ -3901,25 +3952,56 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                       </td>
 
                       {/* Tax % */}
-                      <td className="p-1 border-r border-slate-100 text-right">
-                        <input
-                          type="number"
-                          id={`sw-tax-${idx}`}
-                          name={`sw-tax-${idx}`}
-                          aria-label={`Tax percentage for line ${idx + 1}`}
-                          min="0"
-                          value={group.taxPercent ?? 18}
-                          onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
-                          onKeyDown={e => {
-                            if (e.key === "Enter" && idx === groupedDisplayLines.length - 1) {
-                              e.preventDefault();
-                              appendBlankRowAndFocus();
-                            }
-                          }}
-                          onChange={e => handleGroupTaxChange(group, parseFloat(e.target.value) || 0)}
-                          className="w-full bg-transparent border-none text-right px-1 h-6 font-mono text-xs text-slate-800 dark:text-slate-100 outline-none"
-                        />
-                      </td>
+                      {(() => {
+                        const rowTaxMissing = isTaxRateMissing(group.taxPercent);
+                        const activeTaxMissing = (hasItem || group.totalQty > 0) && rowTaxMissing;
+                        return (
+                          <td className={`p-1 border-r border-slate-100 text-right ${activeTaxMissing ? "bg-rose-50/80 dark:bg-rose-950/30" : ""}`}>
+                            <div className="flex items-center justify-end gap-1">
+                              {activeTaxMissing && (
+                                <span
+                                  data-testid={`sw-tax-missing-${idx}`}
+                                  title="GST/Tax rate missing in Item Master — enter GST % or configure Item Master"
+                                  className="shrink-0 rounded bg-rose-100 px-1 py-0.5 text-[8px] font-bold uppercase text-rose-700 dark:bg-rose-900/60 dark:text-rose-200"
+                                >
+                                  Missing
+                                </span>
+                              )}
+                              <input
+                                type="number"
+                                id={`sw-tax-${idx}`}
+                                name={`sw-tax-${idx}`}
+                                aria-label={`Tax percentage for line ${idx + 1}`}
+                                min="0"
+                                max="28"
+                                placeholder="GST%"
+                                value={rowTaxMissing ? "" : group.taxPercent}
+                                onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
+                                onKeyDown={e => {
+                                  if (e.key === "Enter" && idx === groupedDisplayLines.length - 1) {
+                                    e.preventDefault();
+                                    appendBlankRowAndFocus();
+                                  }
+                                }}
+                                onChange={e => {
+                                  const raw = e.target.value.trim();
+                                  if (raw === "") {
+                                    handleGroupTaxChange(group, undefined);
+                                  } else {
+                                    const parsed = parseFloat(raw);
+                                    handleGroupTaxChange(group, Number.isFinite(parsed) ? parsed : undefined);
+                                  }
+                                }}
+                                className={`w-12 rounded px-1 h-6 font-mono text-xs text-right outline-none ${
+                                  activeTaxMissing
+                                    ? "border border-rose-400 bg-white text-rose-900 placeholder:text-rose-400 dark:border-rose-700 dark:bg-slate-900 dark:text-rose-100"
+                                    : "bg-transparent border-none text-slate-800 dark:text-slate-100"
+                                }`}
+                              />
+                            </div>
+                          </td>
+                        );
+                      })()}
 
                       {/* Amount */}
                       <td className="p-2 px-3 text-right font-mono font-bold text-slate-800 dark:text-slate-100 bg-slate-50/50 dark:bg-slate-800/40 border-r border-slate-100 dark:border-slate-800">
@@ -3984,7 +4066,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                     </tr>
                     {expandedSpecsLineIndex === group.primaryLineIndex && (
                       <tr className="bg-slate-50 dark:bg-slate-900/70">
-                        <td colSpan={sizes.length + 10} className="border-b border-slate-200 dark:border-slate-700">
+                        <td colSpan={sizes.length + 9} className="border-b border-slate-200 dark:border-slate-700">
                           <ArticleDetailsFields
                             value={{
                               brand: lines[group.primaryLineIndex]?.brand || "",
@@ -4448,6 +4530,18 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                                   {group.shade || "Std"}
                                 </span>
                               </div>
+                              <div className="flex items-center justify-center">
+                                <span
+                                  className={`py-0.5 px-1.5 rounded border text-[9px] font-mono truncate max-w-[180px] ${
+                                    group.gs1Barcode
+                                      ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-semibold"
+                                      : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-400"
+                                  }`}
+                                  title={group.gs1Barcode ? `Verified GS1 Barcode: ${group.gs1Barcode}` : "No verified GS1 barcode assigned yet"}
+                                >
+                                  GS1: {group.gs1Barcode || "—"}
+                                </span>
+                              </div>
 
                               {/* Quick Color Input / Selector */}
                               <div className="flex items-center gap-1 px-0.5">
@@ -4590,7 +4684,6 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                       <th className="p-2">Item Code</th>
                       <th className="p-2">Article No</th>
                       <th className="p-2 w-28">Color / Shade</th>
-                      <th className="p-2">Product Description</th>
                       {sizes.map(sz => (
                         <th key={sz} className="p-2 text-center font-mono text-indigo-900 w-12">
                           {sz}
@@ -4647,10 +4740,6 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                                 title="Edit Color"
                               />
                             </div>
-                          </td>
-                          <td className="p-2">
-                            <div className="font-bold text-slate-800 dark:text-slate-100">{group.product}</div>
-                            <div className="text-[10px] text-slate-400">{[group.brand, group.style, group.shade].filter(Boolean).join(" / ")}</div>
                           </td>
                           {sizes.map(sz => (
                             <td key={sz} className="p-1 text-center">
@@ -5318,7 +5407,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                       provisionalMrpRounding: provisionalArticleDraft.mrpRounding,
                       provisionalSize: provisionalArticleDraft.size.trim(),
                       unit: provisionalArticleDraft.uom.trim(),
-                      taxPercent: provisionalArticleDraft.gstRate ? Number(provisionalArticleDraft.gstRate) : lines[activeRowIndex]?.taxPercent || header.commonTaxPercent,
+                      taxPercent: provisionalArticleDraft.gstRate.trim() !== ""
+                        ? Number(provisionalArticleDraft.gstRate)
+                        : lines[activeRowIndex]?.taxPercent,
                       heelType: provisionalArticleDraft.heelType.trim(),
                       upperMaterial: provisionalArticleDraft.upperMaterial.trim(),
                       outsoleMaterial: provisionalArticleDraft.outsoleMaterial.trim(),

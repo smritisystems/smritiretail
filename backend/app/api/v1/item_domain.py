@@ -478,8 +478,12 @@ async def create_item_barcode(
             variant_id=b_obj.variant_id,
             barcode=b_obj.barcode,
             barcode_type=b_obj.barcode_type,
+            classification_code=b_obj.classification_code,
             barcode_purpose=b_obj.barcode_purpose,
+            source=b_obj.source,
+            encoding_standard=b_obj.encoding_standard,
             is_primary=b_obj.is_primary,
+            is_active=bool(getattr(b_obj, "is_active", True)),
             is_tax_inclusive=b_obj.is_tax_inclusive,
             least_saleable_qty=float(b_obj.least_saleable_qty or 1.0),
             price_book_entry_id=b_obj.price_book_entry_id,
@@ -491,6 +495,29 @@ async def create_item_barcode(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.delete(
+    "/item-barcodes/{barcode_id}",
+    response_model=dict,
+    summary="Delete / Retire Item Barcode",
+)
+async def delete_item_barcode(
+    barcode_id: str,
+    db: AsyncSession = Depends(get_company_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Soft-deletes a non-transacted or secondary barcode entry from a variant."""
+    company_id = getattr(current_user, "company_id", "COMP-001")
+    try:
+        return await ItemDomainService.delete_barcode(
+            session=db,
+            barcode_id=barcode_id,
+            company_id=company_id,
+        )
+    except BusinessLogicError as ble:
+        status_code = 404 if ble.code == "SMRITI-BARCODE-NOT-FOUND" else 409
+        raise HTTPException(status_code=status_code, detail=ble.message)
+
+
 # ---------------------------------------------------------------------------
 # 4. Governed Master Lookups Domain Endpoint
 # ---------------------------------------------------------------------------
@@ -498,15 +525,19 @@ async def create_item_barcode(
 @router.get("/item-domain/lookups", response_model=ItemLookupsResponse, summary="Get Governed Catalog Lookups")
 async def get_item_governed_lookups(
     control_db: AsyncSession = Depends(get_db),
+    tenant_db: AsyncSession = Depends(get_company_db),
     current_user: dict = Depends(get_current_user),
 ):
     """
-    Fetches approved lookup values across all 14 governed dimensions from the System Master
-    (master_values) for Brand, Color, Size, Gender, Department, Category, Product Type,
-    Heel Type, Upper Material, Outsole Material, Collection, Subcategory, UOM, and GST Rates.
+    Fetches approved lookup values across all governed dimensions from the System Master
+    (master_values) including Barcode Classification (GS1, UNREGISTERED, EAN).
     """
     company_id = getattr(current_user, "company_id", None)
-    lookups = await ItemDomainService.get_governed_lookups(control_db, company_id=company_id)
+    lookups = await ItemDomainService.get_governed_lookups(
+        control_db,
+        company_id=company_id,
+        tenant_db=tenant_db,
+    )
     return ItemLookupsResponse(dimensions=lookups)
 
 

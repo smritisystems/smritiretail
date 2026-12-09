@@ -123,7 +123,7 @@ describe("HeaderMappingEngine Core Pipeline", () => {
     const missingKeys = result.missingRequiredFields.map(f => f.key);
     expect(missingKeys).toContain("code");
     expect(missingKeys).toContain("name");
-    expect(missingKeys).toContain("barcode");
+    expect(missingKeys).not.toContain("barcode");
   });
 
   it("should save and apply user mapping profiles", () => {

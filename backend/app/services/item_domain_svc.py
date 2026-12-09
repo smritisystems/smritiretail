@@ -23,6 +23,7 @@ from sqlalchemy import select, or_, and_, text, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from .barcode_classification_svc import BarcodeClassificationService, DEFAULT_CLASSIFICATIONS
 from ..models.item_master import (
     Item,
     ItemStyle,
@@ -293,12 +294,28 @@ class ItemDomainService:
                 variant_id=b.variant_id,
                 barcode=b.barcode,
                 barcode_type=b.barcode_type or "EAN13",
+                classification_code=(
+                    b.classification_code.strip().upper()
+                    if getattr(b, "classification_code", None)
+                    else "UNREGISTERED"
+                ),
+                source=getattr(b, "source", None),
+                encoding_standard=getattr(b, "encoding_standard", None),
                 is_primary=b.is_primary or False,
+                is_active=bool(getattr(b, "is_active", True)),
                 is_tax_inclusive=b.is_tax_inclusive,
             )
             for b in (v.barcodes or [])
             if not b.is_deleted
         ]
+        gs1_barcode = next(
+            (
+                b.barcode
+                for b in b_items
+                if (b.classification_code or "").strip().upper() == "GS1" and b.is_active
+            ),
+            None,
+        )
 
         # Phase 2: UOM
         uom_schema = None
@@ -430,6 +447,7 @@ class ItemDomainService:
             "cost_price": float(v.cost_price or 0.0),
             "is_active": v.is_active,
             "attributes_json": v.attributes_json or {},
+            "gs1_barcode": gs1_barcode,
             "barcodes": b_items,
             "uom": uom_schema,
             "pricing": price_schema,
@@ -791,41 +809,57 @@ class ItemDomainService:
                 await session.flush()
                 created_pbe = pbe
 
-        # Optional Primary Barcode Assignment
-        if req.primary_barcode:
-            b_code = req.primary_barcode.strip().upper()
-            # Rule 10 & 11: Demote existing primary barcodes for this variant
-            existing_primaries = (await session.execute(
-                select(ItemBarcode).where(
-                    ItemBarcode.company_id == company_id,
-                    ItemBarcode.variant_id == variant.id,
-                    ItemBarcode.is_primary == True,
-                    ItemBarcode.is_deleted == False
+        # Optional Primary Barcode & Additional Classified Barcodes Assignment
+        primary_created_pbe_id = created_pbe.id if created_pbe else None
+        if req.primary_barcode and req.primary_barcode.strip():
+            try:
+                created_barcode = await BarcodeClassificationService.validate_and_create_barcode(
+                    session,
+                    company_id=company_id,
+                    branch_id=branch_id,
+                    item_id=style.id,
+                    variant_id=variant.id,
+                    barcode=req.primary_barcode,
+                    classification_raw=getattr(req, "primary_barcode_classification", None),
+                    barcode_purpose="RETAIL",
+                    is_primary=True,
+                    is_tax_inclusive=True,
+                    price_book_entry_id=primary_created_pbe_id,
+                    source="DOMAIN_API",
+                    demote_existing_primary=True,
+                    default_classification="UNREGISTERED",
                 )
-            )).scalars().all()
-            for ep in existing_primaries:
-                if ep.barcode != b_code:
-                    ep.is_primary = False
+                await session.flush()
+            except ValueError as exc:
+                raise BusinessLogicError(message=str(exc), code="SMRITI-BARCODE-CLASSIFICATION-ERROR")
 
-            barcode_obj = ItemBarcode(
-                id=f"bar-{uuid.uuid4().hex[:12]}",
-                company_id=company_id,
-                branch_id=branch_id,
-                item_id=style.id,
-                variant_id=variant.id,
-                barcode=b_code,
-                barcode_normalized="".join(c for c in b_code if c.isalnum()).upper(),
-                barcode_type="EAN13" if len(b_code) == 13 and b_code.isdigit() else "CODE128",
-                barcode_purpose="RETAIL",
-                is_primary=True,
-                is_tax_inclusive=True,
-                price_book_entry_id=created_pbe.id if created_pbe else None,
-                status="ASSIGNED",
-                source="DOMAIN_API",
-            )
-            session.add(barcode_obj)
-            await session.flush()
-            created_barcode = barcode_obj
+        for extra_bc in (getattr(req, "barcodes", None) or []):
+            if not extra_bc.barcode or not extra_bc.barcode.strip():
+                continue
+            if created_barcode and extra_bc.barcode.strip().upper() == created_barcode.barcode.strip().upper():
+                continue
+            try:
+                await BarcodeClassificationService.validate_and_create_barcode(
+                    session,
+                    company_id=company_id,
+                    branch_id=branch_id,
+                    item_id=style.id,
+                    variant_id=variant.id,
+                    barcode=extra_bc.barcode,
+                    classification_raw=extra_bc.classification_code,
+                    barcode_type=extra_bc.barcode_type,
+                    barcode_purpose="RETAIL",
+                    is_primary=bool(extra_bc.is_primary and not created_barcode),
+                    is_tax_inclusive=extra_bc.is_tax_inclusive,
+                    price_book_entry_id=primary_created_pbe_id,
+                    source=extra_bc.source or "DOMAIN_API",
+                    encoding_standard=extra_bc.encoding_standard,
+                    demote_existing_primary=False,
+                    default_classification="UNREGISTERED",
+                )
+                await session.flush()
+            except ValueError as exc:
+                raise BusinessLogicError(message=str(exc), code="SMRITI-BARCODE-CLASSIFICATION-ERROR")
 
         # ── Phase 2: Domain Extensions Persistence (Upsert/Idempotent) ────────
         # 1. UOM Setting
@@ -1363,8 +1397,12 @@ class ItemDomainService:
                 variant_id=b.variant_id,
                 barcode=b.barcode,
                 barcode_type=b.barcode_type or "EAN13",
+                classification_code=(b.classification_code or "").strip().upper() or "UNREGISTERED",
                 barcode_purpose=b.barcode_purpose or "RETAIL",
+                source=b.source,
+                encoding_standard=b.encoding_standard,
                 is_primary=b.is_primary or False,
+                is_active=bool(getattr(b, "is_active", True)),
                 is_tax_inclusive=b.is_tax_inclusive,
                 least_saleable_qty=float(b.least_saleable_qty or 1.0),
                 price_book_entry_id=b.price_book_entry_id,
@@ -1382,7 +1420,7 @@ class ItemDomainService:
         branch_id: Optional[str] = None,
         commit: bool = True,
     ) -> ItemBarcode:
-        """Registers a physical barcode linked to a specific physical variant and price point."""
+        """Registers a classified physical barcode linked to a variant and optional price point."""
         variant = await cls.get_variant(session, req.variant_id, company_id=company_id)
         if not variant:
             raise BusinessLogicError(
@@ -1390,47 +1428,7 @@ class ItemDomainService:
                 code="SMRITI-VARIANT-NOT-FOUND",
             )
 
-        b_clean = req.barcode.strip()
-        # Prohibit synthetic / placeholder barcodes
-        if re.match(r"^(890GEN|ITM-|S\d{12})", b_clean, re.IGNORECASE) or (len(b_clean) == 36 and "-" in b_clean):
-            raise BusinessLogicError(
-                message=(
-                    "Placeholder barcodes are not accepted in Item Master. "
-                    "Enter a supplier barcode or assign an internal Code 128 through a confirmed purchase order."
-                ),
-                code="SMRITI-SYNTHETIC-BARCODE-PROHIBITED",
-            )
-
-        # Verify barcode uniqueness within company
-        stmt_check = select(ItemBarcode).where(
-            ItemBarcode.company_id == company_id,
-            ItemBarcode.barcode == b_clean,
-            ItemBarcode.is_deleted == False,
-        )
-        existing_bc = (await session.execute(stmt_check)).scalars().first()
-        if existing_bc:
-            raise BusinessLogicError(
-                message=f"Barcode '{b_clean}' is already registered in company catalog.",
-                code="SMRITI-BARCODE-COLLISION",
-            )
-
-        # Enforce Rule: Only one active primary barcode per variant (Multiple primary barcodes rejected)
-        if req.is_primary:
-            stmt_prim = select(ItemBarcode).where(
-                ItemBarcode.company_id == company_id,
-                ItemBarcode.variant_id == variant.id,
-                ItemBarcode.is_primary == True,
-                ItemBarcode.is_deleted == False,
-            )
-            existing_prim = (await session.execute(stmt_prim)).scalars().first()
-            if existing_prim:
-                raise BusinessLogicError(
-                    message=f"Variant '{variant.id}' already has an active primary barcode ({existing_prim.barcode}). Multiple primary barcodes are not allowed.",
-                    code="SMRITI-PRIMARY-BARCODE-COLLISION",
-                )
-
         pbe_id = req.price_book_entry_id
-        # If barcode-specific commercial price point provided, register it in Pricing Domain
         if req.mrp is not None or req.selling_price is not None:
             pb_stmt = select(PriceBook).where(
                 PriceBook.company_id == company_id,
@@ -1454,30 +1452,114 @@ class ItemDomainService:
                 await session.flush()
                 pbe_id = pbe.id
 
-        barcode_obj = ItemBarcode(
-            id=f"bar-{uuid.uuid4().hex[:12]}",
-            company_id=company_id,
-            branch_id=branch_id,
-            item_id=variant.item_id,
-            variant_id=variant.id,
-            barcode=b_clean,
-            barcode_normalized="".join(c for c in b_clean if c.isalnum()).upper(),
-            barcode_type=req.barcode_type,
-            barcode_purpose=req.barcode_purpose,
-            is_primary=req.is_primary,
-            is_tax_inclusive=req.is_tax_inclusive,
-            least_saleable_qty=Decimal(str(req.least_saleable_qty or 1.0)),
-            price_book_entry_id=pbe_id,
-            status="ASSIGNED",
-            source="DOMAIN_API",
-        )
-        session.add(barcode_obj)
+        try:
+            barcode_obj = await BarcodeClassificationService.validate_and_create_barcode(
+                session,
+                company_id=company_id,
+                branch_id=branch_id,
+                item_id=variant.item_id,
+                variant_id=variant.id,
+                barcode=req.barcode,
+                classification_raw=req.classification_code,
+                barcode_type=req.barcode_type,
+                barcode_purpose=req.barcode_purpose,
+                is_primary=req.is_primary,
+                is_tax_inclusive=req.is_tax_inclusive,
+                least_saleable_qty=float(req.least_saleable_qty or 1.0),
+                price_book_entry_id=pbe_id,
+                source=req.source or "DOMAIN_API",
+                encoding_standard=req.encoding_standard,
+                demote_existing_primary=False,
+                default_classification="UNREGISTERED",
+            )
+        except ValueError as exc:
+            raise BusinessLogicError(message=str(exc), code="SMRITI-BARCODE-CLASSIFICATION-ERROR")
+
+        if barcode_obj.is_primary:
+            prod = await session.scalar(
+                select(Product).where(
+                    Product.company_id == company_id,
+                    or_(
+                        Product.item_variant_id == variant.id,
+                        Product.sku == variant.variant_sku,
+                    ),
+                    Product.is_deleted == False,
+                )
+            )
+            if prod:
+                prod.barcode = barcode_obj.barcode
 
         if commit:
             await session.commit()
             await session.refresh(barcode_obj)
 
         return barcode_obj
+
+    @classmethod
+    async def delete_barcode(
+        cls,
+        session: AsyncSession,
+        barcode_id: str,
+        company_id: str,
+        commit: bool = True,
+    ) -> Dict[str, Any]:
+        """Soft-deletes a barcode record from an ItemVariant cleanly without disturbing other barcodes."""
+        bc = await session.scalar(
+            select(ItemBarcode).where(
+                ItemBarcode.id == barcode_id,
+                ItemBarcode.company_id == company_id,
+                ItemBarcode.is_deleted == False,
+            )
+        )
+        if not bc:
+            raise BusinessLogicError(
+                message=f"Barcode record '{barcode_id}' not found.",
+                code="SMRITI-BARCODE-NOT-FOUND",
+            )
+        was_primary = bool(bc.is_primary)
+        variant_id = bc.variant_id
+        removed_val = bc.barcode
+        bc.is_deleted = True
+        bc.is_active = False
+        bc.is_primary = False
+        bc.status = "RETIRED"
+        bc.retirement_reason = "Removed from Item Master SKU barcode modal"
+
+        new_primary_barcode = None
+        if was_primary and variant_id:
+            remaining = (
+                await session.execute(
+                    select(ItemBarcode).where(
+                        ItemBarcode.company_id == company_id,
+                        ItemBarcode.variant_id == variant_id,
+                        ItemBarcode.is_deleted == False,
+                        ItemBarcode.is_active == True,
+                    ).order_by(ItemBarcode.created_at.asc())
+                )
+            ).scalars().all()
+            if remaining:
+                # Prefer GS1 when promoting remaining barcode to primary display
+                candidate = next(
+                    (r for r in remaining if (r.classification_code or "").upper() == "GS1"),
+                    remaining[0],
+                )
+                candidate.is_primary = True
+                new_primary_barcode = candidate.barcode
+
+        if variant_id:
+            prod = await session.scalar(
+                select(Product).where(
+                    Product.company_id == company_id,
+                    Product.item_variant_id == variant_id,
+                    Product.is_deleted == False,
+                )
+            )
+            if prod and prod.barcode and prod.barcode.strip().upper() == removed_val.strip().upper():
+                prod.barcode = new_primary_barcode
+
+        if commit:
+            await session.commit()
+        return {"deleted": True, "id": barcode_id, "barcode": removed_val, "promoted_primary": new_primary_barcode}
 
     @classmethod
     async def propose_sku(
@@ -1535,10 +1617,11 @@ class ItemDomainService:
         cls,
         control_db: AsyncSession,
         company_id: Optional[str] = None,
+        tenant_db: Optional[AsyncSession] = None,
     ) -> Dict[str, List[Dict[str, Any]]]:
         """
-        Fetches approved master lookup values from the control plane master_values table
-        across all 14 governed dimensions required by SMRITI Standard v2.2.
+        Fetches approved master lookup values across governed Item Master dimensions
+        including barcode_classification (GS1, UNREGISTERED, EAN, plus extensions).
         """
         stmt = (
             select(MasterValue, MasterType.code.label("type_code"))
@@ -1556,17 +1639,39 @@ class ItemDomainService:
                 )
             )
 
-        result = await control_db.execute(stmt)
-        rows = result.all()
-
         catalog: Dict[str, List[Dict[str, Any]]] = {}
-        for val, type_code in rows:
-            catalog.setdefault(type_code, []).append({
-                "id": str(val.id),
-                "code": val.code,
-                "name": val.name,
-                "data": val.data or {},
-            })
+        for db_cand in (control_db, tenant_db):
+            if db_cand is None:
+                continue
+            try:
+                result = await db_cand.execute(stmt)
+                for val, type_code in result.all():
+                    bucket = catalog.setdefault(type_code, [])
+                    if not any(item["code"].upper() == str(val.code).upper() for item in bucket):
+                        bucket.append({
+                            "id": str(val.id),
+                            "code": val.code,
+                            "name": val.name,
+                            "data": val.data or {},
+                        })
+            except Exception:
+                pass
+
+        if not catalog.get("barcode_classification"):
+            if tenant_db is not None:
+                try:
+                    seeded = await BarcodeClassificationService.list_classifications(tenant_db, company_id=company_id)
+                    catalog["barcode_classification"] = seeded
+                except Exception:
+                    catalog["barcode_classification"] = [
+                        {"id": d["code"], "code": d["code"], "name": d["name"], "data": d["data"]}
+                        for d in DEFAULT_CLASSIFICATIONS
+                    ]
+            else:
+                catalog["barcode_classification"] = [
+                    {"id": d["code"], "code": d["code"], "name": d["name"], "data": d["data"]}
+                    for d in DEFAULT_CLASSIFICATIONS
+                ]
 
         return catalog
 
@@ -2105,35 +2210,27 @@ class ItemDomainService:
         # 3. Synchronize secondary barcodes if provided
         if req.secondary_barcodes is not None:
             sec_clean = [str(x).strip().upper() for x in req.secondary_barcodes if str(x).strip()]
-            current_barcodes = {b.barcode: b for b in variant.barcodes if not b.is_deleted}
+            current_barcodes = {b.barcode.strip().upper(): b for b in variant.barcodes if not b.is_deleted}
             for sec_val in sec_clean:
                 if sec_val not in current_barcodes:
-                    bc_coll = await session.scalar(
-                        select(ItemBarcode.id).where(
-                            ItemBarcode.company_id == company_id,
-                            ItemBarcode.barcode == sec_val,
-                            ItemBarcode.variant_id != variant.id,
-                            ItemBarcode.is_deleted == False,
+                    try:
+                        sec_bc = await BarcodeClassificationService.validate_and_create_barcode(
+                            session,
+                            company_id=company_id,
+                            branch_id=variant.branch_id,
+                            item_id=variant.item_id,
+                            variant_id=variant.id,
+                            barcode=sec_val,
+                            classification_raw="UNREGISTERED",
+                            barcode_type="CODE128",
+                            barcode_purpose="RETAIL",
+                            is_primary=False,
+                            source="DOMAIN_API",
+                            default_classification="UNREGISTERED",
                         )
-                    )
-                    if bc_coll:
-                        raise BusinessLogicError(
-                            f"Secondary barcode '{sec_val}' is already assigned to another variant.",
-                            code="SMRITI-BARCODE-COLLISION",
-                        )
-                    sec_bc = ItemBarcode(
-                        id=f"bc_{uuid.uuid4().hex[:12]}",
-                        company_id=company_id,
-                        item_id=variant.item_id,
-                        variant_id=variant.id,
-                        barcode=sec_val,
-                        barcode_type="CODE128",
-                        is_primary=False,
-                        is_active=True,
-                        is_deleted=False,
-                    )
-                    session.add(sec_bc)
-                    variant.barcodes.append(sec_bc)
+                        variant.barcodes.append(sec_bc)
+                    except ValueError as exc:
+                        raise BusinessLogicError(str(exc), code="SMRITI-BARCODE-COLLISION")
 
         # 4. Sync PriceBookEntry
         if req.selling_price is not None or req.mrp is not None:

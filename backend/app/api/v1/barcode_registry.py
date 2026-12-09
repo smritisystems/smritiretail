@@ -38,7 +38,7 @@ async def list_registry(q: Optional[str] = Query(None, max_length=100), status: 
 @router.post("/intake", response_model=BarcodeRegistryResponse, status_code=201, dependencies=[Depends(require_role(UserRole.MANAGER, UserRole.SYSADMIN))])
 async def intake_barcode(req: BarcodeIntakeRequest, db: AsyncSession = Depends(get_company_db), tenant_ctx: TenantContext = Depends(get_tenant_context), current_user: User = Depends(get_current_user)):
     try:
-        row = await BarcodeRegistryService.intake(db, tenant_ctx.company_id, tenant_ctx.branch_id, current_user.id, req.barcode, req.barcode_type, req.source, req.source_reference, req.barcode_purpose, req.encoding_standard)
+        row = await BarcodeRegistryService.intake(db, tenant_ctx.company_id, tenant_ctx.branch_id, current_user.id, req.barcode, req.barcode_type, req.source, req.source_reference, req.barcode_purpose, req.encoding_standard, req.classification_code)
         return BarcodeRegistryService.serialize(row)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))

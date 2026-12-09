@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from .barcode_classification_svc import BarcodeClassificationService
 from ..models.item_master import BarcodeRegistryAudit, Item, ItemBarcode, ItemVariant
 from .barcode_policy import BARCODE_TYPE_POLICY, detect_barcode_type, validate_barcode_value
 
@@ -67,7 +68,7 @@ class BarcodeRegistryService:
         return (await session.execute(stmt)).scalars().all()
 
     @classmethod
-    async def intake(cls, session: AsyncSession, company_id: str, branch_id: str, user_id: str, barcode: str, barcode_type: str, source: str, source_reference: Optional[str], barcode_purpose: str = "RETAIL", encoding_standard: str = "NONE") -> ItemBarcode:
+    async def intake(cls, session: AsyncSession, company_id: str, branch_id: str, user_id: str, barcode: str, barcode_type: str, source: str, source_reference: Optional[str], barcode_purpose: str = "RETAIL", encoding_standard: str = "NONE", classification_code: Optional[str] = None) -> ItemBarcode:
         normalized_type = validate_barcode_value(barcode_type, barcode, barcode_purpose, encoding_standard)
         normalized = cls.normalize(barcode)
         if not normalized:
@@ -75,17 +76,29 @@ class BarcodeRegistryService:
         existing = (
             await session.execute(select(ItemBarcode).where(
                 ItemBarcode.company_id == company_id,
-                or_(ItemBarcode.barcode_normalized == normalized, ItemBarcode.barcode == barcode.strip()),
+                or_(
+                    ItemBarcode.barcode_normalized == normalized,
+                    func.upper(func.btrim(ItemBarcode.barcode)) == barcode.strip().upper(),
+                ),
                 ItemBarcode.is_deleted == False,
             ))
         ).scalars().first()
         if existing:
             raise ValueError(f"Barcode '{barcode}' already exists with status {existing.status}")
 
+        resolved_class, resolved_val_id, _ = await BarcodeClassificationService.resolve_classification(
+            session,
+            classification_code,
+            company_id=company_id,
+            default_if_empty="UNREGISTERED",
+        )
+        eff_encoding = "GS1" if resolved_class == "GS1" else encoding_standard.upper()
+
         record = ItemBarcode(
             id=f"bc_{uuid.uuid4().hex[:12]}", company_id=company_id, branch_id=branch_id,
             barcode=barcode.strip(), barcode_normalized=normalized, barcode_type=normalized_type,
-            barcode_purpose=barcode_purpose.upper(), encoding_standard=encoding_standard.upper(),
+            barcode_purpose=barcode_purpose.upper(), encoding_standard=eff_encoding,
+            classification_code=resolved_class, classification_value_id=resolved_val_id,
             is_primary=False, status="UNASSIGNED", source=source.upper(), source_reference=source_reference,
             is_active=True, is_deleted=False, created_by=user_id, updated_by=user_id,
         )
@@ -148,7 +161,7 @@ class BarcodeRegistryService:
             raise ValueError("Bulk import contains rows requiring review; commit only the validated preview")
         imported = 0
         for row in rows:
-            await cls.intake(session, company_id, branch_id, user_id, row["barcode"], row.get("barcode_type", "EAN13"), row.get("source", "GS1_IMPORT"), f"BULK_IMPORT:{approval_reason}", row.get("barcode_purpose", "RETAIL"), row.get("encoding_standard", "NONE"))
+            await cls.intake(session, company_id, branch_id, user_id, row["barcode"], row.get("barcode_type", "EAN13"), row.get("source", "MANUAL"), f"BULK_IMPORT:{approval_reason}", row.get("barcode_purpose", "RETAIL"), row.get("encoding_standard", "NONE"), row.get("classification_code"))
             imported += 1
         return {"imported": imported, "status": "COMMITTED", "approval_reason": approval_reason}
 
@@ -196,6 +209,20 @@ class BarcodeRegistryService:
             if not item:
                 raise LookupError("Item code not found in this company")
 
+        if variant and (record.classification_code or "").strip().upper() == "GS1":
+            existing_gs1 = (
+                await session.execute(select(ItemBarcode).where(
+                    ItemBarcode.company_id == company_id,
+                    ItemBarcode.variant_id == variant.id,
+                    func.upper(func.btrim(ItemBarcode.classification_code)) == "GS1",
+                    ItemBarcode.is_active == True,
+                    ItemBarcode.is_deleted == False,
+                    ItemBarcode.id != record.id,
+                ))
+            ).scalars().first()
+            if existing_gs1:
+                raise ValueError(f"Variant already has an active GS1 barcode ({existing_gs1.barcode}).")
+
         previous_status = record.status
         record.item_id = item.id
         record.variant_id = variant.id if variant else None
@@ -218,6 +245,7 @@ class BarcodeRegistryService:
         return {
             "id": record.id, "barcode": record.barcode, "barcode_normalized": record.barcode_normalized,
             "barcode_type": record.barcode_type, "status": record.status, "source": record.source,
+            "classification_code": record.classification_code,
             "barcode_purpose": record.barcode_purpose, "encoding_standard": record.encoding_standard,
             "source_reference": record.source_reference, "item_id": record.item_id,
             "item_code": record.item.item_code if record.item else None, "variant_id": record.variant_id,

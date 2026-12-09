@@ -21,7 +21,11 @@ class ItemBarcodeItem(BaseModel):
     variant_id: Optional[str] = None
     barcode: str
     barcode_type: str = "EAN13"
+    classification_code: Optional[str] = None
+    source: Optional[str] = None
+    encoding_standard: Optional[str] = None
     is_primary: bool = False
+    is_active: bool = True
     is_tax_inclusive: Optional[bool] = None
 
 
@@ -534,6 +538,8 @@ class ItemVariantCreateRequest(BaseModel):
     selling_price: Optional[float] = None
     cost_price: Optional[float] = None
     primary_barcode: Optional[str] = None
+    primary_barcode_classification: Optional[str] = None
+    barcodes: List[ItemBarcodeItem] = Field(default_factory=list)
     # Phase 2 domain extensions
     uom: Optional[Dict[str, Any]] = None
     pricing: Optional[Dict[str, Any]] = None
@@ -559,6 +565,7 @@ class ItemVariantResponse(BaseModel):
     cost_price: Optional[float] = None
     is_active: bool = True
     attributes_json: Dict[str, Any] = Field(default_factory=dict)
+    gs1_barcode: Optional[str] = None
     barcodes: List[ItemBarcodeItem] = Field(default_factory=list)
     # Phase 2 domain extensions
     uom: Optional[ItemUOMSettingSchema] = None
@@ -581,6 +588,7 @@ class ItemVariantUpdateRequest(BaseModel):
     selling_price: Optional[float] = None
     cost_price: Optional[float] = None
     primary_barcode: Optional[str] = None
+    primary_barcode_classification: Optional[str] = None
     secondary_barcodes: Optional[List[str]] = None
     is_active: Optional[bool] = None
     attributes_json: Optional[Dict[str, Any]] = None
@@ -609,7 +617,10 @@ class ItemBarcodeCreateRequest(BaseModel):
     variant_id: str
     barcode: str
     barcode_type: str = "EAN13"
+    classification_code: Optional[str] = None
     barcode_purpose: str = "RETAIL"
+    source: Optional[str] = None
+    encoding_standard: Optional[str] = None
     is_primary: bool = False
     is_tax_inclusive: Optional[bool] = True
     least_saleable_qty: float = 1.0
@@ -627,8 +638,12 @@ class ItemBarcodeResponse(BaseModel):
     variant_id: Optional[str] = None
     barcode: str
     barcode_type: str = "EAN13"
+    classification_code: Optional[str] = None
     barcode_purpose: str = "RETAIL"
+    source: Optional[str] = None
+    encoding_standard: Optional[str] = None
     is_primary: bool = False
+    is_active: bool = True
     is_tax_inclusive: Optional[bool] = None
     least_saleable_qty: Optional[float] = 1.0
     price_book_entry_id: Optional[str] = None

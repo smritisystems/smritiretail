@@ -20,7 +20,7 @@ from sqlalchemy import (
     Text, text, Date, DateTime, UniqueConstraint, Index, CheckConstraint, Enum as SAEnum, Computed
 )
 from sqlalchemy.orm import relationship
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from ..db.base import Base, BaseEntity
 
 
@@ -198,12 +198,30 @@ class ItemBarcode(BaseEntity):
             unique=True,
             postgresql_where=text("is_primary = true AND is_deleted = false AND variant_id IS NOT NULL"),
         ),
+        Index(
+            "uq_barcodes_company_barcode_upper",
+            "company_id",
+            text("upper(btrim(barcode))"),
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
+        Index(
+            "uq_barcodes_one_active_gs1_per_variant",
+            "company_id",
+            "variant_id",
+            unique=True,
+            postgresql_where=text(
+                "UPPER(BTRIM(classification_code)) = 'GS1' AND is_active = true AND is_deleted = false AND variant_id IS NOT NULL"
+            ),
+        ),
     )
 
     company_id = Column(String(50), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True)
     item_id = Column(String(50), ForeignKey("items.id", ondelete="CASCADE"), nullable=True, index=True)
     variant_id = Column(String(50), ForeignKey("item_variants.id", ondelete="CASCADE"), nullable=True, index=True)
     price_book_entry_id = Column(String(50), ForeignKey("price_book_entries.id", ondelete="SET NULL"), nullable=True, index=True)
+    classification_code = Column(String(50), nullable=True, index=True)
+    classification_value_id = Column(UUID(as_uuid=True), ForeignKey("master_values.id", ondelete="SET NULL"), nullable=True, index=True)
     barcode = Column(String(100), nullable=False, index=True)
     barcode_normalized = Column(String(100), nullable=True, index=True)
     barcode_type = Column(String(30), nullable=False, default="EAN13")  # EAN13, CODE128, UPC, QR, CUSTOM

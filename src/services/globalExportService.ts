@@ -650,7 +650,7 @@ export function serializeToSpreadsheetML(
   return xml;
 }
 
-function escapeXML(str: string): string {
+export function escapeXML(str: string): string {
   if (!str) return "";
   return String(str)
     .replace(/&/g, "&amp;")

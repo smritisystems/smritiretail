@@ -29,6 +29,7 @@ from ...api.deps import (
 )
 from ...models.auth import User, UserRole
 from ...models.inventory import Product, StockMovement, ProductBatchStock, Warehouse
+from ...models.item_master import ItemBarcode
 from ...models.sales import SalesInvoice
 from ...services.stock_movement_types import (
     ALL_MOVEMENT_TYPES, INFLOW_MOVEMENT_TYPES, OUTFLOW_MOVEMENT_TYPES, SIGNED_MOVEMENT_TYPES
@@ -40,6 +41,7 @@ from ...services.identity.engine import IdentityEngine
 from ...repositories.product import ProductRepository
 from ...schemas.pagination import PaginatedResponse
 from ...schemas.inventory import (
+    ProductBarcodeSummary,
     ProductCreate,
     ProductResponse,
     ProductUpdate,
@@ -52,6 +54,76 @@ from ...services.attributes import AttributesService
 from ...services.spif import SpifService
 
 router = APIRouter()
+
+
+async def _serialize_products_with_barcodes(
+    db: AsyncSession,
+    company_id: str,
+    products: list[Product],
+) -> list[ProductResponse]:
+    """Attaches canonical item_barcodes metadata and strict GS1 projection in one batched query."""
+    if not products:
+        return []
+    variant_ids = [p.item_variant_id for p in products if getattr(p, "item_variant_id", None)]
+    item_ids = [p.item_id for p in products if getattr(p, "item_id", None) and not getattr(p, "item_variant_id", None)]
+
+    bc_by_variant: dict[str, list[ItemBarcode]] = {}
+    bc_by_item: dict[str, list[ItemBarcode]] = {}
+    if variant_ids or item_ids:
+        conds = []
+        if variant_ids:
+            conds.append(ItemBarcode.variant_id.in_(variant_ids))
+        if item_ids:
+            conds.append(ItemBarcode.item_id.in_(item_ids))
+        stmt = (
+            select(ItemBarcode)
+            .where(
+                ItemBarcode.company_id == company_id,
+                ItemBarcode.is_deleted == False,
+                ItemBarcode.is_active == True,
+                or_(*conds),
+            )
+            .order_by(ItemBarcode.is_primary.desc(), ItemBarcode.created_at.asc())
+        )
+        rows = (await db.execute(stmt)).scalars().all()
+        for row in rows:
+            if row.variant_id:
+                bc_by_variant.setdefault(row.variant_id, []).append(row)
+            elif row.item_id:
+                bc_by_item.setdefault(row.item_id, []).append(row)
+
+    results: list[ProductResponse] = []
+    for p in products:
+        resp = ProductResponse.model_validate(p)
+        matched = (
+            bc_by_variant.get(p.item_variant_id or "", [])
+            if getattr(p, "item_variant_id", None)
+            else bc_by_item.get(p.item_id or "", [])
+        )
+        summaries: list[ProductBarcodeSummary] = []
+        for b in matched:
+            cls_code = (
+                b.classification_code.strip().upper()
+                if getattr(b, "classification_code", None)
+                else "UNREGISTERED"
+            )
+            summaries.append(
+                ProductBarcodeSummary(
+                    id=b.id,
+                    barcode=b.barcode,
+                    barcode_type=b.barcode_type or "EAN13",
+                    classification_code=cls_code,
+                    is_primary=bool(b.is_primary),
+                    source=b.source,
+                    encoding_standard=b.encoding_standard,
+                    is_active=bool(b.is_active),
+                )
+            )
+        gs1_bc = next((s.barcode for s in summaries if s.classification_code == "GS1" and s.is_active), None)
+        resp.gs1_barcode = gs1_bc
+        resp.barcodes = summaries
+        results.append(resp)
+    return results
 
 
 @router.post(
@@ -99,9 +171,10 @@ async def list_products(
         sort=sort,
         order=order
     )
+    enriched_items = await _serialize_products_with_barcodes(db, tenant_ctx.company_id, items)
     total_pages = (total + page_size - 1) // page_size if total > 0 else 0
     return PaginatedResponse(
-        items=items,
+        items=enriched_items,
         page=page,
         page_size=page_size,
         total=total,
@@ -121,7 +194,8 @@ async def search_products(
     tenant_ctx: TenantContext = Depends(get_tenant_context),
 ):
     repo = ProductRepository(db, tenant_ctx)
-    return await repo.search(q=q, category=category, skip=skip, limit=limit)
+    products = await repo.search(q=q, category=category, skip=skip, limit=limit)
+    return await _serialize_products_with_barcodes(db, tenant_ctx.company_id, products)
 
 
 @router.get("/ledger", response_model=StockLedgerPageResponse)

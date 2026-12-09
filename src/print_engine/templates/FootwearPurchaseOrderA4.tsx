@@ -31,7 +31,7 @@ import { getTenantCompanyContext } from "../../lib/apiFetchV1";
 
 export interface FootwearPurchaseOrderItem {
   articleCode: string;
-  modelName: string;
+  modelName?: string;
   category?: string;
   taricCode?: string;
   hsnCode?: string;
@@ -56,7 +56,7 @@ export interface FootwearPurchaseOrderItem {
   cartons: number;
   pairs: number;
   ratePerPair: number;
-  taxRatePercent: number;
+  taxRatePercent?: number;
   lineTotal: number;
 }
 
@@ -318,7 +318,7 @@ export const FootwearPurchaseOrderA4: React.FC<{ data?: FootwearPurchaseOrderDat
             <tr className="bg-slate-100 border-b border-slate-400 text-slate-900 text-left">
               <th className="p-1.5 text-center border-r border-slate-300 w-6">#</th>
               {showPhotos && <th className="p-1.5 text-center border-r border-slate-300 w-14">Photo</th>}
-              <th className="p-1.5 border-r border-slate-300 w-24">Article & Model</th>
+              <th className="p-1.5 border-r border-slate-300 w-24">Article No.</th>
               <th className="p-1.5 border-r border-slate-300">Footwear Technical Specifications</th>
               <th className="p-1.5 border-r border-slate-300 w-20">Color</th>
               {/* Euro Sizing Columns */}
@@ -379,8 +379,7 @@ export const FootwearPurchaseOrderA4: React.FC<{ data?: FootwearPurchaseOrderDat
                   <div className="text-[8px] text-slate-400">TARIC: {item.taricCode || item.hsnCode}</div>
                 </td>
                 <td className="p-1.5 border-r border-slate-300">
-                  <div className="font-bold text-slate-900">{item.modelName}</div>
-                  <div className="grid grid-cols-2 gap-x-2 text-[8.5px] text-slate-600 mt-1">
+                  <div className="grid grid-cols-2 gap-x-2 text-[8.5px] text-slate-600">
                     <span><strong>Upper:</strong> {item.upperMaterial}</span>
                     <span><strong>Sole:</strong> {item.soleMaterial}</span>
                     <span><strong>Lining:</strong> {item.liningMaterial}</span>
@@ -415,7 +414,9 @@ export const FootwearPurchaseOrderA4: React.FC<{ data?: FootwearPurchaseOrderDat
                   {currencySymbol} {(item.ratePerPair ?? 0).toFixed(2)}
                 </td>
                 <td className="p-1.5 text-center font-mono text-[8.5px] border-r border-slate-300 text-emerald-700 font-bold">
-                  {(item.taxRatePercent ?? 0).toFixed(1)}%
+                  {item.taxRatePercent !== undefined && Number.isFinite(Number(item.taxRatePercent))
+                    ? `${Number(item.taxRatePercent).toFixed(1)}%`
+                    : <span className="text-rose-600 font-bold">Missing</span>}
                 </td>
                 <td className="p-1.5 text-right font-mono font-black text-indigo-950">
                   {currencySymbol} {(item.lineTotal ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

@@ -62,7 +62,7 @@ describe("Phase 5 — HREP Hygiene, PO Input A11y & Express Store Mode", () => {
       "utf8"
     );
     expect(poSrc).toContain("name={`sw-article-${idx}`}");
-    expect(poSrc).toContain("id={`sw-product-${idx}`}");
+    expect(poSrc).not.toContain("id={`sw-product-${idx}`}");
     expect(poSrc).toContain("name={`sw-shade-${idx}`}");
     expect(poSrc).toContain("name={`sw-rate-${idx}`}");
     expect(poSrc).toContain("id={`sw-mrp-${idx}`}");

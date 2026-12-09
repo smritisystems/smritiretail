@@ -202,7 +202,6 @@ export const SizePivotMatrixA4: React.FC<SizePivotMatrixA4Props> = (props) => {
             <th className="p-1 border border-slate-700">#</th>
             {hasAnyPhotos && <th className="p-1 border border-slate-700">PHOTO</th>}
             <th className="p-1 border border-slate-700">ARTICLE</th>
-            <th className="p-1 border border-slate-700">PRODUCT</th>
             <th className="p-1 border border-slate-700">COLOR</th>
             {SIZES.map((size) => <th key={size} className="p-1 border border-slate-700">{size}</th>)}
             <th className="p-1 border border-slate-700">QTY</th>
@@ -213,7 +212,7 @@ export const SizePivotMatrixA4: React.FC<SizePivotMatrixA4Props> = (props) => {
         </thead>
         <tbody>
           {validRows.length === 0 ? (
-            <tr><td colSpan={hasAnyPhotos ? 18 : 17} className="p-5 text-center italic text-slate-500">No pivot items available</td></tr>
+            <tr><td colSpan={hasAnyPhotos ? 17 : 16} className="p-5 text-center italic text-slate-500">No pivot items available</td></tr>
           ) : validRows.map((row, index) => {
             const rowQty = row.totalQty || 0;
             const rowRate = row.rate || 0;
@@ -255,7 +254,6 @@ export const SizePivotMatrixA4: React.FC<SizePivotMatrixA4Props> = (props) => {
                   </td>
                 )}
                 <td className="p-1 border border-slate-300 font-mono font-bold">{row.articleNo || "-"}</td>
-                <td className="p-1 border border-slate-300 font-semibold">{row.product || "-"}</td>
                 <td className="p-1 border border-slate-300">{row.color || "-"}</td>
                 {SIZES.map((size) => {
                   const q = row.sizeQuantities?.[size] || 0;
@@ -271,7 +269,11 @@ export const SizePivotMatrixA4: React.FC<SizePivotMatrixA4Props> = (props) => {
                 })}
                 <td className="p-1 border border-slate-300 text-right font-bold">{rowQty}</td>
                 <td className="p-1 border border-slate-300 text-right">{currencySymbol}{rowRate.toFixed(2)}</td>
-                <td className="p-1 border border-slate-300 text-right">{(row.gstPercent || 0).toFixed(2)}%</td>
+                <td className="p-1 border border-slate-300 text-right">
+                  {row.gstPercent !== undefined && Number.isFinite(Number(row.gstPercent))
+                    ? `${Number(row.gstPercent).toFixed(2)}%`
+                    : <span className="text-rose-600 font-bold">Missing</span>}
+                </td>
                 <td className="p-1 border border-slate-300 text-right font-bold">{currencySymbol}{rowValue.toFixed(2)}</td>
               </tr>
             );
@@ -279,7 +281,7 @@ export const SizePivotMatrixA4: React.FC<SizePivotMatrixA4Props> = (props) => {
         </tbody>
         <tfoot>
           <tr className="bg-slate-100 font-bold">
-            <td colSpan={hasAnyPhotos ? 9 : 8} className="p-2 text-right">TOTAL</td>
+            <td colSpan={hasAnyPhotos ? 8 : 7} className="p-2 text-right">TOTAL</td>
             <td className="p-2 text-right">{totalQty}</td>
             <td colSpan={2}></td>
             <td className="p-2 text-right">{currencySymbol}{totalValue.toFixed(2)}</td>

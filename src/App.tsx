@@ -380,6 +380,40 @@ const AppContent: React.FC = () => {
         const rawList = Array.isArray(prodData) ? prodData : (Array.isArray(prodData?.items) ? prodData.items : []);
         const mappedProducts = rawList.map((p: any) => {
           const secBarcodes = Array.isArray(p.secondary_barcodes) ? p.secondary_barcodes : [];
+          const apiBarcodes = Array.isArray(p.barcodes) ? p.barcodes : [];
+          const mappedBarcodes = apiBarcodes.length > 0
+            ? apiBarcodes.map((b: any) => ({
+                id: b.id,
+                type: b.barcode_type || b.type || "EAN13",
+                barcode_type: b.barcode_type || b.type || "EAN13",
+                value: b.barcode || b.value || "",
+                barcode: b.barcode || b.value || "",
+                classificationCode: (b.classification_code || b.classificationCode || "UNREGISTERED").toUpperCase(),
+                source: b.source,
+                encodingStandard: b.encoding_standard || b.encodingStandard,
+                isPrimary: Boolean(b.is_primary ?? b.isPrimary),
+                isActive: b.is_active !== false && b.isActive !== false,
+              }))
+            : [
+                ...(p.barcode
+                  ? [{
+                      type: /^\d{13}$/.test(String(p.barcode).trim()) ? "EAN13" : "CODE128",
+                      value: p.barcode,
+                      barcode: p.barcode,
+                      classificationCode: "UNREGISTERED",
+                      isPrimary: true,
+                      isActive: true,
+                    }]
+                  : []),
+                ...secBarcodes.map((val: string) => ({
+                  type: /^\d{13}$/.test(String(val).trim()) ? "EAN13" : "CODE128",
+                  value: val,
+                  barcode: val,
+                  classificationCode: "UNREGISTERED",
+                  isPrimary: false,
+                  isActive: true,
+                })),
+              ];
           return {
             id: p.id,
             code: p.code,
@@ -389,11 +423,10 @@ const AppContent: React.FC = () => {
             category: p.category,
             isFavorite: Boolean(p.is_favorite),
             barcode: p.barcode,
+            gs1Barcode: p.gs1_barcode ?? undefined,
+            gs1_barcode: p.gs1_barcode ?? undefined,
             secondaryBarcodes: secBarcodes,
-            barcodes: [
-              { type: "Code128", value: p.barcode, isPrimary: true },
-              ...secBarcodes.map((val: string) => ({ type: "Code128", value: val, isPrimary: false }))
-            ],
+            barcodes: mappedBarcodes,
             brand: p.brand,
             color: p.color,
             size: p.size,

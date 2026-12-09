@@ -39,13 +39,32 @@ export interface Product {
   category: string;
   isFavorite?: boolean;
   barcode: string;
+  gs1Barcode?: string;
+  gs1_barcode?: string;
   secondaryBarcodes?: string[]; // Added for secondary barcodes support
   brand?: string; // Added for brand support in template tokens
   color?: string;
   size?: string;
   mrp?: number;
   gstPercentage?: number;
-  barcodes?: { type: string; value: string; isPrimary?: boolean; is_tax_inclusive?: boolean; isTaxInclusive?: boolean }[]; // Barcode Mapping relationships
+  barcodes?: {
+    id?: string;
+    type: string;
+    barcode_type?: string;
+    value: string;
+    barcode?: string;
+    classificationCode?: string;
+    classification_code?: string;
+    source?: string;
+    encodingStandard?: string;
+    encoding_standard?: string;
+    isPrimary?: boolean;
+    is_primary?: boolean;
+    isActive?: boolean;
+    is_active?: boolean;
+    is_tax_inclusive?: boolean;
+    isTaxInclusive?: boolean;
+  }[]; // Barcode Mapping relationships
   styleCode?: string;
   style_code?: string;
   style?: string;

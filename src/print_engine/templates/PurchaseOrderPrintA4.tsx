@@ -235,8 +235,9 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
       const qty = Number(item.totalQty) || 0;
       const rate = Number(item.rate) || 0;
       const amount = Number(item.amount) || 0;
-      const taxRate = item.taxPercent !== undefined ? Number(item.taxPercent) : (data.commonTaxPercent ?? 5);
-      const taxAmt = item.taxAmount !== undefined ? Number(item.taxAmount) : (amount * taxRate) / 100;
+      const taxRate = item.taxPercent !== undefined ? Number(item.taxPercent) : data.commonTaxPercent;
+      const effTaxRate = taxRate ?? 0;
+      const taxAmt = item.taxAmount !== undefined ? Number(item.taxAmount) : (amount * effTaxRate) / 100;
       const rowSizeQtys = item.sizeQuantities || {};
 
       if (!groupedMap.has(key)) {
@@ -295,12 +296,12 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
             : (Number(item.amount) * (Number(item.taxPercent) || data.commonTaxPercent || 5)) / 100),
         0
       )
-    : sizewiseRows.reduce(
+      : sizewiseRows.reduce(
         (sum, item) =>
           sum +
           (item.taxAmount !== undefined
             ? Number(item.taxAmount)
-            : (Number(item.amount) * (Number(item.taxPercent) || data.commonTaxPercent || 5)) / 100),
+            : (Number(item.amount) * Number(item.taxPercent ?? data.commonTaxPercent ?? 0)) / 100),
         0
       );
 
@@ -631,10 +632,10 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
                   </tr>
                 ) : (
                   sizewiseRows.map((item, idx) => {
-                    const rowTaxPct = item.taxPercent ?? data.commonTaxPercent ?? 5;
+                    const rowTaxPct = item.taxPercent !== undefined ? item.taxPercent : data.commonTaxPercent;
                     const rowTaxVal = item.taxAmount !== undefined
                       ? item.taxAmount
-                      : (item.amount * rowTaxPct) / 100;
+                      : (item.amount * (rowTaxPct ?? 0)) / 100;
                     const sizeRateVals = Object.entries(item.sizeQuantities || {})
                       .filter(([, q]) => Number(q) > 0)
                       .map(([sz]) => Number(item.sizeRates?.[sz] || item.rate || 0))
@@ -679,7 +680,9 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
                           {formatCurrency(item.rate)}
                         </td>
                         <td className="px-0.5 py-1 text-center text-slate-600 font-mono border-r border-slate-200 text-[8.5px] whitespace-nowrap">
-                          {rowTaxPct}%
+                          {rowTaxPct !== undefined ? `${rowTaxPct}%` : (
+                            <span className="text-rose-600 font-bold">Missing</span>
+                          )}
                         </td>
                         <td className="px-1 py-1 text-right font-mono text-slate-800 border-r border-slate-200 text-[8.5px] whitespace-nowrap">
                           {formatCurrency(rowTaxVal)}
@@ -960,7 +963,14 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-slate-500">
-                  GST ({(data.commonTaxPercent !== undefined ? data.commonTaxPercent : ((displaySubtotal > 0 && displayGst > 0) ? Math.round((displayGst / displaySubtotal) * 100) : 5))}%) ({currencySymbol})
+                  GST{(() => {
+                    const pct = data.commonTaxPercent !== undefined
+                      ? data.commonTaxPercent
+                      : (displaySubtotal > 0 && displayGst > 0)
+                      ? Math.round((displayGst / displaySubtotal) * 100)
+                      : (isStandard ? 5 : undefined);
+                    return pct !== undefined ? ` (${pct}%)` : "";
+                  })()} ({currencySymbol})
                 </span>
                 <span className="font-mono font-semibold text-slate-900">{formatCurrency(displayGst)}</span>
               </div>

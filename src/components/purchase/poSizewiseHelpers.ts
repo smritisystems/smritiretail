@@ -16,6 +16,7 @@
 import type { Product } from "../../types.ts";
 import type { ParsedGridRow, GridImportMode } from "../../services/gridInput/types.ts";
 import { resolveFootwearAttributes } from "./POPrintPreviewModal.tsx";
+import { extractItemMasterGs1Barcode } from "./articleFiltering.ts";
 
 export const DEFAULT_SIZEWISE_SIZES = ["S", "M", "L", "XL", "XXL"];
 
@@ -39,6 +40,13 @@ export const SIZE_SCALE_PRESETS: Record<string, { label: string; category: strin
 
 /** Footwear statutory GST rate: 5% for purchase/sale rate <= 2500, 18% for > 2500 */
 export const getFootwearGstRate = (rate: number): number => (rate <= 2500 ? 5 : 18);
+
+/** True when a PO row/item has no valid numeric GST/Tax rate configured. */
+export const isTaxRateMissing = (taxPercent: unknown): boolean => {
+  if (taxPercent === undefined || taxPercent === null) return true;
+  if (typeof taxPercent === "string" && taxPercent.trim() === "") return true;
+  return !Number.isFinite(Number(taxPercent));
+};
 
 export function getNextMatrixFocusTarget(params: {
   key: string;
@@ -142,6 +150,7 @@ export interface SizewisePOLine {
   itemCode: string;
   articleNo?: string;
   barcode?: string;
+  gs1Barcode?: string;
   product: string;
   brand: string;
   style: string;
@@ -152,7 +161,7 @@ export interface SizewisePOLine {
   totalQty: number;
   rate: number;
   stockOnHand: number;
-  taxPercent: number;
+  taxPercent?: number;
   netValue: number;
   deliveryDate: string;
   originalProduct?: Product;
@@ -183,12 +192,13 @@ export interface GroupedSizewiseDisplayRow {
   shade: string;
   itemCode: string;
   barcode?: string;
+  gs1Barcode?: string;
   product: string;
   brand: string;
   unit: string;
   rate: number;
   provisionalMrp?: number;
-  taxPercent: number;
+  taxPercent?: number;
   deliveryDate: string;
   stockOnHand: number;
   imageUrl?: string;
@@ -231,7 +241,7 @@ export function computeSizewiseLineNetValue(
 export function buildGroupedSizewiseLines(
   lines: SizewisePOLine[] = [],
   sizes: string[] = [],
-  defaultTaxPercent: number = 18
+  defaultTaxPercent?: number
 ): GroupedSizewiseDisplayRow[] {
   if (!Array.isArray(lines) || lines.length === 0) return [];
 
@@ -274,6 +284,7 @@ export function buildGroupedSizewiseLines(
         shade: col || line.shade || "",
         itemCode: line.itemCode || "",
         barcode: line.barcode || "",
+        gs1Barcode: line.gs1Barcode || "",
         product: line.product || "",
         brand: line.brand || "",
         unit: line.unit || "Pair",
@@ -326,12 +337,16 @@ export function buildGroupedSizewiseLines(
       if ((!existing.rate || existing.rate === 0) && line.rate) existing.rate = line.rate;
       if (!existing.provisionalMrp && line.provisionalMrp) existing.provisionalMrp = line.provisionalMrp;
       if (!existing.barcode && line.barcode) existing.barcode = line.barcode;
+      if (!existing.gs1Barcode && line.gs1Barcode) existing.gs1Barcode = line.gs1Barcode;
       if (!existing.product && line.product) existing.product = line.product;
       if (!existing.originalProduct && line.originalProduct) existing.originalProduct = line.originalProduct;
       existing.isNewArticle = existing.isNewArticle || line.isNewArticle;
       if (!existing.heelType && resolvedHeel) existing.heelType = resolvedHeel;
       if (!existing.upperMaterial && resolvedUpper) existing.upperMaterial = resolvedUpper;
       if (!existing.outsoleMaterial && resolvedOutsole) existing.outsoleMaterial = resolvedOutsole;
+      if (isTaxRateMissing(existing.taxPercent) && !isTaxRateMissing(line.taxPercent)) {
+        existing.taxPercent = line.taxPercent;
+      }
     }
   });
 
@@ -368,7 +383,7 @@ export const buildBlankLine = (
   idx: number,
   sizes: string[],
   deliveryDate: string,
-  taxPercent: number,
+  taxPercent?: number,
   imageUrl?: string
 ): SizewisePOLine => ({
   id: `sw-line-${idx + 1}`,
@@ -801,7 +816,7 @@ export function calculateSizewiseSummaryTotals(
   const grossValue = activeLines.reduce((s, l) => s + (Number.isFinite(l.netValue) ? l.netValue : 0), 0);
   const totalTax = activeLines.reduce((s, l) => {
     const nv = Number.isFinite(l.netValue) ? l.netValue : 0;
-    const tp = Number.isFinite(l.taxPercent) ? l.taxPercent : 0;
+    const tp = !isTaxRateMissing(l.taxPercent) ? Number(l.taxPercent) : 0;
     return s + (nv * tp) / 100;
   }, 0);
 
@@ -833,7 +848,7 @@ export function mapParsedGridRowsToSizewiseLines(
   rows: ParsedGridRow[],
   sizes: string[],
   defaultDeliveryDate: string,
-  commonTaxPercent: number,
+  commonTaxPercent?: number,
   startIndex: number = 0
 ): SizewisePOLine[] {
   return rows.map((r, i) => {
@@ -853,6 +868,11 @@ export function mapParsedGridRowsToSizewiseLines(
       (r as any).barcode ||
       (r.identifierType === "BARCODE" ? r.identifier : "") ||
       resolved?.barcode ||
+      "";
+    const gs1Barcode =
+      (r as any).gs1Barcode ||
+      (r as any).gs1_barcode ||
+      extractItemMasterGs1Barcode(resolved) ||
       "";
     const product =
       resolved?.name ||
@@ -913,6 +933,7 @@ export function mapParsedGridRowsToSizewiseLines(
       sNo: startIndex + i + 1,
       itemCode,
       barcode,
+      gs1Barcode,
       product,
       brand,
       style,
@@ -922,7 +943,13 @@ export function mapParsedGridRowsToSizewiseLines(
       totalQty,
       rate,
       stockOnHand: 0,
-      taxPercent: r.taxRate || commonTaxPercent,
+      taxPercent:
+        r.taxRate != null && String(r.taxRate).trim() !== "" && Number.isFinite(Number(r.taxRate))
+          ? Number(r.taxRate)
+          : (resolved ? (() => {
+              const cand = (resolved as any).gstPercentage ?? (resolved as any).gst_percentage ?? (resolved as any).gstRate ?? (resolved as any).gst_rate ?? (resolved as any).taxRate ?? (resolved as any).tax_rate;
+              return cand != null && Number.isFinite(Number(cand)) ? Number(cand) : commonTaxPercent;
+            })() : commonTaxPercent),
       netValue: Number((totalQty * rate).toFixed(2)),
       deliveryDate: defaultDeliveryDate,
     };

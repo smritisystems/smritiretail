@@ -40,6 +40,7 @@ import { Product } from "../../types.ts";
 import { AddProductDrawer } from "./AddProductDrawer.tsx";
 import { VariantEditModal } from "./modals/VariantEditModal.tsx";
 import { BatchBarcodePrintModal } from "./modals/BatchBarcodePrintModal.tsx";
+import { SkuBarcodesModal, classificationBadgeClass, formatClassificationLabel } from "./modals/SkuBarcodesModal.tsx";
 import { ImportBatchManager, ImportBatchRecord } from "../../services/importBatchManager.ts";
 import {
   serializeToOpenXMLXLSX,
@@ -306,6 +307,7 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedVariantForEdit, setSelectedVariantForEdit] = useState<Product | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [skuBarcodesProduct, setSkuBarcodesProduct] = useState<Product | null>(null);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [showMoreFilters, setShowMoreFilters] = useState(false);
@@ -1192,23 +1194,63 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
                         </div>
                       </Td>
 
-                      {/* Barcode with 1-Click Copy */}
+                      {/* Barcode with Classification Badge & +N more modal trigger */}
                       <Td>
-                        <div className="group/copy flex items-center gap-1.5">
-                          <span className="font-mono text-[11px] text-[#64748b] tracking-wider">
-                            {p.barcode || renderMutedDash()}
-                          </span>
-                          {p.barcode && (
-                            <button
-                              type="button"
-                              onClick={(e) => copyToClipboard(p.barcode, "Barcode", e)}
-                              className="opacity-0 group-hover/copy:opacity-100 transition p-0.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-blue-600"
-                              title="Copy Barcode to clipboard"
-                            >
-                              {copiedCode === p.barcode ? <Check size={11} className="text-green-600" /> : <Copy size={11} />}
-                            </button>
-                          )}
-                        </div>
+                        {(() => {
+                          const bcList = Array.isArray(p.barcodes) ? p.barcodes.filter((b) => b && (b.barcode || b.value)) : [];
+                          const gs1Entry = bcList.find((b) => (b.classificationCode || b.classification_code || "").toUpperCase() === "GS1" && b.isActive !== false && b.is_active !== false);
+                          const primaryEntry = bcList.find((b) => b.isPrimary || b.is_primary) || gs1Entry || bcList[0];
+                          const primaryVal = p.gs1Barcode || primaryEntry?.barcode || primaryEntry?.value || p.barcode || "";
+                          const primaryClass = p.gs1Barcode
+                            ? "GS1"
+                            : (primaryEntry?.classificationCode || primaryEntry?.classification_code || "UNREGISTERED").toUpperCase();
+                          const totalCount = bcList.length > 0 ? bcList.length : (primaryVal ? 1 : 0);
+                          const extraCount = Math.max(0, totalCount - 1);
+
+                          return (
+                            <div className="group/copy flex items-center gap-1.5">
+                              {primaryVal ? (
+                                <>
+                                  <span
+                                    data-testid={`sku-barcode-badge-${p.code}`}
+                                    className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${classificationBadgeClass(primaryClass)}`}
+                                  >
+                                    {formatClassificationLabel(primaryClass)}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-[#64748b] dark:text-[#cbd5e1] tracking-wider">
+                                    {primaryVal}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => copyToClipboard(primaryVal, "Barcode", e)}
+                                    className="opacity-0 group-hover/copy:opacity-100 transition p-0.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-blue-600"
+                                    title="Copy Barcode to clipboard"
+                                  >
+                                    {copiedCode === primaryVal ? <Check size={11} className="text-green-600" /> : <Copy size={11} />}
+                                  </button>
+                                </>
+                              ) : (
+                                renderMutedDash()
+                              )}
+                              <button
+                                type="button"
+                                data-testid={`sku-barcode-manage-${p.code}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSkuBarcodesProduct(p);
+                                }}
+                                title="View, add, or remove barcodes for this SKU"
+                                className={`ml-0.5 rounded-full border px-1.5 py-0.5 text-[9px] font-bold transition cursor-pointer ${
+                                  extraCount > 0
+                                    ? "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300"
+                                    : "border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                }`}
+                              >
+                                {extraCount > 0 ? `+${extraCount} more` : "+ Barcode"}
+                              </button>
+                            </div>
+                          );
+                        })()}
                       </Td>
 
                       {/* Product Name (& Article in Simple Mode) */}
@@ -1446,6 +1488,15 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
         onClose={() => setIsPrintModalOpen(false)}
         products={printModalProducts}
         batchTitle={printModalTitle}
+        onNotification={onNotification}
+      />
+
+      {/* ── SKU Multi-Barcode Manager Modal (+N more / classification CRUD) ─ */}
+      <SkuBarcodesModal
+        isOpen={Boolean(skuBarcodesProduct)}
+        onClose={() => setSkuBarcodesProduct(null)}
+        product={skuBarcodesProduct}
+        onChanged={() => { void onRefreshProducts?.(); }}
         onNotification={onNotification}
       />
     </div>

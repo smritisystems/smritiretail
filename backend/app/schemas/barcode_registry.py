@@ -8,7 +8,8 @@ class BarcodeIntakeRequest(BaseModel):
     barcode_type: str = "EAN13"
     barcode_purpose: str = "RETAIL"
     encoding_standard: str = "NONE"
-    source: str = "GS1_IMPORT"
+    classification_code: Optional[str] = None
+    source: str = "MANUAL"
     source_reference: Optional[str] = None
 
 
@@ -25,6 +26,7 @@ class BarcodeRegistryResponse(BaseModel):
     barcode_type: str
     barcode_purpose: str
     encoding_standard: str
+    classification_code: Optional[str] = None
     status: str
     source: str
     source_reference: Optional[str] = None
@@ -43,7 +45,8 @@ class BarcodeBulkRow(BaseModel):
     barcode_type: str = "EAN13"
     barcode_purpose: str = "RETAIL"
     encoding_standard: str = "NONE"
-    source: str = "GS1_IMPORT"
+    classification_code: Optional[str] = None
+    source: str = "MANUAL"
 
 
 class BarcodeBulkPreviewRequest(BaseModel):

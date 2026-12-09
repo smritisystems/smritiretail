@@ -432,10 +432,11 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
 
         if (!groupedFwMap.has(key)) {
           const cartons = rowPairs > 0 ? Math.max(1, Math.round(rowPairs / 12)) : 0;
+          const resolvedTaxPct = r.gstPercent !== undefined ? Number(r.gstPercent) : header.commonTaxPercent;
           groupedFwMap.set(key, {
             articleCode: art,
             photoUrl: r.photoUrl || r.imageUrl || r.originalProduct?.primaryImageUrl,
-            modelName: r.product || "—",
+            modelName: activeTab === "pivot" ? undefined : (r.product || "—"),
             category: r.brand || "—",
             taricCode: "64035910",
             hsnCode: "6403",
@@ -457,7 +458,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
             cartons: cartons,
             pairs: rowPairs,
             ratePerPair: +rate.toFixed(2),
-            taxRatePercent: Number(r.gstPercent ?? header.commonTaxPercent ?? 5),
+            taxRatePercent: resolvedTaxPct,
             lineTotal: lineTotal,
           });
         } else {
@@ -494,8 +495,10 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
         const fwAttrs = resolveFootwearAttributes(l);
 
         return {
-          articleCode: l.stockNo || l.barcode || `ART-${idx + 1}`,
-          modelName: l.product || l.barcode || "—",
+          articleCode: activeTab === "pivot"
+            ? (l.style || l.stockNo || `ART-${idx + 1}`)
+            : (l.stockNo || l.barcode || `ART-${idx + 1}`),
+          modelName: activeTab === "pivot" ? undefined : (l.product || l.barcode || "—"),
           category: l.brand || "—",
           taricCode: "64035910",
           hsnCode: (l as any).hsnCode || (l as any).hsn_code || "6403",
@@ -517,7 +520,9 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
           cartons: cartons,
           pairs: totalPairs,
           ratePerPair: +rate.toFixed(2),
-          taxRatePercent: Number(l.taxPercent ?? header.commonTaxPercent ?? 5),
+          taxRatePercent: activeTab === "pivot"
+            ? (l.taxPercent !== undefined ? Number(l.taxPercent) : header.commonTaxPercent)
+            : Number(l.taxPercent ?? header.commonTaxPercent ?? 5),
           lineTotal: lineTotal,
         };
       });
@@ -675,29 +680,35 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
       state: vendor?.state || "Commercial State",
       stateCode: "27",
     },
-    items: mappedFootwearItems.map((it, idx) => ({
-      sNo: idx + 1,
-      code: it.articleCode,
-      name: `${it.articleCode} - ${it.modelName} | Color: ${it.color} | Size: ${it.size || "EU 40-45"}`,
-      barcode: it.articleCode,
-      description: `${it.articleCode} - ${it.modelName} | Color: ${it.color} | Size: ${it.size || "EU 40-45"}`,
-      hsnCode: it.hsnCode || "6403",
-      qty: it.pairs,
-      uom: "PRS",
-      mrp: it.ratePerPair * 1.5,
-      unitPrice: it.ratePerPair,
-      discount: 0,
-      taxableAmount: it.lineTotal,
-      gstRate: it.taxRatePercent,
-      cgstPercent: it.taxRatePercent / 2,
-      cgstAmount: (it.lineTotal * (it.taxRatePercent / 200)),
-      sgstPercent: it.taxRatePercent / 2,
-      sgstAmount: (it.lineTotal * (it.taxRatePercent / 200)),
-      total: it.lineTotal * (1 + it.taxRatePercent / 100),
-    })),
+    items: mappedFootwearItems.map((it, idx) => {
+      const gstRatePct = it.taxRatePercent ?? 0;
+      const itemText = it.modelName
+        ? `${it.articleCode} - ${it.modelName} | Color: ${it.color} | Size: ${it.size || "EU 40-45"}`
+        : `${it.articleCode} | Color: ${it.color} | Size: ${it.size || "EU 40-45"}`;
+      return {
+        sNo: idx + 1,
+        code: it.articleCode,
+        name: itemText,
+        barcode: it.articleCode,
+        description: itemText,
+        hsnCode: it.hsnCode || "6403",
+        qty: it.pairs,
+        uom: "PRS",
+        mrp: it.ratePerPair * 1.5,
+        unitPrice: it.ratePerPair,
+        discount: 0,
+        taxableAmount: it.lineTotal,
+        gstRate: gstRatePct,
+        cgstPercent: gstRatePct / 2,
+        cgstAmount: (it.lineTotal * (gstRatePct / 200)),
+        sgstPercent: gstRatePct / 2,
+        sgstAmount: (it.lineTotal * (gstRatePct / 200)),
+        total: it.lineTotal * (1 + gstRatePct / 100),
+      };
+    }),
     subtotal: mappedFootwearItems.reduce((sum, item) => sum + item.lineTotal, 0),
-    taxTotal: mappedFootwearItems.reduce((sum, item) => sum + item.lineTotal * (item.taxRatePercent / 100), 0),
-    total: mappedFootwearItems.reduce((sum, item) => sum + item.lineTotal * (1 + item.taxRatePercent / 100), 0),
+    taxTotal: mappedFootwearItems.reduce((sum, item) => sum + item.lineTotal * ((item.taxRatePercent ?? 0) / 100), 0),
+    total: mappedFootwearItems.reduce((sum, item) => sum + item.lineTotal * (1 + (item.taxRatePercent ?? 0) / 100), 0),
     amountInWords: "",
     terms: "1. Goods delivered per SATRA norms.",
   };
@@ -767,7 +778,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
         sizeRates?: Record<string, number>;
         totalQty: number;
         rate: number;
-        taxPercent: number;
+        taxPercent: number | undefined;
         amount: number;
         taxAmount: number;
       }>();
@@ -779,8 +790,8 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
         const qty = Number(r.totalQty) || 0;
         const rate = Number(r.rate) || 0;
         const taxable = r.totalValue !== undefined ? Number(r.totalValue) : (qty * rate);
-        const taxRate = r.gstPercent !== undefined ? Number(r.gstPercent) : (header.commonTaxPercent ?? 5);
-        const taxVal = r.taxAmount !== undefined ? Number(r.taxAmount) : (taxable * taxRate) / 100;
+        const taxRate = r.gstPercent !== undefined ? Number(r.gstPercent) : header.commonTaxPercent;
+        const taxVal = r.taxAmount !== undefined ? Number(r.taxAmount) : (taxable * (taxRate ?? 0)) / 100;
         const rowSizeQtys = r.sizeQuantities || {};
 
         if (!groupedPivotMap.has(key)) {
@@ -830,7 +841,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
       sizeRates?: Record<string, number>;
       totalQty: number;
       rate: number;
-      taxPercent: number;
+      taxPercent: number | undefined;
       amount: number;
       taxAmount: number;
     }>();
@@ -840,8 +851,8 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
       let lShade = (l.shade || l.colourBase || l.originalProduct?.color || "").trim();
       let lSize = (l.size || "").trim();
 
-      if ((!lStyle || !lShade || !lSize) && (l.barcode || l.stockNo)) {
-        const rawCode = (l.barcode || l.stockNo || "").trim();
+      if ((!lStyle || !lShade || !lSize) && (activeTab === "pivot" ? l.stockNo : (l.barcode || l.stockNo))) {
+        const rawCode = (activeTab === "pivot" ? (l.stockNo || "") : (l.barcode || l.stockNo || "")).trim();
         const parts = rawCode.split("-");
         if (parts.length >= 3) {
           const sz = parts[parts.length - 1];
@@ -858,9 +869,9 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
       const key = `${art.toUpperCase()}:::${col.toUpperCase()}`;
       const qty = Number(l.orderQty) || 0;
       const rate = Number(l.rate) || 0;
-      const taxRate = l.taxPercent !== undefined ? Number(l.taxPercent) : (header.commonTaxPercent ?? 5);
+      const taxRate = l.taxPercent !== undefined ? Number(l.taxPercent) : header.commonTaxPercent;
       const lineTaxable = l.value !== undefined ? Number(l.value) : (qty * rate);
-      const lineTax = l.taxAmount !== undefined ? Number(l.taxAmount) : (lineTaxable * taxRate) / 100;
+      const lineTax = l.taxAmount !== undefined ? Number(l.taxAmount) : (lineTaxable * (taxRate ?? 0)) / 100;
       const szKey = lSize || "Standard";
 
       if (!groupedMap.has(key)) {
@@ -932,7 +943,6 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
 
         return {
           articleNo: row.articleNo,
-          productName: String(source?.product || row.articleNo),
           color: row.color,
           sizeQuantities: row.sizeQuantities,
           totalQty: row.totalQty,
@@ -1063,7 +1073,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
             s +
             (it.taxAmount !== undefined
               ? it.taxAmount
-              : (it.amount * (it.taxPercent ?? header.commonTaxPercent ?? 18)) / 100),
+              : (it.amount * (it.taxPercent ?? header.commonTaxPercent ?? 0)) / 100),
           0
         );
   const grandTotalVal =
@@ -1091,7 +1101,7 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
       ? mappedSizewiseRows[0].taxPercent
       : header.commonTaxPercent !== undefined
       ? header.commonTaxPercent
-      : 5;
+      : (activeTab === "pivot" ? undefined : 5);
 
   // Extract real bill number from notes if not set in supplierReference
   const extractedBillNo =
@@ -1195,13 +1205,28 @@ export const POPrintPreviewModal: React.FC<POPrintPreviewModalProps> = ({
     purchaseOrderNumber,
     issueDate: formatDisplayDate(header.orderDate),
     supplierName: header.supplierName || vendor?.name || "Selected Supplier",
+    supplierCode: header.supplierId || vendor?.code || "—",
     supplierAddress: vendorAddress,
+    supplierGstin: vendorGstin,
     supplierContact: vendorContact,
+    supplierEmail: vendorEmail,
     deliveryLocation: header.deliveryLocation || "Main Store (MAIN)",
     deliveryDate: formatDisplayDate(header.deliveryDate),
     companyName: tenantCompanyName || "Company Profile Not Configured",
     companyAddress: tenantCompanyAddress,
+    companyGstin: tenantCompanyGstin,
+    companyPan: tenantCompanyPan,
+    companyEmail: tenantCompanyEmail,
+    logoUrl: tenantCtx.companyLogoUrl || undefined,
+    status: (header as any)?.status || (header as any)?.documentStatus || "CONFIRMED",
     sizeSystem: "as configured in Item Master",
+    remarks: (header as any).remarks || "",
+    specialInstructions: header.specialInstructions || "",
+    preparedByName: header.buyer || "",
+    preparedByDate: formatDisplayDate(header.orderDate) || "",
+    itemReferences: mappedItemReferences,
+    itemReferenceFields,
+    imageColumns: effectiveImageColumns,
     items: supplierWorkOrderItems,
   };
 

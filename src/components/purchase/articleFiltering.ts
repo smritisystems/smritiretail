@@ -16,10 +16,70 @@
 
 import type { Product } from "../../types.ts";
 
+/**
+ * Extracts explicit GST/Tax rate from an Item Master record or variant without
+ * coercing blank/missing values to 0 or applying a silent default (e.g. 5%).
+ * Preserves valid 0% tax rates when explicitly configured.
+ */
+export function extractItemMasterGstRate(record: unknown): number | undefined {
+  if (!record || typeof record !== "object") return undefined;
+  const candidate = record as Record<string, unknown>;
+  const keys = [
+    "gstPercentage",
+    "gst_percentage",
+    "gstRate",
+    "gst_rate",
+    "taxRate",
+    "tax_rate",
+    "taxPercent",
+    "tax_percent",
+  ];
+  for (const key of keys) {
+    const raw = candidate[key];
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw === "string" && raw.trim() === "") continue;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100) {
+      return parsed;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Extracts ONLY a verified Item Master GS1 barcode (`classification_code === "GS1"`
+ * or canonical `gs1Barcode` / `gs1_barcode` field).
+ * Never falls back to generic `barcode`, `code`, `sku`, `EAN`, or `UNREGISTERED`.
+ */
+export function extractItemMasterGs1Barcode(record: unknown): string | undefined {
+  if (!record || typeof record !== "object") return undefined;
+  const candidate = record as Record<string, unknown>;
+  for (const key of ["gs1Barcode", "gs1_barcode"]) {
+    const raw = candidate[key];
+    if (typeof raw === "string" && raw.trim() !== "") {
+      return raw.trim();
+    }
+  }
+  const barcodes = candidate.barcodes;
+  if (Array.isArray(barcodes)) {
+    for (const entry of barcodes) {
+      if (!entry || typeof entry !== "object") continue;
+      const b = entry as Record<string, unknown>;
+      const isActive = b.isActive !== false && b.is_active !== false;
+      const cls = String(b.classificationCode ?? b.classification_code ?? "").trim().toUpperCase();
+      if (isActive && cls === "GS1" && typeof b.barcode === "string" && b.barcode.trim() !== "") {
+        return b.barcode.trim();
+      }
+    }
+  }
+  return undefined;
+}
+
 export interface ArticleVariantItem {
   id: string;
   code: string;
   barcode: string;
+  gs1Barcode?: string;
   name: string;
   article: string;
   color: string;
@@ -47,6 +107,7 @@ export interface ArticleGroupDetails {
   mrp?: number;
   unit?: string;
   imageUrl?: string;
+  gs1Barcode?: string;
   availableColors: string[];
   colorVariantMap: Record<
     string,
@@ -220,6 +281,7 @@ export function buildArticleCatalogIndex(products: Product[]): ArticleCatalogInd
       id: p.id,
       code: p.code || "",
       barcode: p.barcode || p.code || "",
+      gs1Barcode: extractItemMasterGs1Barcode(p),
       name: p.name || `${article} - ${color} ${size}`.trim(),
       article,
       color,
@@ -230,20 +292,22 @@ export function buildArticleCatalogIndex(products: Product[]): ArticleCatalogInd
       brand: p.brand || undefined,
       category: p.category || undefined,
       hsnCode: (p as any).hsnCode || (p as any).hsn_code || undefined,
-      gstPercentage:
-        (p as any).gstPercentage !== undefined
-          ? Number((p as any).gstPercentage)
-          : (p as any).gst_percentage !== undefined
-          ? Number((p as any).gst_percentage)
-          : undefined,
+      gstPercentage: extractItemMasterGstRate(p),
       unit: (p as any).unit || "Pair",
       imageUrl: (p as any).primaryImageUrl || (p as any).primary_image_url || undefined,
       originalProduct: p,
     };
 
-    // Index by barcode and SKU
+    // Index by barcode, secondary active barcodes, and SKU
     if (variantItem.barcode) {
       barcodeMap.set(normalizeKey(variantItem.barcode), variantItem);
+    }
+    if (Array.isArray(p.barcodes)) {
+      for (const b of p.barcodes) {
+        if (b && b.barcode && b.isActive !== false && (b as any).is_active !== false) {
+          barcodeMap.set(normalizeKey(b.barcode), variantItem);
+        }
+      }
     }
     if (variantItem.code) {
       skuMap.set(normalizeKey(variantItem.code), variantItem);
@@ -263,10 +327,18 @@ export function buildArticleCatalogIndex(products: Product[]): ArticleCatalogInd
         mrp: variantItem.mrp,
         unit: variantItem.unit,
         imageUrl: variantItem.imageUrl,
+        gs1Barcode: variantItem.gs1Barcode,
         availableColors: [],
         colorVariantMap: {},
       };
       articleMap.set(artKey, artDetails);
+    } else {
+      if (artDetails.gstPercentage === undefined && variantItem.gstPercentage !== undefined) {
+        artDetails.gstPercentage = variantItem.gstPercentage;
+      }
+      if (artDetails.gs1Barcode === undefined && variantItem.gs1Barcode !== undefined) {
+        artDetails.gs1Barcode = variantItem.gs1Barcode;
+      }
     }
 
     // Register color
@@ -542,7 +614,7 @@ export function getArticleMappingOptions(
         category: valuesFor(product => product.category),
         brand: valuesFor(product => product.brand),
         hsnCode: valuesFor(product => product.hsnCode || product.hsn_code),
-        gstRate: valuesFor(product => product.gstPercentage ?? product.gst_percentage),
+        gstRate: valuesFor(product => extractItemMasterGstRate(product)),
         unit: valuesFor(product => product.unit || product.uom),
         rate: valuesFor(product => product.costPrice ?? product.cost_price),
         mrp: valuesFor(product => product.mrp),

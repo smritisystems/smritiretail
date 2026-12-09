@@ -322,10 +322,23 @@ class ProductUpdate(BaseModel):
         return self
 
 
+class ProductBarcodeSummary(BaseModel):
+    id: Optional[str] = None
+    barcode: str
+    barcode_type: str = "EAN13"
+    classification_code: str = "UNREGISTERED"
+    is_primary: bool = False
+    source: Optional[str] = None
+    encoding_standard: Optional[str] = None
+    is_active: bool = True
+
+
 class ProductResponse(ProductBase):
     id: str
     item_id: Optional[str] = None
     item_variant_id: Optional[str] = None
+    gs1_barcode: Optional[str] = None
+    barcodes: List[ProductBarcodeSummary] = Field(default_factory=list)
     uuid: Optional[str] = None
     company_id: Optional[str] = None
     branch_id: Optional[str] = None

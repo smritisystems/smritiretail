@@ -12,7 +12,6 @@ License      : Proprietary Commercial Software
 Classification: Internal
 """
 
-import difflib
 import hashlib
 import json
 import re
@@ -22,11 +21,12 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 import openpyxl
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, or_, and_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -48,11 +48,9 @@ from ...services.stock_acct_svc import StockAccountingBoundaryService
 from ...services.sales import SalesService
 from ...services.catalog_validation import (
     CatalogConsistencyValidator,
-    CatalogDimensionValidator,
     IM001ControlledFieldValidator,
 )
-from ...services.system_parameter import SystemParameterService
-from ...db.session import async_session
+from ...services.barcode_classification_svc import BarcodeClassificationService, is_synthetic_barcode
 
 router = APIRouter()
 
@@ -242,6 +240,7 @@ async def preview_universal_import(
         all_structured_errors: List[Dict[str, Any]] = []
         batch_barcodes: Dict[str, int] = {}  # barcode -> first row number
         batch_skus: Dict[str, int] = {}      # sku -> first row number
+        batch_variant_gs1: Dict[str, Tuple[int, str]] = {}  # variant_key -> (first_row, gs1_upper)
         seen_styles = set()
         processed_styles = set()
         summary = {
@@ -271,7 +270,30 @@ async def preview_universal_import(
 
         for index, row in enumerate(request.rows, start=1):
             row_num = row.get("rowNumber", index)
-            barcode = _text(row, "barcode", "Barcode", "BARCODE_NO", "ean", "upc")
+            errors: List[str] = []
+            row_structured_errors: List[Dict[str, Any]] = []
+            classified_entries: List[Dict[str, Any]] = []
+            try:
+                classified_entries = await BarcodeClassificationService.extract_import_entries(
+                    db, row, company_id=company_id
+                )
+            except ValueError as bc_cls_err:
+                err_msg = str(bc_cls_err)
+                errors.append(err_msg)
+                row_structured_errors.append({
+                    "row_number": row_num,
+                    "field": "barcode_classification",
+                    "code": "INVALID_BARCODE_CLASSIFICATION",
+                    "message": err_msg,
+                    "original_value": "",
+                    "suggested_action": "Use an active barcode classification from System Lookups (GS1, UNREGISTERED, EAN) and at most one GS1 barcode per SKU.",
+                })
+            preferred_entry = (
+                next((e for e in classified_entries if e["classification_code"] == "GS1"), None)
+                or next((e for e in classified_entries if e["classification_code"] == "EAN"), None)
+                or (classified_entries[0] if classified_entries else None)
+            )
+            barcode = preferred_entry["barcode"] if preferred_entry else _text(row, "barcode", "Barcode", "BARCODE_NO", "ean", "upc")
             sku = _text(row, "sku", "SKU", "variant_sku", "SKU_CODE", "SKU_PREVIEW", "code", "stockNo", "Stock No")
             style = _text(
                 row, "style_code", "styleCode", "styleArticle", "style", "article",
@@ -293,8 +315,6 @@ async def preview_universal_import(
             cost_val = _safe_float(row.get("costPrice", row.get("cost_price", row.get("cost", row.get("COST_PRICE", row.get("buying_price", row.get("buyingPrice", 0)))))))
             warehouse_code = _text(row, "warehouse_code", "WAREHOUSE_CODE", "warehouse_id")
 
-            errors: List[str] = []
-            row_structured_errors: List[Dict[str, Any]] = []
             duplicate_in_file = False
             pricing_conflict = False
             conflict_details: Optional[Dict[str, Any]] = None
@@ -330,32 +350,65 @@ async def preview_universal_import(
                         "suggested_action": "Register supplier under Master Data -> Suppliers first, or clear vendor code."
                     })
 
-            if barcode:
-                clean_bc = barcode.strip().upper()
-                if re.match(r"^(890GEN|ITM-|S\d{12})", clean_bc, re.IGNORECASE) or (len(clean_bc) == 36 and "-" in clean_bc):
-                    err_msg = f"Synthetic or placeholder barcode '{barcode}' is strictly prohibited."
+            preview_barcodes_to_check = [e["barcode"] for e in classified_entries] if classified_entries else ([barcode] if barcode else [])
+            for cand_bc in preview_barcodes_to_check:
+                clean_bc = cand_bc.strip().upper()
+                if is_synthetic_barcode(clean_bc):
+                    err_msg = f"Synthetic or placeholder barcode '{cand_bc}' is strictly prohibited."
                     errors.append(err_msg)
                     row_structured_errors.append({
                         "row_number": row_num,
                         "field": "barcode",
                         "code": "SYNTHETIC_BARCODE_PROHIBITED",
                         "message": err_msg,
-                        "original_value": barcode,
-                        "suggested_action": "Provide a valid EAN-13 or manufacturer barcode."
+                        "original_value": cand_bc,
+                        "suggested_action": "Provide a valid GS1, EAN, or internal barcode.",
                     })
                 elif clean_bc in batch_barcodes:
                     duplicate_in_file = True
                     first_row = batch_barcodes[clean_bc]
-                    err_msg = f"Duplicate barcode within file: '{barcode}' (also in row {first_row})"
+                    err_msg = f"Duplicate barcode within file: '{cand_bc}' (also in row {first_row})"
                     errors.append(err_msg)
                     row_structured_errors.append({
                         "row_number": row_num,
                         "field": "barcode",
                         "code": "DUPLICATE_BARCODE_IN_FILE",
                         "message": err_msg,
-                        "original_value": barcode,
-                        "suggested_action": f"Remove duplicate row or assign unique barcode. First occurrence: Row {first_row}."
+                        "original_value": cand_bc,
+                        "suggested_action": f"Remove duplicate row or assign unique barcode. First occurrence: Row {first_row}.",
                     })
+
+            # Check conflicting GS1 barcodes targeting the same variant/SKU across rows in the same file
+            variant_key_for_gs1 = (
+                sku.strip().upper()
+                if sku
+                else (
+                    f"{style.strip().upper()}::{(color or '').strip().upper()}::{(size or '').strip().upper()}"
+                    if style
+                    else ""
+                )
+            )
+            gs1_entries_in_row = [e for e in classified_entries if e.get("classification_code") == "GS1"]
+            if variant_key_for_gs1 and gs1_entries_in_row:
+                cand_gs1_raw = str(gs1_entries_in_row[0]["barcode"]).strip()
+                cand_gs1_upper = cand_gs1_raw.upper()
+                if variant_key_for_gs1 in batch_variant_gs1:
+                    prev_row, prev_gs1 = batch_variant_gs1[variant_key_for_gs1]
+                    if prev_gs1 != cand_gs1_upper:
+                        duplicate_in_file = True
+                        err_msg = (
+                            f"Conflicting GS1 barcodes for SKU/variant '{variant_key_for_gs1}': "
+                            f"'{cand_gs1_raw}' conflicts with row {prev_row} ('{prev_gs1}')."
+                        )
+                        errors.append(err_msg)
+                        row_structured_errors.append({
+                            "row_number": row_num,
+                            "field": "gs1_barcode",
+                            "code": "CONFLICTING_GS1_PER_VARIANT",
+                            "message": err_msg,
+                            "original_value": cand_gs1_raw,
+                            "suggested_action": f"Only one active GS1 barcode can be assigned per SKU/variant. Resolve conflict with Row {prev_row}.",
+                        })
 
             # IM-004: ARTICLE_STYLE_CODE is mandatory — never derive from SKU code.
             if not style:
@@ -438,7 +491,7 @@ async def preview_universal_import(
             # Part 6: HSN / GST Soft Validation (Human Review Flag)
             upper_mat = _text(row, "upper_material", "upperMaterial", "UPPER_MATERIAL", "Upper_Material", "upper") or ""
             row_hsn = _text(row, "hsn", "hsn_code", "HSN_CODE", "HSN") or ""
-            row_tax = _safe_float(row.get("tax_rate", row.get("gst", row.get("GST_RATE_PERCENT", 18))), 18.0)
+            row_tax = _safe_float(row.get("gstPercentage", row.get("gst_percentage", row.get("tax_rate", row.get("gst", row.get("GST_RATE_PERCENT", 18))))), 18.0)
             synthetic_keywords = ("synthetic", "rubber", "plastic", "pvc", "pu", "faux", "mesh", "textile", "canvas")
             if any(kw in upper_mat.lower() for kw in synthetic_keywords) and row_hsn.strip().startswith("6403"):
                 hsn_msg = (
@@ -466,10 +519,17 @@ async def preview_universal_import(
                 if gst_msg not in all_consistency_warnings:
                     all_consistency_warnings.append(gst_msg)
 
-            # Check DB barcode
+            # Check DB barcodes across all classified barcodes in the row (case-insensitive)
             db_bc = None
-            if barcode:
-                db_bc = await UniversalItemMasterService.lookup_by_barcode(db, barcode)
+            db_bc_matched_value = barcode
+            db_bc_conflicts: List[Tuple[str, Dict[str, Any]]] = []
+            for cand_bc in preview_barcodes_to_check:
+                found_bc = await UniversalItemMasterService.lookup_by_barcode(db, cand_bc)
+                if found_bc:
+                    if db_bc is None:
+                        db_bc = found_bc
+                        db_bc_matched_value = cand_bc
+                    db_bc_conflicts.append((cand_bc, found_bc))
 
             # Check DB SKU
             existing_var = None
@@ -481,6 +541,37 @@ async def preview_universal_import(
                         ItemVariant.is_deleted == False
                     )
                 )).scalars().first()
+
+            # Check existing active GS1 conflict on existing DB variant
+            existing_var_gs1_conflict: Optional[Tuple[str, str]] = None
+            if existing_var and gs1_entries_in_row:
+                cand_gs1_raw = str(gs1_entries_in_row[0]["barcode"]).strip()
+                existing_gs1_bc = (
+                    await db.execute(
+                        select(ItemBarcode).where(
+                            ItemBarcode.company_id == company_id,
+                            ItemBarcode.variant_id == existing_var.id,
+                            func.upper(func.btrim(ItemBarcode.classification_code)) == "GS1",
+                            ItemBarcode.is_active == True,
+                            ItemBarcode.is_deleted == False,
+                        )
+                    )
+                ).scalars().first()
+                if existing_gs1_bc and existing_gs1_bc.barcode.strip().upper() != cand_gs1_raw.upper():
+                    existing_var_gs1_conflict = (cand_gs1_raw, existing_gs1_bc.barcode)
+                    err_msg = (
+                        f"Variant '{existing_var.variant_sku}' already has active GS1 barcode "
+                        f"'{existing_gs1_bc.barcode}'; cannot assign conflicting GS1 '{cand_gs1_raw}'."
+                    )
+                    errors.append(err_msg)
+                    row_structured_errors.append({
+                        "row_number": row_num,
+                        "field": "gs1_barcode",
+                        "code": "CONFLICTING_GS1_PER_VARIANT",
+                        "message": err_msg,
+                        "original_value": cand_gs1_raw,
+                        "suggested_action": f"Retire existing GS1 '{existing_gs1_bc.barcode}' first or clear the GS1 column.",
+                    })
 
             # Check DB Style
             db_item = None
@@ -497,40 +588,53 @@ async def preview_universal_import(
                 reconciliation_state = "DUPLICATE_IN_FILE"
                 row_status = "INVALID"
                 action = "BLOCK"
+            elif existing_var_gs1_conflict:
+                reconciliation_state = "EXISTING_CONFLICT"
+                row_status = "INVALID"
+                action = "BLOCK"
             elif errors:
                 reconciliation_state = "INVALID"
                 row_status = "INVALID"
                 action = "BLOCK"
-            elif db_bc:
-                existing_item_code = (db_bc.get("item_code") or "").strip().upper()
-                existing_variant_sku = (db_bc.get("variant_sku") or "").strip().upper()
+            elif db_bc_conflicts:
                 incoming_style = (style or "").strip().upper()
                 incoming_sku = (sku or "").strip().upper()
+                conflicting_pair = next(
+                    (
+                        (cand_val, rec)
+                        for cand_val, rec in db_bc_conflicts
+                        if ((rec.get("variant_sku") or "").strip().upper() != incoming_sku)
+                        and ((rec.get("item_code") or "").strip().upper() != incoming_style)
+                    ),
+                    None,
+                )
 
-                conflict_details = {
-                    "existing_item_id": db_bc.get("item_id"),
-                    "existing_item_code": existing_item_code,
-                    "existing_item_name": db_bc.get("item_name") or db_bc.get("product"),
-                    "existing_variant_sku": existing_variant_sku,
-                    "existing_barcode": db_bc.get("barcode"),
-                }
-
-                if (existing_variant_sku == incoming_sku) or (existing_item_code == incoming_style):
+                if conflicting_pair is None:
                     reconciliation_state = "EXISTING_MATCH"
                     row_status = "VALID"
                     action = "SKIP"
                 else:
+                    conflict_val, conflict_rec = conflicting_pair
+                    existing_item_code = (conflict_rec.get("item_code") or "").strip().upper()
+                    existing_variant_sku = (conflict_rec.get("variant_sku") or "").strip().upper()
+                    conflict_details = {
+                        "existing_item_id": conflict_rec.get("item_id"),
+                        "existing_item_code": existing_item_code,
+                        "existing_item_name": conflict_rec.get("item_name") or conflict_rec.get("product"),
+                        "existing_variant_sku": existing_variant_sku,
+                        "existing_barcode": conflict_rec.get("barcode") or conflict_val,
+                    }
                     reconciliation_state = "EXISTING_CONFLICT"
                     row_status = "INVALID"
                     action = "BLOCK"
-                    err_msg = f"Barcode {barcode} conflicts with existing database item '{db_bc.get('item_name')}' ({existing_item_code}/{existing_variant_sku})"
+                    err_msg = f"Barcode {conflict_val} conflicts with existing database item '{conflict_rec.get('item_name')}' ({existing_item_code}/{existing_variant_sku})"
                     errors.append(err_msg)
                     row_structured_errors.append({
                         "row_number": row_num,
                         "field": "barcode",
                         "code": "DUPLICATE_BARCODE",
                         "message": err_msg,
-                        "original_value": barcode,
+                        "original_value": conflict_val,
                         "suggested_action": "Review existing item in catalog or assign new barcode.",
                         "conflicting_record": conflict_details
                     })
@@ -569,8 +673,10 @@ async def preview_universal_import(
                     if style:
                         processed_styles.add(style)
 
-            if barcode:
-                batch_barcodes[barcode.strip().upper()] = row_num
+            for cand_bc in preview_barcodes_to_check:
+                batch_barcodes[cand_bc.strip().upper()] = row_num
+            if variant_key_for_gs1 and gs1_entries_in_row and variant_key_for_gs1 not in batch_variant_gs1:
+                batch_variant_gs1[variant_key_for_gs1] = (row_num, str(gs1_entries_in_row[0]["barcode"]).strip().upper())
             if sku:
                 batch_skus[sku.strip().upper()] = row_num
             if style:
@@ -736,7 +842,28 @@ async def commit_universal_import(
             if selected_item:
                 resolution = {"status": "MATCHED", "match_type": "USER_SELECTED", "match": _candidate_payload(selected_item)}
         if target == "ITEM_MASTER":
-            barcode = _text(row, "barcode", "Barcode", "BARCODE_NO", "ean", "upc")
+            try:
+                classified_entries = await BarcodeClassificationService.extract_import_entries(
+                    db, row, company_id=company_id
+                )
+            except ValueError as cls_err:
+                if (request.import_strategy or "ALL_ELIGIBLE").upper().strip() == "STRICT":
+                    raise HTTPException(
+                        status_code=422,
+                        detail={"row_number": row.get("rowNumber", index), "message": str(cls_err)},
+                    )
+                results.append({
+                    "row_number": row.get("rowNumber", index),
+                    "status": "FAILED_VALIDATION",
+                    "message": str(cls_err),
+                })
+                continue
+            preferred_entry = (
+                next((e for e in classified_entries if e["classification_code"] == "GS1"), None)
+                or next((e for e in classified_entries if e["classification_code"] == "EAN"), None)
+                or (classified_entries[0] if classified_entries else None)
+            )
+            barcode = preferred_entry["barcode"] if preferred_entry else _text(row, "barcode", "Barcode", "BARCODE_NO", "ean", "upc")
             sku = _text(row, "sku", "SKU", "variant_sku", "SKU_CODE", "SKU_PREVIEW", "code", "stockNo", "Stock No")
             style_code = _text(
                 row, "style_code", "styleCode", "styleArticle", "style", "article",
@@ -815,15 +942,23 @@ async def commit_universal_import(
 
             match_mode = (request.existing_match_mode or "SKIP").upper().strip()
             if match_mode == "FAIL_ON_EXISTING":
-                if barcode:
+                bc_candidates = [e["barcode"] for e in classified_entries] if classified_entries else ([barcode] if barcode else [])
+                existing_bc = None
+                for cand_bc in bc_candidates:
                     existing_bc = (await db.execute(
-                        select(ItemBarcode).where(ItemBarcode.company_id == company_id, ItemBarcode.barcode == barcode.strip().upper(), ItemBarcode.is_deleted == False)
+                        select(ItemBarcode).where(
+                            ItemBarcode.company_id == company_id,
+                            func.upper(func.btrim(ItemBarcode.barcode)) == cand_bc.strip().upper(),
+                            ItemBarcode.is_deleted == False,
+                        )
                     )).scalars().first()
                     if existing_bc:
-                        if import_strategy == "STRICT":
-                            raise HTTPException(status_code=409, detail={"row_number": row.get("rowNumber", index), "message": f"Barcode '{barcode}' already exists in database."})
-                        results.append({"row_number": row.get("rowNumber", index), "status": "FAILED_VALIDATION", "message": f"Barcode '{barcode}' already exists in database."})
-                        continue
+                        break
+                if existing_bc:
+                    if import_strategy == "STRICT":
+                        raise HTTPException(status_code=409, detail={"row_number": row.get("rowNumber", index), "message": f"Barcode '{existing_bc.barcode}' already exists in database."})
+                    results.append({"row_number": row.get("rowNumber", index), "status": "FAILED_VALIDATION", "message": f"Barcode '{existing_bc.barcode}' already exists in database."})
+                    continue
 
                 if sku:
                     existing_sku = (await db.execute(
@@ -868,6 +1003,7 @@ async def commit_universal_import(
                 "item_code": style_code,
                 "style_code": style_code,
                 "barcode": barcode,
+                "classified_barcodes": classified_entries,
                 "sku": sku,
                 "vendor_code": resolved_vendor_code,
             })
@@ -970,581 +1106,659 @@ async def commit_universal_import(
         if br_match:
             eff_valid_branch = user_branch_cand
 
+    commit_strategy = (request.import_strategy or "ALL_ELIGIBLE").upper().strip()
+
+    class _SkipRowSavepoint(Exception):
+        def __init__(self, payload_dict: Dict[str, Any]):
+            self.payload_dict = payload_dict
+
     try:
         for index, resolved in enumerate(resolved_rows, start=1):
             if target == "ITEM_MASTER":
                 row = resolved["row"]
-                style_code = resolved["style_code"]
-                clean_barcode = (resolved.get("barcode") or "").strip().upper()
-                clean_sku = (resolved.get("sku") or "").strip().upper()
-
-                # Initialize review flag and reasons for this row
-                requires_review_reasons: List[str] = []
-                flag_requires_review: bool = False
-
-                # Explicit separation:
-                # 1. Flat Item columns: item_code, style_code, color, size, vendor_code, hsn_code, tax_rate, department, category, brand
-                color = _text(row, "color", "colour", "COLOR", "Color", "shade")
-                size = _text(row, "size", "SIZE", "Size")
-                # Category: read directly from category column — do NOT fall back to department.
-                # Field Notes (v2.2): "MERCHANDISE CATEGORY" values (CHAPPAL, SANDAL) are product types;
-                # they are handled via v22_product_type below.
-                cat_raw = _text(row, "category", "Category", "product_category")
-                cat = cat_raw or None
-                dept_raw = _text(row, "department", "Department", "MERCHANDISE_DEPARTMENT", "dept")
-                dept = dept_raw or None
-                brand = _text(row, "brand", "Brand", "BRAND_NAME", "brand_name")
-                hsn = _text(row, "hsnCode", "hsn", "hsn_code", "HSN_CODE", "HSN", "hsn_sac")
-                if not hsn:
-                    flag_requires_review = True
-                    requires_review_reasons.append("Missing HSN code in source data.")
-                uom = _text(row, "uom", "UOM") or "PRS"
-                tax_rate_raw = row.get("gstPercentage", row.get("tax_rate", row.get("taxRate", row.get("gst", row.get("GST_RATE_PERCENT", row.get("product_tax", row.get("PRODUCT_TAX")))))))
-                if tax_rate_raw is not None and str(tax_rate_raw).strip() != "":
-                    tax_rate = _safe_float(tax_rate_raw, 0.0)
-                else:
-                    tax_rate = 0.0
-                    flag_requires_review = True
-                    requires_review_reasons.append("Missing GST tax rate in source data.")
-                buying_price = _safe_float(row.get("buyingPrice", row.get("buying_price", row.get("BUYING_PRICE", 0))))
-                cost_price = _safe_float(row.get("costPrice", row.get("cost_price", row.get("cost", row.get("COST_PRICE", row.get("LANDED_COST_PRICE", 0))))))
-                mrp = _safe_float(row.get("mrp", row.get("MRP", row.get("planned_mrp", row.get("PLANNED_MRP", 0)))))
-                selling_price = _safe_float(row.get("sellingPrice", row.get("selling_price", row.get("price", row.get("SELLING_PRICE", 0)))))
-                image_url = _text(row, "imageUrl", "image_url", "primary_image_url", "IMAGE_LINK", "image_link", "imageName", "image_name", "image")
-
-                # 2. v2.2: First-class attribute extraction (promoted from attributes_json blob)
-                # Each field gets its own SQL column on Item — queryable, reportable, IM-001 controlled.
-                v22_gender          = _text(row, "gender", "Gender", "GENDER", "Gndr")
-                v22_purchase_class  = _text(row, "purchase_class", "purchaseClass", "PURCHASE_CLASS", "purchase_classification")
-                # Field Notes (v2.2): "MERCHANDISE CATEGORY" column values are product types;
-                # extract them as product_type. product_type first, then MERCHANDISE CATEGORY as alias.
-                v22_product_type    = _text(row, "product_type", "productType", "PRODUCT_TYPE", "Product_Type", "merchandise_category", "MERCHANDISE CATEGORY", "MERCHANDISE_CATEGORY")
-                v22_design_attr     = _text(row, "design_attribute", "designAttribute", "DESIGN_ATTRIBUTE", "Design_Attribute", "subCategory", "sub_category", "sub_category_name", "SUB CATEGORY", "Sub category", "subcategory")
-                v22_heel_type       = _text(row, "heel_type", "heelType", "HEEL_TYPE", "Heel_Type", "heels", "HEELS", "heel")
-                v22_upper_material  = _text(row, "upper_material", "upperMaterial", "UPPER_MATERIAL", "Upper_Material", "upper", "UPPER MATERIAL")
-                v22_outsole         = _text(row, "outsole_material", "outsole", "outsoleMaterial", "OUTSOLE_MATERIAL", "OUTSOLE", "sole")
-                v22_collection_type = _text(row, "collection_type", "collectionType", "COLLECTION_TYPE", "Collection_Type")
-
-                # IM-008: IS_INVENTORY_YN / IS_BILLABLE_YN / IS_SERVICE_YN — only Y/N accepted (BLOCK if invalid)
-                def _yn_field(row: dict, *keys: str, default: bool = True) -> bool:
-                    """Parse a Y/N cell; raises ValueError on invalid input (IM-008 BLOCK)."""
-                    raw = _text(row, *keys)
-                    if raw is None or raw.strip() == "":
-                        return default
-                    val = raw.strip().upper()
-                    if val == "Y":
-                        return True
-                    if val == "N":
-                        return False
-                    raise ValueError(f"IM-008: Field {keys[0]} must be Y or N, got '{raw}'")
-
+                row_num = row.get("rowNumber", index)
                 try:
-                    v22_is_inventory = _yn_field(row, "IS_INVENTORY_YN", "is_inventory_yn", default=True)
-                    v22_is_billable  = _yn_field(row, "IS_BILLABLE_YN",  "is_billable_yn",  default=True)
-                    v22_is_service   = _yn_field(row, "IS_SERVICE_YN",   "is_service_yn",   default=False)
-                except ValueError as im008_err:
-                    raise HTTPException(status_code=422, detail={"row_number": row.get("rowNumber", index), "message": str(im008_err)})
+                    async with db.begin_nested():
+                        style_code = resolved["style_code"]
+                        clean_barcode = (resolved.get("barcode") or "").strip().upper()
+                        clean_sku = (resolved.get("sku") or "").strip().upper()
 
-                # IM-009: Service items cannot be inventory items
-                if v22_is_service:
-                    v22_is_inventory = False
+                        # Initialize review flag and reasons for this row
+                        requires_review_reasons: List[str] = []
+                        flag_requires_review: bool = False
 
-                # Keep attributes_json for any remaining non-standard pass-through keys only
-                footwear_nested_attrs = {k: v for k, v in (row.get("attributes_json") or {}).items() if v is not None and str(v).strip()}
+                        # Explicit separation:
+                        # 1. Flat Item columns: item_code, style_code, color, size, vendor_code, hsn_code, tax_rate, department, category, brand
+                        color = _text(row, "color", "colour", "COLOR", "Color", "shade")
+                        size = _text(row, "size", "SIZE", "Size")
+                        # Category: read directly from category column — do NOT fall back to department.
+                        # Field Notes (v2.2): "MERCHANDISE CATEGORY" values (CHAPPAL, SANDAL) are product types;
+                        # they are handled via v22_product_type below.
+                        cat_raw = _text(row, "category", "Category", "product_category")
+                        cat = cat_raw or None
+                        dept_raw = _text(row, "department", "Department", "MERCHANDISE_DEPARTMENT", "dept")
+                        dept = dept_raw or None
+                        brand = _text(row, "brand", "Brand", "BRAND_NAME", "brand_name")
+                        hsn = _text(row, "hsnCode", "hsn", "hsn_code", "HSN_CODE", "HSN", "hsn_sac")
+                        if not hsn:
+                            flag_requires_review = True
+                            requires_review_reasons.append("Missing HSN code in source data.")
+                        uom = _text(row, "uom", "UOM") or "PRS"
+                        tax_rate_raw = row.get("gstPercentage", row.get("gst_percentage", row.get("tax_rate", row.get("taxRate", row.get("gst", row.get("GST_RATE_PERCENT", row.get("product_tax", row.get("PRODUCT_TAX"))))))))
+                        if tax_rate_raw is not None and str(tax_rate_raw).strip() != "":
+                            tax_rate = _safe_float(tax_rate_raw, 0.0)
+                        else:
+                            tax_rate = 0.0
+                            flag_requires_review = True
+                            requires_review_reasons.append("Missing GST tax rate in source data.")
+                        buying_price = _safe_float(row.get("buyingPrice", row.get("buying_price", row.get("BUYING_PRICE", 0))))
+                        cost_price = _safe_float(row.get("costPrice", row.get("cost_price", row.get("cost", row.get("COST_PRICE", row.get("LANDED_COST_PRICE", 0))))))
+                        mrp = _safe_float(row.get("mrp", row.get("MRP", row.get("planned_mrp", row.get("PLANNED_MRP", 0)))))
+                        selling_price = _safe_float(row.get("sellingPrice", row.get("selling_price", row.get("price", row.get("SELLING_PRICE", 0)))))
+                        image_url = _text(row, "imageUrl", "image_url", "primary_image_url", "IMAGE_LINK", "image_link", "imageName", "image_name", "image")
 
-                # Part 6: HSN / GST Soft Validation (Human Review Flag)
-                upper_mat = (v22_upper_material or footwear_nested_attrs.get("upper_material") or "").strip().lower()
-                synthetic_keywords = ("synthetic", "rubber", "plastic", "pvc", "pu", "faux", "mesh", "textile", "canvas")
-                if any(kw in upper_mat for kw in synthetic_keywords) and hsn and hsn.strip().startswith("6403"):
-                    requires_review_reasons.append(
-                        f"HSN/Material Mismatch Flag: Upper material '{upper_mat}' indicates synthetic/rubber/plastic "
-                        f"but HSN code '{hsn}' belongs to chapter 6403 (leather-upper footwear). Flagged for human/CA sign-off (REQUIRES_REVIEW)."
-                    )
+                        # 2. v2.2: First-class attribute extraction (promoted from attributes_json blob)
+                        # Each field gets its own SQL column on Item — queryable, reportable, IM-001 controlled.
+                        v22_gender          = _text(row, "gender", "Gender", "GENDER", "Gndr")
+                        v22_purchase_class  = _text(row, "purchase_class", "purchaseClass", "PURCHASE_CLASS", "purchase_classification")
+                        # Field Notes (v2.2): "MERCHANDISE CATEGORY" column values are product types;
+                        # extract them as product_type. product_type first, then MERCHANDISE CATEGORY as alias.
+                        v22_product_type    = _text(row, "product_type", "productType", "PRODUCT_TYPE", "Product_Type", "merchandise_category", "MERCHANDISE CATEGORY", "MERCHANDISE_CATEGORY")
+                        v22_design_attr     = _text(row, "design_attribute", "designAttribute", "DESIGN_ATTRIBUTE", "Design_Attribute", "subCategory", "sub_category", "sub_category_name", "SUB CATEGORY", "Sub category", "subcategory")
+                        v22_heel_type       = _text(row, "heel_type", "heelType", "HEEL_TYPE", "Heel_Type", "heels", "HEELS", "heel")
+                        v22_upper_material  = _text(row, "upper_material", "upperMaterial", "UPPER_MATERIAL", "Upper_Material", "upper", "UPPER MATERIAL")
+                        v22_outsole         = _text(row, "outsole_material", "outsole", "outsoleMaterial", "OUTSOLE_MATERIAL", "OUTSOLE", "sole")
+                        v22_collection_type = _text(row, "collection_type", "collectionType", "COLLECTION_TYPE", "Collection_Type")
 
-                if selling_price > 2500 and tax_rate <= 5:
-                    requires_review_reasons.append(
-                        f"GST Slab Flag: Selling price ({selling_price}) crosses Rs. 2,500 but GST tax rate is {tax_rate}%. "
-                        f"Flagged for human/CA sign-off (REQUIRES_REVIEW)."
-                    )
-                elif 0 < selling_price < 2500 and tax_rate >= 18:
-                    requires_review_reasons.append(
-                        f"GST Slab Flag: Selling price ({selling_price}) is below Rs. 2,500 but GST tax rate is {tax_rate}%. "
-                        f"Flagged for human/CA sign-off (REQUIRES_REVIEW)."
-                    )
+                        # IM-008: IS_INVENTORY_YN / IS_BILLABLE_YN / IS_SERVICE_YN — only Y/N accepted (BLOCK if invalid)
+                        def _yn_field(row: dict, *keys: str, default: bool = True) -> bool:
+                            """Parse a Y/N cell; raises ValueError on invalid input (IM-008 BLOCK)."""
+                            raw = _text(row, *keys)
+                            if raw is None or raw.strip() == "":
+                                return default
+                            val = raw.strip().upper()
+                            if val == "Y":
+                                return True
+                            if val == "N":
+                                return False
+                            raise ValueError(f"IM-008: Field {keys[0]} must be Y or N, got '{raw}'")
 
-                flag_requires_review = len(requires_review_reasons) > 0
-                item_status = "REQUIRES_REVIEW" if flag_requires_review else "ACTIVE"
-
-                if requires_review_reasons:
-                    for reason in requires_review_reasons:
-                        commit_row_warnings.setdefault(index - 1, []).append(reason)
-                        if reason not in commit_all_warnings:
-                            commit_all_warnings.append(reason)
-
-                # 3. Resolve or create parent Item
-                if style_code in created_styles_map:
-                    item = created_styles_map[style_code]
-                    if resolved.get("vendor_code") and not item.vendor_code:
-                        item.vendor_code = resolved["vendor_code"]
-                    if color and not item.color:
-                        item.color = color
-                    if size and not item.size:
-                        item.size = size
-                    # v2.2: Write first-class columns; also keep attrs_json for pass-through extras
-                    if footwear_nested_attrs:
-                        current_attrs = dict(item.attributes_json or {})
-                        current_attrs.update(footwear_nested_attrs)
-                        item.attributes_json = current_attrs
-                    if v22_gender and not item.gender:                   item.gender = v22_gender
-                    if v22_purchase_class and not item.purchase_class:   item.purchase_class = v22_purchase_class
-                    if v22_product_type and not item.product_type:       item.product_type = v22_product_type
-                    if v22_design_attr and not item.design_attribute:    item.design_attribute = v22_design_attr
-                    if v22_heel_type and not item.heel_type:             item.heel_type = v22_heel_type
-                    if v22_upper_material and not item.upper_material:   item.upper_material = v22_upper_material
-                    if v22_outsole and not item.outsole_material:        item.outsole_material = v22_outsole
-                    if v22_collection_type and not item.collection_type: item.collection_type = v22_collection_type
-                    # IM-008/009 flags (always set — last import row wins on update)
-                    item.is_inventory_yn = v22_is_inventory
-                    item.is_billable_yn  = v22_is_billable
-                    item.is_service_yn   = v22_is_service
-                    if flag_requires_review:
-                        item.status = "REQUIRES_REVIEW"
-                else:
-                    item_stmt = select(Item).where(
-                        Item.company_id == company_id,
-                        func.upper(Item.item_code) == style_code,
-                        Item.is_deleted == False
-                    )
-                    existing_item = (await db.execute(item_stmt)).scalars().first()
-                    if existing_item:
-                        item = existing_item
-                        if resolved.get("vendor_code") and not item.vendor_code:
-                            item.vendor_code = resolved["vendor_code"]
-                        if color and not item.color:
-                            item.color = color
-                        if size and not item.size:
-                            item.size = size
-                        # v2.2: Write first-class columns; keep attrs_json for pass-through extras
-                        if footwear_nested_attrs:
-                            current_attrs = dict(item.attributes_json or {})
-                            current_attrs.update(footwear_nested_attrs)
-                            item.attributes_json = current_attrs
-                        if v22_gender and not item.gender:                   item.gender = v22_gender
-                        if v22_purchase_class and not item.purchase_class:   item.purchase_class = v22_purchase_class
-                        if v22_product_type and not item.product_type:       item.product_type = v22_product_type
-                        if v22_design_attr and not item.design_attribute:    item.design_attribute = v22_design_attr
-                        if v22_heel_type and not item.heel_type:             item.heel_type = v22_heel_type
-                        if v22_upper_material and not item.upper_material:   item.upper_material = v22_upper_material
-                        if v22_outsole and not item.outsole_material:        item.outsole_material = v22_outsole
-                        if v22_collection_type and not item.collection_type: item.collection_type = v22_collection_type
-                        item.is_inventory_yn = v22_is_inventory
-                        item.is_billable_yn  = v22_is_billable
-                        item.is_service_yn   = v22_is_service
-                        if flag_requires_review:
-                            item.status = "REQUIRES_REVIEW"
-                    else:
                         try:
-                            item = await UniversalItemMasterService.create_item(
-                                session=db,
-                                company_id=company_id,
-                                item_code=style_code,
-                                item_name=resolved["item_name"],
-                                category=cat,
-                                department=dept,
-                                brand=brand,
-                                style_code=style_code,
-                                color=color,
-                                size=size,
-                                vendor_code=resolved.get("vendor_code"),
-                                tax_rate=tax_rate,
-                                mrp=mrp,
-                                selling_price=selling_price,
-                                cost_price=cost_price,
-                                buying_price=buying_price if buying_price > 0 else None,
-                                primary_uom=uom,
-                                hsn_code=hsn,
-                                branch_id=eff_valid_branch,
-                                attributes_json=footwear_nested_attrs,
-                                primary_image_url=image_url,
-                                status=item_status,
-                                # ── v2.2 first-class fields ──────────────────────────────────────
-                                gender=v22_gender,
-                                purchase_class=v22_purchase_class,
-                                product_type=v22_product_type,
-                                design_attribute=v22_design_attr,
-                                heel_type=v22_heel_type,
-                                upper_material=v22_upper_material,
-                                outsole_material=v22_outsole,
-                                collection_type=v22_collection_type,
-                                is_inventory_yn=v22_is_inventory,
-                                is_billable_yn=v22_is_billable,
-                                is_service_yn=v22_is_service,
-                                commit=False,
+                            v22_is_inventory = _yn_field(row, "IS_INVENTORY_YN", "is_inventory_yn", default=True)
+                            v22_is_billable  = _yn_field(row, "IS_BILLABLE_YN",  "is_billable_yn",  default=True)
+                            v22_is_service   = _yn_field(row, "IS_SERVICE_YN",   "is_service_yn",   default=False)
+                        except ValueError as im008_err:
+                            raise HTTPException(status_code=422, detail={"row_number": row.get("rowNumber", index), "message": str(im008_err)})
+
+                        # IM-009: Service items cannot be inventory items
+                        if v22_is_service:
+                            v22_is_inventory = False
+
+                        # Keep attributes_json for any remaining non-standard pass-through keys only
+                        footwear_nested_attrs = {k: v for k, v in (row.get("attributes_json") or {}).items() if v is not None and str(v).strip()}
+
+                        # Part 6: HSN / GST Soft Validation (Human Review Flag)
+                        upper_mat = (v22_upper_material or footwear_nested_attrs.get("upper_material") or "").strip().lower()
+                        synthetic_keywords = ("synthetic", "rubber", "plastic", "pvc", "pu", "faux", "mesh", "textile", "canvas")
+                        if any(kw in upper_mat for kw in synthetic_keywords) and hsn and hsn.strip().startswith("6403"):
+                            requires_review_reasons.append(
+                                f"HSN/Material Mismatch Flag: Upper material '{upper_mat}' indicates synthetic/rubber/plastic "
+                                f"but HSN code '{hsn}' belongs to chapter 6403 (leather-upper footwear). Flagged for human/CA sign-off (REQUIRES_REVIEW)."
                             )
-                        except ValueError as val_err:
+
+                        if selling_price > 2500 and tax_rate <= 5:
+                            requires_review_reasons.append(
+                                f"GST Slab Flag: Selling price ({selling_price}) crosses Rs. 2,500 but GST tax rate is {tax_rate}%. "
+                                f"Flagged for human/CA sign-off (REQUIRES_REVIEW)."
+                            )
+                        elif 0 < selling_price < 2500 and tax_rate >= 18:
+                            requires_review_reasons.append(
+                                f"GST Slab Flag: Selling price ({selling_price}) is below Rs. 2,500 but GST tax rate is {tax_rate}%. "
+                                f"Flagged for human/CA sign-off (REQUIRES_REVIEW)."
+                            )
+
+                        flag_requires_review = len(requires_review_reasons) > 0
+                        item_status = "REQUIRES_REVIEW" if flag_requires_review else "ACTIVE"
+
+                        if requires_review_reasons:
+                            for reason in requires_review_reasons:
+                                commit_row_warnings.setdefault(index - 1, []).append(reason)
+                                if reason not in commit_all_warnings:
+                                    commit_all_warnings.append(reason)
+
+                        # 3. Resolve or create parent Item
+                        if style_code in created_styles_map:
+                            item = created_styles_map[style_code]
+                            if resolved.get("vendor_code") and not item.vendor_code:
+                                item.vendor_code = resolved["vendor_code"]
+                            if color and not item.color:
+                                item.color = color
+                            if size and not item.size:
+                                item.size = size
+                            # v2.2: Write first-class columns; also keep attrs_json for pass-through extras
+                            if footwear_nested_attrs:
+                                current_attrs = dict(item.attributes_json or {})
+                                current_attrs.update(footwear_nested_attrs)
+                                item.attributes_json = current_attrs
+                            if v22_gender and not item.gender:                   item.gender = v22_gender
+                            if v22_purchase_class and not item.purchase_class:   item.purchase_class = v22_purchase_class
+                            if v22_product_type and not item.product_type:       item.product_type = v22_product_type
+                            if v22_design_attr and not item.design_attribute:    item.design_attribute = v22_design_attr
+                            if v22_heel_type and not item.heel_type:             item.heel_type = v22_heel_type
+                            if v22_upper_material and not item.upper_material:   item.upper_material = v22_upper_material
+                            if v22_outsole and not item.outsole_material:        item.outsole_material = v22_outsole
+                            if v22_collection_type and not item.collection_type: item.collection_type = v22_collection_type
+                            # IM-008/009 flags (always set — last import row wins on update)
+                            item.is_inventory_yn = v22_is_inventory
+                            item.is_billable_yn  = v22_is_billable
+                            item.is_service_yn   = v22_is_service
+                            if flag_requires_review:
+                                item.status = "REQUIRES_REVIEW"
+                        else:
+                            item_stmt = select(Item).where(
+                                Item.company_id == company_id,
+                                func.upper(Item.item_code) == style_code,
+                                Item.is_deleted == False
+                            )
+                            existing_item = (await db.execute(item_stmt)).scalars().first()
+                            if existing_item:
+                                item = existing_item
+                                if resolved.get("vendor_code") and not item.vendor_code:
+                                    item.vendor_code = resolved["vendor_code"]
+                                if color and not item.color:
+                                    item.color = color
+                                if size and not item.size:
+                                    item.size = size
+                                # v2.2: Write first-class columns; keep attrs_json for pass-through extras
+                                if footwear_nested_attrs:
+                                    current_attrs = dict(item.attributes_json or {})
+                                    current_attrs.update(footwear_nested_attrs)
+                                    item.attributes_json = current_attrs
+                                if v22_gender and not item.gender:                   item.gender = v22_gender
+                                if v22_purchase_class and not item.purchase_class:   item.purchase_class = v22_purchase_class
+                                if v22_product_type and not item.product_type:       item.product_type = v22_product_type
+                                if v22_design_attr and not item.design_attribute:    item.design_attribute = v22_design_attr
+                                if v22_heel_type and not item.heel_type:             item.heel_type = v22_heel_type
+                                if v22_upper_material and not item.upper_material:   item.upper_material = v22_upper_material
+                                if v22_outsole and not item.outsole_material:        item.outsole_material = v22_outsole
+                                if v22_collection_type and not item.collection_type: item.collection_type = v22_collection_type
+                                item.is_inventory_yn = v22_is_inventory
+                                item.is_billable_yn  = v22_is_billable
+                                item.is_service_yn   = v22_is_service
+                                if flag_requires_review:
+                                    item.status = "REQUIRES_REVIEW"
+                            else:
+                                try:
+                                    item = await UniversalItemMasterService.create_item(
+                                        session=db,
+                                        company_id=company_id,
+                                        item_code=style_code,
+                                        item_name=resolved["item_name"],
+                                        category=cat,
+                                        department=dept,
+                                        brand=brand,
+                                        style_code=style_code,
+                                        color=color,
+                                        size=size,
+                                        vendor_code=resolved.get("vendor_code"),
+                                        tax_rate=tax_rate,
+                                        mrp=mrp,
+                                        selling_price=selling_price,
+                                        cost_price=cost_price,
+                                        buying_price=buying_price if buying_price > 0 else None,
+                                        primary_uom=uom,
+                                        hsn_code=hsn,
+                                        branch_id=eff_valid_branch,
+                                        attributes_json=footwear_nested_attrs,
+                                        primary_image_url=image_url,
+                                        status=item_status,
+                                        # ── v2.2 first-class fields ──────────────────────────────────────
+                                        gender=v22_gender,
+                                        purchase_class=v22_purchase_class,
+                                        product_type=v22_product_type,
+                                        design_attribute=v22_design_attr,
+                                        heel_type=v22_heel_type,
+                                        upper_material=v22_upper_material,
+                                        outsole_material=v22_outsole,
+                                        collection_type=v22_collection_type,
+                                        is_inventory_yn=v22_is_inventory,
+                                        is_billable_yn=v22_is_billable,
+                                        is_service_yn=v22_is_service,
+                                        commit=False,
+                                    )
+                                except ValueError as val_err:
+                                    raise HTTPException(
+                                        status_code=422,
+                                        detail={
+                                            "row_number": row.get("rowNumber", index),
+                                            "message": str(val_err)
+                                        }
+                                    )
+                                if flag_requires_review:
+                                    item.status = "REQUIRES_REVIEW"
+                                if resolved.get("vendor_code"):
+                                    item.vendor_code = resolved["vendor_code"]
+
+                        # 4. Create ItemVariant SKU Resolution (v6.70.7)
+                        if clean_barcode and (re.match(r"^(890GEN|ITM-|S\d{12})", clean_barcode, re.IGNORECASE) or (len(clean_barcode) == 36 and "-" in clean_barcode)):
                             raise HTTPException(
                                 status_code=422,
                                 detail={
                                     "row_number": row.get("rowNumber", index),
-                                    "message": str(val_err)
+                                    "message": f"Synthetic or placeholder barcode '{clean_barcode}' is strictly prohibited."
                                 }
                             )
-                        if flag_requires_review:
-                            item.status = "REQUIRES_REVIEW"
-                        if resolved.get("vendor_code"):
-                            item.vendor_code = resolved["vendor_code"]
-                    created_styles_map[style_code] = item
 
-                # 4. Create ItemVariant SKU Resolution (v6.70.7)
-                if clean_barcode and (re.match(r"^(890GEN|ITM-|S\d{12})", clean_barcode, re.IGNORECASE) or (len(clean_barcode) == 36 and "-" in clean_barcode)):
-                    raise HTTPException(
-                        status_code=422,
-                        detail={
-                            "row_number": row.get("rowNumber", index),
-                            "message": f"Synthetic or placeholder barcode '{clean_barcode}' is strictly prohibited."
+                        if not clean_sku:
+                            # Rule 1: Barcode exists + SKU blank -> initialize SKU from barcode
+                            if clean_barcode:
+                                clean_sku = clean_barcode
+                            else:
+                                # Rule 3: Neither supplied -> DO NOT silently generate SKU
+                                raise HTTPException(
+                                    status_code=422,
+                                    detail={
+                                        "row_number": row.get("rowNumber", index),
+                                        "message": "Neither SKU nor Barcode provided. Cannot silently generate SKU."
+                                    }
+                                )
+
+                        attrs = {
+                            **footwear_nested_attrs,
                         }
-                    )
+                        if color:
+                            attrs["color"] = color
+                        if size:
+                            attrs["size"] = size
+                        # product_type & purchase_class are now first-class Item columns (v2.2)— not in variant attrs_json
+                        attrs = {k: v for k, v in attrs.items() if v}
 
-                if not clean_sku:
-                    # Rule 1: Barcode exists + SKU blank -> initialize SKU from barcode
-                    if clean_barcode:
-                        clean_sku = clean_barcode
-                    else:
-                        # Rule 3: Neither supplied -> DO NOT silently generate SKU
+                        row_mrp = float(row.get("mrp", row.get("MRP", item.mrp)) or item.mrp or 0)
+                        row_selling = float(row.get("sellingPrice", row.get("price", row.get("SELLING_PRICE", item.selling_price))) or item.selling_price or 0)
+                        row_cost = float(row.get("costPrice", row.get("cost_price", row.get("LANDED_COST_PRICE", item.cost_price))) or item.cost_price or 0)
+
+                        variant_stmt = select(ItemVariant).where(
+                            ItemVariant.company_id == company_id,
+                            ItemVariant.variant_sku == clean_sku,
+                            ItemVariant.is_deleted == False
+                        )
+                        variant = (await db.execute(variant_stmt)).scalars().first()
+                        if not variant:
+                            variant = ItemVariant(
+                                id=f"var_{uuid.uuid4().hex[:12]}",
+                                company_id=company_id,
+                                item_id=item.id,
+                                variant_sku=clean_sku,
+                                variant_name=f"{style_code} {color} {size}".strip() or item.item_name,
+                                attributes_json=attrs,
+                                mrp=Decimal(str(row_mrp)),
+                                selling_price=Decimal(str(row_selling)),
+                                cost_price=Decimal(str(row_cost)),
+                                is_active=True,
+                            )
+                            db.add(variant)
+                            await db.flush()
+
+                        # 3. Create classified ItemBarcode records (GS1 / UNREGISTERED / EAN)
+                        import_bc_entries = resolved.get("classified_barcodes") or (
+                            [{"barcode": clean_barcode, "classification_code": "UNREGISTERED"}] if clean_barcode else []
+                        )
+                        extra_secondary_barcodes: List[str] = []
+                        primary_assigned_barcode: Optional[str] = clean_barcode or None
+                        skipped_row_from_barcode = False
+                        for bc_entry in import_bc_entries:
+                            entry_val = str(bc_entry.get("barcode") or "").strip()
+                            if not entry_val:
+                                continue
+                            bc_stmt = select(ItemBarcode).where(
+                                ItemBarcode.company_id == company_id,
+                                func.upper(func.btrim(ItemBarcode.barcode)) == entry_val.upper(),
+                                ItemBarcode.is_deleted == False,
+                            )
+                            existing_bc = (await db.execute(bc_stmt)).scalars().first()
+                            if existing_bc:
+                                match_mode = (request.existing_match_mode or "SKIP").upper().strip()
+                                if match_mode == "FAIL_ON_EXISTING":
+                                    raise HTTPException(
+                                        status_code=status.HTTP_409_CONFLICT,
+                                        detail=f"Row {index}: Barcode '{entry_val}' already exists in database.",
+                                    )
+                                elif match_mode == "UPDATE_METADATA_AND_PRICE":
+                                    if variant:
+                                        variant.mrp = Decimal(str(row_mrp))
+                                        variant.selling_price = Decimal(str(row_selling))
+                                        if row_cost > 0:
+                                            variant.cost_price = Decimal(str(row_cost))
+                                    results.append({
+                                        "row_number": row.get("rowNumber", index),
+                                        "status": "UPDATED_EXISTING_MATCH",
+                                        "item_id": item.id,
+                                        "variant_sku": variant.variant_sku if variant else clean_sku,
+                                        "barcode": entry_val,
+                                        "message": "Updated pricing for existing item match",
+                                        "warnings": commit_row_warnings.get(index - 1, []),
+                                    })
+                                    skipped_row_from_barcode = True
+                                    break
+                                else:
+                                    if existing_bc.variant_id != variant.id:
+                                        raise _SkipRowSavepoint({
+                                            "row_number": row.get("rowNumber", index),
+                                            "status": "SKIPPED_EXISTING_MATCH",
+                                            "item_id": existing_bc.item_id,
+                                            "variant_id": existing_bc.variant_id,
+                                            "barcode": entry_val,
+                                            "message": "Skipped existing item match",
+                                            "warnings": commit_row_warnings.get(index - 1, []),
+                                        })
+                                    continue
+                            else:
+                                tax_inc = _text(row, "tax_inclusive_yn", "TAX_INCLUSIVE_YN").upper() == "Y" if _text(row, "tax_inclusive_yn", "TAX_INCLUSIVE_YN") else None
+                                existing_primary_bc = (await db.execute(
+                                    select(ItemBarcode).where(
+                                        ItemBarcode.company_id == company_id,
+                                        ItemBarcode.variant_id == variant.id,
+                                        ItemBarcode.is_primary == True,
+                                        ItemBarcode.is_deleted == False,
+                                    )
+                                )).scalars().first()
+                                is_primary_flag = False if existing_primary_bc else True
+                                try:
+                                    created_bc_obj = await BarcodeClassificationService.validate_and_create_barcode(
+                                        db,
+                                        company_id=company_id,
+                                        branch_id=eff_valid_branch,
+                                        item_id=item.id,
+                                        variant_id=variant.id,
+                                        barcode=entry_val,
+                                        classification_raw=bc_entry.get("classification_code") or "UNREGISTERED",
+                                        barcode_purpose="RETAIL",
+                                        is_primary=is_primary_flag,
+                                        is_tax_inclusive=tax_inc,
+                                        source="GS1_IMPORT" if (bc_entry.get("classification_code") == "GS1") else "MANUAL",
+                                        encoding_standard="GS1" if (bc_entry.get("classification_code") == "GS1") else None,
+                                        default_classification="UNREGISTERED",
+                                    )
+                                    await db.flush()
+                                    if created_bc_obj.is_primary:
+                                        primary_assigned_barcode = created_bc_obj.barcode
+                                    else:
+                                        extra_secondary_barcodes.append(created_bc_obj.barcode)
+                                except ValueError as bc_val_err:
+                                    raise HTTPException(
+                                        status_code=422,
+                                        detail={"row_number": row.get("rowNumber", index), "message": str(bc_val_err)},
+                                    )
+                        if skipped_row_from_barcode:
+                            continue
+
+                        # 3b. Synchronize variant to products table (Requirement 8)
+                        if variant:
+                            eff_branch = getattr(item, "branch_id", None) or eff_valid_branch
+                            if eff_branch:
+                                br_match = (await db.execute(
+                                    select(Branch.id).where(Branch.id == eff_branch, Branch.is_deleted == False)
+                                )).scalars().first()
+                                if not br_match:
+                                    eff_branch = None
+                            lookup_conditions = [
+                                and_(Product.item_id == item.id, Product.item_variant_id == variant.id),
+                                Product.sku == variant.variant_sku,
+                                Product.code == variant.variant_sku,
+                            ]
+                            if clean_barcode:
+                                lookup_conditions.append(Product.barcode == clean_barcode)
+
+                            p_stmt = select(Product).where(
+                                Product.company_id == company_id,
+                                or_(*lookup_conditions),
+                                Product.is_deleted == False
+                            )
+                            prod_obj = (await db.execute(p_stmt)).scalars().first()
+                            sec_bc = extra_secondary_barcodes
+                            if not prod_obj:
+                                target_barcode = primary_assigned_barcode if primary_assigned_barcode else None
+                                if target_barcode:
+                                    bc_collision = (await db.execute(
+                                        select(Product.id).where(
+                                            Product.company_id == company_id,
+                                            Product.barcode == target_barcode,
+                                            Product.is_deleted == False
+                                        )
+                                    )).scalars().first()
+                                    if bc_collision:
+                                        target_barcode = None
+
+                                prod_obj = Product(
+                                    id=f"prod_{uuid.uuid4().hex[:12]}",
+                                    uuid=str(uuid.uuid4()),
+                                    company_id=company_id,
+                                    branch_id=eff_branch,
+                                    code=variant.variant_sku,
+                                    sku=variant.variant_sku,
+                                    name=variant.variant_name or item.item_name,
+                                    style_code=item.style_code or item.item_code,
+                                    brand=item.brand,
+                                    category=item.category or "Footwear",
+                                    category_code=item.category_code,
+                                    color=variant.color or (variant.attributes_json or {}).get("color"),
+                                    size=variant.size or (variant.attributes_json or {}).get("size"),
+                                    vendor_code=item.vendor_code,
+                                    item_id=item.id,
+                                    item_variant_id=variant.id,
+                                    mrp=variant.mrp or item.mrp or Decimal("0.00"),
+                                    price=variant.selling_price or item.selling_price or Decimal("0.00"),
+                                    cost_price=variant.cost_price or item.cost_price or Decimal("0.00"),
+                                    buying_price=item.buying_price,
+                                    gst_percentage=item.tax_rate,
+                                    hsn_code=variant.hsn_code or item.hsn_code,
+                                    barcode=target_barcode,
+                                    secondary_barcodes=sec_bc,
+                                    attributes=variant.attributes_json or item.attributes_json or {},
+                                    is_active=True,
+                                    is_deleted=False
+                                )
+                                db.add(prod_obj)
+                            else:
+                                prod_obj.item_id = item.id
+                                prod_obj.item_variant_id = variant.id
+                                if clean_barcode and not prod_obj.barcode:
+                                    bc_collision = (await db.execute(
+                                        select(Product.id).where(
+                                            Product.company_id == company_id,
+                                            Product.barcode == clean_barcode,
+                                            Product.id != prod_obj.id,
+                                            Product.is_deleted == False
+                                        )
+                                    )).scalars().first()
+                                    if not bc_collision:
+                                        prod_obj.barcode = clean_barcode
+                                if sec_bc and not prod_obj.secondary_barcodes:
+                                    prod_obj.secondary_barcodes = sec_bc
+                                if variant.mrp:
+                                    prod_obj.mrp = variant.mrp
+                                if variant.selling_price:
+                                    prod_obj.price = variant.selling_price
+                                if variant.cost_price:
+                                    prod_obj.cost_price = variant.cost_price
+
+                        # 4. Warehouse Location
+                        wh_code = _text(row, "warehouse_code", "WAREHOUSE_CODE", "warehouse_id")
+                        reorder = row.get("reorder_level", row.get("REORDER_LEVEL"))
+                        if wh_code and reorder is not None and (item.id, wh_code) not in created_wh_locations:
+                            created_wh_locations.add((item.id, wh_code))
+                            try:
+                                loc_stmt = select(ItemWarehouseLocation).where(
+                                    ItemWarehouseLocation.item_id == item.id,
+                                    ItemWarehouseLocation.is_deleted == False
+                                )
+                                existing_locs = list((await db.execute(loc_stmt)).scalars().all())
+                                target_loc = next((l for l in existing_locs if l.warehouse_id == wh_code), None)
+                                if target_loc:
+                                    target_loc.min_reorder_level = Decimal(str(reorder))
+                                else:
+                                    # Update default placeholder location (e.g. auto-seeded by DB trigger with 0 reorder)
+                                    placeholder_loc = next(
+                                        (l for l in existing_locs if float(l.min_reorder_level or 0) == 0.0),
+                                        None
+                                    )
+                                    if placeholder_loc:
+                                        placeholder_loc.warehouse_id = wh_code
+                                        placeholder_loc.min_reorder_level = Decimal(str(reorder))
+                                    else:
+                                        db.add(ItemWarehouseLocation(
+                                            id=f"loc_{uuid.uuid4().hex[:12]}",
+                                            company_id=company_id,
+                                            item_id=item.id,
+                                            warehouse_id=wh_code,
+                                            min_reorder_level=Decimal(str(reorder)),
+                                        ))
+                            except Exception:
+                                pass
+
+                        # 5. Authoritative Pricing Domain: Route pricing to PriceBookEntry (SSOT) + items baseline fallback
+                        effective_price_mode = (request.price_mode or "DO_NOT_CREATE").upper().strip()
+                        if effective_price_mode in ("CREATE_AS_DRAFT", "CREATE_LIVE_RETAIL"):
+                            pb_id = request.price_book_id
+                            if not pb_id:
+                                pb_stmt = select(PriceBook).where(
+                                    PriceBook.company_id == company_id,
+                                    PriceBook.is_default == True,
+                                    PriceBook.is_deleted == False
+                                )
+                                default_pb = (await db.execute(pb_stmt)).scalars().first()
+                                if not default_pb:
+                                    default_pb = PriceBook(
+                                        id=f"pb_{uuid.uuid4().hex[:12]}",
+                                        company_id=company_id,
+                                        name="Default Retail Price Book",
+                                        code=f"PB-RETAIL-{company_id}",
+                                        currency="INR",
+                                        is_default=True,
+                                        status="ACTIVE" if effective_price_mode == "CREATE_LIVE_RETAIL" else "DRAFT",
+                                    )
+                                    db.add(default_pb)
+                                    await db.flush()
+                                pb_id = default_pb.id
+
+                            # 5a. Variant-level PriceBookEntry
+                            if variant:
+                                pbe_stmt = select(PriceBookEntry).where(
+                                    PriceBookEntry.price_book_id == pb_id,
+                                    PriceBookEntry.item_id == item.id,
+                                    PriceBookEntry.variant_id == variant.id,
+                                    PriceBookEntry.min_quantity == Decimal("1.0000"),
+                                    PriceBookEntry.is_deleted == False
+                                )
+                                existing_pbe = (await db.execute(pbe_stmt)).scalars().first()
+                                if existing_pbe:
+                                    existing_pbe.selling_price = Decimal(str(row_selling))
+                                    existing_pbe.mrp = Decimal(str(row_mrp))
+                                    if row_cost > 0:
+                                        existing_pbe.cost_price = Decimal(str(row_cost))
+                                else:
+                                    db.add(PriceBookEntry(
+                                        id=f"pbe_{uuid.uuid4().hex[:12]}",
+                                        company_id=company_id,
+                                        price_book_id=pb_id,
+                                        item_id=item.id,
+                                        variant_id=variant.id,
+                                        min_quantity=Decimal("1.0000"),
+                                        selling_price=Decimal(str(row_selling)),
+                                        mrp=Decimal(str(row_mrp)),
+                                        cost_price=Decimal(str(row_cost)) if row_cost > 0 else None,
+                                    ))
+                            else:
+                                # 5b. Item-level PriceBookEntry (when no variant exists)
+                                item_pbe_stmt = select(PriceBookEntry).where(
+                                    PriceBookEntry.price_book_id == pb_id,
+                                    PriceBookEntry.item_id == item.id,
+                                    PriceBookEntry.variant_id.is_(None),
+                                    PriceBookEntry.min_quantity == Decimal("1.0000"),
+                                    PriceBookEntry.is_deleted == False
+                                )
+                                existing_item_pbe = (await db.execute(item_pbe_stmt)).scalars().first()
+                                if existing_item_pbe:
+                                    existing_item_pbe.selling_price = Decimal(str(row_selling))
+                                    existing_item_pbe.mrp = Decimal(str(row_mrp))
+                                    if row_cost > 0:
+                                        existing_item_pbe.cost_price = Decimal(str(row_cost))
+                                else:
+                                    db.add(PriceBookEntry(
+                                        id=f"pbe_{uuid.uuid4().hex[:12]}",
+                                        company_id=company_id,
+                                        price_book_id=pb_id,
+                                        item_id=item.id,
+                                        variant_id=None,
+                                        min_quantity=Decimal("1.0000"),
+                                        selling_price=Decimal(str(row_selling)),
+                                        mrp=Decimal(str(row_mrp)),
+                                        cost_price=Decimal(str(row_cost)) if row_cost > 0 else None,
+                                    ))
+
+                        created_styles_map[style_code] = item
+                        # 5c. Documented legacy baseline fallback write on Item
+                        if row_mrp > 0:
+                            item.mrp = Decimal(str(row_mrp))
+                        if row_selling > 0:
+                            item.selling_price = Decimal(str(row_selling))
+                        if row_cost > 0:
+                            item.cost_price = Decimal(str(row_cost))
+
+                        results.append({
+                            "row_number": row.get("rowNumber", index),
+                            "status": "CREATED",
+                            "item_id": item.id,
+                            "item_code": item.item_code,
+                            "item_status": item.status,
+                            "variant_sku": variant.variant_sku,
+                            "barcode": clean_barcode,
+                            "warnings": commit_row_warnings.get(index - 1, []),
+                        })
+                except _SkipRowSavepoint as skip_exc:
+                    results.append(skip_exc.payload_dict)
+                except HTTPException as row_http_err:
+                    if commit_strategy == "STRICT":
+                        raise
+                    msg = (
+                        row_http_err.detail.get("message")
+                        if isinstance(row_http_err.detail, dict)
+                        else str(row_http_err.detail)
+                    )
+                    results.append({
+                        "row_number": row_num,
+                        "status": "FAILED_VALIDATION",
+                        "message": msg,
+                    })
+                except ValueError as row_val_err:
+                    if commit_strategy == "STRICT":
                         raise HTTPException(
                             status_code=422,
-                            detail={
-                                "row_number": row.get("rowNumber", index),
-                                "message": "Neither SKU nor Barcode provided. Cannot silently generate SKU."
-                            }
-                        )
-
-                attrs = {
-                    **footwear_nested_attrs,
-                }
-                if color:
-                    attrs["color"] = color
-                if size:
-                    attrs["size"] = size
-                # product_type & purchase_class are now first-class Item columns (v2.2)— not in variant attrs_json
-                attrs = {k: v for k, v in attrs.items() if v}
-
-                row_mrp = float(row.get("mrp", row.get("MRP", item.mrp)) or item.mrp or 0)
-                row_selling = float(row.get("sellingPrice", row.get("price", row.get("SELLING_PRICE", item.selling_price))) or item.selling_price or 0)
-                row_cost = float(row.get("costPrice", row.get("cost_price", row.get("LANDED_COST_PRICE", item.cost_price))) or item.cost_price or 0)
-
-                variant_stmt = select(ItemVariant).where(
-                    ItemVariant.company_id == company_id,
-                    ItemVariant.variant_sku == clean_sku,
-                    ItemVariant.is_deleted == False
-                )
-                variant = (await db.execute(variant_stmt)).scalars().first()
-                if not variant:
-                    variant = ItemVariant(
-                        id=f"var_{uuid.uuid4().hex[:12]}",
-                        company_id=company_id,
-                        item_id=item.id,
-                        variant_sku=clean_sku,
-                        variant_name=f"{style_code} {color} {size}".strip() or item.item_name,
-                        attributes_json=attrs,
-                        mrp=Decimal(str(row_mrp)),
-                        selling_price=Decimal(str(row_selling)),
-                        cost_price=Decimal(str(row_cost)),
-                        is_active=True,
-                    )
-                    db.add(variant)
-                    await db.flush()
-
-                # 3. Create ItemBarcode
-                if clean_barcode:
-                    bc_stmt = select(ItemBarcode).where(
-                        ItemBarcode.company_id == company_id,
-                        ItemBarcode.barcode == clean_barcode,
-                        ItemBarcode.is_deleted == False
-                    )
-                    existing_bc = (await db.execute(bc_stmt)).scalars().first()
-                    if existing_bc:
-                        match_mode = (request.existing_match_mode or "SKIP").upper().strip()
-                        if match_mode == "FAIL_ON_EXISTING":
-                            raise HTTPException(
-                                status_code=status.HTTP_409_CONFLICT,
-                                detail=f"Row {index}: Barcode '{clean_barcode}' already exists in database.",
-                            )
-                        elif match_mode == "UPDATE_METADATA_AND_PRICE":
-                            if variant:
-                                variant.mrp = Decimal(str(row_mrp))
-                                variant.selling_price = Decimal(str(row_selling))
-                                if row_cost > 0:
-                                    variant.cost_price = Decimal(str(row_cost))
-                            results.append({
-                                "row_number": row.get("rowNumber", index),
-                                "status": "UPDATED_EXISTING_MATCH",
-                                "item_id": item.id,
-                                "variant_sku": variant.variant_sku if variant else clean_sku,
-                                "barcode": clean_barcode,
-                                "message": "Updated pricing for existing item match",
-                                "warnings": commit_row_warnings.get(index - 1, []),
-                            })
-                            continue
-                        else:  # SKIP
-                            results.append({
-                                "row_number": row.get("rowNumber", index),
-                                "status": "SKIPPED_EXISTING_MATCH",
-                                "item_id": existing_bc.item_id,
-                                "variant_id": existing_bc.variant_id,
-                                "barcode": clean_barcode,
-                                "message": "Skipped existing item match",
-                                "warnings": commit_row_warnings.get(index - 1, []),
-                            })
-                            continue
+                            detail={"row_number": row_num, "message": str(row_val_err)},
+                        ) from row_val_err
+                    results.append({
+                        "row_number": row_num,
+                        "status": "FAILED_VALIDATION",
+                        "message": str(row_val_err),
+                    })
+                except IntegrityError as row_int_err:
+                    err_text = str(getattr(row_int_err, "orig", row_int_err))
+                    if "uq_barcodes_one_active_gs1_per_variant" in err_text:
+                        friendly_msg = "Only one active GS1 barcode can be assigned per SKU/variant."
+                    elif "uq_barcodes_company_barcode_upper" in err_text or "uq_barcodes_company_barcode" in err_text:
+                        friendly_msg = "Duplicate barcode conflict detected for this company."
                     else:
-                        tax_inc = _text(row, "tax_inclusive_yn", "TAX_INCLUSIVE_YN").upper() == "Y" if _text(row, "tax_inclusive_yn", "TAX_INCLUSIVE_YN") else None
-                        
-                        # Rule 10 & 11: Exactly one primary barcode per variant
-                        existing_primary_bc = (await db.execute(
-                            select(ItemBarcode).where(
-                                ItemBarcode.company_id == company_id,
-                                ItemBarcode.variant_id == variant.id,
-                                ItemBarcode.is_primary == True,
-                                ItemBarcode.is_deleted == False
-                            )
-                        )).scalars().first()
-                        is_primary_flag = False if existing_primary_bc else True
-
-                        barcode_entity = ItemBarcode(
-                            id=f"bc_{uuid.uuid4().hex[:12]}",
-                            company_id=company_id,
-                            item_id=item.id,
-                            variant_id=variant.id,
-                            barcode=clean_barcode,
-                            barcode_type="EAN13" if len(clean_barcode) == 13 and clean_barcode.isdigit() else "CUSTOM",
-                            is_primary=is_primary_flag,
-                            is_tax_inclusive=tax_inc,
-                        )
-                        db.add(barcode_entity)
-
-                # 3b. Synchronize variant to products table (Requirement 8)
-                if variant:
-                    eff_branch = getattr(item, "branch_id", None) or eff_valid_branch
-                    if eff_branch:
-                        br_match = (await db.execute(
-                            select(Branch.id).where(Branch.id == eff_branch, Branch.is_deleted == False)
-                        )).scalars().first()
-                        if not br_match:
-                            eff_branch = None
-                    lookup_conditions = [
-                        and_(Product.item_id == item.id, Product.item_variant_id == variant.id),
-                        Product.sku == variant.variant_sku,
-                        Product.code == variant.variant_sku,
-                    ]
-                    if clean_barcode:
-                        lookup_conditions.append(Product.barcode == clean_barcode)
-
-                    p_stmt = select(Product).where(
-                        Product.company_id == company_id,
-                        or_(*lookup_conditions),
-                        Product.is_deleted == False
-                    )
-                    prod_obj = (await db.execute(p_stmt)).scalars().first()
-                    sec_bc = [f"{clean_barcode}D"] if clean_barcode and not clean_barcode.endswith("D") else []
-                    if not prod_obj:
-                        target_barcode = clean_barcode if clean_barcode else None
-                        if target_barcode:
-                            bc_collision = (await db.execute(
-                                select(Product.id).where(
-                                    Product.company_id == company_id,
-                                    Product.barcode == target_barcode,
-                                    Product.is_deleted == False
-                                )
-                            )).scalars().first()
-                            if bc_collision:
-                                target_barcode = None
-
-                        prod_obj = Product(
-                            id=f"prod_{uuid.uuid4().hex[:12]}",
-                            uuid=str(uuid.uuid4()),
-                            company_id=company_id,
-                            branch_id=eff_branch,
-                            code=variant.variant_sku,
-                            sku=variant.variant_sku,
-                            name=variant.variant_name or item.item_name,
-                            style_code=item.style_code or item.item_code,
-                            brand=item.brand,
-                            category=item.category or "Footwear",
-                            category_code=item.category_code,
-                            color=variant.color or (variant.attributes_json or {}).get("color"),
-                            size=variant.size or (variant.attributes_json or {}).get("size"),
-                            vendor_code=item.vendor_code,
-                            item_id=item.id,
-                            item_variant_id=variant.id,
-                            mrp=variant.mrp or item.mrp or Decimal("0.00"),
-                            price=variant.selling_price or item.selling_price or Decimal("0.00"),
-                            cost_price=variant.cost_price or item.cost_price or Decimal("0.00"),
-                            buying_price=item.buying_price,
-                            gst_percentage=item.tax_rate,
-                            hsn_code=variant.hsn_code or item.hsn_code,
-                            barcode=target_barcode,
-                            secondary_barcodes=sec_bc,
-                            attributes=variant.attributes_json or item.attributes_json or {},
-                            is_active=True,
-                            is_deleted=False
-                        )
-                        db.add(prod_obj)
-                    else:
-                        prod_obj.item_id = item.id
-                        prod_obj.item_variant_id = variant.id
-                        if clean_barcode and not prod_obj.barcode:
-                            bc_collision = (await db.execute(
-                                select(Product.id).where(
-                                    Product.company_id == company_id,
-                                    Product.barcode == clean_barcode,
-                                    Product.id != prod_obj.id,
-                                    Product.is_deleted == False
-                                )
-                            )).scalars().first()
-                            if not bc_collision:
-                                prod_obj.barcode = clean_barcode
-                        if sec_bc and not prod_obj.secondary_barcodes:
-                            prod_obj.secondary_barcodes = sec_bc
-                        if variant.mrp:
-                            prod_obj.mrp = variant.mrp
-                        if variant.selling_price:
-                            prod_obj.price = variant.selling_price
-                        if variant.cost_price:
-                            prod_obj.cost_price = variant.cost_price
-
-                # 4. Warehouse Location
-                wh_code = _text(row, "warehouse_code", "WAREHOUSE_CODE", "warehouse_id")
-                reorder = row.get("reorder_level", row.get("REORDER_LEVEL"))
-                if wh_code and reorder is not None and (item.id, wh_code) not in created_wh_locations:
-                    created_wh_locations.add((item.id, wh_code))
-                    try:
-                        loc_stmt = select(ItemWarehouseLocation).where(
-                            ItemWarehouseLocation.item_id == item.id,
-                            ItemWarehouseLocation.is_deleted == False
-                        )
-                        existing_locs = list((await db.execute(loc_stmt)).scalars().all())
-                        target_loc = next((l for l in existing_locs if l.warehouse_id == wh_code), None)
-                        if target_loc:
-                            target_loc.min_reorder_level = Decimal(str(reorder))
-                        else:
-                            # Update default placeholder location (e.g. auto-seeded by DB trigger with 0 reorder)
-                            placeholder_loc = next(
-                                (l for l in existing_locs if float(l.min_reorder_level or 0) == 0.0),
-                                None
-                            )
-                            if placeholder_loc:
-                                placeholder_loc.warehouse_id = wh_code
-                                placeholder_loc.min_reorder_level = Decimal(str(reorder))
-                            else:
-                                db.add(ItemWarehouseLocation(
-                                    id=f"loc_{uuid.uuid4().hex[:12]}",
-                                    company_id=company_id,
-                                    item_id=item.id,
-                                    warehouse_id=wh_code,
-                                    min_reorder_level=Decimal(str(reorder)),
-                                ))
-                    except Exception:
-                        pass
-
-                # 5. Authoritative Pricing Domain: Route pricing to PriceBookEntry (SSOT) + items baseline fallback
-                effective_price_mode = (request.price_mode or "DO_NOT_CREATE").upper().strip()
-                if effective_price_mode in ("CREATE_AS_DRAFT", "CREATE_LIVE_RETAIL"):
-                    pb_id = request.price_book_id
-                    if not pb_id:
-                        pb_stmt = select(PriceBook).where(
-                            PriceBook.company_id == company_id,
-                            PriceBook.is_default == True,
-                            PriceBook.is_deleted == False
-                        )
-                        default_pb = (await db.execute(pb_stmt)).scalars().first()
-                        if not default_pb:
-                            default_pb = PriceBook(
-                                id=f"pb_{uuid.uuid4().hex[:12]}",
-                                company_id=company_id,
-                                name="Default Retail Price Book",
-                                code=f"PB-RETAIL-{company_id}",
-                                currency="INR",
-                                is_default=True,
-                                status="ACTIVE" if effective_price_mode == "CREATE_LIVE_RETAIL" else "DRAFT",
-                            )
-                            db.add(default_pb)
-                            await db.flush()
-                        pb_id = default_pb.id
-
-                    # 5a. Variant-level PriceBookEntry
-                    if variant:
-                        pbe_stmt = select(PriceBookEntry).where(
-                            PriceBookEntry.price_book_id == pb_id,
-                            PriceBookEntry.item_id == item.id,
-                            PriceBookEntry.variant_id == variant.id,
-                            PriceBookEntry.min_quantity == Decimal("1.0000"),
-                            PriceBookEntry.is_deleted == False
-                        )
-                        existing_pbe = (await db.execute(pbe_stmt)).scalars().first()
-                        if existing_pbe:
-                            existing_pbe.selling_price = Decimal(str(row_selling))
-                            existing_pbe.mrp = Decimal(str(row_mrp))
-                            if row_cost > 0:
-                                existing_pbe.cost_price = Decimal(str(row_cost))
-                        else:
-                            db.add(PriceBookEntry(
-                                id=f"pbe_{uuid.uuid4().hex[:12]}",
-                                company_id=company_id,
-                                price_book_id=pb_id,
-                                item_id=item.id,
-                                variant_id=variant.id,
-                                min_quantity=Decimal("1.0000"),
-                                selling_price=Decimal(str(row_selling)),
-                                mrp=Decimal(str(row_mrp)),
-                                cost_price=Decimal(str(row_cost)) if row_cost > 0 else None,
-                            ))
-                    else:
-                        # 5b. Item-level PriceBookEntry (when no variant exists)
-                        item_pbe_stmt = select(PriceBookEntry).where(
-                            PriceBookEntry.price_book_id == pb_id,
-                            PriceBookEntry.item_id == item.id,
-                            PriceBookEntry.variant_id.is_(None),
-                            PriceBookEntry.min_quantity == Decimal("1.0000"),
-                            PriceBookEntry.is_deleted == False
-                        )
-                        existing_item_pbe = (await db.execute(item_pbe_stmt)).scalars().first()
-                        if existing_item_pbe:
-                            existing_item_pbe.selling_price = Decimal(str(row_selling))
-                            existing_item_pbe.mrp = Decimal(str(row_mrp))
-                            if row_cost > 0:
-                                existing_item_pbe.cost_price = Decimal(str(row_cost))
-                        else:
-                            db.add(PriceBookEntry(
-                                id=f"pbe_{uuid.uuid4().hex[:12]}",
-                                company_id=company_id,
-                                price_book_id=pb_id,
-                                item_id=item.id,
-                                variant_id=None,
-                                min_quantity=Decimal("1.0000"),
-                                selling_price=Decimal(str(row_selling)),
-                                mrp=Decimal(str(row_mrp)),
-                                cost_price=Decimal(str(row_cost)) if row_cost > 0 else None,
-                            ))
-
-                # 5c. Documented legacy baseline fallback write on Item
-                if row_mrp > 0:
-                    item.mrp = Decimal(str(row_mrp))
-                if row_selling > 0:
-                    item.selling_price = Decimal(str(row_selling))
-                if row_cost > 0:
-                    item.cost_price = Decimal(str(row_cost))
-
-                results.append({
-                    "row_number": row.get("rowNumber", index),
-                    "status": "CREATED",
-                    "item_id": item.id,
-                    "item_code": item.item_code,
-                    "item_status": item.status,
-                    "variant_sku": variant.variant_sku,
-                    "barcode": clean_barcode,
-                    "warnings": commit_row_warnings.get(index - 1, []),
-                })
+                        friendly_msg = "Row violated a catalog uniqueness constraint."
+                    if commit_strategy == "STRICT":
+                        raise HTTPException(
+                            status_code=409,
+                            detail={"row_number": row_num, "message": friendly_msg},
+                        ) from row_int_err
+                    results.append({
+                        "row_number": row_num,
+                        "status": "FAILED_VALIDATION",
+                        "message": friendly_msg,
+                    })
             elif target == "PRICE_BOOK":
                 entry = await PricingEngine.add_price_book_entry(
                     session=db,
@@ -1688,15 +1902,145 @@ async def commit_universal_import(
 async def download_item_master_template(
     company_id: Optional[str] = Query("COMP-001"),
     warehouse_id: Optional[str] = Query(None),
+    layout: str = Query("modern", description="modern (default) or legacy"),
+    barcode_mode: str = Query("3col", description="3col (GS1/Unregistered/EAN) or 1col (Barcode + Classification dropdown)"),
     db: AsyncSession = Depends(get_company_db),
     _current_user: Any = Depends(get_current_user),
 ):
     """
-    Generate and stream an authoritative SMRITI Item Master Standard v2.2 Excel workbook,
-    dynamically pre-populating lookup dropdown lists (Warehouses, Brands, Departments, Categories)
-    from live database records for the specified company.
+    Generate and stream an Item Master Excel workbook (.xlsx):
+    - Modern layout (default): clean variant + SKU + explicit GS1/Unregistered/EAN (or 1-col dropdown) columns,
+      frozen headers, 2 realistic sample rows, and a live `Barcode_Lookup_Reference` sheet.
+    - Legacy layout (`layout=legacy`): historical Standard v2.2 template.
     """
     effective_company = company_id or "COMP-001"
+    if (layout or "modern").strip().lower() != "legacy":
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+        from openpyxl.utils import get_column_letter
+        from openpyxl.worksheet.datavalidation import DataValidation
+
+        classifications = await BarcodeClassificationService.list_classifications(
+            db, company_id=effective_company, active_only=True
+        )
+        mode_norm = "1col" if (barcode_mode or "").strip().lower() == "1col" else "3col"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Item_Master_Import"
+        ws.freeze_panes = "A2"
+
+        if mode_norm == "1col":
+            headers = [
+                "Style / Article Code", "Item Name", "Brand", "Category", "Color", "Size",
+                "SKU", "Barcode", "Barcode Classification", "MRP", "Cost Price", "Sale Price", "HSN", "GST %",
+            ]
+            col_widths = [20, 24, 14, 14, 12, 10, 20, 18, 22, 12, 12, 12, 12, 10]
+            sample_rows = [
+                ["ART-1001", "Classic Leather Derby", "Apex", "Footwear", "Black", "42", "ART-1001-BLK-42", "8901234567890", "GS1", 2999, 1200, 2499, "6403", 18],
+                ["ART-1001", "Classic Leather Derby", "Apex", "Footwear", "Black", "43", "ART-1001-BLK-43", "INT-1003", "UNREGISTERED", 2999, 1200, 2499, "6403", 18],
+            ]
+        else:
+            headers = [
+                "Style / Article Code", "Item Name", "Brand", "Category", "Color", "Size",
+                "SKU", "GS1", "Unregistered", "EAN", "MRP", "Cost Price", "Sale Price", "HSN", "GST %",
+            ]
+            col_widths = [20, 24, 14, 14, 12, 10, 20, 18, 22, 18, 12, 12, 12, 12, 10]
+            sample_rows = [
+                ["ART-1001", "Classic Leather Derby", "Apex", "Footwear", "Black", "42", "ART-1001-BLK-42", "8901234567890", "INT-1001,INT-1002", "4006381333931", 2999, 1200, 2499, "6403", 18],
+                ["ART-1001", "Classic Leather Derby", "Apex", "Footwear", "Black", "43", "ART-1001-BLK-43", "", "INT-1003", "", 2999, 1200, 2499, "6403", 18],
+            ]
+
+        header_fill = PatternFill(start_color="003D9B", end_color="003D9B", fill_type="solid")
+        header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+        thin_side = Side(style="thin", color="D1D5DB")
+        cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+        ws.append(headers)
+        ws.row_dimensions[1].height = 26
+        for c_idx in range(1, len(headers) + 1):
+            c = ws.cell(row=1, column=c_idx)
+            c.fill = header_fill
+            c.font = header_font
+            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            c.border = cell_border
+            ws.column_dimensions[get_column_letter(c_idx)].width = col_widths[c_idx - 1]
+
+        for r_idx, row_vals in enumerate(sample_rows, start=2):
+            ws.append(row_vals)
+            ws.row_dimensions[r_idx].height = 20
+            for c_idx, val in enumerate(row_vals, start=1):
+                c = ws.cell(row=r_idx, column=c_idx)
+                c.border = cell_border
+                if isinstance(val, str):
+                    c.number_format = "@"
+                    c.alignment = Alignment(horizontal="left", vertical="center")
+                else:
+                    c.alignment = Alignment(horizontal="right", vertical="center")
+
+        ref_ws = wb.create_sheet(title="Barcode_Lookup_Reference")
+        ref_ws.freeze_panes = "A2"
+        ref_headers = ["Code", "Name", "Multiple_Per_Variant", "Allowed_In_Sizewise_PO", "Description"]
+        ref_ws.append(ref_headers)
+        ref_ws.row_dimensions[1].height = 24
+        ref_widths = [20, 32, 22, 22, 56]
+        for c_idx in range(1, len(ref_headers) + 1):
+            c = ref_ws.cell(row=1, column=c_idx)
+            c.fill = header_fill
+            c.font = header_font
+            c.alignment = Alignment(horizontal="center", vertical="center")
+            c.border = cell_border
+            ref_ws.column_dimensions[get_column_letter(c_idx)].width = ref_widths[c_idx - 1]
+
+        for opt in classifications:
+            meta = opt.get("data") or {}
+            code = str(opt.get("code") or "").upper()
+            allow_multi = meta.get("allow_multiple_per_variant")
+            if allow_multi is None:
+                allow_multi = code != "GS1"
+            allow_po = meta.get("allow_in_sizewise_po")
+            if allow_po is None:
+                allow_po = code == "GS1"
+            ref_ws.append([
+                code,
+                str(opt.get("name") or code),
+                "YES" if allow_multi else "NO (Max 1 Active)",
+                "YES" if allow_po else "NO",
+                str(meta.get("description") or ""),
+            ])
+
+        instr_start = len(classifications) + 3
+        ref_ws.cell(row=instr_start, column=1, value="Import Rule").font = Font(bold=True, color="003D9B")
+        ref_ws.cell(row=instr_start, column=2, value="Guidance").font = Font(bold=True, color="003D9B")
+        for idx, (rule_lbl, rule_desc) in enumerate(
+            [
+                ("Direct Classification Columns", "Paste barcodes directly under GS1, Unregistered, or EAN (header and classification names are case-insensitive)."),
+                ("Multiple Barcodes Per SKU", "Add multiple Unregistered or EAN barcodes on separate rows or comma-separated inside Unregistered / EAN (max 1 active GS1 per SKU)."),
+                ("Blank GS1 Allowed", "Leave GS1 blank if the item does not have a verified GS1 barcode yet; buyer GS1 barcodes can be assigned later at GRN."),
+            ],
+            start=1,
+        ):
+            ref_ws.cell(row=instr_start + idx, column=1, value=rule_lbl)
+            ref_ws.cell(row=instr_start + idx, column=2, value=rule_desc)
+
+        if mode_norm == "1col" and classifications:
+            cls_col_letter = get_column_letter(headers.index("Barcode Classification") + 1)
+            dv = DataValidation(
+                type="list",
+                formula1=f"=Barcode_Lookup_Reference!$A$2:$A${len(classifications) + 1}",
+                allow_blank=True,
+            )
+            ws.add_data_validation(dv)
+            dv.add(f"{cls_col_letter}2:{cls_col_letter}500")
+
+        buffer = BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+        suffix = "1Col" if mode_norm == "1col" else "3Col"
+        filename = f"SMRITI_Item_Master_Template_{suffix}_{effective_company}.xlsx"
+        return StreamingResponse(
+            buffer,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     # 1. Fetch live warehouses
     wh_stmt = select(Warehouse.code).where(
@@ -1785,3 +2129,38 @@ async def download_item_master_template(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
+
+
+@router.post("/parse-spreadsheet", summary="Parse uploaded .xlsx workbook first sheet into TSV rows")
+async def parse_uploaded_spreadsheet(
+    file: UploadFile = File(...),
+    _current_user: Any = Depends(get_current_user),
+):
+    raw_name = (file.filename or "").lower()
+    if not raw_name.endswith((".xlsx", ".xlsm")):
+        raise HTTPException(status_code=400, detail="Only .xlsx / .xlsm workbooks are supported.")
+    payload = await file.read()
+    try:
+        wb = openpyxl.load_workbook(BytesIO(payload), read_only=True, data_only=True)
+        ws = wb["Item_Master_Import"] if "Item_Master_Import" in wb.sheetnames else wb.active
+        tsv_lines: List[str] = []
+        headers: List[str] = []
+        for idx, row in enumerate(ws.iter_rows(values_only=True)):
+            cells = [
+                ("" if v is None else str(v).replace("\t", " ").replace("\r", " ").replace("\n", " ").strip())
+                for v in row
+            ]
+            while cells and cells[-1] == "":
+                cells.pop()
+            if not any(cells):
+                continue
+            if idx == 0 or not headers:
+                headers = cells
+            tsv_lines.append("\t".join(cells))
+        return {
+            "tsv": "\n".join(tsv_lines),
+            "headers": headers,
+            "row_count": max(0, len(tsv_lines) - 1),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Unable to parse workbook: {exc}") from exc
