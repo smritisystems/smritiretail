@@ -31,6 +31,7 @@ import { ThermalBarcodeSvg } from './ThermalBarcodeSvg.tsx';
 import { barcodeTransactionStore } from './barcodeTransactionS.ts';
 import { compareNatural, isWithinRange } from './rangeFilter.ts';
 import { formatStyleForBarcodeLabel, generatePrnDownloadFilename } from './prnInterpolation.ts';
+import { ConfirmDialog } from '../ui/index.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -901,6 +902,7 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
   const [mappingModalOpen, setMappingModalOpen]         = useState(false);
   const [imgHexModalOpen, setImgHexModalOpen]           = useState(false);
   const [customItemModalOpen, setCustomItemModalOpen]   = useState(false);
+  const [clearConfirmOpen, setClearConfirmOpen]         = useState(false);
   // Custom item form state
   const [customArticle, setCustomArticle]               = useState('');
   const [customProduct, setCustomProduct]               = useState('');
@@ -1679,16 +1681,19 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
   };
 
   // ── Clear All Items from Worksheet ─────────────────────────────────────
+  const executeClearAll = () => {
+    const count = rows.length;
+    setRows([]);
+    setPreviewRow(null);
+    setTotalRows(0);
+    setClearConfirmOpen(false);
+    addSessionLog(`CLEARED WORKSHEET (${count} items removed)`, 'warn');
+    onNotification?.('Worksheet Cleared', `Removed ${count} items from worksheet.`, 'info');
+  };
+
   const handleClearAll = () => {
     if (rows.length === 0) return;
-    if (window.confirm(`Clear all ${rows.length} items from the worksheet?`)) {
-      const count = rows.length;
-      setRows([]);
-      setPreviewRow(null);
-      setTotalRows(0);
-      addSessionLog(`CLEARED WORKSHEET (${count} items removed)`, 'warn');
-      onNotification?.('Worksheet Cleared', `Removed ${count} items from worksheet.`, 'info');
-    }
+    setClearConfirmOpen(true);
   };
 
   // ── Process CSV / Raw Barcode Import ───────────────────────────────────
@@ -3836,6 +3841,16 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={clearConfirmOpen}
+        title="Clear Print Worksheet"
+        message={`Clear all ${rows.length} items currently queued in the print worksheet?`}
+        confirmLabel="Clear Worksheet"
+        variant="warning"
+        onConfirm={executeClearAll}
+        onCancel={() => setClearConfirmOpen(false)}
+      />
     </div>
   );
 };

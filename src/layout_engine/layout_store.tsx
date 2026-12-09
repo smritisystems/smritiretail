@@ -49,6 +49,7 @@ export interface LayoutPreferences {
   collapsedGroups: string[];
   favorites: string[];
   uxMode: UXMode;
+  isExpressMode?: boolean;
 }
 
 interface LayoutStoreContextType {
@@ -57,6 +58,7 @@ interface LayoutStoreContextType {
   registeredWorkspaces: WorkspaceConfig[];
   resolvedNavigationIds: string[] | null;
   uxMode: UXMode;
+  isExpressMode: boolean;
   activeDocument: ActiveDocumentContext | null;
   activeSubmenuId: string | null;
 
@@ -68,6 +70,8 @@ interface LayoutStoreContextType {
   setSidebarWidth: (width: number) => void;
   setUxMode: (mode: UXMode) => void;
   toggleUxMode: () => void;
+  setExpressMode: (enabled: boolean) => void;
+  toggleExpressMode: () => void;
   savePreferences: (customPrefs?: Partial<LayoutPreferences>) => Promise<void>;
   restorePreferences: () => Promise<void>;
   registerWorkspace: (
@@ -94,6 +98,13 @@ const getInitialUxMode = (): UXMode => {
   return "regular";
 };
 
+const getInitialExpressMode = (): boolean => {
+  if (typeof window !== "undefined") {
+    return localStorage.getItem("smriti_express_mode") === "true";
+  }
+  return false;
+};
+
 const DEFAULT_PREFERENCES: LayoutPreferences = {
   position: "left",
   collapsed: false,
@@ -103,6 +114,7 @@ const DEFAULT_PREFERENCES: LayoutPreferences = {
   collapsedGroups: [],
   favorites: ["pos", "sales"],
   uxMode: getInitialUxMode(),
+  isExpressMode: getInitialExpressMode(),
 };
 
 const getInitialRecentlyUsed = (): string[] => {
@@ -646,6 +658,9 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
     if (updated.uxMode) {
       localStorage.setItem("smriti_ux_mode", updated.uxMode);
     }
+    if (typeof updated.isExpressMode === "boolean") {
+      localStorage.setItem("smriti_express_mode", updated.isExpressMode ? "true" : "false");
+    }
 
     // Map to backend structure (both camelCase and snake_case for maximum compatibility)
     const payload = {
@@ -682,6 +697,15 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
   const toggleUxMode = () => {
     const nextMode: UXMode = preferences.uxMode === "classic" ? "regular" : "classic";
     setUxMode(nextMode);
+  };
+
+  const setExpressMode = (enabled: boolean) => {
+    localStorage.setItem("smriti_express_mode", enabled ? "true" : "false");
+    savePreferences({ isExpressMode: enabled });
+  };
+
+  const toggleExpressMode = () => {
+    setExpressMode(!Boolean(preferences.isExpressMode));
   };
 
   const setLayout = (position: DockPosition) => {
@@ -763,6 +787,7 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
         registeredWorkspaces,
         resolvedNavigationIds,
         uxMode: preferences.uxMode || "regular",
+        isExpressMode: Boolean(preferences.isExpressMode),
         setLayout,
         getLayout,
         toggleSidebar,
@@ -771,6 +796,8 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
         setSidebarWidth,
         setUxMode,
         toggleUxMode,
+        setExpressMode,
+        toggleExpressMode,
         savePreferences,
         restorePreferences,
         registerWorkspace,

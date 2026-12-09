@@ -155,6 +155,7 @@ export const SmritiF2AdvancedItemSearch: React.FC<SmritiF2AdvancedItemSearchProp
   const [liveApiProducts, setLiveApiProducts] = useState<any[]>([]);
   const [isLoadingApi, setIsLoadingApi] = useState<boolean>(false);
   const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [presetStatus, setPresetStatus] = useState<string | null>(null);
 
   const pageSize = 12;
   const primaryInputRef = useRef<HTMLInputElement>(null);
@@ -358,7 +359,8 @@ export const SmritiF2AdvancedItemSearch: React.FC<SmritiF2AdvancedItemSearchProp
   const handleSaveSettings = () => {
     try {
       localStorage.setItem(STORAGE_KEY_PRESETS, JSON.stringify(filters));
-      alert("Filter settings saved as default preset for SMRITI F2 Item Search.");
+      setPresetStatus("Filter settings saved as default preset.");
+      setTimeout(() => setPresetStatus(null), 3000);
     } catch (e) {
       console.error(e);
     }
@@ -994,6 +996,11 @@ export const SmritiF2AdvancedItemSearch: React.FC<SmritiF2AdvancedItemSearchProp
           </div>
 
           <div className="flex items-center gap-2">
+            {presetStatus && (
+              <span role="status" className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                {presetStatus}
+              </span>
+            )}
             <button
               type="button"
               onClick={onClose}

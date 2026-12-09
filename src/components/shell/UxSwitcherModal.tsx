@@ -21,7 +21,7 @@ interface UxSwitcherModalProps {
 }
 
 export const UxSwitcherModal: React.FC<UxSwitcherModalProps> = ({ isOpen, onClose }) => {
-  const { uxMode, setUxMode } = useLayoutEngine();
+  const { uxMode, setUxMode, isExpressMode, toggleExpressMode } = useLayoutEngine();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -251,6 +251,44 @@ export const UxSwitcherModal: React.FC<UxSwitcherModalProps> = ({ isOpen, onClos
               </div>
             </div>
           </button>
+
+          {/* Express Store Mode Toggle */}
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isExpressMode}
+              onClick={toggleExpressMode}
+              className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                isExpressMode
+                  ? "border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-950 dark:text-emerald-100"
+                  : "border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 hover:bg-white dark:hover:bg-slate-900"
+              }`}
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    Express Store Mode
+                  </span>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                    Low Clutter
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Focuses Launchpad on daily counter &amp; warehouse ops (Billing, GRN, PO, Stock Count, Labels).
+                </p>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+                  isExpressMode
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
+                }`}
+              >
+                {isExpressMode ? "ON" : "OFF"}
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Footer */}

@@ -51,6 +51,7 @@ export const AddCostComponentModal: React.FC<AddCostComponentModalProps> = ({
   const [documentNo, setDocumentNo] = useState(defaultLrNumber);
   const [documentDate, setDocumentDate] = useState(new Date().toISOString().slice(0, 10));
   const [vehicleNo, setVehicleNo] = useState(defaultVehicle);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
     if (costTypes.length > 0 && !componentType) {
@@ -62,6 +63,7 @@ export const AddCostComponentModal: React.FC<AddCostComponentModalProps> = ({
   const handleAmountChange = (val: number) => {
     setAmount(val);
     setTaxableAmount(val);
+    if (val > 0 && validationError) setValidationError(null);
   };
 
   // Sync allocation method and capitalizable default from selected type
@@ -83,9 +85,10 @@ export const AddCostComponentModal: React.FC<AddCostComponentModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (amount <= 0) {
-      alert("Please enter an amount greater than 0.");
+      setValidationError("Please enter a charge amount greater than 0 before saving.");
       return;
     }
+    setValidationError(null);
 
     const newItem: InwardCostItem = {
       id: `icc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -141,6 +144,14 @@ export const AddCostComponentModal: React.FC<AddCostComponentModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4 text-xs">
+          {validationError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
+            >
+              {validationError}
+            </div>
+          )}
           {/* Cost Type */}
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">

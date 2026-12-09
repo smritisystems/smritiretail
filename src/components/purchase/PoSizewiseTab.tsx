@@ -3704,6 +3704,8 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                           <input
                             type="text"
                             id={`sw-article-${idx}`}
+                            name={`sw-article-${idx}`}
+                            aria-label={`Article or code for line ${idx + 1}`}
                             ref={idx === 0 ? firstArticleInputRef : undefined}
                             list="sw-articles-datalist"
                             value={group.articleNo || group.style || group.itemCode}
@@ -3725,6 +3727,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                         <div className="flex min-w-0 items-center gap-1">
                           <input
                             type="text"
+                            id={`sw-product-${idx}`}
+                            name={`sw-product-${idx}`}
+                            aria-label={`Product name for line ${idx + 1}`}
                             list="sw-product-names-datalist"
                             value={group.product}
                             placeholder="Product name"
@@ -3751,6 +3756,8 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                           <input
                             type="text"
                             id={`sw-shade-${idx}`}
+                            name={`sw-shade-${idx}`}
+                            aria-label={`Color or shade for line ${idx + 1}`}
                             list={`sw-colors-list-${idx}`}
                             value={group.shade || ""}
                             placeholder="Color"
@@ -3858,6 +3865,8 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                         <input
                           type="number"
                           id={`sw-rate-${idx}`}
+                          name={`sw-rate-${idx}`}
+                          aria-label={`Purchase rate for line ${idx + 1}`}
                           min="0"
                           value={group.rate || ""}
                           placeholder="0.00"
@@ -3871,6 +3880,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                       <td className="p-1 border-r border-slate-100 text-right">
                         <input
                           type="number"
+                          id={`sw-mrp-${idx}`}
+                          name={`sw-mrp-${idx}`}
+                          aria-label={`MRP for line ${idx + 1}`}
                           min="0"
                           value={group.provisionalMrp || ""}
                           placeholder="0.00"
@@ -3890,6 +3902,8 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                         <input
                           type="number"
                           id={`sw-tax-${idx}`}
+                          name={`sw-tax-${idx}`}
+                          aria-label={`Tax percentage for line ${idx + 1}`}
                           min="0"
                           value={group.taxPercent ?? 18}
                           onFocus={() => setActiveRowIndex(group.primaryLineIndex)}

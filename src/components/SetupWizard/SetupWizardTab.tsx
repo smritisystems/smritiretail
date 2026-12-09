@@ -204,6 +204,7 @@ export const SetupWizardTab: React.FC<SetupWizardProps> = ({ onComplete }) => {
   const [newStaffEmail, setNewStaffEmail] = useState("");
 
   // Step 10: Communications preferences
+  const [wizardError, setWizardError] = useState<string | null>(null);
   const [alerts, setAlerts] = useState<Record<string, boolean>>({
     invoiceWhatsApp: true,
     invoiceEmail: true,
@@ -252,14 +253,15 @@ export const SetupWizardTab: React.FC<SetupWizardProps> = ({ onComplete }) => {
     
     // Check duplicate code
     if (stores.some(s => s.code === code)) {
-      alert(`Store code ${code} already exists! Please choose a unique code.`);
+      setWizardError(`Store code ${code} already exists. Please choose a unique code.`);
       return;
     }
 
     if (newStorePincode && !isValidPIN(newStorePincode)) {
-      alert("Invalid Pincode. Pincode must be exactly 6 digits.");
+      setWizardError("Invalid Pincode. Pincode must be exactly 6 digits.");
       return;
     }
+    setWizardError(null);
 
     const newStore: StoreConfig = {
       id: "st-" + Date.now(),
@@ -288,9 +290,10 @@ export const SetupWizardTab: React.FC<SetupWizardProps> = ({ onComplete }) => {
 
   const handleRemoveStore = (id: string) => {
     if (stores.length <= 1) {
-      alert("At least one primary store or branch is required.");
+      setWizardError("At least one primary store or branch is required.");
       return;
     }
+    setWizardError(null);
     setStores(stores.filter(s => s.id !== id));
   };
 
@@ -361,22 +364,23 @@ export const SetupWizardTab: React.FC<SetupWizardProps> = ({ onComplete }) => {
     // Validate current step before moving
     if (currentStep === 2) {
       if (!businessName) {
-        alert("Please enter your Company Name to proceed.");
+        setWizardError("Please enter your Company Name before continuing.");
         return;
       }
       if (gstin && !isValidGSTIN(gstin)) {
-        alert("Please enter a valid Indian GSTIN format (e.g. 09AAACS1234A1Z1) or clear the field.");
+        setWizardError("Please enter a valid 15-character Indian GSTIN (for example, 09AAACS1234A1Z1) or leave it blank.");
         return;
       }
     }
     if (currentStep === 3) {
       for (const st of stores) {
         if (st.pinCode && !isValidPIN(st.pinCode)) {
-          alert(`Store '${st.name}' has an invalid Pincode. Pincode must be exactly 6 digits.`);
+          setWizardError(`Store '${st.name}' needs a valid 6-digit Pincode before continuing.`);
           return;
         }
       }
     }
+    setWizardError(null);
     if (currentStep < totalSteps) {
       setCurrentStep(currentStep + 1);
     }
@@ -435,6 +439,7 @@ export const SetupWizardTab: React.FC<SetupWizardProps> = ({ onComplete }) => {
       });
 
       if (data && data.success) {
+        setWizardError(null);
         setSetupSuccess(true);
         setTimeout(() => {
           if (onComplete) {
@@ -445,11 +450,11 @@ export const SetupWizardTab: React.FC<SetupWizardProps> = ({ onComplete }) => {
           }
         }, 3000);
       } else {
-        alert("Setup submission failed. Please try again.");
+        setWizardError("Setup could not be completed. Please review your entries and try again.");
       }
     } catch (e) {
       console.error(e);
-      alert("Network error during setup provisioning. Please try again.");
+      setWizardError("Could not reach the provisioning service. Check your connection and try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -520,6 +525,21 @@ export const SetupWizardTab: React.FC<SetupWizardProps> = ({ onComplete }) => {
             </div>
 
             {/* Steps Rendering */}
+            {wizardError && (
+              <div
+                role="alert"
+                className="mb-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200 flex items-center justify-between gap-2"
+              >
+                <span>{wizardError}</span>
+                <button
+                  type="button"
+                  onClick={() => setWizardError(null)}
+                  className="text-[11px] font-bold underline cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
             <div className="flex-1 bg-theme-surface-1 border border-theme-divider rounded-2xl shadow-xl p-6 md:p-8 min-h-[420px]">
               
               {currentStep === 1 && (

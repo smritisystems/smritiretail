@@ -53,9 +53,22 @@ const getTileTitle = (tile: TileData) => tile.plainTitle || tile.title;
 const getTileSubtitle = (tile: TileData) => tile.plainSubtitle || tile.subtitle;
 const normalizeWorkspaceId = (id: string) => id === "pos" ? "billing-workspace" : id;
 
+export const EXPRESS_STORE_TILE_IDS = new Set([
+  "billing-workspace",
+  "grn-studio",
+  "purchase",
+  "item-master",
+  "barcode",
+  "physical-stock",
+  "stock-ledger",
+  "day-close",
+  "customer-master",
+  "supplier-mgmt",
+]);
+
 export const FioriLaunchpad: React.FC<FioriLaunchpadProps> = ({ currentUser, onSelectModule }) => {
   const { popOutExternalWindow } = useWorkspace();
-  const { preferences, recentlyUsed, toggleFavorite } = useLayoutEngine();
+  const { preferences, recentlyUsed, toggleFavorite, isExpressMode, toggleExpressMode } = useLayoutEngine();
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [showAllQuickActions, setShowAllQuickActions] = useState(false);
   const [showAllPersonalWorkspaces, setShowAllPersonalWorkspaces] = useState(false);
@@ -130,10 +143,15 @@ export const FioriLaunchpad: React.FC<FioriLaunchpadProps> = ({ currentUser, onS
 
   // Search filtered tiles (hide technical/migration/duplicate tools from everyday grid unless toggled or searching)
   const everydayTiles = useMemo(
-    () => visibleTiles.filter((t) => !t.isTechnicalTool),
-    [visibleTiles],
+    () =>
+      visibleTiles.filter((t) => {
+        if (t.isTechnicalTool) return false;
+        if (isExpressMode) return EXPRESS_STORE_TILE_IDS.has(t.id);
+        return true;
+      }),
+    [visibleTiles, isExpressMode],
   );
-  const technicalToolsCount = visibleTiles.length - everydayTiles.length;
+  const technicalToolsCount = visibleTiles.length - visibleTiles.filter((t) => !t.isTechnicalTool).length;
 
   const filteredTiles = useMemo(() => {
     if (!searchTerm.trim()) {
@@ -331,8 +349,24 @@ export const FioriLaunchpad: React.FC<FioriLaunchpadProps> = ({ currentUser, onS
             {(showTechnicalTools ? visibleTiles : everydayTiles).length} workspaces
           </div>
           <div className="mt-1 text-xs text-blue-100/80">
-            {showTechnicalTools ? "Showing all tools for your role" : "Everyday retail tasks"}
+            {isExpressMode
+              ? "Express Store Mode (daily ops)"
+              : showTechnicalTools
+                ? "Showing all tools for your role"
+                : "Everyday retail tasks"}
           </div>
+          <button
+            type="button"
+            onClick={toggleExpressMode}
+            aria-pressed={isExpressMode}
+            className={`mt-2.5 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold border transition cursor-pointer ${
+              isExpressMode
+                ? "bg-emerald-500/25 border-emerald-400/50 text-emerald-100 hover:bg-emerald-500/35"
+                : "bg-white/10 border-white/20 text-blue-100 hover:bg-white/20"
+            }`}
+          >
+            <span>{isExpressMode ? "Express Mode: ON" : "Switch to Express Mode"}</span>
+          </button>
           {technicalToolsCount > 0 && !searchTerm.trim() && (
             <button
               type="button"

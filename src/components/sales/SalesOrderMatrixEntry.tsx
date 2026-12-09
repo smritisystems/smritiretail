@@ -56,9 +56,11 @@ export const SalesOrderMatrixEntry: React.FC<SalesOrderMatrixEntryProps> = ({
       sizes: { "6": 24, "7": 36, "8": 48, "9": 36, "10": 24 },
     }
   ]);
+  const [matrixError, setMatrixError] = useState<string | null>(null);
 
   const handleSizeChange = (rowId: string, size: string, qtyStr: string) => {
     const qty = parseInt(qtyStr, 10) || 0;
+    if (qty > 0 && matrixError) setMatrixError(null);
     setRows(prev => prev.map(r => {
       if (r.id !== rowId) return r;
       return {
@@ -139,9 +141,10 @@ export const SalesOrderMatrixEntry: React.FC<SalesOrderMatrixEntryProps> = ({
     });
 
     if (itemsToAdd.length === 0) {
-      alert("Please enter at least 1 pair quantity in the size matrix.");
+      setMatrixError("Enter at least 1 pair quantity in the size matrix before adding items.");
       return;
     }
+    setMatrixError(null);
 
     onAddItems(itemsToAdd);
   };
@@ -176,6 +179,15 @@ export const SalesOrderMatrixEntry: React.FC<SalesOrderMatrixEntryProps> = ({
           </button>
         </div>
       </div>
+
+      {matrixError && (
+        <div
+          role="alert"
+          className="mt-3 rounded-lg border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs font-semibold text-rose-200"
+        >
+          {matrixError}
+        </div>
+      )}
 
       {/* Grid Table */}
       <div className="mt-4 overflow-x-auto">

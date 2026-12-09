@@ -17,6 +17,8 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { Product, Customer, POSProfile, Shift } from "../../types.ts";
 import { apiFetchV1, getTenantCompanyContext, normalizeBranchId, normalizeCompanyId } from "../../lib/apiFetchV1.ts";
+import { toBusinessErrorMessage } from "../../lib/businessError.ts";
+import { ConfirmDialog } from "../ui/index.ts";
 import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
 import type { LookupResult } from "../../context/F2DispatcherContext.tsx";
 import type { SalesLineItem, SalesTransaction } from "../../domain/sales/transaction";
@@ -1383,6 +1385,13 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   const [expandedHeldBillId, setExpandedHeldBillId] = useState<string | null>(null);
   const [suspendedBillsError, setSuspendedBillsError] = useState<string | null>(null);
   const [showTransactionBrowserModal, setShowTransactionBrowserModal] = useState<boolean>(false);
+  const [billingConfirm, setBillingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    variant: "danger" | "warning" | "info";
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
   const [isReadOnlyView, setIsReadOnlyView] = useState<boolean>(false);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [loadedDocMetadata, setLoadedDocMetadata] = useState<{
@@ -1599,10 +1608,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   }, []);
 
   // Quick Action Handlers
-  const handleNewInvoice = () => {
-    if (!isReadOnlyView && items.length > 0) {
-      if (!window.confirm("Start a new invoice? Current unsaved items will be cleared.")) return;
-    }
+  const executeNewInvoice = () => {
+    setBillingConfirm(null);
     setIsReadOnlyView(false);
     setLoadedDocMetadata(null);
     setActiveDraftId(null);
@@ -1666,15 +1673,36 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     directStockNoRef.current?.focus();
   };
 
+  const handleNewInvoice = () => {
+    if (!isReadOnlyView && items.length > 0) {
+      setBillingConfirm({
+        title: "Start New Invoice?",
+        message: "Current unsaved line items in this billing cart will be cleared.",
+        confirmLabel: "Start New Invoice",
+        variant: "warning",
+        onConfirm: executeNewInvoice,
+      });
+      return;
+    }
+    executeNewInvoice();
+  };
+
   const handleVoidInvoice = () => {
     if (items.length === 0) {
       onNotification?.("Void Bill", "No items to void.", "error");
       return;
     }
-    if (window.confirm("Void all line items for this transaction? (Alt+Shift+V)")) {
-      setItems([]);
-      onNotification?.("Invoice Voided", "All line items have been voided.", "success");
-    }
+    setBillingConfirm({
+      title: "Void Transaction Items?",
+      message: "Remove all line items from the active billing cart? (Shortcut: Alt+Shift+V)",
+      confirmLabel: "Void All Items",
+      variant: "danger",
+      onConfirm: () => {
+        setBillingConfirm(null);
+        setItems([]);
+        onNotification?.("Invoice Voided", "All line items have been voided.", "success");
+      },
+    });
   };
 
   const openCanonicalInvoicePrint = async (invoiceId: string) => {
@@ -3827,11 +3855,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   handleReprintInvoiceRef.current = handleActualReprintInvoice;
 
   // Statutory Amendment Handlers (ADR-005 Compliant)
-  const handleCancelAndReissue = async () => {
+  const executeCancelAndReissue = async () => {
     if (!loadedDocMetadata?.id) return;
-    if (!window.confirm(`Cancel invoice ${loadedDocMetadata.docNo} and unlock its items into the active cart for correction?\n\nThis voids the posted invoice and reverses inventory and general ledger postings.`)) {
-      return;
-    }
+    setBillingConfirm(null);
     try {
       await apiFetchV1(`/sales/invoices/${loadedDocMetadata.id}/cancel`, {
         method: "POST"
@@ -3845,16 +3871,29 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         `Invoice ${cancelledDocNo} cancelled. Line items unlocked in cart for correction and re-issuance.`,
         "success"
       );
-    } catch (err: any) {
-      onNotification?.("Cancellation Failed", err?.message || "Failed to cancel invoice.", "error");
+    } catch (err: unknown) {
+      onNotification?.(
+        "Cancellation Failed",
+        toBusinessErrorMessage(err, "Unable to cancel this invoice right now. Please check your connection or permissions and try again."),
+        "error"
+      );
     }
   };
 
-  const handleIssueCreditNote = async () => {
+  const handleCancelAndReissue = () => {
     if (!loadedDocMetadata?.id) return;
-    if (!window.confirm(`Issue statutory Credit Note (Sales Return) against invoice ${loadedDocMetadata.docNo}?`)) {
-      return;
-    }
+    setBillingConfirm({
+      title: `Cancel Invoice ${loadedDocMetadata.docNo}?`,
+      message: "This voids the posted invoice, reverses inventory and ledger postings, and unlocks items in the cart for correction.",
+      confirmLabel: "Cancel & Unlock Invoice",
+      variant: "danger",
+      onConfirm: executeCancelAndReissue,
+    });
+  };
+
+  const executeIssueCreditNote = async () => {
+    if (!loadedDocMetadata?.id) return;
+    setBillingConfirm(null);
     try {
       const res = await apiFetchV1<any>("/sales/returns", {
         method: "POST",
@@ -3879,9 +3918,24 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         `Statutory Credit Note #${res.return_no || res.id} created against ${loadedDocMetadata.docNo}.`,
         "success"
       );
-    } catch (err: any) {
-      onNotification?.("Credit Note Failed", err?.message || "Failed to issue Credit Note.", "error");
+    } catch (err: unknown) {
+      onNotification?.(
+        "Credit Note Failed",
+        toBusinessErrorMessage(err, "Unable to issue Credit Note right now. Please review invoice eligibility and try again."),
+        "error"
+      );
     }
+  };
+
+  const handleIssueCreditNote = () => {
+    if (!loadedDocMetadata?.id) return;
+    setBillingConfirm({
+      title: "Issue Statutory Credit Note?",
+      message: `Create a GST Credit Note (Sales Return) linked to posted invoice ${loadedDocMetadata.docNo}?`,
+      confirmLabel: "Issue Credit Note",
+      variant: "warning",
+      onConfirm: executeIssueCreditNote,
+    });
   };
 
   // Select and load document from Invoicing Transaction Browser
@@ -7332,6 +7386,18 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(billingConfirm)}
+        title={billingConfirm?.title ?? "Confirm Action"}
+        message={billingConfirm?.message ?? ""}
+        confirmLabel={billingConfirm?.confirmLabel ?? "Confirm"}
+        variant={billingConfirm?.variant ?? "warning"}
+        onConfirm={() => {
+          void billingConfirm?.onConfirm();
+        }}
+        onCancel={() => setBillingConfirm(null)}
+      />
     </div>
   );
 };
