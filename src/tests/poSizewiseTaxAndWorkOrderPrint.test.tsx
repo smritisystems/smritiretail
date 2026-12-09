@@ -482,4 +482,105 @@ describe("Size-wise PO Product Name removal, Item Master Tax Precedence & Work O
       container.remove();
     }
   });
+
+  it("6. PoSizewiseTab restricts Color selector to configured Item Master colors and locks sizes for invalid colors", async () => {
+    const ch20Products = [
+      {
+        id: "p-ch20-beige-36",
+        code: "CH-20-F-BEIGE-36",
+        sku: "CH-20-F-BEIGE-36",
+        styleCode: "CH-20",
+        name: "Chappal 20",
+        category: "Footwear",
+        color: "BEIGE",
+        size: "36",
+        price: 1299,
+        mrp: 1299,
+        costPrice: 500,
+        gstPercentage: 5,
+        stock: 0,
+      },
+      {
+        id: "p-ch20-black-36",
+        code: "CH-20-F-BLACK-36",
+        sku: "CH-20-F-BLACK-36",
+        styleCode: "CH-20",
+        name: "Chappal 20",
+        category: "Footwear",
+        color: "BLACK",
+        size: "36",
+        price: 1299,
+        mrp: 1299,
+        costPrice: 500,
+        gstPercentage: 5,
+        stock: 0,
+      },
+    ];
+    const onNotification = vi.fn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <F2DispatcherProvider>
+            <PoSizewiseTab
+              products={ch20Products}
+              suppliers={[{ id: "sup-1", name: "Alpha Shoe Factory", payment_terms: "30 Days" }]}
+              sizes={["36", "37"]}
+              initialHeader={{ supplierId: "sup-1", supplierName: "Alpha Shoe Factory", orderNumber: "003" }}
+              initialLines={[
+                {
+                  sNo: 1,
+                  itemCode: "CH-20",
+                  style: "CH-20",
+                  articleNo: "CH-20",
+                  product: "Chappal 20",
+                  shade: "GUNMETAL",
+                  sizeQuantities: { "36": 5 },
+                  totalQty: 5,
+                  unit: "PRS",
+                  rate: 500,
+                  taxPercent: 5,
+                  netValue: 2500,
+                } as any,
+              ]}
+              onNotification={onNotification}
+              onClose={() => {}}
+            />
+          </F2DispatcherProvider>
+        );
+      });
+
+      const shadeSelect = container.querySelector<HTMLSelectElement>("#sw-shade-0");
+      expect(shadeSelect).not.toBeNull();
+      expect(shadeSelect!.tagName).toBe("SELECT");
+      const optionVals = Array.from(shadeSelect!.options).map((o) => o.value);
+      expect(optionVals).toContain("BEIGE");
+      expect(optionVals).toContain("BLACK");
+
+      const errHint = container.querySelector('[data-testid="sw-color-invalid-0"]');
+      expect(errHint?.textContent).toContain("Only: BEIGE, BLACK");
+
+      // Size 36 input must be locked disabled for unconfigured CH-20 / GUNMETAL
+      const qty36 = container.querySelector<HTMLInputElement>("#sw-qty-0-36");
+      expect(qty36?.disabled).toBe(true);
+
+      const saveDraftBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Save Draft")
+      )!;
+      await act(async () => {
+        saveDraftBtn.click();
+      });
+      expect(onNotification).toHaveBeenCalledWith(
+        "Item Master Color Required",
+        expect.stringContaining("Color 'GUNMETAL' is not configured for 'CH-20' in Item Master. Available colors: BEIGE, BLACK."),
+        "error"
+      );
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
 });
