@@ -61,12 +61,14 @@ import imageNotAvailablePlaceholder from "../../../myImages/image_not_available_
 import { CommercialDeliveryDrawer, CommercialDeliveryData, DEFAULT_BUSINESS_TERMS } from "./CommercialDeliveryDrawer.tsx";
 import { ArticleDetailsFields } from "./ArticleDetailsFields.tsx";
 import { ArticleMappingReviewDialog } from "./ArticleMappingReviewDialog.tsx";
+import { SizewiseGs1BarcodesModal } from "./SizewiseGs1BarcodesModal.tsx";
 import { ArticleProfileControls } from "./ArticleProfileControls.tsx";
 import { calculateProfileMrp } from "./articleCreationProfiles.ts";
 import type { ArticleCreationProfile } from "./articleCreationProfiles.ts";
 import {
   buildArticleCatalogIndex,
   getArticleMappingOptions,
+  getBarcodesForArticleColor,
   recommendArticleCategory,
   recommendArticleUom,
   getAvailableArticles,
@@ -377,6 +379,85 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   const [strictItemMasterOnly, setStrictItemMasterOnly] = useState<boolean>(true);
   const [costTaxMode, setCostTaxMode] = useState<"EXCLUSIVE" | "INCLUSIVE">("EXCLUSIVE");
   const [previewInitialTemplateId, setPreviewInitialTemplateId] = useState<string | undefined>(undefined);
+  const [barcodeModalTarget, setBarcodeModalTarget] = useState<{
+    article: string;
+    shade: string;
+    sizeQuantities: Record<string, number>;
+    fallbackGs1?: string;
+  } | null>(null);
+
+  const renderGroupGs1Pill = useCallback(
+    (group: GroupedSizewiseDisplayRow, centered = false) => {
+      const art = (group.articleNo || group.style || group.itemCode || "").trim();
+      const shade = (group.shade || "").trim();
+      const summary = getBarcodesForArticleColor(articleCatalogIndex, art, shade, group.gs1Barcode);
+      const hasMulti = summary.totalVariants > 1;
+      const canOpenPopout = summary.entries.length > 0;
+
+      let labelText = "GS1: —";
+      if (summary.gs1Count > 0) {
+        if (!hasMulti && summary.singleGs1Barcode) {
+          labelText = `GS1: ${summary.singleGs1Barcode}`;
+        } else if (summary.gs1Count === summary.totalVariants) {
+          labelText = `GS1 (${summary.gs1Count} sizes)`;
+        } else {
+          labelText = `GS1 (${summary.gs1Count}/${summary.totalVariants} sizes)`;
+        }
+      }
+
+      const pillTone =
+        summary.gs1Count > 0
+          ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/70 font-semibold"
+          : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600";
+
+      const openPopout = () => {
+        if (!canOpenPopout) return;
+        setBarcodeModalTarget({
+          article: art,
+          shade,
+          sizeQuantities: group.sizeQuantities || {},
+          fallbackGs1: group.gs1Barcode,
+        });
+      };
+
+      const titleText = !canOpenPopout
+        ? "No verified GS1 barcode assigned yet"
+        : hasMulti
+          ? `Click to view all ${summary.totalVariants} size-wise barcodes (${summary.gs1Count} GS1 verified)`
+          : summary.singleGs1Barcode
+            ? `Verified GS1 Barcode: ${summary.singleGs1Barcode} (click for details)`
+            : "No verified GS1 barcode (click to inspect other reference barcodes)";
+
+      if (!canOpenPopout) {
+        return (
+          <div className={centered ? "flex items-center justify-center" : "mt-0.5 px-1.5"}>
+            <span
+              className="inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-mono bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-400 truncate max-w-[180px]"
+              title={titleText}
+            >
+              {labelText}
+            </span>
+          </div>
+        );
+      }
+
+      return (
+        <div className={centered ? "flex items-center justify-center" : "mt-0.5 px-1.5"}>
+          <button
+            type="button"
+            onClick={openPopout}
+            title={titleText}
+            aria-label={`View size-wise barcodes for ${art || "article"}${shade ? ` ${shade}` : ""}`}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono truncate max-w-[190px] transition cursor-pointer ${pillTone}`}
+          >
+            <span className="truncate">{labelText}</span>
+            <span className="material-symbols-outlined text-[11px] leading-none shrink-0 opacity-75">open_in_new</span>
+          </button>
+        </div>
+      );
+    },
+    [articleCatalogIndex]
+  );
   const resolveGroupMatrixAvailability = useCallback(
     (artRaw: string, shadeRaw: string) => {
       const art = (artRaw || "").trim();
@@ -3839,12 +3920,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                             Map
                           </button>
                         </div>
-                        <div
-                          className="mt-0.5 px-1.5 text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate"
-                          title={group.gs1Barcode ? `Verified GS1 Barcode: ${group.gs1Barcode}` : "No verified GS1 barcode assigned yet"}
-                        >
-                          GS1: <span className={group.gs1Barcode ? "font-semibold text-emerald-700 dark:text-emerald-300" : "text-slate-400"}>{group.gs1Barcode || "—"}</span>
-                        </div>
+                        {renderGroupGs1Pill(group)}
                       </td>
 
                       {/* Color */}
@@ -4617,18 +4693,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                                   {group.shade || "Std"}
                                 </span>
                               </div>
-                              <div className="flex items-center justify-center">
-                                <span
-                                  className={`py-0.5 px-1.5 rounded border text-[9px] font-mono truncate max-w-[180px] ${
-                                    group.gs1Barcode
-                                      ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-semibold"
-                                      : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-400"
-                                  }`}
-                                  title={group.gs1Barcode ? `Verified GS1 Barcode: ${group.gs1Barcode}` : "No verified GS1 barcode assigned yet"}
-                                >
-                                  GS1: {group.gs1Barcode || "—"}
-                                </span>
-                              </div>
+                              {renderGroupGs1Pill(group, true)}
 
                               {/* Quick Color Input / Selector */}
                               {(() => {
@@ -6354,6 +6419,24 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           }
         }}
       />
+
+      {barcodeModalTarget && (
+        <SizewiseGs1BarcodesModal
+          isOpen={Boolean(barcodeModalTarget)}
+          article={barcodeModalTarget.article}
+          shade={barcodeModalTarget.shade}
+          entries={
+            getBarcodesForArticleColor(
+              articleCatalogIndex,
+              barcodeModalTarget.article,
+              barcodeModalTarget.shade,
+              barcodeModalTarget.fallbackGs1
+            ).entries
+          }
+          sizeQuantities={barcodeModalTarget.sizeQuantities}
+          onClose={() => setBarcodeModalTarget(null)}
+        />
+      )}
     </div>
   );
 };

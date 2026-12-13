@@ -568,4 +568,168 @@ describe("System Lookup Barcode Classification & Size-wise PO Strict GS1 Isolati
     });
     container.remove();
   });
+
+  it("6. PoSizewiseTab replaces single barcode with multi-size GS1 pill and opens popout showing all sizes", async () => {
+    const products: Product[] = [
+      {
+        id: "p-m36",
+        code: "CH-MULTI-BEIGE-36",
+        name: "Multi Sandal Beige 36",
+        price: 1500,
+        costPrice: 700,
+        mrp: 1500,
+        stock: 0,
+        barcode: "8901111111116",
+        gs1Barcode: "8901111111116",
+        barcodes: [{ id: "b36", barcode: "8901111111116", classificationCode: "GS1", isActive: true }],
+        category: "Footwear",
+        unit: "Pair",
+        styleCode: "CH-MULTI",
+        color: "BEIGE",
+        size: "36",
+        gstPercentage: 5,
+      } as any,
+      {
+        id: "p-m37",
+        code: "CH-MULTI-BEIGE-37",
+        name: "Multi Sandal Beige 37",
+        price: 1500,
+        costPrice: 700,
+        mrp: 1500,
+        stock: 0,
+        barcode: "8902222222223",
+        gs1Barcode: "8902222222223",
+        barcodes: [{ id: "b37", barcode: "8902222222223", classificationCode: "GS1", isActive: true }],
+        category: "Footwear",
+        unit: "Pair",
+        styleCode: "CH-MULTI",
+        color: "BEIGE",
+        size: "37",
+        gstPercentage: 5,
+      } as any,
+      {
+        id: "p-m38",
+        code: "CH-MULTI-BEIGE-38",
+        name: "Multi Sandal Beige 38",
+        price: 1500,
+        costPrice: 700,
+        mrp: 1500,
+        stock: 0,
+        barcode: "4006381333999",
+        gs1Barcode: undefined,
+        barcodes: [{ id: "b38", barcode: "4006381333999", classificationCode: "EAN", isActive: true }],
+        category: "Footwear",
+        unit: "Pair",
+        styleCode: "CH-MULTI",
+        color: "BEIGE",
+        size: "38",
+        gstPercentage: 5,
+      } as any,
+    ];
+
+    mockApiFetchV1.mockImplementation(async (path: string) => {
+      if (path.includes("/inventory/")) {
+        return {
+          items: products.map((p: any) => ({
+            ...p,
+            style_code: p.styleCode,
+            gst_rate: p.gstPercentage,
+            gst_percentage: p.gstPercentage,
+            gs1_barcode: p.gs1Barcode,
+            cost_price: p.costPrice,
+          })),
+        };
+      }
+      if (path.includes("/vendors") || path.includes("/suppliers")) {
+        return [{ id: "sup-1", name: "Acme Footwear Supplier" }];
+      }
+      if (path.includes("/purchase/orders/next-number")) return { suggested_order_no: "002" };
+      if (path.includes("/warehouses")) return [];
+      return [];
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <F2DispatcherProvider>
+          <PoSizewiseTab
+            products={products}
+            suppliers={[{ id: "sup-1", name: "Acme Footwear Supplier" } as any]}
+            sizes={["36", "37", "38"]}
+            initialHeader={{ supplierId: "sup-1", supplierName: "Acme Footwear Supplier", orderNumber: "002" }}
+            onClose={() => {}}
+            onNotification={() => {}}
+            initialLines={[
+              {
+                id: "line-multi",
+                sNo: 1,
+                itemCode: "CH-MULTI-BEIGE-36",
+                articleNo: "CH-MULTI",
+                barcode: "8901111111116",
+                gs1Barcode: "8901111111116",
+                product: "Multi Sandal Beige",
+                brand: "SMRITI",
+                style: "CH-MULTI",
+                shade: "BEIGE",
+                unit: "Pair",
+                sizeQuantities: { "36": 4, "37": 6, "38": 0 },
+                totalQty: 10,
+                rate: 700,
+                stockOnHand: 0,
+                taxPercent: 5,
+                netValue: 7000,
+                deliveryDate: "2026-12-15",
+                originalProduct: products[0],
+              },
+            ]}
+          />
+        </F2DispatcherProvider>
+      );
+    });
+    await flushMicrotasks();
+
+    // Multi-size row displays summary count instead of a single raw barcode
+    expect(container.textContent).toContain("GS1 (2/3 sizes)");
+    expect(container.textContent).not.toContain("GS1: 8901111111116");
+    expect(container.textContent).not.toContain("4006381333999");
+
+    // Clicking pill opens the popout modal listing every size's SKU and barcode
+    const pillBtn = container.querySelector(
+      'button[aria-label="View size-wise barcodes for CH-MULTI BEIGE"]'
+    ) as HTMLButtonElement;
+    expect(pillBtn).toBeTruthy();
+
+    await act(async () => {
+      pillBtn.click();
+    });
+    await flushMicrotasks();
+
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(dialog.textContent).toContain("Size-wise Barcodes — CH-MULTI / BEIGE");
+    expect(dialog.textContent).toContain("2 of 3 variants have verified GS1 barcodes");
+    expect(dialog.textContent).toContain("CH-MULTI-BEIGE-36");
+    expect(dialog.textContent).toContain("8901111111116");
+    expect(dialog.textContent).toContain("CH-MULTI-BEIGE-37");
+    expect(dialog.textContent).toContain("8902222222223");
+    expect(dialog.textContent).toContain("CH-MULTI-BEIGE-38");
+    expect(dialog.textContent).toContain("— Missing");
+    expect(dialog.textContent).toContain("EAN:4006381333999");
+
+    // Close modal cleanly
+    const closeBtn = dialog.querySelector('button[aria-label="Close barcode popout"]') as HTMLButtonElement;
+    await act(async () => {
+      closeBtn.click();
+    });
+    await flushMicrotasks();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
 });

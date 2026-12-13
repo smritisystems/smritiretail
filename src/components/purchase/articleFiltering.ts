@@ -633,3 +633,95 @@ export function getArticleMappingOptions(
     return aExact - bExact || a.label.localeCompare(b.label);
   });
 }
+
+export interface SizeBarcodeEntry {
+  color: string;
+  size: string;
+  sku: string;
+  gs1Barcode?: string;
+  otherBarcodes: Array<{ barcode: string; classificationCode: string }>;
+}
+
+export interface ArticleColorBarcodeSummary {
+  entries: SizeBarcodeEntry[];
+  gs1Count: number;
+  totalVariants: number;
+  singleGs1Barcode?: string;
+}
+
+/**
+ * Collects all size-level GS1 (and reference non-GS1) barcodes for an Article + Color
+ * from the indexed catalog. Never promotes non-GS1 barcodes into `gs1Barcode`.
+ */
+export function getBarcodesForArticleColor(
+  index: ArticleCatalogIndex,
+  articleRaw: string,
+  shadeRaw: string,
+  fallbackGs1?: string
+): ArticleColorBarcodeSummary {
+  const article = (articleRaw || "").trim();
+  const shade = (shadeRaw || "").trim();
+  const details = article && index ? index.articleMap.get(normalizeKey(article)) : undefined;
+
+  const entries: SizeBarcodeEntry[] = [];
+  if (details) {
+    const colorKeys = shade
+      ? (details.colorVariantMap[normalizeKey(shade)] ? [normalizeKey(shade)] : [])
+      : details.availableColors.map((c) => normalizeKey(c));
+
+    for (const cKey of colorKeys) {
+      const colGroup = details.colorVariantMap[cKey];
+      if (!colGroup) continue;
+      for (const sz of colGroup.availableSizes) {
+        const variant = colGroup.variantsBySize[normalizeKey(sz)];
+        if (!variant) continue;
+        const gs1 = (variant.gs1Barcode || extractItemMasterGs1Barcode(variant.originalProduct) || "").trim() || undefined;
+        const seenOther = new Set<string>();
+        const otherBarcodes: Array<{ barcode: string; classificationCode: string }> = [];
+        const rawBarcodes = (variant.originalProduct as any)?.barcodes;
+        if (Array.isArray(rawBarcodes)) {
+          for (const b of rawBarcodes) {
+            if (!b || typeof b !== "object") continue;
+            const isActive = b.isActive !== false && b.is_active !== false;
+            const cls = String(b.classificationCode ?? b.classification_code ?? "UNREGISTERED").trim().toUpperCase() || "UNREGISTERED";
+            const codeVal = typeof b.barcode === "string" ? b.barcode.trim() : "";
+            if (!isActive || !codeVal || cls === "GS1") continue;
+            const dedupKey = `${cls}:${codeVal.toUpperCase()}`;
+            if (!seenOther.has(dedupKey)) {
+              seenOther.add(dedupKey);
+              otherBarcodes.push({ barcode: codeVal, classificationCode: cls });
+            }
+          }
+        }
+        entries.push({
+          color: variant.color,
+          size: variant.size || sz,
+          sku: variant.code,
+          gs1Barcode: gs1,
+          otherBarcodes,
+        });
+      }
+    }
+  }
+
+  const trimmedFallback = (fallbackGs1 || "").trim() || undefined;
+  if (entries.length === 0 && trimmedFallback) {
+    entries.push({
+      color: shade,
+      size: "",
+      sku: "",
+      gs1Barcode: trimmedFallback,
+      otherBarcodes: [],
+    });
+  }
+
+  const gs1Count = entries.filter((e) => Boolean(e.gs1Barcode)).length;
+  const singleGs1Barcode = entries.length === 1 ? entries[0].gs1Barcode : undefined;
+
+  return {
+    entries,
+    gs1Count,
+    totalVariants: entries.length,
+    singleGs1Barcode,
+  };
+}
