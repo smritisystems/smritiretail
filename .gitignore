@@ -146,6 +146,7 @@ fix-typescript-errors.*
 # Temporary Office Lock Files
 ~$*.xlsx
 ~$*.docx
+~$*.pptx
 
 .visual-audit-temp/
 
