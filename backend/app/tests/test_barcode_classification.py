@@ -814,7 +814,6 @@ async def test_delete_barcode_role_and_transaction_guards(session_factory):
     4) DELETE/POST /item-barcodes endpoints reject CASHIER with HTTP 403.
     """
     from fastapi import HTTPException
-    from app.api.v1.item_domain import create_item_barcode, delete_item_barcode
 
     company_id = "COMP-001"
     async with session_factory() as session:
@@ -1077,9 +1076,22 @@ async def test_delete_barcode_role_and_transaction_guards(session_factory):
             is_deleted=False,
         )
         from app.main import app
+        from app.api.v1 import item_domain as item_domain_api
 
-        del_route = next(r for r in app.routes if getattr(r, "endpoint", None) is delete_item_barcode)
-        post_route = next(r for r in app.routes if getattr(r, "endpoint", None) is create_item_barcode)
+        del_route = next(
+            (r for r in app.routes if getattr(getattr(r, "endpoint", None), "__name__", None) == "delete_item_barcode"),
+            None,
+        ) or next(
+            r for r in item_domain_api.router.routes
+            if getattr(getattr(r, "endpoint", None), "__name__", None) == "delete_item_barcode"
+        )
+        post_route = next(
+            (r for r in app.routes if getattr(getattr(r, "endpoint", None), "__name__", None) == "create_item_barcode"),
+            None,
+        ) or next(
+            r for r in item_domain_api.router.routes
+            if getattr(getattr(r, "endpoint", None), "__name__", None) == "create_item_barcode"
+        )
         for route in (del_route, post_route):
             guard_dep = next(d.dependency for d in route.dependencies if d.dependency is not None)
             with pytest.raises(HTTPException) as exc_403:

@@ -333,7 +333,9 @@ async def test_batch_label_print_dispatch_and_audit_history():
 @pytest.mark.asyncio
 async def test_api_barcodes_endpoints():
     """Verify REST API barcodes endpoints: generate, validate, compile, print/batch, and history."""
+    from app.models.inventory import Product, Warehouse
     from app.models.item_master import Item, ItemVariant, ItemBarcode
+    from app.models.purchase import PurchaseReceipt, PurchaseReceiptItem, Supplier
     sessionmaker = get_company_sessionmaker("smriti001")
     unique_suffix = uuid.uuid4().hex[:4].upper()
     transport = ASGITransport(app=app)
@@ -399,15 +401,83 @@ async def test_api_barcodes_endpoints():
                 variant_id=variant.id,
                 barcode=bc_val,
                 barcode_type="EAN13",
+                classification_code="GS1",
                 barcode_normalized=bc_val,
                 is_primary=True,
                 status="ASSIGNED",
                 is_active=True,
             )
-            session.add_all([item, variant, barcode])
+            prod = Product(
+                id=f"prod_{uuid.uuid4().hex[:12]}",
+                company_id="COMP-001",
+                branch_id="BR-001",
+                item_id=item.id,
+                item_variant_id=variant.id,
+                code=variant.variant_sku,
+                sku=variant.variant_sku,
+                name="API Test Product M",
+                price=Decimal("799.00"),
+                mrp=Decimal("999.00"),
+                gst_percentage=Decimal("12.00"),
+                stock=10,
+                category="APPAREL",
+                barcode=bc_val,
+            )
+            sup = Supplier(
+                id=f"sup_{uuid.uuid4().hex[:10]}",
+                company_id="COMP-001",
+                branch_id="BR-001",
+                name=f"API Test Supplier {unique_suffix}",
+                code=f"SUPAPI-{unique_suffix}",
+            )
+            wh = await session.scalar(select(Warehouse).where(Warehouse.company_id == "COMP-001").limit(1))
+            if not wh:
+                wh = Warehouse(
+                    id=f"wh_{uuid.uuid4().hex[:10]}",
+                    company_id="COMP-001",
+                    branch_id="BR-001",
+                    name="API Test Warehouse",
+                    code=f"WHAPI-{unique_suffix}",
+                    is_active=True,
+                )
+                session.add(wh)
+            session.add_all([item, variant, barcode, prod, sup])
+            await session.flush()
+
+            grn_id = f"grn_{uuid.uuid4().hex[:10]}"
+            grn = PurchaseReceipt(
+                id=grn_id,
+                company_id="COMP-001",
+                branch_id="BR-001",
+                receipt_no=f"GRN-API-{unique_suffix}",
+                supplier_id=sup.id,
+                warehouse_id=wh.id,
+                status="RECEIVED",
+                subtotal=Decimal("2250.00"),
+                tax_total=Decimal("270.00"),
+                grand_total=Decimal("2520.00"),
+            )
+            gi = PurchaseReceiptItem(
+                id=f"gi_{uuid.uuid4().hex[:10]}",
+                company_id="COMP-001",
+                branch_id="BR-001",
+                receipt_id=grn.id,
+                product_id=prod.id,
+                item_id=item.id,
+                variant_id=variant.id,
+                code=variant.variant_sku,
+                name=variant.variant_name,
+                barcode=bc_val,
+                quantity_received=Decimal("5.00"),
+                cost_price=Decimal("450.00"),
+                gst_rate=Decimal("12.00"),
+                tax_amount=Decimal("270.00"),
+                line_total=Decimal("2520.00"),
+            )
+            session.add_all([grn, gi])
             await session.commit()
 
-        # 3. Compile label
+        # 3. Compile label (strict GRN-gated GS1 print)
         cmp_res = await client.post(
             "/api/v1/barcodes/compile",
             json={
@@ -420,18 +490,22 @@ async def test_api_barcodes_endpoints():
                 "barcode": bc_val,
                 "mrp": 999.0,
                 "selling_price": 799.0,
+                "source_type": "GRN",
+                "grn_id": grn_id,
             },
             headers=_get_auth_headers(),
         )
         assert cmp_res.status_code == 200
         assert "^XA" in cmp_res.json()["compiled_command_stream"]
 
-        # 4. Dispatch batch print via API
+        # 4. Dispatch batch print via API (strict GRN-gated GS1 print)
         prn_res = await client.post(
             "/api/v1/barcodes/print/batch",
             json={
                 "printer_language": "ZPL",
                 "dpi": 203,
+                "source_type": "GRN",
+                "grn_id": grn_id,
                 "items": [
                     {
                         "item_code": variant.variant_sku,

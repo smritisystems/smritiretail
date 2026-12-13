@@ -229,12 +229,15 @@ async def test_req4_barcode_label_printing_requires_posted_grn_and_enforces_qty_
         # 3. Posted GRN allows printing up to accepted_qty, blocks over-printing without Manager reprint reason
         posted_grn = PurchaseReceipt(id="grn-1", receipt_no="GRN/26-27/0001", status="RECEIVED")
         gi = PurchaseReceiptItem(id="gi-1", receipt_id="grn-1", product_id="p-36", variant_id="var-36", code="WALK-101-BLK-36", barcode="8904551999011", quantity_received=Decimal("10"))
+        gs1_bc = ItemBarcode(id="bc-gs1-1", company_id="COMP-001", barcode="8904551999011", variant_id="var-36", item_id="itm-1", classification_code="GS1", is_primary=True)
+        db.get = AsyncMock(return_value=None)
         db.execute = AsyncMock(side_effect=[
             _scalar_result(first=posted_grn),
             _scalar_result(all_items=[gi]),
             _scalar_result(all_items=[SimpleNamespace(id="p-36", code="WALK-101-BLK-36", barcode="8904551999011", item_variant_id="var-36")]),
             _scalar_result(all_items=[]),
             _rows_result(rows=[("gi-1", 8)]),
+            _scalar_result(first=gs1_bc),
         ])
         with pytest.raises(HTTPException) as exc3:
             await enforce_grn_print_authorization(
@@ -250,6 +253,7 @@ async def test_req4_barcode_label_printing_requires_posted_grn_and_enforces_qty_
             _scalar_result(all_items=[SimpleNamespace(id="p-36", code="WALK-101-BLK-36", barcode="8904551999011", item_variant_id="var-36")]),
             _scalar_result(all_items=[]),
             _rows_result(rows=[("gi-1", 8)]),
+            _scalar_result(first=gs1_bc),
         ])
         auth_map = await enforce_grn_print_authorization(
             db, tenant, operator, source_type="GRN", grn_id="grn-1", reprint_reason=None, items=[{"grn_item_id": "gi-1", "code": "WALK-101-BLK-36", "qty": 2}]
@@ -264,6 +268,7 @@ async def test_req4_barcode_label_printing_requires_posted_grn_and_enforces_qty_
             _scalar_result(all_items=[SimpleNamespace(id="p-36", code="WALK-101-BLK-36", barcode="8904551999011", item_variant_id="var-36")]),
             _scalar_result(all_items=[]),
             _rows_result(rows=[("gi-1", 10)]),
+            _scalar_result(first=gs1_bc),
         ])
         reprint_map = await enforce_grn_print_authorization(
             db, tenant, manager, source_type="GRN", grn_id="grn-1", reprint_reason="Damaged box stickers", items=[{"grn_item_id": "gi-1", "code": "WALK-101-BLK-36", "qty": 2}]

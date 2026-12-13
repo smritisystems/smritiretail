@@ -3380,12 +3380,11 @@ class PurchaseService:
             )
 
         from .cost_engine import CostManagementEngine
-        cost_tax_mode = await CostManagementEngine.resolve_cost_tax_mode(
+        cost_tax_mode, cost_excludes_gst = await CostManagementEngine.resolve_cost_tax_mode(
             self.db,
-            tenant_id=getattr(self.tenant, "company_id", None) or "COMP-001",
+            company_id=getattr(self.tenant, "company_id", None) or "COMP-001",
             branch_id=getattr(self.tenant, "branch_id", None),
         )
-        cost_excludes_gst = str(cost_tax_mode or "EXCLUSIVE").strip().upper() != "INCLUSIVE"
 
         subtotal = Decimal("0.00")
         tax_total = Decimal("0.00")
