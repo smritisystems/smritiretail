@@ -441,7 +441,13 @@ async def test_api_barcodes_endpoints():
                     is_active=True,
                 )
                 session.add(wh)
-            session.add_all([item, variant, barcode, prod, sup])
+                await session.flush()
+
+            session.add(item)
+            await session.flush()
+            session.add(variant)
+            await session.flush()
+            session.add_all([barcode, prod, sup])
             await session.flush()
 
             grn_id = f"grn_{uuid.uuid4().hex[:10]}"
@@ -457,6 +463,9 @@ async def test_api_barcodes_endpoints():
                 tax_total=Decimal("270.00"),
                 grand_total=Decimal("2520.00"),
             )
+            session.add(grn)
+            await session.flush()
+
             gi = PurchaseReceiptItem(
                 id=f"gi_{uuid.uuid4().hex[:10]}",
                 company_id="COMP-001",
@@ -474,7 +483,7 @@ async def test_api_barcodes_endpoints():
                 tax_amount=Decimal("270.00"),
                 line_total=Decimal("2520.00"),
             )
-            session.add_all([grn, gi])
+            session.add(gi)
             await session.commit()
 
         # 3. Compile label (strict GRN-gated GS1 print)
