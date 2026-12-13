@@ -718,6 +718,8 @@ class ItemBarcodeResponse(BaseModel):
     least_saleable_qty: Optional[float] = 1.0
     price_book_entry_id: Optional[str] = None
     status: str = "ASSIGNED"
+    can_delete: bool = True
+    delete_blocked_reason: Optional[str] = None
 
 
 class ItemLookupsResponse(BaseModel):

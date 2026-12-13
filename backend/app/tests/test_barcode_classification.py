@@ -28,7 +28,11 @@ from app.api.v1.universal_import import (
     preview_universal_import,
 )
 from app.db.session import async_session
-from app.models.inventory import Product
+from app.models.audit import ComplianceImmutableAuditLog
+from app.models.auth import User, UserRole
+from app.models.barcode import BarcodePrintJob
+from app.models.inventory import Product, StockMovement
+from app.models.purchase import PurchaseOrder, PurchaseOrderItem, Supplier
 from app.models.item_master import Item, ItemBarcode, ItemVariant
 from app.models.master_lookup import MasterType, MasterValue
 from app.models.tenant import Branch, Company
@@ -797,3 +801,287 @@ async def test_custom_barcode_classification_upc_from_master_lookup(session_fact
         )
         assert created_upc.classification_code == "UPC"
         assert created_upc.classification_value_id == resolved_id
+
+
+@pytest.mark.asyncio
+async def test_delete_barcode_role_and_transaction_guards(session_factory):
+    """
+    Verifies barcode retirement governance:
+    1) Un-transacted unprinted barcode can be retired by Manager/SysAdmin + writes WORM audit log.
+    2) Printed barcode jobs lock that specific barcode against deletion (409).
+    3) Live transactions / stock movements lock GS1 & Primary barcodes on the variant,
+       while still permitting retiring an unprinted secondary UNREGISTERED barcode.
+    4) DELETE/POST /item-barcodes endpoints reject CASHIER with HTTP 403.
+    """
+    from fastapi import HTTPException
+    from app.api.v1.item_domain import create_item_barcode, delete_item_barcode
+
+    company_id = "COMP-001"
+    async with session_factory() as session:
+        style = await ItemDomainService.create_style(
+            session,
+            ItemStyleCreateRequest(
+                style_code=f"ART-GUARD-{uuid.uuid4().hex[:6].upper()}",
+                style_name="Guarded Sandal",
+                category="Footwear",
+                department="Footwear",
+                brand="SMRITI",
+                tax_rate=5.0,
+                hsn_code="6404",
+            ),
+            company_id=company_id,
+        )
+        sku = f"SKU-GUARD-{uuid.uuid4().hex[:6].upper()}"
+        variant, _, _ = await ItemDomainService.create_variant(
+            session,
+            ItemVariantCreateRequest(
+                style_id=style.id,
+                variant_sku=sku,
+                color="BLACK",
+                size="40",
+                mrp=1499.0,
+                selling_price=1299.0,
+                cost_price=700.0,
+            ),
+            company_id=company_id,
+        )
+
+        gs1_bc = await ItemDomainService.create_barcode(
+            session,
+            ItemBarcodeCreateRequest(
+                variant_id=variant.id,
+                barcode="8901234500001",
+                classification_code="GS1",
+                is_primary=True,
+            ),
+            company_id=company_id,
+        )
+        unprinted_sec = await ItemDomainService.create_barcode(
+            session,
+            ItemBarcodeCreateRequest(
+                variant_id=variant.id,
+                barcode="TMP-REMOVE-01",
+                classification_code="UNREGISTERED",
+            ),
+            company_id=company_id,
+        )
+        printed_sec = await ItemDomainService.create_barcode(
+            session,
+            ItemBarcodeCreateRequest(
+                variant_id=variant.id,
+                barcode="TMP-PRINTED-02",
+                classification_code="EAN",
+            ),
+            company_id=company_id,
+        )
+        session.add(
+            BarcodePrintJob(
+                id=f"job-{uuid.uuid4().hex[:10]}",
+                company_id=company_id,
+                branch_id="BR-MAIN-001",
+                requested_by="usr-admin",
+                printer_id="Zebra-ZD230",
+                template_id="tattly-threads-footwear-100x50.7",
+                total_labels=1,
+                total_items=1,
+                status="COMPLETED",
+                labels_metadata='[{"barcode":"TMP-PRINTED-02"}]',
+                source_type="GRN",
+            )
+        )
+        await session.commit()
+
+        # 1) Un-transacted & unprinted barcode retires cleanly + creates audit log
+        manager_user = User(
+            id="usr-mgr-test",
+            username="mgr_test",
+            email="mgr_test@smritibooks.com",
+            hashed_password="x",
+            role=UserRole.MANAGER,
+            company_id=company_id,
+            branch_id="BR-MAIN-001",
+            is_active=True,
+            is_deleted=False,
+        )
+        res_del = await ItemDomainService.delete_barcode(
+            session,
+            barcode_id=unprinted_sec.id,
+            company_id=company_id,
+            current_user=manager_user,
+        )
+        assert res_del["deleted"] is True
+
+        audit_row = await session.scalar(
+            select(ComplianceImmutableAuditLog).where(
+                ComplianceImmutableAuditLog.entity_name == "item_barcodes",
+                ComplianceImmutableAuditLog.entity_id == unprinted_sec.id,
+                ComplianceImmutableAuditLog.event_type == "ITEM_BARCODE_RETIRED",
+            )
+        )
+        assert audit_row is not None
+        assert audit_row.actor_user_id == "mgr_test"
+
+        # 2) Printed barcode job blocks retirement
+        with pytest.raises(BusinessLogicError) as exc_print:
+            await ItemDomainService.delete_barcode(
+                session,
+                barcode_id=printed_sec.id,
+                company_id=company_id,
+                current_user=manager_user,
+            )
+        assert exc_print.value.code == "SMRITI-BARCODE-LOCKED-PRINTED"
+
+        # 2b) Pre-GRN Purchase Order alone does NOT block retiring a newly created barcode
+        sup = Supplier(
+            id=f"sup-{uuid.uuid4().hex[:8]}",
+            company_id=company_id,
+            branch_id="BR-MAIN-001",
+            name="Pre-GRN Test Supplier",
+            code=f"SUP-{uuid.uuid4().hex[:6]}",
+        )
+        session.add(sup)
+        await session.flush()
+        po = PurchaseOrder(
+            id=f"po-{uuid.uuid4().hex[:8]}",
+            company_id=company_id,
+            branch_id="BR-MAIN-001",
+            order_no=f"PO-PREGRN-{uuid.uuid4().hex[:6]}",
+            supplier_id=sup.id,
+            status="CONFIRMED",
+        )
+        session.add(po)
+        await session.flush()
+        session.add(
+            PurchaseOrderItem(
+                id=f"poi-{uuid.uuid4().hex[:8]}",
+                company_id=company_id,
+                branch_id="BR-MAIN-001",
+                order_id=po.id,
+                item_id=style.id,
+                variant_id=variant.id,
+                code=sku,
+                name="Guarded Sandal 40",
+                quantity=Decimal("10.00"),
+                cost_price=Decimal("700.00"),
+                gst_rate=Decimal("5.00"),
+                tax_amount=Decimal("350.00"),
+                line_total=Decimal("7350.00"),
+            )
+        )
+        await session.commit()
+
+        pre_grn_list = await ItemDomainService.list_barcodes(session, variant_id=variant.id, company_id=company_id)
+        assert next(b for b in pre_grn_list if b.id == gs1_bc.id).can_delete is True
+
+        del_pre_grn = await ItemDomainService.delete_barcode(
+            session,
+            barcode_id=gs1_bc.id,
+            company_id=company_id,
+            current_user=manager_user,
+        )
+        assert del_pre_grn["deleted"] is True
+
+        # Re-create active GS1 barcode before GRN/Stock occurs
+        gs1_bc = await ItemDomainService.create_barcode(
+            session,
+            ItemBarcodeCreateRequest(
+                variant_id=variant.id,
+                barcode="8901234500001",
+                classification_code="GS1",
+                is_primary=True,
+            ),
+            company_id=company_id,
+        )
+        await session.commit()
+
+        # 3) Record a stock movement -> locks GS1/Primary barcode, while secondary unprinted remains removable
+        prod = Product(
+            id=f"prod-{uuid.uuid4().hex[:10]}",
+            company_id=company_id,
+            branch_id="BR-MAIN-001",
+            item_id=style.id,
+            item_variant_id=variant.id,
+            code=sku,
+            sku=sku,
+            name="Guarded Sandal 40",
+            price=Decimal("1299.00"),
+            mrp=Decimal("1499.00"),
+            gst_percentage=Decimal("5.00"),
+            stock=5,
+            category="Footwear",
+            barcode=gs1_bc.barcode,
+        )
+        session.add(prod)
+        await session.flush()
+        session.add(
+            StockMovement(
+                id=f"sm-{uuid.uuid4().hex[:10]}",
+                company_id=company_id,
+                branch_id="BR-MAIN-001",
+                product_id=prod.id,
+                item_id=style.id,
+                variant_id=variant.id,
+                product_name=prod.name,
+                sku=sku,
+                quantity=Decimal("5.00"),
+                movement_type="IN",
+            )
+        )
+        extra_unreg = await ItemDomainService.create_barcode(
+            session,
+            ItemBarcodeCreateRequest(
+                variant_id=variant.id,
+                barcode="TMP-MISTAKE-03",
+                classification_code="UNREGISTERED",
+            ),
+            company_id=company_id,
+        )
+        await session.commit()
+
+        listed = await ItemDomainService.list_barcodes(session, variant_id=variant.id, company_id=company_id)
+        by_code = {b.barcode: b for b in listed}
+        assert by_code["8901234500001"].can_delete is False
+        assert "live transactions" in (by_code["8901234500001"].delete_blocked_reason or "")
+        assert by_code["TMP-PRINTED-02"].can_delete is False
+        assert "printed" in (by_code["TMP-PRINTED-02"].delete_blocked_reason or "").lower()
+        assert by_code["TMP-MISTAKE-03"].can_delete is True
+
+        with pytest.raises(BusinessLogicError) as exc_tx:
+            await ItemDomainService.delete_barcode(
+                session,
+                barcode_id=gs1_bc.id,
+                company_id=company_id,
+                current_user=manager_user,
+            )
+        assert exc_tx.value.code == "SMRITI-BARCODE-LOCKED-TRANSACTED"
+
+        # Secondary unprinted alias on transacted SKU can still be retired by Manager
+        res_sec = await ItemDomainService.delete_barcode(
+            session,
+            barcode_id=extra_unreg.id,
+            company_id=company_id,
+            current_user=manager_user,
+        )
+        assert res_sec["deleted"] is True
+
+        # 4) Verify RBAC dependencies on FastAPI routes reject CASHIER with 403
+        cashier = User(
+            id="usr-cash-test",
+            username="cashier_test",
+            email="cashier@smritibooks.com",
+            hashed_password="x",
+            role=UserRole.CASHIER,
+            company_id=company_id,
+            branch_id="BR-MAIN-001",
+            is_active=True,
+            is_deleted=False,
+        )
+        from app.main import app
+
+        del_route = next(r for r in app.routes if getattr(r, "endpoint", None) is delete_item_barcode)
+        post_route = next(r for r in app.routes if getattr(r, "endpoint", None) is create_item_barcode)
+        for route in (del_route, post_route):
+            guard_dep = next(d.dependency for d in route.dependencies if d.dependency is not None)
+            with pytest.raises(HTTPException) as exc_403:
+                await guard_dep(current_user=cashier, db=session)
+            assert exc_403.value.status_code == 403

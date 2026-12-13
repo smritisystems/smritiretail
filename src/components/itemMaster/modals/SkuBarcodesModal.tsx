@@ -14,7 +14,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, X, ShieldCheck, Tag, AlertCircle } from "lucide-react";
+import { Plus, Trash2, X, ShieldCheck, Tag, AlertCircle, Lock } from "lucide-react";
 import { Product } from "../../../types.ts";
 import { apiFetchV1 } from "../../../lib/apiFetchV1.ts";
 
@@ -59,12 +59,32 @@ export interface SkuBarcodeRow {
   barcodeType?: string;
   isPrimary?: boolean;
   isActive?: boolean;
+  canDelete?: boolean;
+  deleteBlockedReason?: string | null;
 }
+
+const BARCODE_ADD_ROLES = new Set([
+  "SYSADMIN",
+  "ADMIN",
+  "MANAGER",
+  "STORE_MANAGER",
+  "BRANCH_ADMIN",
+  "INVENTORY_MANAGER",
+]);
+
+const BARCODE_DELETE_ROLES = new Set([
+  "SYSADMIN",
+  "ADMIN",
+  "MANAGER",
+  "STORE_MANAGER",
+  "BRANCH_ADMIN",
+]);
 
 export interface SkuBarcodesModalProps {
   isOpen: boolean;
   onClose: () => void;
   product: Product | null;
+  currentUserRole?: string | null;
   onChanged?: () => void;
   onNotification?: (title: string, message: string, type?: "success" | "error" | "info" | "warning") => void;
 }
@@ -73,6 +93,7 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
   isOpen,
   onClose,
   product,
+  currentUserRole,
   onChanged,
   onNotification,
 }) => {
@@ -137,6 +158,8 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
                 barcodeType: r.barcode_type || "EAN13",
                 isPrimary: Boolean(r.is_primary),
                 isActive: r.is_active !== false,
+                canDelete: r.can_delete !== false,
+                deleteBlockedReason: r.delete_blocked_reason || null,
               }))
             );
           }
@@ -176,7 +199,7 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
           classification_code: selectedClass,
           barcode_type: /^\d{13}$/.test(val) ? "EAN13" : "CODE128",
           barcode_purpose: "RETAIL",
-          is_primary: rows.length === 0,
+          is_primary: rows.length === 0 || selectedClass === "GS1",
         }),
       });
       setRows((prev) => [
@@ -188,6 +211,8 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
           barcodeType: created?.barcode_type || "CODE128",
           isPrimary: Boolean(created?.is_primary),
           isActive: created?.is_active !== false,
+          canDelete: created?.can_delete !== false,
+          deleteBlockedReason: created?.delete_blocked_reason || null,
         },
       ]);
       setNewBarcode("");
@@ -261,7 +286,15 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
                 No barcodes linked to this SKU yet.
               </div>
             ) : (
-              rows.map((row, idx) => (
+              rows.map((row, idx) => {
+                const normalizedRole = (currentUserRole || "").trim().toUpperCase();
+                const hasRoleDeletePerm = !normalizedRole || BARCODE_DELETE_ROLES.has(normalizedRole);
+                const isRowDeletable = hasRoleDeletePerm && row.canDelete !== false;
+                const lockTitle = !hasRoleDeletePerm
+                  ? "Only Manager or Admin roles can delete barcodes."
+                  : row.deleteBlockedReason || "Locked — barcode is protected by live transactions or printed labels.";
+
+                return (
                 <div
                   key={row.id || `${row.barcode}-${idx}`}
                   className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700"
@@ -281,22 +314,56 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
                         Primary
                       </span>
                     )}
+                    {row.canDelete === false && (
+                      <span
+                        title={lockTitle}
+                        className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                      >
+                        <Lock size={10} />
+                        Locked
+                      </span>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleRemoveBarcode(row, idx)}
-                    title={`Remove ${row.barcode}`}
-                    aria-label={`Remove barcode ${row.barcode}`}
-                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:hover:bg-rose-950/40"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {isRowDeletable ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRemoveBarcode(row, idx)}
+                      title={`Remove ${row.barcode}`}
+                      aria-label={`Remove barcode ${row.barcode}`}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:hover:bg-rose-950/40 cursor-pointer"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      title={lockTitle}
+                      aria-label={`Barcode ${row.barcode} locked`}
+                      className="rounded p-1 text-slate-300 cursor-not-allowed dark:text-slate-600"
+                    >
+                      <Lock size={14} />
+                    </button>
+                  )}
                 </div>
-              ))
+                );
+              })
             )}
           </div>
 
+          {(() => {
+            const normalizedRole = (currentUserRole || "").trim().toUpperCase();
+            const canAdd = !normalizedRole || BARCODE_ADD_ROLES.has(normalizedRole);
+            if (!canAdd) {
+              return (
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                  <Lock size={13} className="shrink-0 text-slate-400" />
+                  <span>Only Inventory Manager, Manager, or Admin roles can add or remove barcodes.</span>
+                </div>
+              );
+            }
+            return (
           <form onSubmit={handleAddBarcode} className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-2">
             <select
               aria-label="Barcode classification"
@@ -328,6 +395,8 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
               Add
             </button>
           </form>
+            );
+          })()}
         </div>
       </div>
     </div>

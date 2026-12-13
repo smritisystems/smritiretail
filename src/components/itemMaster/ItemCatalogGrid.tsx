@@ -1607,6 +1607,7 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
         isOpen={Boolean(skuBarcodesProduct)}
         onClose={() => setSkuBarcodesProduct(null)}
         product={skuBarcodesProduct}
+        currentUserRole={currentUser?.role}
         onChanged={() => { void onRefreshProducts?.(); }}
         onNotification={onNotification}
       />

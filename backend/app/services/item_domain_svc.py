@@ -61,6 +61,7 @@ from ..models.inventory import (
     StockAuditItem,
 )
 from ..models.customer_article_mapping import CustomerArticleMapping
+from ..models.barcode import BarcodePrintJob
 from ..models.audit import ComplianceImmutableAuditLog
 from ..models.master_lookup import MasterType, MasterValue
 from ..services.item_readiness_svc import ItemReadinessEngine, ItemReadinessStatus
@@ -1368,6 +1369,67 @@ class ItemDomainService:
     # ---------------------------------------------------------------------------
 
     @classmethod
+    async def _evaluate_barcode_deletion_guard(
+        cls,
+        session: AsyncSession,
+        bc: ItemBarcode,
+        company_id: str,
+        tx_status_cache: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> Tuple[bool, Optional[str], Optional[str]]:
+        """
+        Determines whether a barcode record may be retired from Item Master.
+        - Printed barcode jobs lock that specific barcode string against deletion.
+        - Live transactions or stock on the parent variant lock its Primary or GS1 barcode.
+        - Secondary unprinted EAN/UNREGISTERED aliases remain removable by Manager/Admin.
+        """
+        bc_val = (bc.barcode or "").strip()
+        if bc_val:
+            printed_job_id = await session.scalar(
+                select(BarcodePrintJob.id).where(
+                    BarcodePrintJob.company_id == company_id,
+                    BarcodePrintJob.is_deleted.is_(False),
+                    BarcodePrintJob.status != "CANCELLED",
+                    or_(
+                        BarcodePrintJob.labels_metadata.ilike(f"%{bc_val}%"),
+                        BarcodePrintJob.payload_stream.ilike(f"%{bc_val}%"),
+                    ),
+                ).limit(1)
+            )
+            if printed_job_id:
+                return (
+                    False,
+                    "SMRITI-BARCODE-LOCKED-PRINTED",
+                    f"Cannot delete barcode '{bc_val}' because labels have already been generated/printed for it.",
+                )
+
+        is_gs1 = (bc.classification_code or "").strip().upper() == "GS1"
+        if bc.variant_id and (bool(bc.is_primary) or is_gs1):
+            tx_status = tx_status_cache.get(bc.variant_id) if tx_status_cache is not None else None
+            if tx_status is None:
+                try:
+                    tx_status = await cls.check_variant_deletion_status(
+                        session,
+                        bc.variant_id,
+                        company_id,
+                        exclude_purchase_orders=True,
+                    )
+                except BusinessLogicError:
+                    tx_status = {"can_hard_delete": True, "blocking_reasons": []}
+                if tx_status_cache is not None:
+                    tx_status_cache[bc.variant_id] = tx_status
+
+            if not tx_status.get("can_hard_delete", True):
+                reasons = ", ".join(tx_status.get("blocking_reasons") or ["existing transactions"])
+                kind_label = "GS1" if is_gs1 else "primary"
+                return (
+                    False,
+                    "SMRITI-BARCODE-LOCKED-TRANSACTED",
+                    f"Cannot delete {kind_label} barcode '{bc_val}' because this SKU has live transactions ({reasons}).",
+                )
+
+        return True, None, None
+
+    @classmethod
     async def list_barcodes(
         cls,
         session: AsyncSession,
@@ -1377,7 +1439,7 @@ class ItemDomainService:
         offset: int = 0,
         company_id: Optional[str] = None,
     ) -> List[ItemBarcodeResponse]:
-        """Lists registered barcodes with multi-MRP pricing linkages."""
+        """Lists registered barcodes with multi-MRP pricing linkages and deletion lock status."""
         stmt = select(ItemBarcode).where(ItemBarcode.is_deleted == False)
 
         if company_id:
@@ -1391,26 +1453,35 @@ class ItemDomainService:
         result = await session.execute(stmt)
         barcodes = result.scalars().all()
 
-        return [
-            ItemBarcodeResponse(
-                id=b.id,
-                style_id=b.item_id,
-                variant_id=b.variant_id,
-                barcode=b.barcode,
-                barcode_type=b.barcode_type or "EAN13",
-                classification_code=(b.classification_code or "").strip().upper() or "UNREGISTERED",
-                barcode_purpose=b.barcode_purpose or "RETAIL",
-                source=b.source,
-                encoding_standard=b.encoding_standard,
-                is_primary=b.is_primary or False,
-                is_active=bool(getattr(b, "is_active", True)),
-                is_tax_inclusive=b.is_tax_inclusive,
-                least_saleable_qty=float(b.least_saleable_qty or 1.0),
-                price_book_entry_id=b.price_book_entry_id,
-                status=b.status or "ASSIGNED",
+        tx_cache: Dict[str, Dict[str, Any]] = {}
+        responses: List[ItemBarcodeResponse] = []
+        for b in barcodes:
+            eff_company_id = company_id or b.company_id
+            can_del, _, blocked_reason = await cls._evaluate_barcode_deletion_guard(
+                session, b, eff_company_id, tx_status_cache=tx_cache
             )
-            for b in barcodes
-        ]
+            responses.append(
+                ItemBarcodeResponse(
+                    id=b.id,
+                    style_id=b.item_id,
+                    variant_id=b.variant_id,
+                    barcode=b.barcode,
+                    barcode_type=b.barcode_type or "EAN13",
+                    classification_code=(b.classification_code or "").strip().upper() or "UNREGISTERED",
+                    barcode_purpose=b.barcode_purpose or "RETAIL",
+                    source=b.source,
+                    encoding_standard=b.encoding_standard,
+                    is_primary=b.is_primary or False,
+                    is_active=bool(getattr(b, "is_active", True)),
+                    is_tax_inclusive=b.is_tax_inclusive,
+                    least_saleable_qty=float(b.least_saleable_qty or 1.0),
+                    price_book_entry_id=b.price_book_entry_id,
+                    status=b.status or "ASSIGNED",
+                    can_delete=can_del,
+                    delete_blocked_reason=blocked_reason,
+                )
+            )
+        return responses
 
     @classmethod
     async def create_barcode(
@@ -1470,7 +1541,9 @@ class ItemDomainService:
                 price_book_entry_id=pbe_id,
                 source=req.source or "DOMAIN_API",
                 encoding_standard=req.encoding_standard,
-                demote_existing_primary=False,
+                demote_existing_primary=(
+                    (req.classification_code or "").strip().upper() == "GS1" and bool(req.is_primary)
+                ),
                 default_classification="UNREGISTERED",
             )
         except ValueError as exc:
@@ -1505,9 +1578,15 @@ class ItemDomainService:
         session: AsyncSession,
         barcode_id: str,
         company_id: str,
+        current_user: Any = None,
         commit: bool = True,
     ) -> Dict[str, Any]:
-        """Soft-deletes a barcode record from an ItemVariant cleanly without disturbing other barcodes."""
+        """
+        Soft-deletes a barcode record from an ItemVariant when governance checks pass:
+        - Blocks retiring any barcode with printed label jobs.
+        - Blocks retiring Primary or GS1 barcodes on transacted/stocked SKUs.
+        - Records immutable compliance audit log on retirement.
+        """
         bc = await session.scalar(
             select(ItemBarcode).where(
                 ItemBarcode.id == barcode_id,
@@ -1520,14 +1599,37 @@ class ItemDomainService:
                 message=f"Barcode record '{barcode_id}' not found.",
                 code="SMRITI-BARCODE-NOT-FOUND",
             )
+
+        can_del, err_code, blocked_reason = await cls._evaluate_barcode_deletion_guard(
+            session, bc, company_id
+        )
+        if not can_del:
+            raise BusinessLogicError(
+                message=blocked_reason or f"Barcode '{bc.barcode}' cannot be deleted.",
+                code=err_code or "SMRITI-BARCODE-LOCKED",
+            )
+
+        actor_username = (
+            current_user.get("username", "SYSTEM")
+            if isinstance(current_user, dict)
+            else getattr(current_user, "username", "SYSTEM")
+        )
+        actor_role_raw = (
+            current_user.get("role", "UNKNOWN")
+            if isinstance(current_user, dict)
+            else getattr(current_user, "role", "UNKNOWN")
+        )
+        actor_role = actor_role_raw.value if hasattr(actor_role_raw, "value") else str(actor_role_raw)
+
         was_primary = bool(bc.is_primary)
         variant_id = bc.variant_id
         removed_val = bc.barcode
+        removed_cls = (bc.classification_code or "UNREGISTERED").strip().upper()
         bc.is_deleted = True
         bc.is_active = False
         bc.is_primary = False
         bc.status = "RETIRED"
-        bc.retirement_reason = "Removed from Item Master SKU barcode modal"
+        bc.retirement_reason = f"Retired by {actor_username} ({actor_role}) from Item Master SKU barcode modal"
 
         new_primary_barcode = None
         if was_primary and variant_id:
@@ -1560,6 +1662,35 @@ class ItemDomainService:
             )
             if prod and prod.barcode and prod.barcode.strip().upper() == removed_val.strip().upper():
                 prod.barcode = new_primary_barcode
+
+        snapshot = {
+            "barcode_id": barcode_id,
+            "variant_id": variant_id,
+            "barcode": removed_val,
+            "classification_code": removed_cls,
+            "was_primary": was_primary,
+            "promoted_primary": new_primary_barcode,
+            "retired_by": actor_username,
+            "retired_at": datetime.now(timezone.utc).isoformat(),
+        }
+        raw_json = json.dumps(snapshot, sort_keys=True)
+        payload_hash = hashlib.sha256(raw_json.encode()).hexdigest()
+        session.add(
+            ComplianceImmutableAuditLog(
+                id=f"aud_{uuid.uuid4().hex[:12]}",
+                company_id=company_id,
+                event_type="ITEM_BARCODE_RETIRED",
+                entity_name="item_barcodes",
+                entity_id=barcode_id,
+                actor_user_id=actor_username,
+                actor_role=actor_role,
+                before_state_json=raw_json,
+                after_state_json=None,
+                action_summary=f"Retired {removed_cls} barcode '{removed_val}' on variant '{variant_id or '-'}'.",
+                payload_hash=payload_hash,
+                worm_locked=True,
+            )
+        )
 
         if commit:
             await session.commit()
@@ -1689,6 +1820,7 @@ class ItemDomainService:
         session: AsyncSession,
         variant_id_or_sku: str,
         company_id: str,
+        exclude_purchase_orders: bool = False,
     ) -> Dict[str, Any]:
         """
         Pre-flight check to determine if an ItemVariant can be permanently hard-deleted.
@@ -1781,11 +1913,13 @@ class ItemDomainService:
             conds_grn.append(PurchaseReceiptItem.product_id == prod_id)
         count_grn = await session.scalar(select(func.count(PurchaseReceiptItem.id)).where(or_(*conds_grn))) or 0
 
-        # 5. Purchase Orders
-        conds_po = [PurchaseOrderItem.variant_id == var_id, PurchaseOrderItem.code == sku]
-        if prod_id:
-            conds_po.append(PurchaseOrderItem.product_id == prod_id)
-        count_po = await session.scalar(select(func.count(PurchaseOrderItem.id)).where(or_(*conds_po))) or 0
+        # 5. Purchase Orders (excluded when checking pre-GRN barcode retirement)
+        count_po = 0
+        if not exclude_purchase_orders:
+            conds_po = [PurchaseOrderItem.variant_id == var_id, PurchaseOrderItem.code == sku]
+            if prod_id:
+                conds_po.append(PurchaseOrderItem.product_id == prod_id)
+            count_po = await session.scalar(select(func.count(PurchaseOrderItem.id)).where(or_(*conds_po))) or 0
 
         # 6. Purchase Bills
         conds_pb = [PurchaseBillItem.code == sku]

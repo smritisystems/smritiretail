@@ -458,6 +458,18 @@ async def list_item_barcodes(
     response_model=ItemBarcodeResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create Item Barcode",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+                UserRole.INVENTORY_MANAGER,
+            )
+        )
+    ],
 )
 async def create_item_barcode(
     req: ItemBarcodeCreateRequest,
@@ -473,6 +485,9 @@ async def create_item_barcode(
             req=req,
             company_id=company_id,
             branch_id=branch_id,
+        )
+        can_del, _, blocked_reason = await ItemDomainService._evaluate_barcode_deletion_guard(
+            db, b_obj, company_id
         )
         return ItemBarcodeResponse(
             id=b_obj.id,
@@ -490,6 +505,8 @@ async def create_item_barcode(
             least_saleable_qty=float(b_obj.least_saleable_qty or 1.0),
             price_book_entry_id=b_obj.price_book_entry_id,
             status=b_obj.status or "ASSIGNED",
+            can_delete=can_del,
+            delete_blocked_reason=blocked_reason,
         )
     except BusinessLogicError as ble:
         raise HTTPException(status_code=409, detail=ble.message)
@@ -501,19 +518,31 @@ async def create_item_barcode(
     "/item-barcodes/{barcode_id}",
     response_model=dict,
     summary="Delete / Retire Item Barcode",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
 )
 async def delete_item_barcode(
     barcode_id: str,
     db: AsyncSession = Depends(get_company_db),
     current_user: dict = Depends(get_current_user),
 ):
-    """Soft-deletes a non-transacted or secondary barcode entry from a variant."""
+    """Soft-deletes an un-transacted or non-printed secondary barcode entry from a variant. Restricted to Manager/Admin roles."""
     company_id = getattr(current_user, "company_id", "COMP-001")
     try:
         return await ItemDomainService.delete_barcode(
             session=db,
             barcode_id=barcode_id,
             company_id=company_id,
+            current_user=current_user,
         )
     except BusinessLogicError as ble:
         status_code = 404 if ble.code == "SMRITI-BARCODE-NOT-FOUND" else 409

@@ -732,4 +732,104 @@ describe("System Lookup Barcode Classification & Size-wise PO Strict GS1 Isolati
     });
     container.remove();
   });
+
+  it("7. SkuBarcodesModal enforces role & transaction lock status cleanly", async () => {
+    mockApiFetchV1.mockImplementation(async (path: string) => {
+      if (path.includes("/item-domain/lookups")) {
+        return {
+          dimensions: {
+            barcode_classification: [
+              { code: "GS1", name: "GS1 (Verified)" },
+              { code: "UNREGISTERED", name: "Unregistered" },
+              { code: "EAN", name: "EAN" },
+            ],
+          },
+        };
+      }
+      if (path.includes("/item-domain/item-barcodes")) {
+        return [
+          {
+            id: "bc-locked",
+            barcode: "8901234567890",
+            classification_code: "GS1",
+            is_primary: true,
+            is_active: true,
+            can_delete: false,
+            delete_blocked_reason: "Locked by 2 Sales Invoice item(s)",
+          },
+          {
+            id: "bc-free",
+            barcode: "INT-FREE-1",
+            classification_code: "UNREGISTERED",
+            is_primary: false,
+            is_active: true,
+            can_delete: true,
+            delete_blocked_reason: null,
+          },
+        ];
+      }
+      return [];
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const product = {
+      id: "prod-lock-1",
+      code: "ART-LOCK-40",
+      name: "Locked Article 40",
+      price: 1500,
+      mrp: 1500,
+      stock: 5,
+      barcode: "8901234567890",
+      item_variant_id: "var-lock-1",
+      barcodes: [],
+      category: "Footwear",
+    } as any;
+
+    // 1) Manager sees locked primary GS1 + removable secondary alias + Add form
+    await act(async () => {
+      root.render(<ItemCatalogGrid products={[product]} currentUser={{ role: "MANAGER", name: "Store Mgr" }} />);
+    });
+    await flushMicrotasks();
+
+    const manageBtn = container.querySelector('button[data-testid="sku-barcode-manage-ART-LOCK-40"]') as HTMLButtonElement;
+    expect(manageBtn).toBeTruthy();
+    await act(async () => {
+      manageBtn.click();
+    });
+    await flushMicrotasks();
+
+    expect(container.textContent).toContain("Locked");
+    expect(container.querySelector('button[aria-label="Barcode 8901234567890 locked"]')).toBeTruthy();
+    expect(container.querySelector('button[aria-label="Remove barcode INT-FREE-1"]')).toBeTruthy();
+    expect(container.querySelector('input[aria-label="New barcode value"]')).toBeTruthy();
+
+    await act(async () => {
+      root.unmount();
+    });
+
+    // 2) Cashier cannot delete or add barcodes
+    const root2 = createRoot(container);
+    await act(async () => {
+      root2.render(<ItemCatalogGrid products={[product]} currentUser={{ role: "CASHIER", name: "Counter Cashier" }} />);
+    });
+    await flushMicrotasks();
+    const manageBtn2 = container.querySelector('button[data-testid="sku-barcode-manage-ART-LOCK-40"]') as HTMLButtonElement;
+    await act(async () => {
+      manageBtn2.click();
+    });
+    await flushMicrotasks();
+
+    expect(container.querySelector('button[aria-label="Remove barcode INT-FREE-1"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Barcode INT-FREE-1 locked"]')).toBeTruthy();
+    expect(container.querySelector('input[aria-label="New barcode value"]')).toBeNull();
+    expect(container.textContent).toContain("Only Inventory Manager, Manager, or Admin roles can add or remove barcodes.");
+
+    await act(async () => {
+      root2.unmount();
+    });
+    container.remove();
+  });
 });
