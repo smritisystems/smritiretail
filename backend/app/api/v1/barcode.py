@@ -419,6 +419,31 @@ async def list_grn_eligible_items(
     return await list_posted_grn_printable_items(db, tenant_ctx.company_id, grn_id)
 
 
+@router.post("/authorize-print", summary="Pre-flight Check & Audit for Barcode Label Printing")
+async def authorize_barcode_print(
+    req: PrintRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: User = Depends(get_current_user),
+):
+    """Enforces GRN, GS1/Non-GS1 SKU barcode permission, and Admin/Manager override audit before client-side print/PRN download."""
+    from ...services.grn_barcode_print_guard import enforce_grn_print_authorization
+
+    auth_map = await enforce_grn_print_authorization(
+        db,
+        tenant_ctx,
+        current_user,
+        source_type=req.source_type,
+        grn_id=req.grn_id,
+        reprint_reason=req.reprint_reason,
+        override_reason=req.override_reason,
+        items=req.items,
+    )
+    if any(v.get("overridden") for v in auth_map.values()):
+        await db.commit()
+    return {"authorized": True, "items": auth_map}
+
+
 @router.post(
     "/print",
 )
@@ -439,6 +464,7 @@ async def print_labels(
         source_type=req.source_type,
         grn_id=req.grn_id,
         reprint_reason=req.reprint_reason,
+        override_reason=req.override_reason,
         items=req.items,
     )
     layout_id_requested = req.layout_id or req.layoutId
@@ -1136,6 +1162,7 @@ async def create_print_job(
         source_type=request.source_type,
         grn_id=request.grn_id,
         reprint_reason=request.reprint_reason,
+        override_reason=request.override_reason,
         items=[it.model_dump() for it in request.items],
     )
     resolved_grn_id = request.grn_id

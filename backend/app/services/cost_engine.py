@@ -53,6 +53,7 @@ logger = logging.getLogger("smriti.cost_engine")
 
 TWO_PLACES = Decimal("0.01")
 FOUR_PLACES = Decimal("0.0001")
+HUNDRED = Decimal("100")
 
 
 class CostManagementEngine:
@@ -61,6 +62,114 @@ class CostManagementEngine:
     Governs multi-valuation inventory costs, rolling Weighted Average Cost (WAC),
     historical COGS snapshots, gross profit waterfall ledgers, and GL reconciliation.
     """
+
+    @staticmethod
+    def normalize_cost_components(
+        entered_cost: Any,
+        gst_rate: Any,
+        *,
+        cost_excludes_gst: bool = True,
+    ) -> Tuple[Decimal, Decimal, Decimal]:
+        """
+        Normalizes a unit cost price according to sysparameter (Excluding GST default).
+        Returns (base_cost_excl_gst, gst_amount_per_unit, gross_cost_incl_gst).
+        """
+        raw_cost = Decimal(str(entered_cost or 0)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        rate = max(Decimal("0.00"), Decimal(str(gst_rate or 0)))
+
+        if cost_excludes_gst:
+            base = raw_cost
+            gst_unit = (base * rate / HUNDRED).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+            gross = (base + gst_unit).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+            return base, gst_unit, gross
+
+        if rate <= Decimal("0.00"):
+            return raw_cost, Decimal("0.00"), raw_cost
+
+        divisor = Decimal("1.00") + (rate / HUNDRED)
+        base = (raw_cost / divisor).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        gst_unit = (raw_cost - base).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        return base, gst_unit, raw_cost
+
+    @staticmethod
+    def compute_line_cost_totals(
+        entered_unit_cost: Any,
+        quantity: Any,
+        gst_rate: Any,
+        *,
+        cost_excludes_gst: bool = True,
+    ) -> Tuple[Decimal, Decimal, Decimal, Decimal]:
+        """
+        Computes penny-consistent line totals under Excluding GST (default) or Including GST mode.
+        Returns (normalized_excl_unit_cost, line_subtotal_excl_gst, line_tax_amount, line_total_incl_gst).
+        """
+        raw_unit = Decimal(str(entered_unit_cost or 0))
+        qty = Decimal(str(quantity or 0))
+        rate = max(Decimal("0.00"), Decimal(str(gst_rate or 0)))
+
+        if cost_excludes_gst:
+            norm_unit = raw_unit.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+            subtotal = (raw_unit * qty).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+            tax_amt = (subtotal * rate / HUNDRED).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+            total = (subtotal + tax_amt).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+            return norm_unit, subtotal, tax_amt, total
+
+        divisor = Decimal("1.00") + (rate / HUNDRED) if rate > Decimal("0.00") else Decimal("1.00")
+        norm_unit = (raw_unit / divisor).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        total = (raw_unit * qty).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        subtotal = (total / divisor).quantize(TWO_PLACES, rounding=ROUND_HALF_UP) if rate > Decimal("0.00") else total
+        tax_amt = (total - subtotal).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        return norm_unit, subtotal, tax_amt, total
+
+    @classmethod
+    async def resolve_cost_tax_mode(
+        cls,
+        session: AsyncSession,
+        company_id: str,
+        branch_id: Optional[str] = None,
+    ) -> Tuple[str, bool]:
+        """
+        Resolves company cost price GST treatment from system_parameters.
+        Defaults to ('EXCLUSIVE', True) -> Cost Price is Excluding GST.
+        """
+        from .system_parameter import SystemParameterService
+
+        try:
+            p_excl = await SystemParameterService.resolve_parameter(
+                db=session,
+                param_code="SMRITI.COSTING.COST_PRICE_EXCLUDES_GST",
+                company_id=company_id,
+                branch_id=branch_id,
+            )
+            p_mode = await SystemParameterService.resolve_parameter(
+                db=session,
+                param_code="SMRITI.PURCHASE.ORDER.COST_TAX_MODE",
+                company_id=company_id,
+                branch_id=branch_id,
+            )
+        except Exception as exc:
+            logger.debug("CostEngine: fallback to EXCLUSIVE cost mode (%s)", exc)
+            return "EXCLUSIVE", True
+
+        # Prefer company/branch/terminal override over global seed when only one key was edited directly
+        excl_scoped = bool(p_excl and p_excl.company_id == company_id)
+        mode_scoped = bool(p_mode and p_mode.company_id == company_id)
+
+        if mode_scoped and not excl_scoped and p_mode is not None:
+            mode_str = str(p_mode.get_value() or "EXCLUSIVE").strip().upper()
+            excludes_gst = mode_str != "INCLUSIVE"
+            return ("EXCLUSIVE" if excludes_gst else "INCLUSIVE"), excludes_gst
+
+        if p_excl is not None:
+            excludes_gst = bool(p_excl.get_value())
+            return ("EXCLUSIVE" if excludes_gst else "INCLUSIVE"), excludes_gst
+
+        if p_mode is not None:
+            mode_str = str(p_mode.get_value() or "EXCLUSIVE").strip().upper()
+            excludes_gst = mode_str != "INCLUSIVE"
+            return ("EXCLUSIVE" if excludes_gst else "INCLUSIVE"), excludes_gst
+
+        return "EXCLUSIVE", True
 
     @staticmethod
     def calculate_rolling_wac(
@@ -697,7 +806,13 @@ class CostManagementEngine:
             )
             prod = (await session.execute(prod_stmt)).scalars().first()
             if prod and prod.cost_price and Decimal(str(prod.cost_price)) > Decimal("0.00"):
-                unit_cost = Decimal(str(prod.cost_price)).quantize(TWO_PLACES)
+                _, cost_excl_gst = await cls.resolve_cost_tax_mode(session, company_id)
+                base_cat, _, _ = cls.normalize_cost_components(
+                    prod.cost_price,
+                    getattr(prod, "gst_percentage", None) or Decimal("0.00"),
+                    cost_excludes_gst=cost_excl_gst,
+                )
+                unit_cost = base_cat
                 method_used = "PROVISIONAL_CATALOG_COST"
 
         if unit_cost <= Decimal("0.00"):

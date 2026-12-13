@@ -416,6 +416,17 @@ export const BarcodeScriptGenerationView: React.FC<BarcodeScriptGenerationViewPr
     setCompilerStatus("Dispatching…");
 
     try {
+      // Enforce backend GRN + GS1/Non-GS1 barcode print gate across all dispatch modes
+      if (dispatchMode === "prn_download" || dispatchMode === "qz_tray") {
+        await apiFetchV1<any>("/barcode/authorize-print", {
+          method: "POST",
+          body: JSON.stringify({
+            layoutId: "raw-script",
+            sourceType: "SCRIPT_COMPILER",
+            items: [{ code: "SCRIPT-DIRECT", name: "Direct Script Print", barcode: "", qty: copies }],
+          }),
+        });
+      }
       // ── MODE 1: PRN File Download ──────────────────────────────────────
       if (dispatchMode === "prn_download") {
         const payload = buildPayload();

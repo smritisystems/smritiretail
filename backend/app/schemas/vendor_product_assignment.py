@@ -286,9 +286,13 @@ class POPolicyConfigOut(BaseModel):
     allow_provisional_articles_in_po: bool = False
     per_size_cost_enabled: bool = True
     cost_tax_mode: str = "EXCLUSIVE"
+    cost_price_excludes_gst: bool = True
     barcode_assignment_stage: str = "ON_GRN_POST"
     grn_barcode_allocation_mode: str = "POOL_FIRST"
     enforce_grn_only_label_printing: bool = True
+    allow_pre_grn_print_override: bool = False
+    allow_non_gs1_print_default: bool = False
+    allow_blocked_barcode_override: bool = True
     allow_grn_label_reprint_with_approval: bool = True
 
     # Internal — only returned in Advanced mode
@@ -315,7 +319,7 @@ class POPolicyApplyRequest(BaseModel):
     template_code: Optional[str] = Field(
         None, description="Apply this template's defaults. Mutually exclusive with custom_values."
     )
-    custom_values: Optional[Dict[str, str]] = Field(
+    custom_values: Optional[Dict[str, Any]] = Field(
         None, description="Custom override values keyed by canonical_code."
     )
     confirmed: bool = Field(

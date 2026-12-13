@@ -13,11 +13,11 @@ Classification: Internal
 """
 
 import traceback
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db, get_current_user
+from ...api.deps import get_company_db, get_current_user, get_tenant_context, TenantContext
 from ...services.barcodes_engine import BarcodesEngine
 from ...schemas.barcodes import (
     BarcodeGenerateRequest,
@@ -96,9 +96,25 @@ async def validate_barcode(
 @router.post("/compile", response_model=LabelCompileResponse, summary="Compile Thermal Label Commands")
 async def compile_label(
     req: LabelCompileRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
     current_user: Any = Depends(get_current_user),
 ):
     """Compiles product context into raw printer command streams (ZPL-II, TSPL, ESC/POS) scaled to DPI."""
+    from ...services.grn_barcode_print_guard import enforce_grn_print_authorization
+
+    auth_map = await enforce_grn_print_authorization(
+        db,
+        tenant_ctx,
+        current_user,
+        source_type=req.source_type,
+        grn_id=req.grn_id,
+        reprint_reason=req.reprint_reason,
+        override_reason=req.override_reason,
+        items=[{"code": req.item_code, "barcode": req.barcode, "qty": 1}],
+    )
+    if any(v.get("overridden") for v in auth_map.values()):
+        await db.commit()
     try:
         return BarcodesEngine.compile_label_stream(req)
     except HTTPException:
@@ -114,9 +130,25 @@ async def compile_label(
 async def dispatch_batch_print(
     req: BatchLabelPrintRequest,
     db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
     current_user: Any = Depends(get_current_user),
 ):
     """Dispatches batch label printing and records immutable PrintHistory audit entries."""
+    from ...services.grn_barcode_print_guard import enforce_grn_print_authorization
+
+    await enforce_grn_print_authorization(
+        db,
+        tenant_ctx,
+        current_user,
+        source_type=req.source_type,
+        grn_id=req.grn_id,
+        reprint_reason=req.reprint_reason,
+        override_reason=req.override_reason,
+        items=[
+            {"code": it.item_code, "barcode": it.barcode, "qty": it.quantity}
+            for it in req.items
+        ],
+    )
     try:
         company_id, user_id = _extract_user_info(current_user)
         return await BarcodesEngine.dispatch_batch_print_job(

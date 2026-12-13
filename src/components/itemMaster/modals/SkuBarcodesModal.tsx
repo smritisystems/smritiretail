@@ -58,6 +58,10 @@ export interface SkuBarcodeRow {
   classificationCode: string;
   barcodeType?: string;
   isPrimary?: boolean;
+  allowBarcodePrint?: boolean | null;
+  allowNonGs1Print?: boolean;
+  allowPrint?: boolean;
+  resolvedPrintSource?: string;
   isActive?: boolean;
   canDelete?: boolean;
   deleteBlockedReason?: string | null;
@@ -106,7 +110,7 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const variantId = (product as any)?.item_variant_id || product?.id || "";
+  const variantId = (product as any)?.item_variant_id || (product as any)?.itemVariantId || product?.id || "";
 
   useEffect(() => {
     if (!isOpen || !product) return;
@@ -114,24 +118,42 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
     setNewBarcode("");
 
     const initialFromProduct: SkuBarcodeRow[] = Array.isArray(product.barcodes) && product.barcodes.length > 0
-      ? product.barcodes.map((b) => ({
-          id: b.id,
-          barcode: b.barcode || b.value,
-          classificationCode: (b.classificationCode || b.classification_code || "UNREGISTERED").toUpperCase(),
-          barcodeType: b.barcode_type || b.type || "EAN13",
-          isPrimary: Boolean(b.isPrimary ?? b.is_primary),
-          isActive: b.isActive !== false && b.is_active !== false,
-        }))
+      ? product.barcodes.map((b: any) => {
+          const clsCode = String(b.classificationCode || b.classification_code || "UNREGISTERED").toUpperCase();
+          const allowPrintRaw = b.allow_print ?? b.allowPrint;
+          const allowBarcodePrint = b.allow_barcode_print ?? b.allowBarcodePrint ?? null;
+          return {
+            id: b.id,
+            barcode: b.barcode || b.value,
+            classificationCode: clsCode,
+            barcodeType: b.barcode_type || b.type || "EAN13",
+            isPrimary: Boolean(b.isPrimary ?? b.is_primary),
+            allowBarcodePrint,
+            allowNonGs1Print: Boolean(b.allow_non_gs1_print ?? b.allowNonGs1Print),
+            allowPrint: allowPrintRaw !== undefined ? Boolean(allowPrintRaw) : clsCode === "GS1",
+            resolvedPrintSource:
+              b.resolved_print_source ||
+              b.resolvedPrintSource ||
+              (clsCode === "GS1" ? "GS1_DEFAULT" : "SYSTEM_DEFAULT"),
+            isActive: b.isActive !== false && b.is_active !== false,
+          };
+        })
       : product.barcode
-        ? [
-            {
-              barcode: product.barcode,
-              classificationCode: product.gs1Barcode === product.barcode ? "GS1" : "UNREGISTERED",
-              barcodeType: "EAN13",
-              isPrimary: true,
-              isActive: true,
-            },
-          ]
+        ? (() => {
+            const clsCode = product.gs1Barcode === product.barcode ? "GS1" : "UNREGISTERED";
+            return [
+              {
+                barcode: product.barcode,
+                classificationCode: clsCode,
+                barcodeType: "EAN13",
+                isPrimary: true,
+                allowBarcodePrint: null,
+                allowPrint: clsCode === "GS1",
+                resolvedPrintSource: clsCode === "GS1" ? "GS1_DEFAULT" : "SYSTEM_DEFAULT",
+                isActive: true,
+              },
+            ];
+          })()
         : [];
     setRows(initialFromProduct);
 
@@ -157,6 +179,10 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
                 classificationCode: String(r.classification_code || "UNREGISTERED").toUpperCase(),
                 barcodeType: r.barcode_type || "EAN13",
                 isPrimary: Boolean(r.is_primary),
+                allowBarcodePrint: r.allow_barcode_print === undefined ? null : r.allow_barcode_print,
+                allowNonGs1Print: Boolean(r.allow_non_gs1_print),
+                allowPrint: r.allow_print !== undefined ? Boolean(r.allow_print) : String(r.classification_code || "").toUpperCase() === "GS1" || Boolean(r.allow_non_gs1_print),
+                resolvedPrintSource: r.resolved_print_source || (String(r.classification_code || "").toUpperCase() === "GS1" ? "GS1_DEFAULT" : "SYSTEM_DEFAULT"),
                 isActive: r.is_active !== false,
                 canDelete: r.can_delete !== false,
                 deleteBlockedReason: r.delete_blocked_reason || null,
@@ -210,6 +236,10 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
           classificationCode: String(created?.classification_code || selectedClass).toUpperCase(),
           barcodeType: created?.barcode_type || "CODE128",
           isPrimary: Boolean(created?.is_primary),
+          allowBarcodePrint: created?.allow_barcode_print === undefined ? null : created?.allow_barcode_print,
+          allowNonGs1Print: Boolean(created?.allow_non_gs1_print),
+          allowPrint: created?.allow_print !== undefined ? Boolean(created?.allow_print) : String(created?.classification_code || selectedClass).toUpperCase() === "GS1" || Boolean(created?.allow_non_gs1_print),
+          resolvedPrintSource: created?.resolved_print_source || (String(created?.classification_code || selectedClass).toUpperCase() === "GS1" ? "GS1_DEFAULT" : "SYSTEM_DEFAULT"),
           isActive: created?.is_active !== false,
           canDelete: created?.can_delete !== false,
           deleteBlockedReason: created?.delete_blocked_reason || null,
@@ -220,6 +250,42 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
       onChanged?.();
     } catch (err: any) {
       setErrorMsg(err?.message || "Could not add barcode.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleChangeBarcodePrintRule = async (row: SkuBarcodeRow, mode: "INHERIT" | "YES" | "NO") => {
+    if (!row.id) return;
+    setErrorMsg(null);
+    const nextPerm: boolean | null = mode === "INHERIT" ? null : mode === "YES";
+    setBusy(true);
+    try {
+      const updated: any = await apiFetchV1(`/item-domain/item-barcodes/${encodeURIComponent(row.id)}/print-permission`, {
+        method: "PATCH",
+        body: JSON.stringify({ allow_barcode_print: nextPerm }),
+      });
+      setRows((prev) =>
+        prev.map((r) =>
+          r.id === row.id
+            ? {
+                ...r,
+                allowBarcodePrint: updated?.allow_barcode_print === undefined ? nextPerm : updated?.allow_barcode_print,
+                allowNonGs1Print: Boolean(updated?.allow_non_gs1_print ?? (nextPerm === true)),
+                allowPrint: updated?.allow_print !== undefined ? Boolean(updated.allow_print) : (nextPerm === true || (nextPerm === null && r.classificationCode === "GS1")),
+                resolvedPrintSource: updated?.resolved_print_source || (nextPerm === null ? "SYSTEM_DEFAULT" : "BARCODE"),
+              }
+            : r
+        )
+      );
+      onNotification?.(
+        "Print Permission Updated",
+        `Barcode ${row.barcode} print rule set to ${mode === "INHERIT" ? "Inherit" : mode === "YES" ? "Yes" : "No"}.`,
+        "success"
+      );
+      onChanged?.();
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Could not update barcode print permission.");
     } finally {
       setBusy(false);
     }
@@ -312,6 +378,51 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
                     {row.isPrimary && (
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                         Primary
+                      </span>
+                    )}
+                    {row.id && hasRoleDeletePerm ? (
+                      <select
+                        aria-label={`Print permission for ${row.barcode}`}
+                        disabled={busy}
+                        value={
+                          row.allowBarcodePrint === true
+                            ? "YES"
+                            : row.allowBarcodePrint === false
+                            ? "NO"
+                            : "INHERIT"
+                        }
+                        onChange={(e) => void handleChangeBarcodePrintRule(row, e.target.value as "INHERIT" | "YES" | "NO")}
+                        title={`Effective print permission: ${row.allowPrint ? "Yes" : "No"} (source: ${row.resolvedPrintSource || "SYSTEM_DEFAULT"})`}
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold outline-none cursor-pointer ${
+                          row.allowPrint
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                            : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                        }`}
+                      >
+                        <option value="INHERIT">
+                          Inherit ({row.allowPrint ? "Print: Yes" : "Print: No"})
+                        </option>
+                        <option value="YES">Print: Yes</option>
+                        <option value="NO">Print: No (Block)</option>
+                      </select>
+                    ) : (
+                      <span
+                        title={`Effective print permission: ${row.allowPrint ? "Yes" : "No"} (source: ${row.resolvedPrintSource || "SYSTEM_DEFAULT"})`}
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                          row.allowPrint
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                            : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                        }`}
+                      >
+                        Print: {row.allowPrint ? "Yes" : "No"}
+                      </span>
+                    )}
+                    {row.resolvedPrintSource && (
+                      <span
+                        className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                        data-testid={`print-source-badge-${idx}`}
+                      >
+                        {row.resolvedPrintSource}
                       </span>
                     )}
                     {row.canDelete === false && (

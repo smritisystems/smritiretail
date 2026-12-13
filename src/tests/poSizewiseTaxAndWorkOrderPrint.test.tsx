@@ -563,9 +563,12 @@ describe("Size-wise PO Product Name removal, Item Master Tax Precedence & Work O
       const errHint = container.querySelector('[data-testid="sw-color-invalid-0"]');
       expect(errHint?.textContent).toContain("Only: BEIGE, BLACK");
 
-      // Size 36 input must be locked disabled for unconfigured CH-20 / GUNMETAL
-      const qty36 = container.querySelector<HTMLInputElement>("#sw-qty-0-36");
-      expect(qty36?.disabled).toBe(true);
+      // Size 37 (zero qty) input is locked disabled for unconfigured CH-20 / GUNMETAL,
+      // while stale qty=5 on unconfigured size 36 shows a clickable clear pill so user is not trapped
+      const qty37 = container.querySelector<HTMLInputElement>("#sw-qty-0-37");
+      expect(qty37?.disabled).toBe(true);
+      const clearStale36 = container.querySelector<HTMLButtonElement>('button[aria-label="Clear unconfigured size 36 quantity"]');
+      expect(clearStale36).not.toBeNull();
 
       const saveDraftBtn = Array.from(container.querySelectorAll("button")).find((b) =>
         b.textContent?.includes("Save Draft")
@@ -578,6 +581,95 @@ describe("Size-wise PO Product Name removal, Item Master Tax Precedence & Work O
         expect.stringContaining("Color 'GUNMETAL' is not configured for 'CH-20' in Item Master. Available colors: BEIGE, BLACK."),
         "error"
       );
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("5. Ratio assortment respects configured sizes and stale unconfigured size qtys clear cleanly", async () => {
+    const ch33Products = [
+      ...(["36", "37", "38", "39", "40", "41", "42"].map((sz) => ({
+        id: `p-ch33-blk-${sz}`,
+        code: `CH-33-BLACK-${sz}`,
+        name: `Chappal 33 BLACK Size ${sz}`,
+        articleNo: "CH-33",
+        styleCode: "CH-33",
+        color: "BLACK",
+        size: sz,
+        barcode: `89045510000${sz}`,
+        gs1Barcode: `89045510000${sz}`,
+        price: 999,
+        costPrice: 450,
+        gstPercentage: 5,
+        stock: 0,
+      }))),
+    ];
+    const onNotification = vi.fn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <F2DispatcherProvider>
+            <PoSizewiseTab
+              products={ch33Products}
+              suppliers={[{ id: "sup-1", name: "Sameer Bhai", payment_terms: "30 Days" }]}
+              sizes={["36", "37", "38", "39", "40", "41", "42", "43", "44"]}
+              initialHeader={{ supplierId: "sup-1", supplierName: "Sameer Bhai", orderNumber: "008" }}
+              initialLines={[
+                {
+                  sNo: 1,
+                  itemCode: "CH-33",
+                  style: "CH-33",
+                  articleNo: "CH-33",
+                  product: "Chappal 33",
+                  shade: "BLACK",
+                  sizeQuantities: { "37": 1, "38": 2, "39": 2, "40": 2, "41": 2, "42": 2, "43": 1 },
+                  totalQty: 12,
+                  unit: "PRS",
+                  rate: 450,
+                  taxPercent: 5,
+                  netValue: 5400,
+                } as any,
+              ]}
+              onNotification={onNotification}
+              onClose={() => {}}
+            />
+          </F2DispatcherProvider>
+        );
+      });
+
+      // Stale qty=1 in unconfigured size 43 shows the clear button instead of being trapped in a disabled box
+      const clearBtn43 = container.querySelector<HTMLButtonElement>('button[aria-label="Clear unconfigured size 43 quantity"]');
+      expect(clearBtn43).not.toBeNull();
+      await act(async () => {
+        clearBtn43!.click();
+      });
+      expect(container.querySelector('button[aria-label="Clear unconfigured size 43 quantity"]')).toBeNull();
+      const qty43AfterClear = container.querySelector<HTMLInputElement>("#sw-qty-0-43");
+      expect(qty43AfterClear?.disabled).toBe(true);
+      expect(qty43AfterClear?.value).toBe("");
+
+      // Clicking row Ratio must distribute across 36..42 ONLY, never putting qty in 43 or 44
+      const ratioBtn = container.querySelector<HTMLButtonElement>("#sw-row-recommend-0");
+      expect(ratioBtn).not.toBeNull();
+      await act(async () => {
+        ratioBtn!.click();
+      });
+      const qty43AfterRatio = container.querySelector<HTMLInputElement>("#sw-qty-0-43");
+      const qty44AfterRatio = container.querySelector<HTMLInputElement>("#sw-qty-0-44");
+      expect(qty43AfterRatio?.disabled).toBe(true);
+      expect(qty43AfterRatio?.value).toBe("");
+      expect(qty44AfterRatio?.disabled).toBe(true);
+      expect(qty44AfterRatio?.value).toBe("");
+      const sumConfigured = ["36", "37", "38", "39", "40", "41", "42"].reduce(
+        (sum, sz) => sum + (Number(container.querySelector<HTMLInputElement>(`#sw-qty-0-${sz}`)?.value || 0)),
+        0
+      );
+      expect(sumConfigured).toBe(11);
     } finally {
       act(() => root.unmount());
       container.remove();

@@ -427,6 +427,7 @@ class ItemStyleCreateRequest(BaseModel):
     is_inventory_yn: bool = True
     is_billable_yn: bool = True
     is_service_yn: bool = False
+    allow_barcode_print: Optional[bool] = None
     attributes_json: Dict[str, Any] = Field(default_factory=dict)
     tags: List[str] = Field(default_factory=list)
 
@@ -458,6 +459,7 @@ class ItemStyleUpdateRequest(BaseModel):
     upper_material: Optional[str] = None
     outsole_material: Optional[str] = None
     collection_type: Optional[str] = None
+    allow_barcode_print: Optional[bool] = None
     status: Optional[str] = None
 
 
@@ -485,6 +487,7 @@ class ItemStyleResponse(BaseModel):
     is_inventory_yn: bool = True
     is_billable_yn: bool = True
     is_service_yn: bool = False
+    allow_barcode_print: Optional[bool] = None
     variant_count: Optional[int] = 0
     barcode_count: Optional[int] = 0
 
@@ -593,6 +596,7 @@ class ItemVariantCreateRequest(BaseModel):
     purchasing: Optional[Dict[str, Any]] = None
     sales: Optional[Dict[str, Any]] = None
     inventory_policy: Optional[Dict[str, Any]] = None
+    allow_barcode_print: Optional[bool] = None
 
 
 class ItemVariantResponse(BaseModel):
@@ -621,6 +625,7 @@ class ItemVariantResponse(BaseModel):
         return val
     selling_price: Optional[float] = None
     cost_price: Optional[float] = None
+    allow_barcode_print: Optional[bool] = None
     is_active: bool = True
     attributes_json: Dict[str, Any] = Field(default_factory=dict)
     gs1_barcode: Optional[str] = None
@@ -660,6 +665,7 @@ class ItemVariantUpdateRequest(BaseModel):
     primary_barcode: Optional[str] = None
     primary_barcode_classification: Optional[str] = None
     secondary_barcodes: Optional[List[str]] = None
+    allow_barcode_print: Optional[bool] = None
     is_active: Optional[bool] = None
     attributes_json: Optional[Dict[str, Any]] = None
 
@@ -692,12 +698,33 @@ class ItemBarcodeCreateRequest(BaseModel):
     source: Optional[str] = None
     encoding_standard: Optional[str] = None
     is_primary: bool = False
+    allow_barcode_print: Optional[bool] = None
+    allow_non_gs1_print: bool = False
     is_tax_inclusive: Optional[bool] = True
     least_saleable_qty: float = 1.0
     price_book_entry_id: Optional[str] = None
     # Optional commercial price points
     mrp: Optional[float] = None
     selling_price: Optional[float] = None
+
+
+class ItemBarcodePrintPermissionRequest(BaseModel):
+    allow_barcode_print: Optional[bool] = Field(
+        default=None,
+        description="Tri-state: None = Inherit from SKU/Style/Category/System default, True ('Yes') = Print, False ('No') = Block.",
+    )
+    allow_non_gs1_print: Optional[bool] = Field(
+        default=None,
+        description="Backward-compatible alias for allow_barcode_print when explicitly passed.",
+    )
+
+
+class ItemCategoryPrintPermissionRequest(BaseModel):
+    category: str = Field(..., min_length=1, description="Category code or name in master_values.")
+    allow_barcode_print: Optional[bool] = Field(
+        default=None,
+        description="Tri-state: None = Inherit from System default, True ('Yes') = Print, False ('No') = Block.",
+    )
 
 
 class ItemBarcodeResponse(BaseModel):
@@ -713,6 +740,10 @@ class ItemBarcodeResponse(BaseModel):
     source: Optional[str] = None
     encoding_standard: Optional[str] = None
     is_primary: bool = False
+    allow_barcode_print: Optional[bool] = None
+    allow_non_gs1_print: bool = False
+    allow_print: bool = False
+    resolved_print_source: str = "SYSTEM_DEFAULT"
     is_active: bool = True
     is_tax_inclusive: Optional[bool] = None
     least_saleable_qty: Optional[float] = 1.0

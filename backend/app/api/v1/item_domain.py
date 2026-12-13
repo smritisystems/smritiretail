@@ -29,7 +29,9 @@ from ...schemas.item_master import (
     ItemVariantDeletionStatusResponse,
     ItemVariantHardDeleteResponse,
     ItemBarcodeCreateRequest,
+    ItemBarcodePrintPermissionRequest,
     ItemBarcodeResponse,
+    ItemCategoryPrintPermissionRequest,
     ItemLookupsResponse,
     ItemReadinessResponse,
     BulkGstUpdateRequest,
@@ -209,6 +211,7 @@ async def create_item_variant(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.get("/item-domain/propose-sku", summary="Propose Candidate Internal SKU (Read-Only Proposal)")
 @router.get("/propose-sku", summary="Propose Candidate Internal SKU (Read-Only Proposal)")
 async def propose_internal_sku(
     style_code: Optional[str] = Query(None, description="Optional style code"),
@@ -431,6 +434,7 @@ async def toggle_item_variant_status(
 # 3. ItemBarcode Domain Endpoints (Physical Optical Identity)
 # ---------------------------------------------------------------------------
 
+@router.get("/item-domain/item-barcodes", response_model=List[ItemBarcodeResponse], summary="List Item Barcodes")
 @router.get("/item-barcodes", response_model=List[ItemBarcodeResponse], summary="List Item Barcodes")
 async def list_item_barcodes(
     variant_id: Optional[str] = Query(None, description="Filter by physical variant ID"),
@@ -453,6 +457,24 @@ async def list_item_barcodes(
     return barcodes
 
 
+@router.post(
+    "/item-domain/item-barcodes",
+    response_model=ItemBarcodeResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create Item Barcode",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+                UserRole.INVENTORY_MANAGER,
+            )
+        )
+    ],
+)
 @router.post(
     "/item-barcodes",
     response_model=ItemBarcodeResponse,
@@ -486,34 +508,29 @@ async def create_item_barcode(
             company_id=company_id,
             branch_id=branch_id,
         )
-        can_del, _, blocked_reason = await ItemDomainService._evaluate_barcode_deletion_guard(
-            db, b_obj, company_id
-        )
-        return ItemBarcodeResponse(
-            id=b_obj.id,
-            style_id=b_obj.item_id,
-            variant_id=b_obj.variant_id,
-            barcode=b_obj.barcode,
-            barcode_type=b_obj.barcode_type,
-            classification_code=b_obj.classification_code,
-            barcode_purpose=b_obj.barcode_purpose,
-            source=b_obj.source,
-            encoding_standard=b_obj.encoding_standard,
-            is_primary=b_obj.is_primary,
-            is_active=bool(getattr(b_obj, "is_active", True)),
-            is_tax_inclusive=b_obj.is_tax_inclusive,
-            least_saleable_qty=float(b_obj.least_saleable_qty or 1.0),
-            price_book_entry_id=b_obj.price_book_entry_id,
-            status=b_obj.status or "ASSIGNED",
-            can_delete=can_del,
-            delete_blocked_reason=blocked_reason,
-        )
+        return (await ItemDomainService.build_barcode_responses(db, [b_obj], company_id=company_id))[0]
     except BusinessLogicError as ble:
         raise HTTPException(status_code=409, detail=ble.message)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.delete(
+    "/item-domain/item-barcodes/{barcode_id}",
+    response_model=dict,
+    summary="Delete / Retire Item Barcode",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
 @router.delete(
     "/item-barcodes/{barcode_id}",
     response_model=dict,
@@ -547,6 +564,221 @@ async def delete_item_barcode(
     except BusinessLogicError as ble:
         status_code = 404 if ble.code == "SMRITI-BARCODE-NOT-FOUND" else 409
         raise HTTPException(status_code=status_code, detail=ble.message)
+
+
+@router.patch(
+    "/item-domain/item-barcodes/{barcode_id}/print-permission",
+    response_model=ItemBarcodeResponse,
+    summary="Update Barcode-Level Tri-State Print Permission",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+@router.patch(
+    "/item-barcodes/{barcode_id}/print-permission",
+    response_model=ItemBarcodeResponse,
+    summary="Update Barcode-Level Tri-State Print Permission",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+async def update_item_barcode_print_permission(
+    barcode_id: str,
+    req: ItemBarcodePrintPermissionRequest,
+    db: AsyncSession = Depends(get_company_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Updates allow_barcode_print (None=Inherit, True=Yes, False=No) at the Barcode level with WORM audit log."""
+    company_id = getattr(current_user, "company_id", "COMP-001")
+    fields_set = getattr(req, "model_fields_set", set())
+    eff_perm = (
+        req.allow_barcode_print
+        if ("allow_barcode_print" in fields_set or req.allow_non_gs1_print is None)
+        else req.allow_non_gs1_print
+    )
+    try:
+        return await ItemDomainService.update_barcode_print_permission(
+            session=db,
+            barcode_id=barcode_id,
+            allow_barcode_print=eff_perm,
+            company_id=company_id,
+            current_user=current_user,
+        )
+    except BusinessLogicError as ble:
+        status_code = 404 if ble.code == "SMRITI-BARCODE-NOT-FOUND" else 409
+        raise HTTPException(status_code=status_code, detail=ble.message)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.patch(
+    "/item-domain/item-variants/{variant_id}/print-permission",
+    response_model=dict,
+    summary="Update SKU/Variant-Level Tri-State Print Permission",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+@router.patch(
+    "/item-variants/{variant_id}/print-permission",
+    response_model=dict,
+    summary="Update SKU/Variant-Level Tri-State Print Permission",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+async def update_item_variant_print_permission(
+    variant_id: str,
+    req: ItemBarcodePrintPermissionRequest,
+    db: AsyncSession = Depends(get_company_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Updates allow_barcode_print (None=Inherit, True=Yes, False=No) at the SKU/Product variant level."""
+    company_id = getattr(current_user, "company_id", "COMP-001")
+    eff_perm = req.allow_barcode_print if "allow_barcode_print" in getattr(req, "model_fields_set", set()) else req.allow_non_gs1_print
+    try:
+        return await ItemDomainService.update_variant_print_permission(
+            session=db,
+            variant_id=variant_id,
+            allow_barcode_print=eff_perm,
+            company_id=company_id,
+            current_user=current_user,
+        )
+    except BusinessLogicError as ble:
+        raise HTTPException(status_code=404 if "NOT-FOUND" in ble.code else 409, detail=ble.message)
+
+
+@router.patch(
+    "/item-domain/item-styles/{style_id}/print-permission",
+    response_model=dict,
+    summary="Update Style/Article-Level Tri-State Print Permission",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+@router.patch(
+    "/item-styles/{style_id}/print-permission",
+    response_model=dict,
+    summary="Update Style/Article-Level Tri-State Print Permission",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+async def update_item_style_print_permission(
+    style_id: str,
+    req: ItemBarcodePrintPermissionRequest,
+    db: AsyncSession = Depends(get_company_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Updates allow_barcode_print (None=Inherit, True=Yes, False=No) at the Style/Article level."""
+    company_id = getattr(current_user, "company_id", "COMP-001")
+    eff_perm = req.allow_barcode_print if "allow_barcode_print" in getattr(req, "model_fields_set", set()) else req.allow_non_gs1_print
+    try:
+        return await ItemDomainService.update_style_print_permission(
+            session=db,
+            style_id=style_id,
+            allow_barcode_print=eff_perm,
+            company_id=company_id,
+            current_user=current_user,
+        )
+    except BusinessLogicError as ble:
+        raise HTTPException(status_code=404 if "NOT-FOUND" in ble.code else 409, detail=ble.message)
+
+
+@router.patch(
+    "/item-domain/item-categories/print-permission",
+    response_model=dict,
+    summary="Update Category-Level Tri-State Print Permission",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+@router.patch(
+    "/item-categories/print-permission",
+    response_model=dict,
+    summary="Update Category-Level Tri-State Print Permission",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+async def update_item_category_print_permission(
+    req: ItemCategoryPrintPermissionRequest,
+    db: AsyncSession = Depends(get_company_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Updates allow_barcode_print (None=Inherit, True=Yes, False=No) at the Category lookup level."""
+    company_id = getattr(current_user, "company_id", "COMP-001")
+    return await ItemDomainService.update_category_print_permission(
+        session=db,
+        category=req.category,
+        allow_barcode_print=req.allow_barcode_print,
+        company_id=company_id,
+        current_user=current_user,
+    )
 
 
 # ---------------------------------------------------------------------------

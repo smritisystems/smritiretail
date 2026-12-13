@@ -553,6 +553,7 @@ async def create_purchase_receipt(
         assign_barcodes_on_post=(str(policy.barcode_assignment_stage or "ON_GRN_POST").upper() == "ON_GRN_POST"),
         grn_barcode_allocation_mode=str(policy.grn_barcode_allocation_mode or "POOL_FIRST"),
         assigned_by=getattr(tenant, "user_id", None) or "GRN_POST",
+        cost_tax_mode=str(policy.cost_tax_mode or "EXCLUSIVE"),
     )
     receipt_loaded, items = await service.get_purchase_receipt(receipt.id)
 

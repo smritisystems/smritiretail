@@ -46,6 +46,10 @@ interface StudioRow {
   shade: string;
   size: string;
   barcode: string;
+  classificationCode?: string;
+  isGs1?: boolean;
+  allowNonGs1Print?: boolean;
+  allowPrint?: boolean;
   stock: number;
   printQty: number;
   mrp: number;
@@ -1161,13 +1165,17 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
                 shade: itm.shade || '',
                 size: itm.size || '',
                 barcode: itm.barcode || '',
+                classificationCode: itm.classification_code || (itm.is_gs1 ? 'GS1' : 'UNREGISTERED'),
+                isGs1: Boolean(itm.is_gs1 ?? String(itm.classification_code || '').toUpperCase() === 'GS1'),
+                allowNonGs1Print: Boolean(itm.allow_non_gs1_print),
+                allowPrint: itm.allow_print !== undefined ? Boolean(itm.allow_print) : true,
                 stock: accepted,
                 acceptedQty: accepted,
                 printedQty: Number(itm.printedQty || 0),
                 remainingQty: remaining,
                 printQty: remaining > 0 ? remaining : 0,
                 mrp: Number(itm.mrp || 0),
-                selected: remaining > 0 && Boolean(itm.barcode),
+                selected: remaining > 0 && Boolean(itm.barcode) && (itm.allow_print !== false),
               };
             });
           } else if (!enforceGrnOnly) {
@@ -1521,6 +1529,7 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
         sourceType: enforceGrnOnly ? 'GRN' : source,
         grnId: (selectedGrnId || selectedRows[0]?.grnId) || undefined,
         reprintReason: reprintReason.trim() || undefined,
+        overrideReason: reprintReason.trim() || undefined,
         items: selectedRows.map(r => ({
           grn_item_id: r.grnItemId,
           product_id: r.productId,
@@ -1819,12 +1828,42 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
   };
 
   // ── Download Raw PRN Text File ─────────────────────────────────────────
-  const handleDownloadPrn = () => {
+  const authorizeStudioPrintRows = async (targetRows: StudioRow[]) => {
+    try {
+      await apiFetchV1<any>('/barcode/authorize-print', {
+        method: 'POST',
+        body: JSON.stringify({
+          layoutId: templateId,
+          sourceType: enforceGrnOnly ? 'GRN' : source,
+          grnId: (selectedGrnId || targetRows[0]?.grnId) || undefined,
+          reprintReason: reprintReason.trim() || undefined,
+          overrideReason: reprintReason.trim() || undefined,
+          items: targetRows.map(r => ({
+            grn_item_id: r.grnItemId,
+            product_id: r.productId,
+            variant_id: r.variantId,
+            code: r.itemCode,
+            name: r.product,
+            barcode: r.barcode,
+            qty: Math.max(1, r.printQty || 1),
+          })),
+        }),
+      });
+      return true;
+    } catch (err: any) {
+      onNotification?.('Barcode Print Blocked', err?.message || 'Printing is blocked by GRN / SKU barcode permission rules.', 'error');
+      return false;
+    }
+  };
+
+  const handleDownloadPrn = async () => {
     const itemsToExport = selectedRows.length > 0 ? selectedRows : (previewRow ? [previewRow] : rows.slice(0, 10));
     if (itemsToExport.length === 0) {
       onNotification?.('No Selection', 'Please select at least one item to export PRN.', 'info');
       return;
     }
+    const allowed = await authorizeStudioPrintRows(itemsToExport);
+    if (!allowed) return;
     const isDpl = printerName.toLowerCase().includes('dpl') ||
                   printerName.toLowerCase().includes('honeywell') ||
                   printerName.toLowerCase().includes('ih-2') ||
@@ -2127,7 +2166,7 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
                         type='text'
                         value={reprintReason}
                         onChange={e => setReprintReason(e.target.value)}
-                        placeholder='Manager reprint reason (optional)'
+                        placeholder='Admin / Manager override or reprint reason'
                         className='rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs outline-none w-52'
                       />
                     </div>
@@ -2540,9 +2579,25 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
                       <td className='px-2 py-2'>{row.shade}</td>
                       <td className='px-2 py-2'>{row.size}</td>
                       <td className='px-2 py-2 font-mono text-[#475569] dark:text-[#94a3b8] whitespace-nowrap'>
-                        <span className='px-1.5 py-0.5 rounded bg-[#f1f5f9] dark:bg-[#334155] border border-[#e2e8f0] dark:border-[#475569] text-[11px] font-bold text-[#0f172a] dark:text-[#f8fafc]'>
-                          {row.barcode || '—'}
-                        </span>
+                        <div className='flex items-center gap-1'>
+                          <span className='px-1.5 py-0.5 rounded bg-[#f1f5f9] dark:bg-[#334155] border border-[#e2e8f0] dark:border-[#475569] text-[11px] font-bold text-[#0f172a] dark:text-[#f8fafc]'>
+                            {row.barcode || '—'}
+                          </span>
+                          {row.classificationCode && (
+                            <span
+                              title={row.isGs1 ? 'GS1 barcode (printable)' : row.allowPrint ? 'Non-GS1 barcode (Print: Yes)' : 'Non-GS1 barcode blocked (Print: No in Item Master)'}
+                              className={`px-1 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                row.isGs1
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                  : row.allowPrint
+                                  ? 'bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300'
+                              }`}
+                            >
+                              {row.isGs1 ? 'GS1' : row.allowPrint ? `${row.classificationCode}·Yes` : `${row.classificationCode}·No`}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className='px-2 py-2 text-right font-semibold'>{row.stock}</td>
                       <td className='px-2 py-2' onClick={e => e.stopPropagation()}>
@@ -3096,7 +3151,14 @@ export const PrintLabelsStudio: React.FC<PrintLabelsStudioProps> = ({
                   </button>
                   <button
                     type='button'
-                    onClick={() => { window.print(); }}
+                    onClick={async () => {
+                      const itemsToPrint = selectedRows.length > 0 ? selectedRows : (previewRow ? [previewRow] : rows.slice(0, 10));
+                      if (itemsToPrint.length > 0) {
+                        const allowed = await authorizeStudioPrintRows(itemsToPrint);
+                        if (!allowed) return;
+                      }
+                      window.print();
+                    }}
                     className='flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#00288e] hover:bg-[#002070] text-white rounded-xl shadow transition'
                   >
                     <Printer size={14} /> Browser Print

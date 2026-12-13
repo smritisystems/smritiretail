@@ -14,7 +14,7 @@ Classification: Internal
 
 from datetime import datetime
 from decimal import Decimal
-from typing import List, Optional, Dict, Any
+from typing import List, Optional
 from pydantic import BaseModel, Field, ConfigDict
 
 
@@ -68,6 +68,10 @@ class LabelCompileRequest(BaseModel):
     pkd_date: Optional[str] = None
     brand: Optional[str] = "SMRITI"
     hsn_code: Optional[str] = None
+    source_type: Optional[str] = None
+    grn_id: Optional[str] = None
+    reprint_reason: Optional[str] = None
+    override_reason: Optional[str] = None
 
 
 class LabelCompileResponse(BaseModel):
@@ -96,6 +100,10 @@ class BatchLabelPrintRequest(BaseModel):
     height_mm: float = 25.0
     items: List[BatchLabelItem] = Field(..., min_length=1)
     target_printer_ip: Optional[str] = None
+    source_type: Optional[str] = None
+    grn_id: Optional[str] = None
+    reprint_reason: Optional[str] = None
+    override_reason: Optional[str] = None
 
 
 class BatchLabelPrintResponse(BaseModel):

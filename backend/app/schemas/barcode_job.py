@@ -12,10 +12,10 @@ License      : Proprietary Commercial Software
 Classification: Internal
 """
 
-from typing import List, Optional, Dict, Any
+from typing import List, Optional
 from datetime import datetime
 from pydantic import BaseModel, Field
-from ..services.barcode_engine.models import PrintItemPayload, LabelTemplate
+from ..services.barcode_engine.models import PrintItemPayload
 
 
 class PrintJobCreateRequest(BaseModel):
@@ -27,6 +27,7 @@ class PrintJobCreateRequest(BaseModel):
     source_type: Optional[str] = Field(None, description="Label batch source (GRN required in strict mode)")
     grn_id: Optional[str] = Field(None, description="Posted GRN identifier authorizing label printing")
     reprint_reason: Optional[str] = Field(None, description="Manager reprint justification when exceeding remaining GRN qty")
+    override_reason: Optional[str] = Field(None, description="Admin/Manager override justification for print blocks")
     items: List[PrintItemPayload] = Field(..., min_items=1, description="List of items with label quantities and attributes")
 
 

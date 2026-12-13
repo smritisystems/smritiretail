@@ -491,6 +491,32 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     [articleCatalogIndex, strictItemMasterOnly]
   );
 
+  const getEligibleAssortmentSizes = useCallback(
+    (artRaw: string, shadeRaw: string): string[] => {
+      const avail = resolveGroupMatrixAvailability(artRaw, shadeRaw);
+      if (avail.isColorInvalid) return [];
+      if (avail.summary && avail.availableSizes.length > 0) {
+        const allowed = new Set(avail.availableSizes);
+        return sizes.filter(sz => allowed.has(sz));
+      }
+      if (strictItemMasterOnly && avail.summary) return [];
+      return sizes;
+    },
+    [resolveGroupMatrixAvailability, sizes, strictItemMasterOnly]
+  );
+
+  const sanitizeSizeQuantitiesForVariant = useCallback(
+    (prevQtys: Record<string, number> | undefined, artRaw: string, shadeRaw: string): Record<string, number> => {
+      const { checkSizeAvailable } = resolveGroupMatrixAvailability(artRaw, shadeRaw);
+      const nextQtys: Record<string, number> = {};
+      sizes.forEach(sz => {
+        nextQtys[sz] = checkSizeAvailable(sz) ? (Number(prevQtys?.[sz]) || 0) : 0;
+      });
+      return nextQtys;
+    },
+    [resolveGroupMatrixAvailability, sizes]
+  );
+
   const toolbarSearchRef = useRef<HTMLInputElement>(null);
   const excelInputRef = useRef<HTMLInputElement>(null);
 
@@ -1218,6 +1244,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         ? matchedVariant.gstPercentage
         : (extractItemMasterGstRate(matchedVariant?.originalProduct) ?? summary.gstPercentage);
 
+      const sanitizedQtys = sanitizeSizeQuantitiesForVariant(lines[idx]?.sizeQuantities, summary.article, newShade);
       updateLine(idx, {
         articleNo: summary.article,
         style: summary.article,
@@ -1229,6 +1256,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         taxPercent: resolvedTax,
         imageUrl: summary.imageUrl || lines[idx]?.imageUrl,
         shade: newShade,
+        sizeQuantities: sanitizedQtys,
         gs1Barcode: matchedVariant?.gs1Barcode ?? extractItemMasterGs1Barcode(matchedVariant?.originalProduct) ?? summary.gs1Barcode ?? undefined,
         originalProduct: matchedVariant?.originalProduct || lines[idx]?.originalProduct,
         heelType: fwAttrs.heels !== "—" ? fwAttrs.heels : lines[idx]?.heelType,
@@ -1245,7 +1273,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         originalProduct: undefined,
       });
     }
-  }, [articleCatalogIndex, lines, strictItemMasterOnly, updateLine]);
+  }, [articleCatalogIndex, lines, sanitizeSizeQuantitiesForVariant, strictItemMasterOnly, updateLine]);
 
   const handleColorChange = useCallback((idx: number, val: string) => {
     const shadeVal = val.toUpperCase();
@@ -1258,8 +1286,10 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           ? variant.gstPercentage
           : (extractItemMasterGstRate(variant.originalProduct) ?? variantSummary?.gstPercentage))
       : undefined;
+    const sanitizedQtys = art ? sanitizeSizeQuantitiesForVariant(lines[idx]?.sizeQuantities, art, shadeVal) : lines[idx]?.sizeQuantities;
     updateLine(idx, {
       shade: shadeVal,
+      ...(sanitizedQtys ? { sizeQuantities: sanitizedQtys } : {}),
       ...(variant ? {
         rate: variant.costPrice || lines[idx]?.rate,
         taxPercent: itemMasterTax,
@@ -1271,7 +1301,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         outsoleMaterial: fwAttrs.outsole !== "—" ? fwAttrs.outsole : lines[idx]?.outsoleMaterial,
       } : {}),
     });
-  }, [articleCatalogIndex, lines, updateLine]);
+  }, [articleCatalogIndex, lines, sanitizeSizeQuantitiesForVariant, updateLine]);
 
   // ── Grouped Grid Cell Modification Handlers (Non-destructive to variant identities) ──
   const handleGroupSizeQtyChange = useCallback(
@@ -1388,12 +1418,19 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         setLines(prev =>
           prev.map((line, i) => {
             if (group.memberLineIndices.includes(i) && i !== group.primaryLineIndex) {
+              const sanitizedQtys = provisional
+                ? line.sizeQuantities
+                : sanitizeSizeQuantitiesForVariant(line.sizeQuantities, newArticle, line.shade || "");
+              const totalQty = sizes.reduce((s, sz) => s + (sanitizedQtys[sz] || 0), 0);
               return {
                 ...line,
                 articleNo: newArticle,
                 style: newArticle,
                 isNewArticle: provisional,
                 originalProduct: provisional ? undefined : line.originalProduct,
+                sizeQuantities: sanitizedQtys,
+                totalQty,
+                netValue: computeSizewiseLineNetValue(sanitizedQtys, line.sizeRates, line.rate, sizes),
               };
             }
             return line;
@@ -1401,24 +1438,36 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         );
       }
     },
-    [articleCatalogIndex, handleArticleChange]
+    [articleCatalogIndex, handleArticleChange, sanitizeSizeQuantitiesForVariant, sizes]
   );
 
   const handleGroupColorChange = useCallback(
     (group: GroupedSizewiseDisplayRow, newColor: string) => {
       handleColorChange(group.primaryLineIndex, newColor);
       if (group.memberLineIndices.length > 1) {
+        const upperShade = newColor.toUpperCase();
         setLines(prev =>
           prev.map((line, i) => {
             if (group.memberLineIndices.includes(i) && i !== group.primaryLineIndex) {
-              return { ...line, shade: newColor.toUpperCase() };
+              const art = line.articleNo || line.style || "";
+              const sanitizedQtys = art
+                ? sanitizeSizeQuantitiesForVariant(line.sizeQuantities, art, upperShade)
+                : line.sizeQuantities;
+              const totalQty = sizes.reduce((s, sz) => s + (sanitizedQtys[sz] || 0), 0);
+              return {
+                ...line,
+                shade: upperShade,
+                sizeQuantities: sanitizedQtys,
+                totalQty,
+                netValue: computeSizewiseLineNetValue(sanitizedQtys, line.sizeRates, line.rate, sizes),
+              };
             }
             return line;
           })
         );
       }
     },
-    [handleColorChange]
+    [handleColorChange, sanitizeSizeQuantitiesForVariant, sizes]
   );
 
   const handleGroupProductChange = useCallback(
@@ -1543,18 +1592,30 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
 
   const handleApplyRecommendationToGroup = useCallback(
     (group: GroupedSizewiseDisplayRow, curve: "bell" | "core" | "uniform") => {
-      const targetQty = group.totalQty > 0 ? group.totalQty : 12;
-      const newQtys = recommendSizeAssortment(sizes, targetQty, curve);
+      const eligibleSizes = getEligibleAssortmentSizes(group.articleNo || group.style || "", group.shade || "");
+      if (eligibleSizes.length === 0) {
+        onNotification?.(
+          "No Configured Sizes",
+          `No Item Master sizes are configured for ${group.articleNo || group.style || "this article"}${group.shade ? ` (${group.shade})` : ""}.`,
+          "warning"
+        );
+        return;
+      }
+      const eligibleSet = new Set(eligibleSizes);
+      const eligibleTotalQty = eligibleSizes.reduce((sum, sz) => sum + (Number(group.sizeQuantities?.[sz]) || 0), 0);
+      const targetQty = eligibleTotalQty > 0 ? eligibleTotalQty : (group.totalQty > 0 ? group.totalQty : 12);
+      const newQtys = recommendSizeAssortment(eligibleSizes, targetQty, curve);
       setLines(prev => {
         const next = [...prev];
         sizes.forEach(sz => {
           const targetIdx = group.sizeToLineIndex[sz] !== undefined ? group.sizeToLineIndex[sz] : group.primaryLineIndex;
+          const nextQty = eligibleSet.has(sz) ? (newQtys[sz] || 0) : 0;
           if (next[targetIdx]) {
             next[targetIdx] = {
               ...next[targetIdx],
               sizeQuantities: {
                 ...next[targetIdx].sizeQuantities,
-                [sz]: newQtys[sz] || 0,
+                [sz]: nextQty,
               },
             };
           }
@@ -1576,7 +1637,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             next[idx] = {
               ...next[idx],
               totalQty: tQty,
-              netValue: tQty * (next[idx].rate || 0),
+              netValue: computeSizewiseLineNetValue(next[idx].sizeQuantities, next[idx].sizeRates, next[idx].rate, sizes),
             };
           }
         });
@@ -1584,11 +1645,11 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       });
       onNotification?.(
         "Assortment Applied",
-        `Applied ${curve.toUpperCase()} curve to ${group.articleNo || group.style || "article"} (${group.shade || "Standard"}).`,
+        `Applied ${curve.toUpperCase()} curve across ${eligibleSizes.length} configured size(s) for ${group.articleNo || group.style || "article"} (${group.shade || "Standard"}).`,
         "info"
       );
     },
-    [sizes, onNotification]
+    [getEligibleAssortmentSizes, sizes, onNotification]
   );
 
   const updateSizeQty = useCallback(
@@ -2122,10 +2183,24 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   const handleApplyRecommendationToRow = useCallback((rowIdx: number, curve: "bell" | "core" | "uniform") => {
     const line = lines[rowIdx];
     if (!line) return;
+    const eligibleSizes = getEligibleAssortmentSizes(line.articleNo || line.style || "", line.shade || "");
+    if (eligibleSizes.length === 0) {
+      onNotification?.(
+        "No Configured Sizes",
+        `No Item Master sizes are configured for ${line.articleNo || line.style || "this article"}${line.shade ? ` (${line.shade})` : ""}.`,
+        "warning"
+      );
+      return;
+    }
+    const eligibleSet = new Set(eligibleSizes);
     const targetQty = line.totalQty > 0 ? line.totalQty : 12;
-    const newQtys = recommendSizeAssortment(sizes, targetQty, curve);
+    const rawQtys = recommendSizeAssortment(eligibleSizes, targetQty, curve);
+    const newQtys = sizes.reduce<Record<string, number>>((acc, sz) => {
+      acc[sz] = eligibleSet.has(sz) ? (rawQtys[sz] || 0) : 0;
+      return acc;
+    }, {});
     const totalQty = sizes.reduce((s, sz) => s + (newQtys[sz] || 0), 0);
-    const netValue = totalQty * (line.rate || 0);
+    const netValue = computeSizewiseLineNetValue(newQtys, line.sizeRates, line.rate, sizes);
 
     setLines(prev => prev.map((l, i) => i === rowIdx ? {
       ...l,
@@ -2136,26 +2211,31 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     setCardAssortmentOpen(null);
     onNotification?.(
       "Assortment Curve Applied",
-      `Distributed ${totalQty} units across ${sizes.length} sizes using ${curve.toUpperCase()} curve.`,
+      `Distributed ${totalQty} units across ${eligibleSizes.length} configured size(s) using ${curve.toUpperCase()} curve.`,
       "info"
     );
-  }, [lines, sizes, onNotification]);
+  }, [getEligibleAssortmentSizes, lines, sizes, onNotification]);
 
   const handleApplyBatchRecommendation = useCallback((curve: "bell" | "core" | "uniform") => {
     setLines(prev => {
       const next = [...prev];
       groupedDisplayLines.forEach(group => {
         if (!group.itemCode) return;
-        const targetQty = group.totalQty > 0 ? group.totalQty : 12;
-        const newQtys = recommendSizeAssortment(sizes, targetQty, curve);
+        const eligibleSizes = getEligibleAssortmentSizes(group.articleNo || group.style || "", group.shade || "");
+        if (eligibleSizes.length === 0) return;
+        const eligibleSet = new Set(eligibleSizes);
+        const eligibleTotalQty = eligibleSizes.reduce((sum, sz) => sum + (Number(group.sizeQuantities?.[sz]) || 0), 0);
+        const targetQty = eligibleTotalQty > 0 ? eligibleTotalQty : (group.totalQty > 0 ? group.totalQty : 12);
+        const newQtys = recommendSizeAssortment(eligibleSizes, targetQty, curve);
         sizes.forEach(sz => {
           const targetIdx = group.sizeToLineIndex[sz] !== undefined ? group.sizeToLineIndex[sz] : group.primaryLineIndex;
+          const nextQty = eligibleSet.has(sz) ? (newQtys[sz] || 0) : 0;
           if (next[targetIdx]) {
             next[targetIdx] = {
               ...next[targetIdx],
               sizeQuantities: {
                 ...next[targetIdx].sizeQuantities,
-                [sz]: newQtys[sz] || 0,
+                [sz]: nextQty,
               },
             };
           }
@@ -2177,7 +2257,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
             next[idx] = {
               ...next[idx],
               totalQty: tQty,
-              netValue: tQty * (next[idx].rate || 0),
+              netValue: computeSizewiseLineNetValue(next[idx].sizeQuantities, next[idx].sizeRates, next[idx].rate, sizes),
             };
           }
         });
@@ -2187,10 +2267,10 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     setBatchRecommendOpen(false);
     onNotification?.(
       "Batch Assortment Applied",
-      `Applied ${curve.toUpperCase()} curve across all line items.`,
+      `Applied ${curve.toUpperCase()} curve across configured sizes on all line items.`,
       "success"
     );
-  }, [groupedDisplayLines, sizes, onNotification]);
+  }, [getEligibleAssortmentSizes, groupedDisplayLines, sizes, onNotification]);
 
   // Barcode/search lookup
   const handleBarcodeSearch = (query: string) => {
@@ -4017,32 +4097,49 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
 
                         return (
                           <td key={sz} className="p-0.5 border-r border-slate-100 dark:border-slate-800 text-center min-w-[70px] w-[70px] align-top">
-                            <input
-                              type="number"
-                              min="0"
-                              id={`sw-qty-${idx}-${sz}`}
-                              aria-label={`Quantity for ${art || `row ${idx + 1}`} size ${sz}`}
-                              value={szQty || ""}
-                              placeholder={isSizeAvailable ? "–" : "✕"}
-                              disabled={!isSizeAvailable}
-                              title={!isSizeAvailable ? (isColorInvalid ? `Color '${group.shade}' is not configured for ${art}` : `Size ${sz} not available for ${art} in ${group.shade}`) : `Size ${sz} Qty (Arrow keys navigate matrix)`}
-                              onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
-                              onKeyDown={e => {
-                                if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter"].includes(e.key)) {
-                                  if (focusMatrixTarget(e.key, "qty")) {
-                                    e.preventDefault();
+                            {!isSizeAvailable && szQty > 0 ? (
+                              <div
+                                className="flex items-center justify-center gap-0.5 h-6 rounded bg-rose-100/90 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-mono text-xs font-bold px-1 border border-rose-300 dark:border-rose-700"
+                                title={`Size '${sz}' is not configured in Item Master — click ✕ to remove stale quantity (${szQty})`}
+                              >
+                                <span>{szQty}</span>
+                                <button
+                                  type="button"
+                                  aria-label={`Clear unconfigured size ${sz} quantity`}
+                                  onClick={() => handleGroupSizeQtyChange(group, sz, 0)}
+                                  className="text-[10px] leading-none px-0.5 rounded hover:bg-rose-200 dark:hover:bg-rose-900 cursor-pointer"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            ) : (
+                              <input
+                                type="number"
+                                min="0"
+                                id={`sw-qty-${idx}-${sz}`}
+                                aria-label={`Quantity for ${art || `row ${idx + 1}`} size ${sz}`}
+                                value={szQty || ""}
+                                placeholder={isSizeAvailable ? "–" : "✕"}
+                                disabled={!isSizeAvailable}
+                                title={!isSizeAvailable ? (isColorInvalid ? `Color '${group.shade}' is not configured for ${art}` : `Size ${sz} not available for ${art} in ${group.shade}`) : `Size ${sz} Qty (Arrow keys navigate matrix)`}
+                                onFocus={() => setActiveRowIndex(group.primaryLineIndex)}
+                                onKeyDown={e => {
+                                  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter"].includes(e.key)) {
+                                    if (focusMatrixTarget(e.key, "qty")) {
+                                      e.preventDefault();
+                                    }
                                   }
-                                }
-                              }}
-                              onChange={e => handleGroupSizeQtyChange(group, sz, parseInt(e.target.value, 10) || 0)}
-                              className={`w-full border-none text-center h-6 font-mono font-bold text-xs outline-none ${
-                                !isSizeAvailable
-                                  ? "bg-slate-100/70 dark:bg-slate-800/50 text-slate-300 dark:text-slate-600 cursor-not-allowed select-none"
-                                  : szQty > 0
-                                  ? "bg-transparent text-indigo-700 dark:text-indigo-300 focus:bg-indigo-50 dark:focus:bg-indigo-950/50"
-                                  : "bg-transparent text-slate-300 dark:text-slate-600 focus:bg-indigo-50 dark:focus:bg-indigo-950/50"
-                              }`}
-                            />
+                                }}
+                                onChange={e => handleGroupSizeQtyChange(group, sz, parseInt(e.target.value, 10) || 0)}
+                                className={`w-full border-none text-center h-6 font-mono font-bold text-xs outline-none ${
+                                  !isSizeAvailable
+                                    ? "bg-slate-100/70 dark:bg-slate-800/50 text-slate-300 dark:text-slate-600 cursor-not-allowed select-none"
+                                    : szQty > 0
+                                    ? "bg-transparent text-indigo-700 dark:text-indigo-300 focus:bg-indigo-50 dark:focus:bg-indigo-950/50"
+                                    : "bg-transparent text-slate-300 dark:text-slate-600 focus:bg-indigo-50 dark:focus:bg-indigo-950/50"
+                                }`}
+                              />
+                            )}
                             {isSizeAvailable && (
                               <input
                                 type="number"

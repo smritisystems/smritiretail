@@ -607,12 +607,37 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
     }
   };
 
+  const authorizeItemMasterBatchPrint = async (prodsToPrint: Product[], title: string) => {
+    try {
+      await apiFetchV1<any>("/barcode/authorize-print", {
+        method: "POST",
+        body: JSON.stringify({
+          sourceType: "ITEM_MASTER",
+          items: prodsToPrint.map(p => ({
+            product_id: p.id,
+            variant_id: (p as any).item_variant_id || (p as any).variant_id,
+            code: p.code,
+            barcode: p.barcode || "",
+            qty: 1,
+          })),
+        }),
+      });
+      setPrintModalProducts(prodsToPrint);
+      setPrintModalTitle(title);
+      setIsPrintModalOpen(true);
+    } catch (err: any) {
+      onNotification?.(
+        "Barcode Print Blocked",
+        err?.message || "Please complete and post the GRN before printing barcode labels.",
+        "error"
+      );
+    }
+  };
+
   const handleBulkPrintBarcodes = () => {
     const selectedProds = products.filter(p => selectedIds.has(p.id || p.code));
     if (selectedProds.length === 0) return;
-    setPrintModalProducts(selectedProds);
-    setPrintModalTitle(`Selected ${selectedProds.length} Products`);
-    setIsPrintModalOpen(true);
+    void authorizeItemMasterBatchPrint(selectedProds, `Selected ${selectedProds.length} Products`);
   };
 
   const handleBulkApplyGst = async () => {
@@ -923,9 +948,7 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
             <button
               type="button"
               onClick={() => {
-                setPrintModalProducts(filtered);
-                setPrintModalTitle(currentBatch.summary);
-                setIsPrintModalOpen(true);
+                void authorizeItemMasterBatchPrint(filtered, currentBatch.summary);
               }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition shadow-xs cursor-pointer"
             >

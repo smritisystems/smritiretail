@@ -832,4 +832,120 @@ describe("System Lookup Barcode Classification & Size-wise PO Strict GS1 Isolati
     });
     container.remove();
   });
+
+  it("8. SkuBarcodesModal enforces multi-level tri-state Print Permission (Inherit / Yes / No)", async () => {
+    let customRule: boolean | null = null;
+    mockApiFetchV1.mockImplementation(async (path: string, opts?: RequestInit) => {
+      if (path.includes("/item-domain/lookups")) {
+        return {
+          dimensions: {
+            barcode_classification: [
+              { code: "GS1", name: "GS1 (Verified)" },
+              { code: "UNREGISTERED", name: "Unregistered" },
+            ],
+          },
+        };
+      }
+      if (path.includes("/print-permission") && opts?.method === "PATCH") {
+        const body = JSON.parse(String(opts.body || "{}"));
+        customRule = body.allow_barcode_print === undefined ? null : body.allow_barcode_print;
+        const effAllow = customRule === null ? false : Boolean(customRule);
+        return {
+          id: "bc-nong-1",
+          barcode: "INT-888-NOGS1",
+          classification_code: "UNREGISTERED",
+          allow_barcode_print: customRule,
+          allow_non_gs1_print: effAllow,
+          allow_print: effAllow,
+          resolved_print_source: customRule === null ? "SYSTEM_DEFAULT" : "BARCODE",
+        };
+      }
+      if (path.includes("/item-domain/item-barcodes")) {
+        const effAllow = customRule === null ? false : Boolean(customRule);
+        return [
+          {
+            id: "bc-gs1-1",
+            barcode: "8901234567890",
+            classification_code: "GS1",
+            is_primary: true,
+            is_active: true,
+            allow_barcode_print: null,
+            allow_non_gs1_print: false,
+            allow_print: true,
+            resolved_print_source: "GS1_DEFAULT",
+          },
+          {
+            id: "bc-nong-1",
+            barcode: "INT-888-NOGS1",
+            classification_code: "UNREGISTERED",
+            is_primary: false,
+            is_active: true,
+            allow_barcode_print: customRule,
+            allow_non_gs1_print: effAllow,
+            allow_print: effAllow,
+            resolved_print_source: customRule === null ? "SYSTEM_DEFAULT" : "BARCODE",
+          },
+        ];
+      }
+      return [];
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const product = {
+      id: "prod-perm-1",
+      code: "ART-PERM-40",
+      name: "Print Perm Sandal 40",
+      price: 1500,
+      mrp: 1500,
+      stock: 5,
+      barcode: "8901234567890",
+      item_variant_id: "var-perm-1",
+      barcodes: [],
+      category: "Footwear",
+    } as any;
+
+    await act(async () => {
+      root.render(<ItemCatalogGrid products={[product]} currentUser={{ role: "MANAGER", name: "Store Mgr" }} />);
+    });
+    await flushMicrotasks();
+
+    const manageBtn = container.querySelector('button[data-testid="sku-barcode-manage-ART-PERM-40"]') as HTMLButtonElement;
+    await act(async () => {
+      manageBtn.click();
+    });
+    await flushMicrotasks();
+
+    // GS1 defaults to Inherit (Print: Yes); UNREGISTERED defaults to Inherit (Print: No)
+    const gs1Select = container.querySelector('select[aria-label="Print permission for 8901234567890"]') as HTMLSelectElement;
+    const nonGs1Select = container.querySelector('select[aria-label="Print permission for INT-888-NOGS1"]') as HTMLSelectElement;
+    expect(gs1Select).toBeTruthy();
+    expect(nonGs1Select).toBeTruthy();
+    expect(gs1Select.value).toBe("INHERIT");
+    expect(nonGs1Select.value).toBe("INHERIT");
+    expect(nonGs1Select.options[0].textContent).toContain("Inherit (Print: No)");
+
+    // Manager switches Non-GS1 to YES -> PATCH allow_barcode_print: true
+    await act(async () => {
+      nonGs1Select.value = "YES";
+      nonGs1Select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flushMicrotasks();
+
+    expect(mockApiFetchV1).toHaveBeenCalledWith(
+      "/item-domain/item-barcodes/bc-nong-1/print-permission",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ allow_barcode_print: true }),
+      })
+    );
+    expect(nonGs1Select.value).toBe("YES");
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
 });

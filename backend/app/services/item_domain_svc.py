@@ -255,6 +255,7 @@ class ItemDomainService:
             is_inventory_yn=req.is_inventory_yn,
             is_billable_yn=req.is_billable_yn,
             is_service_yn=req.is_service_yn,
+            allow_barcode_print=req.allow_barcode_print,
             attributes_json=req.attributes_json,
             tags=req.tags,
             status="ACTIVE",
@@ -717,6 +718,7 @@ class ItemDomainService:
                 mrp=Decimal(str(req.mrp or 0.0)),
                 selling_price=Decimal(str(req.selling_price or req.mrp or 0.0)),
                 cost_price=Decimal(str(req.cost_price or 0.0)),
+                allow_barcode_print=req.allow_barcode_print,
                 is_active=True,
             )
             session.add(variant)
@@ -1430,35 +1432,64 @@ class ItemDomainService:
         return True, None, None
 
     @classmethod
-    async def list_barcodes(
+    async def build_barcode_responses(
         cls,
         session: AsyncSession,
-        variant_id: Optional[str] = None,
-        barcode: Optional[str] = None,
-        limit: int = 50,
-        offset: int = 0,
+        barcodes: List[ItemBarcode],
         company_id: Optional[str] = None,
     ) -> List[ItemBarcodeResponse]:
-        """Lists registered barcodes with multi-MRP pricing linkages and deletion lock status."""
-        stmt = select(ItemBarcode).where(ItemBarcode.is_deleted == False)
+        """Serializes ItemBarcode rows with multi-level resolved print permissions and deletion lock status."""
+        if not barcodes:
+            return []
+        from .grn_barcode_print_guard import (
+            resolve_category_print_permissions,
+            resolve_effective_print_permission,
+        )
+        from .po_policy_config_service import POPolicyConfigService
 
-        if company_id:
-            stmt = stmt.where(ItemBarcode.company_id == company_id)
-        if variant_id:
-            stmt = stmt.where(ItemBarcode.variant_id == variant_id.strip())
-        if barcode:
-            stmt = stmt.where(ItemBarcode.barcode == barcode.strip())
+        eff_comp = company_id or barcodes[0].company_id
+        policy = await POPolicyConfigService(
+            session, type("T", (), {"company_id": eff_comp, "branch_id": None})()
+        ).get_policy()
 
-        stmt = stmt.order_by(ItemBarcode.created_at.desc()).limit(limit).offset(offset)
-        result = await session.execute(stmt)
-        barcodes = result.scalars().all()
+        variant_ids = list({b.variant_id for b in barcodes if b.variant_id})
+        var_map: Dict[str, ItemVariant] = {}
+        style_ids: set[str] = {b.item_id for b in barcodes if b.item_id}
+        if variant_ids:
+            for v in (await session.execute(select(ItemVariant).where(ItemVariant.id.in_(variant_ids)))).scalars().all():
+                var_map[v.id] = v
+                if v.item_id:
+                    style_ids.add(v.item_id)
+
+        style_map: Dict[str, Item] = {}
+        if style_ids:
+            for st in (await session.execute(select(Item).where(Item.id.in_(list(style_ids))))).scalars().all():
+                style_map[st.id] = st
+        cat_perm_map = await resolve_category_print_permissions(
+            session,
+            eff_comp,
+            [st.category for st in style_map.values() if st.category],
+        )
 
         tx_cache: Dict[str, Dict[str, Any]] = {}
         responses: List[ItemBarcodeResponse] = []
         for b in barcodes:
-            eff_company_id = company_id or b.company_id
+            bc_comp = company_id or b.company_id
             can_del, _, blocked_reason = await cls._evaluate_barcode_deletion_guard(
-                session, b, eff_company_id, tx_status_cache=tx_cache
+                session, b, bc_comp, tx_status_cache=tx_cache
+            )
+            cls_code = (b.classification_code or "").strip().upper() or "UNREGISTERED"
+            var_obj = var_map.get(b.variant_id) if b.variant_id else None
+            st_obj = style_map.get(b.item_id or (var_obj.item_id if var_obj else ""))
+            cat_perm = cat_perm_map.get(st_obj.category.strip().upper()) if (st_obj and st_obj.category) else None
+            bc_perm = getattr(b, "allow_barcode_print", None)
+            allow_print, resolved_source = resolve_effective_print_permission(
+                classification_code=cls_code,
+                barcode_perm=bc_perm,
+                variant_perm=getattr(var_obj, "allow_barcode_print", None) if var_obj else None,
+                style_perm=getattr(st_obj, "allow_barcode_print", None) if st_obj else None,
+                category_perm=cat_perm,
+                policy_non_gs1_default=bool(getattr(policy, "allow_non_gs1_print_default", False)),
             )
             responses.append(
                 ItemBarcodeResponse(
@@ -1467,11 +1498,15 @@ class ItemDomainService:
                     variant_id=b.variant_id,
                     barcode=b.barcode,
                     barcode_type=b.barcode_type or "EAN13",
-                    classification_code=(b.classification_code or "").strip().upper() or "UNREGISTERED",
+                    classification_code=cls_code,
                     barcode_purpose=b.barcode_purpose or "RETAIL",
                     source=b.source,
                     encoding_standard=b.encoding_standard,
                     is_primary=b.is_primary or False,
+                    allow_barcode_print=bc_perm,
+                    allow_non_gs1_print=(bool(allow_print) if cls_code != "GS1" else False),
+                    allow_print=allow_print,
+                    resolved_print_source=resolved_source,
                     is_active=bool(getattr(b, "is_active", True)),
                     is_tax_inclusive=b.is_tax_inclusive,
                     least_saleable_qty=float(b.least_saleable_qty or 1.0),
@@ -1482,6 +1517,34 @@ class ItemDomainService:
                 )
             )
         return responses
+
+    @classmethod
+    async def list_barcodes(
+        cls,
+        session: AsyncSession,
+        variant_id: Optional[str] = None,
+        barcode: Optional[str] = None,
+        limit: int = 50,
+        offset: int = 0,
+        company_id: Optional[str] = None,
+    ) -> List[ItemBarcodeResponse]:
+        """Lists registered barcodes with multi-MRP pricing, print permissions, and deletion lock status."""
+        stmt = select(ItemBarcode).where(ItemBarcode.is_deleted == False)
+
+        if company_id:
+            stmt = stmt.where(ItemBarcode.company_id == company_id)
+        if variant_id:
+            vid_clean = variant_id.strip()
+            resolved_variant = await cls.get_variant(session, vid_clean, company_id=company_id)
+            target_variant_id = resolved_variant.id if resolved_variant else vid_clean
+            stmt = stmt.where(ItemBarcode.variant_id == target_variant_id)
+        if barcode:
+            stmt = stmt.where(ItemBarcode.barcode == barcode.strip())
+
+        stmt = stmt.order_by(ItemBarcode.created_at.desc()).limit(limit).offset(offset)
+        result = await session.execute(stmt)
+        barcodes = list(result.scalars().all())
+        return await cls.build_barcode_responses(session, barcodes, company_id=company_id)
 
     @classmethod
     async def create_barcode(
@@ -1536,6 +1599,8 @@ class ItemDomainService:
                 barcode_type=req.barcode_type,
                 barcode_purpose=req.barcode_purpose,
                 is_primary=req.is_primary,
+                allow_barcode_print=getattr(req, "allow_barcode_print", None),
+                allow_non_gs1_print=(True if getattr(req, "allow_non_gs1_print", False) else None),
                 is_tax_inclusive=req.is_tax_inclusive,
                 least_saleable_qty=float(req.least_saleable_qty or 1.0),
                 price_book_entry_id=pbe_id,
@@ -1695,6 +1760,283 @@ class ItemDomainService:
         if commit:
             await session.commit()
         return {"deleted": True, "id": barcode_id, "barcode": removed_val, "promoted_primary": new_primary_barcode}
+
+    @classmethod
+    def _write_print_permission_audit(
+        cls,
+        session: AsyncSession,
+        *,
+        company_id: str,
+        entity_name: str,
+        entity_id: str,
+        prev_perm: Optional[bool],
+        new_perm: Optional[bool],
+        label: str,
+        current_user: Any = None,
+    ) -> None:
+        actor_username = (
+            current_user.get("username", "SYSTEM")
+            if isinstance(current_user, dict)
+            else getattr(current_user, "username", "SYSTEM")
+        )
+        actor_role_raw = (
+            current_user.get("role", "UNKNOWN")
+            if isinstance(current_user, dict)
+            else getattr(current_user, "role", "UNKNOWN")
+        )
+        actor_role = actor_role_raw.value if hasattr(actor_role_raw, "value") else str(actor_role_raw)
+
+        def _fmt_perm(val: Optional[bool]) -> str:
+            return "INHERIT" if val is None else ("YES" if val else "NO")
+
+        snapshot = {
+            "entity_name": entity_name,
+            "entity_id": entity_id,
+            "label": label,
+            "previous_allow_barcode_print": prev_perm,
+            "new_allow_barcode_print": new_perm,
+            "updated_by": actor_username,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        raw_json = json.dumps(snapshot, sort_keys=True)
+        session.add(
+            ComplianceImmutableAuditLog(
+                id=f"aud_{uuid.uuid4().hex[:12]}",
+                company_id=company_id,
+                event_type="ITEM_BARCODE_PRINT_PERMISSION_UPDATED",
+                entity_name=entity_name,
+                entity_id=entity_id,
+                actor_user_id=actor_username,
+                actor_role=actor_role,
+                before_state_json=json.dumps({"allow_barcode_print": prev_perm}),
+                after_state_json=json.dumps({"allow_barcode_print": new_perm}),
+                action_summary=f"Set allow_barcode_print={_fmt_perm(new_perm)} (was {_fmt_perm(prev_perm)}) on {entity_name} '{label}'.",
+                payload_hash=hashlib.sha256(raw_json.encode()).hexdigest(),
+                worm_locked=True,
+            )
+        )
+
+    @classmethod
+    async def update_barcode_print_permission(
+        cls,
+        session: AsyncSession,
+        barcode_id: str,
+        allow_barcode_print: Optional[bool],
+        company_id: str,
+        current_user: Any = None,
+        commit: bool = True,
+    ) -> ItemBarcodeResponse:
+        """Updates tri-state allow_barcode_print (None=Inherit, True=Yes, False=No) on ItemBarcode with WORM audit."""
+        bc = await session.scalar(
+            select(ItemBarcode).where(
+                ItemBarcode.id == barcode_id,
+                ItemBarcode.company_id == company_id,
+                ItemBarcode.is_deleted == False,
+            )
+        )
+        if not bc:
+            raise BusinessLogicError(
+                message=f"Barcode record '{barcode_id}' not found.",
+                code="SMRITI-BARCODE-NOT-FOUND",
+            )
+
+        prev_perm = getattr(bc, "allow_barcode_print", None)
+        bc.allow_barcode_print = allow_barcode_print
+        cls._write_print_permission_audit(
+            session,
+            company_id=company_id,
+            entity_name="item_barcodes",
+            entity_id=barcode_id,
+            prev_perm=prev_perm,
+            new_perm=allow_barcode_print,
+            label=bc.barcode,
+            current_user=current_user,
+        )
+        if commit:
+            await session.commit()
+            await session.refresh(bc)
+        return (await cls.build_barcode_responses(session, [bc], company_id=company_id))[0]
+
+    @classmethod
+    async def update_variant_print_permission(
+        cls,
+        session: AsyncSession,
+        variant_id: str,
+        allow_barcode_print: Optional[bool],
+        company_id: str,
+        current_user: Any = None,
+        commit: bool = True,
+    ) -> Dict[str, Any]:
+        """Updates tri-state allow_barcode_print on ItemVariant (SKU / Product level) with WORM audit."""
+        variant = await cls.get_variant(session, variant_id, company_id=company_id)
+        if not variant:
+            raise BusinessLogicError(
+                message=f"Variant '{variant_id}' not found.",
+                code="SMRITI-VARIANT-NOT-FOUND",
+            )
+        prev_perm = getattr(variant, "allow_barcode_print", None)
+        variant.allow_barcode_print = allow_barcode_print
+        cls._write_print_permission_audit(
+            session,
+            company_id=company_id,
+            entity_name="item_variants",
+            entity_id=variant.id,
+            prev_perm=prev_perm,
+            new_perm=allow_barcode_print,
+            label=variant.variant_sku,
+            current_user=current_user,
+        )
+        if commit:
+            await session.commit()
+        return {
+            "level": "SKU",
+            "variant_id": variant.id,
+            "variant_sku": variant.variant_sku,
+            "allow_barcode_print": allow_barcode_print,
+        }
+
+    @classmethod
+    async def update_style_print_permission(
+        cls,
+        session: AsyncSession,
+        style_id: str,
+        allow_barcode_print: Optional[bool],
+        company_id: str,
+        current_user: Any = None,
+        commit: bool = True,
+    ) -> Dict[str, Any]:
+        """Updates tri-state allow_barcode_print on Item (Style / Article level) with WORM audit."""
+        style = await session.scalar(
+            select(Item).where(
+                (Item.id == style_id) | (Item.item_code == style_id.strip().upper()),
+                Item.company_id == company_id,
+                Item.is_deleted.is_(False),
+            )
+        )
+        if not style:
+            raise BusinessLogicError(
+                message=f"Style '{style_id}' not found.",
+                code="SMRITI-STYLE-NOT-FOUND",
+            )
+        prev_perm = getattr(style, "allow_barcode_print", None)
+        style.allow_barcode_print = allow_barcode_print
+        cls._write_print_permission_audit(
+            session,
+            company_id=company_id,
+            entity_name="items",
+            entity_id=style.id,
+            prev_perm=prev_perm,
+            new_perm=allow_barcode_print,
+            label=style.item_code,
+            current_user=current_user,
+        )
+        if commit:
+            await session.commit()
+        return {
+            "level": "STYLE",
+            "style_id": style.id,
+            "style_code": style.item_code,
+            "allow_barcode_print": allow_barcode_print,
+        }
+
+    @classmethod
+    async def update_category_print_permission(
+        cls,
+        session: AsyncSession,
+        category: str,
+        allow_barcode_print: Optional[bool],
+        company_id: str,
+        current_user: Any = None,
+        commit: bool = True,
+    ) -> Dict[str, Any]:
+        """Updates tri-state allow_barcode_print in MasterValue.data for a Category with WORM audit."""
+        cat_clean = category.strip()
+        mt_rows = (
+            await session.execute(
+                select(MasterType).where(
+                    func.upper(MasterType.code).in_(("PRODUCT_CATEGORY", "ITEM_CATEGORY", "CATEGORY", "CATEGORIES"))
+                )
+            )
+        ).scalars().all()
+        mv = None
+        if mt_rows:
+            mt_ids = [mt.id for mt in mt_rows]
+            mv = await session.scalar(
+                select(MasterValue).where(
+                    MasterValue.master_type_id.in_(mt_ids),
+                    (MasterValue.company_id == company_id) | (MasterValue.company_id.is_(None)),
+                    or_(
+                        func.upper(func.btrim(MasterValue.code)) == cat_clean.upper(),
+                        func.upper(func.btrim(MasterValue.name)) == cat_clean.upper(),
+                    ),
+                    MasterValue.is_deleted.is_(False) | MasterValue.is_deleted.is_(None),
+                ).order_by(MasterValue.company_id.asc())
+            )
+            if mv and mv.company_id is None:
+                mv = MasterValue(
+                    master_type_id=mv.master_type_id,
+                    company_id=company_id,
+                    code=mv.code,
+                    name=mv.name,
+                    data=dict(mv.data or {}),
+                    active=True,
+                    sort_order=mv.sort_order or 0,
+                    is_deleted=False,
+                )
+                session.add(mv)
+                await session.flush()
+
+        if not mv:
+            mt = mt_rows[0] if mt_rows else None
+            if not mt:
+                mt = MasterType(
+                    code="PRODUCT_CATEGORY",
+                    label="Product Category",
+                    field_schema={"allow_barcode_print": {"type": "boolean", "nullable": True}},
+                    used_in_modules=["ITEM_MASTER", "BARCODE"],
+                    version=1,
+                    evidence_level="A",
+                )
+                session.add(mt)
+                await session.flush()
+            mv = MasterValue(
+                master_type_id=mt.id,
+                company_id=company_id,
+                code=cat_clean.upper(),
+                name=cat_clean,
+                data={},
+                active=True,
+                is_deleted=False,
+            )
+            session.add(mv)
+            await session.flush()
+
+        data_bag = dict(mv.data or {})
+        prev_perm = data_bag.get("allow_barcode_print") if isinstance(data_bag.get("allow_barcode_print"), bool) else None
+        if allow_barcode_print is None:
+            data_bag.pop("allow_barcode_print", None)
+        else:
+            data_bag["allow_barcode_print"] = bool(allow_barcode_print)
+        mv.data = data_bag
+
+        cls._write_print_permission_audit(
+            session,
+            company_id=company_id,
+            entity_name="master_values",
+            entity_id=str(mv.id),
+            prev_perm=prev_perm,
+            new_perm=allow_barcode_print,
+            label=mv.name,
+            current_user=current_user,
+        )
+        if commit:
+            await session.commit()
+        return {
+            "level": "CATEGORY",
+            "category_id": str(mv.id),
+            "category": mv.name,
+            "allow_barcode_print": allow_barcode_print,
+        }
 
     @classmethod
     async def propose_sku(
@@ -2337,6 +2679,8 @@ class ItemDomainService:
             variant.cost_price = Decimal(str(req.cost_price))
         if req.is_active is not None:
             variant.is_active = req.is_active
+        if "allow_barcode_print" in getattr(req, "model_fields_set", set()):
+            variant.allow_barcode_print = req.allow_barcode_print
         if req.attributes_json is not None:
             # Color and Size are first-class identity columns. Generic metadata
             # writes cannot silently diverge from those canonical dimensions.

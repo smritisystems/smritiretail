@@ -14,8 +14,6 @@ Classification: Internal
 
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,9 +40,13 @@ _P_STRICT_IM    = "SMRITI.PURCHASE.ORDER.STRICT_ITEM_MASTER_ONLY"
 _P_ALLOW_PROV   = "SMRITI.PURCHASE.ORDER.ALLOW_PROVISIONAL_ARTICLES_IN_PO"
 _P_PER_SIZE_COST = "SMRITI.PURCHASE.ORDER.PER_SIZE_COST_ENABLED"
 _P_COST_TAX_MODE = "SMRITI.PURCHASE.ORDER.COST_TAX_MODE"
+_P_COST_EXCL_GST = "SMRITI.COSTING.COST_PRICE_EXCLUDES_GST"
 _P_BARCODE_STAGE = "SMRITI.PURCHASE.ORDER.BARCODE_ASSIGNMENT_STAGE"
 _P_GRN_BC_MODE   = "SMRITI.PURCHASE.ORDER.GRN_BARCODE_ALLOCATION_MODE"
 _P_GRN_PRINT_ONLY = "SMRITI.PURCHASE.ORDER.ENFORCE_GRN_ONLY_LABEL_PRINTING"
+_P_ALLOW_PRE_GRN_PRINT = "SMRITI.BARCODE.ALLOW_PRE_GRN_PRINT_OVERRIDE"
+_P_ALLOW_NON_GS1_PRINT = "SMRITI.BARCODE.ALLOW_NON_GS1_PRINT_DEFAULT"
+_P_ALLOW_BLOCKED_OVERRIDE = "SMRITI.BARCODE.ALLOW_BLOCKED_BARCODE_OVERRIDE"
 _P_GRN_REPRINT   = "SMRITI.PURCHASE.ORDER.ALLOW_GRN_LABEL_REPRINT_WITH_APPROVAL"
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -303,8 +305,22 @@ class POPolicyConfigService:
     # Read current policy
     # ─────────────────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _resolve_cost_mode_pair(vals: Dict[str, Any]) -> tuple[str, bool]:
+        raw_mode = vals.get(_P_COST_TAX_MODE)
+        raw_excl = vals.get(_P_COST_EXCL_GST)
+        if raw_excl is not None:
+            excl = bool(raw_excl)
+            return ("EXCLUSIVE" if excl else "INCLUSIVE"), excl
+        if raw_mode is not None:
+            mode_str = str(raw_mode).strip().upper()
+            excl = mode_str != "INCLUSIVE"
+            return ("EXCLUSIVE" if excl else "INCLUSIVE"), excl
+        return "EXCLUSIVE", True
+
     async def get_policy(self, include_canonical: bool = False) -> POPolicyConfigOut:
         vals = await self._load_all()
+        cost_mode, cost_excl_gst = self._resolve_cost_mode_pair(vals)
         result = POPolicyConfigOut(
             what_products_should_buyers_see=_VISIBILITY_LABELS.get(
                 vals.get(_P_VISIBILITY, "ASSIGNED_PLUS_ALL"),
@@ -329,10 +345,14 @@ class POPolicyConfigService:
             strict_item_master_only=bool(True if vals.get(_P_STRICT_IM) is None else vals.get(_P_STRICT_IM)),
             allow_provisional_articles_in_po=bool(False if vals.get(_P_ALLOW_PROV) is None else vals.get(_P_ALLOW_PROV)),
             per_size_cost_enabled=bool(True if vals.get(_P_PER_SIZE_COST) is None else vals.get(_P_PER_SIZE_COST)),
-            cost_tax_mode=str(vals.get(_P_COST_TAX_MODE) or "EXCLUSIVE"),
+            cost_tax_mode=cost_mode,
+            cost_price_excludes_gst=cost_excl_gst,
             barcode_assignment_stage=str(vals.get(_P_BARCODE_STAGE) or "ON_GRN_POST"),
             grn_barcode_allocation_mode=str(vals.get(_P_GRN_BC_MODE) or "POOL_FIRST"),
             enforce_grn_only_label_printing=bool(True if vals.get(_P_GRN_PRINT_ONLY) is None else vals.get(_P_GRN_PRINT_ONLY)),
+            allow_pre_grn_print_override=bool(False if vals.get(_P_ALLOW_PRE_GRN_PRINT) is None else vals.get(_P_ALLOW_PRE_GRN_PRINT)),
+            allow_non_gs1_print_default=bool(False if vals.get(_P_ALLOW_NON_GS1_PRINT) is None else vals.get(_P_ALLOW_NON_GS1_PRINT)),
+            allow_blocked_barcode_override=bool(True if vals.get(_P_ALLOW_BLOCKED_OVERRIDE) is None else vals.get(_P_ALLOW_BLOCKED_OVERRIDE)),
             allow_grn_label_reprint_with_approval=bool(True if vals.get(_P_GRN_REPRINT) is None else vals.get(_P_GRN_REPRINT)),
             canonical_params=vals if include_canonical else None,
         )
@@ -387,6 +407,12 @@ class POPolicyConfigService:
         # Apply each parameter via SystemParameterService upsert
         for canonical_code, value in target_values.items():
             await self._upsert_param(canonical_code, value, req.applied_by)
+            if canonical_code == _P_COST_TAX_MODE:
+                excl_val = str(value).strip().upper() != "INCLUSIVE"
+                await self._upsert_param(_P_COST_EXCL_GST, excl_val, req.applied_by)
+            elif canonical_code == _P_COST_EXCL_GST:
+                excl_bool = bool(value) if not isinstance(value, str) else value.strip().lower() in ("true", "1", "yes", "t")
+                await self._upsert_param(_P_COST_TAX_MODE, "EXCLUSIVE" if excl_bool else "INCLUSIVE", req.applied_by)
 
         await self.db.commit()
         return await self.get_policy()
@@ -401,8 +427,9 @@ class POPolicyConfigService:
         for code in [
             _P_VISIBILITY, _P_CROSS_VENDOR, _P_UNASSIGNED, _P_RESTRICTED,
             _P_SHOW_STATUS, _P_SHOW_EXPL, _P_REASON_REQ, _P_AUDIT,
-            _P_STRICT_IM, _P_ALLOW_PROV, _P_PER_SIZE_COST, _P_COST_TAX_MODE,
-            _P_BARCODE_STAGE, _P_GRN_BC_MODE, _P_GRN_PRINT_ONLY, _P_GRN_REPRINT,
+            _P_STRICT_IM, _P_ALLOW_PROV, _P_PER_SIZE_COST, _P_COST_TAX_MODE, _P_COST_EXCL_GST,
+            _P_BARCODE_STAGE, _P_GRN_BC_MODE, _P_GRN_PRINT_ONLY,
+            _P_ALLOW_PRE_GRN_PRINT, _P_ALLOW_NON_GS1_PRINT, _P_ALLOW_BLOCKED_OVERRIDE, _P_GRN_REPRINT,
         ]:
             p = await SystemParameterService.resolve_parameter(
                 db=self.db,
@@ -426,7 +453,7 @@ class POPolicyConfigService:
         If only global exists, create a company-level override (never modify global).
         """
         from ..models.system_parameter import SystemParameter
-        from sqlalchemy import select, or_
+        from sqlalchemy import select
 
         # Find existing company-level record
         stmt = select(SystemParameter).where(
@@ -511,10 +538,14 @@ class POPolicyConfigService:
                 strict_item_master_only=bool(True if vals.get(_P_STRICT_IM) is None else vals.get(_P_STRICT_IM)),
                 allow_provisional_articles_in_po=bool(False if vals.get(_P_ALLOW_PROV) is None else vals.get(_P_ALLOW_PROV)),
                 per_size_cost_enabled=bool(True if vals.get(_P_PER_SIZE_COST) is None else vals.get(_P_PER_SIZE_COST)),
-                cost_tax_mode=str(vals.get(_P_COST_TAX_MODE) or "EXCLUSIVE"),
+                cost_tax_mode=self._resolve_cost_mode_pair(vals)[0],
+                cost_price_excludes_gst=self._resolve_cost_mode_pair(vals)[1],
                 barcode_assignment_stage=str(vals.get(_P_BARCODE_STAGE) or "ON_GRN_POST"),
                 grn_barcode_allocation_mode=str(vals.get(_P_GRN_BC_MODE) or "POOL_FIRST"),
                 enforce_grn_only_label_printing=bool(True if vals.get(_P_GRN_PRINT_ONLY) is None else vals.get(_P_GRN_PRINT_ONLY)),
+                allow_pre_grn_print_override=bool(False if vals.get(_P_ALLOW_PRE_GRN_PRINT) is None else vals.get(_P_ALLOW_PRE_GRN_PRINT)),
+                allow_non_gs1_print_default=bool(False if vals.get(_P_ALLOW_NON_GS1_PRINT) is None else vals.get(_P_ALLOW_NON_GS1_PRINT)),
+                allow_blocked_barcode_override=bool(True if vals.get(_P_ALLOW_BLOCKED_OVERRIDE) is None else vals.get(_P_ALLOW_BLOCKED_OVERRIDE)),
                 allow_grn_label_reprint_with_approval=bool(True if vals.get(_P_GRN_REPRINT) is None else vals.get(_P_GRN_REPRINT)),
             ),
         )

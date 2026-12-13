@@ -364,6 +364,8 @@ class BarcodeClassificationService:
         barcode_type: Optional[str] = None,
         barcode_purpose: str = "RETAIL",
         is_primary: bool = False,
+        allow_barcode_print: Optional[bool] = None,
+        allow_non_gs1_print: Optional[bool] = None,
         is_tax_inclusive: Optional[bool] = True,
         least_saleable_qty: float = 1.0,
         price_book_entry_id: Optional[str] = None,
@@ -469,6 +471,11 @@ class BarcodeClassificationService:
             classification_code=class_code,
             classification_value_id=class_val_id,
             is_primary=is_primary,
+            allow_barcode_print=(
+                allow_barcode_print
+                if allow_barcode_print is not None
+                else (True if (allow_non_gs1_print is True and class_code != "GS1") else None)
+            ),
             is_tax_inclusive=is_tax_inclusive,
             least_saleable_qty=Decimal(str(least_saleable_qty or 1.0)),
             status="ASSIGNED" if (item_id or variant_id) else "UNASSIGNED",

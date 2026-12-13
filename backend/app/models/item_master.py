@@ -103,6 +103,7 @@ class Item(BaseEntity):
     is_inventory_yn  = Column(Boolean, nullable=False, default=True,  server_default=text("true"))   # IS_INVENTORY_YN (Col AE)
     is_billable_yn   = Column(Boolean, nullable=False, default=True,  server_default=text("true"))   # IS_BILLABLE_YN  (Col AF)
     is_service_yn    = Column(Boolean, nullable=False, default=False, server_default=text("false"))  # IS_SERVICE_YN   (Col AG)
+    allow_barcode_print = Column(Boolean, nullable=True, default=None)  # Tri-state: None=Inherit, True=Yes, False=No
 
     # ── v2.2 Workflow Validation Columns ──────────────────────────────────────
     # Persisted per item so import results are queryable post-import.
@@ -161,6 +162,7 @@ class ItemVariant(BaseEntity):
     mrp = Column(Numeric(15, 2), nullable=True, default=0.00)
     selling_price = Column(Numeric(15, 2), nullable=True, default=0.00)
     cost_price = Column(Numeric(15, 2), nullable=True, default=0.00)
+    allow_barcode_print = Column(Boolean, nullable=True, default=None)  # Tri-state: None=Inherit, True=Yes, False=No
     is_active = Column(Boolean, nullable=False, default=True)
 
     # Canonical business identity (PostgreSQL GENERATED ALWAYS AS (variant_sku) STORED - Phase R-09)
@@ -233,6 +235,7 @@ class ItemBarcode(BaseEntity):
     barcode_purpose = Column(String(20), nullable=False, default="RETAIL")
     encoding_standard = Column(String(20), nullable=False, default="NONE")
     is_primary = Column(Boolean, nullable=False, default=False)
+    allow_barcode_print = Column(Boolean, nullable=True, default=None)  # Tri-state: None=Inherit, True=Yes, False=No
     is_tax_inclusive = Column(Boolean, nullable=True, default=None)  # Explicit sellable unit tax policy override
     least_saleable_qty = Column(Numeric(10, 4), nullable=True, default=None)  # Barcode pack/bundle minimum multiplier
     status = Column(String(20), nullable=False, default="ASSIGNED")

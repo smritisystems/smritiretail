@@ -61,6 +61,7 @@ class PrintRequest(BaseModel):
     source_type: Optional[str] = Field(None, alias="sourceType")
     grn_id: Optional[str] = Field(None, alias="grnId")
     reprint_reason: Optional[str] = Field(None, alias="reprintReason")
+    override_reason: Optional[str] = Field(None, alias="overrideReason")
     items: List[Dict[str, Any]]
     saveAsPrn: Optional[bool] = Field(False, alias="saveAsPrn")
     dispatch_mode: Optional[str] = Field(None, alias="dispatch_mode")

@@ -994,8 +994,11 @@ class PurchaseService:
         tax_total = Decimal("0.00")
         item_rows = []
 
+        from .cost_engine import CostManagementEngine
         from .product_resolution_service import ProductResolutionService
         from ..schemas.product_resolution import TransactionLineItemInput
+
+        cost_excludes_gst = str(cost_tax_mode or "EXCLUSIVE").strip().upper() != "INCLUSIVE"
 
         for idx, item in enumerate(req.items):
             line_no = idx + 1
@@ -1091,9 +1094,13 @@ class PurchaseService:
                     },
                 )
 
-            tax_amt  = (item.cost_price * item.quantity * item.gst_rate / 100).quantize(Decimal("0.01"))
-            line_tot = (item.cost_price * item.quantity + tax_amt).quantize(Decimal("0.01"))
-            subtotal  += item.cost_price * item.quantity
+            norm_unit_cost, line_sub, tax_amt, line_tot = CostManagementEngine.compute_line_cost_totals(
+                item.cost_price,
+                item.quantity,
+                item.gst_rate,
+                cost_excludes_gst=cost_excludes_gst,
+            )
+            subtotal  += line_sub
             tax_total += tax_amt
 
             # Resolve variant_id with strict ambiguity guard (ADR-001 / R-01)
@@ -1148,7 +1155,7 @@ class PurchaseService:
                 code=product.code or item.code,
                 name=product.name or item.name,
                 quantity=item.quantity,
-                cost_price=item.cost_price,
+                cost_price=norm_unit_cost,
                 gst_rate=item.gst_rate,
                 tax_amount=tax_amt,
                 line_total=line_tot,
@@ -1169,6 +1176,7 @@ class PurchaseService:
 
         rule_snaps = dict(getattr(req, "rule_snapshots", {}) or {})
         rule_snaps.setdefault("cost_tax_mode", cost_tax_mode)
+        rule_snaps.setdefault("cost_price_excludes_gst", cost_excludes_gst)
         if getattr(req, "commercial_terms", None):
             rule_snaps["commercial_terms"] = req.commercial_terms
 
@@ -1883,8 +1891,19 @@ class PurchaseService:
         assign_barcodes_on_post: bool = False,
         grn_barcode_allocation_mode: str = "POOL_FIRST",
         assigned_by: Optional[str] = None,
+        cost_tax_mode: Optional[str] = None,
     ) -> PurchaseReceipt:
         await self._get_supplier(req.supplier_id)
+        from .cost_engine import CostManagementEngine
+
+        if cost_tax_mode is not None:
+            grn_cost_excl_gst = str(cost_tax_mode).strip().upper() != "INCLUSIVE"
+        else:
+            _, grn_cost_excl_gst = await CostManagementEngine.resolve_cost_tax_mode(
+                self.db,
+                self.tenant.company_id,
+                getattr(self.tenant, "branch_id", None),
+            )
 
         # Pre-flight check: duplicate GRN receipt_no immutability
         if req.receipt_no and req.receipt_no.strip():
@@ -2171,13 +2190,13 @@ class PurchaseService:
                     + item.quantity_received
                 )
 
-            tax_amt = (
-                item.cost_price * item.quantity_received * (item.gst_rate / Decimal("100"))
-            ).quantize(Decimal("0.01"))
-            line_tot = (item.cost_price * item.quantity_received + tax_amt).quantize(
-                Decimal("0.01")
+            norm_grn_unit_cost, grn_line_sub, tax_amt, line_tot = CostManagementEngine.compute_line_cost_totals(
+                item.cost_price,
+                item.quantity_received,
+                item.gst_rate,
+                cost_excludes_gst=grn_cost_excl_gst,
             )
-            subtotal += item.cost_price * item.quantity_received
+            subtotal += grn_line_sub
             tax_total += tax_amt
 
             item_tech_id = IdentityEngine.generate_technical_id()
@@ -2288,7 +2307,7 @@ class PurchaseService:
                         mfg_date=item.mfg_date,
                         exp_date=item.expiry_date,
                         mrp=item.mrp,
-                        cost_price=item.cost_price,
+                        cost_price=norm_grn_unit_cost,
                         auto_commit=False,
                     )
                     if b_obj:
@@ -2367,7 +2386,7 @@ class PurchaseService:
                 quantity_ordered=item.quantity_ordered,
                 quantity_received=item.quantity_received,
                 quantity_damaged=item.quantity_damaged or Decimal("0.00"),
-                cost_price=item.cost_price,
+                cost_price=norm_grn_unit_cost,
                 gst_rate=item.gst_rate,
                 tax_amount=tax_amt,
                 line_total=line_tot,
@@ -3241,6 +3260,14 @@ class PurchaseService:
                 detail="An amendment must contain at least one item.",
             )
 
+        from .cost_engine import CostManagementEngine
+        cost_tax_mode = await CostManagementEngine.resolve_cost_tax_mode(
+            self.db,
+            tenant_id=getattr(self.tenant, "company_id", None) or "COMP-001",
+            branch_id=getattr(self.tenant, "branch_id", None),
+        )
+        cost_excludes_gst = str(cost_tax_mode or "EXCLUSIVE").strip().upper() != "INCLUSIVE"
+
         subtotal = Decimal("0.00")
         tax_total = Decimal("0.00")
         item_rows: list[PurchaseOrderItem] = []
@@ -3264,9 +3291,13 @@ class PurchaseService:
                     detail=f"Product '{item.code}' not found in your inventory.",
                 )
 
-            tax_amt = (item.cost_price * item.quantity * item.gst_rate / 100).quantize(Decimal("0.01"))
-            line_tot = (item.cost_price * item.quantity + tax_amt).quantize(Decimal("0.01"))
-            subtotal += item.cost_price * item.quantity
+            norm_unit_cost, line_sub, tax_amt, line_tot = CostManagementEngine.compute_line_cost_totals(
+                item.cost_price,
+                item.quantity,
+                item.gst_rate,
+                cost_excludes_gst=cost_excludes_gst,
+            )
+            subtotal += line_sub
             tax_total += tax_amt
 
             canonical_item_id = getattr(item, "item_id", None) or getattr(product, "item_id", None)
@@ -3293,7 +3324,7 @@ class PurchaseService:
                 code=item.code,
                 name=item.name,
                 quantity=item.quantity,
-                cost_price=item.cost_price,
+                cost_price=norm_unit_cost,
                 gst_rate=item.gst_rate,
                 tax_amount=tax_amt,
                 line_total=line_tot,
@@ -3690,8 +3721,11 @@ class PurchaseService:
             tax_total = Decimal("0.00")
             eff_branch_id = self.tenant.branch_id or "BR-001"
 
+            from .cost_engine import CostManagementEngine
             from .product_resolution_service import ProductResolutionService
             from ..schemas.product_resolution import TransactionLineItemInput
+
+            cost_excludes_gst = str(cost_tax_mode or "EXCLUSIVE").strip().upper() != "INCLUSIVE"
 
             for idx, item in enumerate(req.items):
                 line_no = idx + 1
@@ -3785,9 +3819,13 @@ class PurchaseService:
                         },
                     )
 
-                tax_amt = (item.cost_price * item.quantity * item.gst_rate / 100).quantize(Decimal("0.01"))
-                line_tot = (item.cost_price * item.quantity + tax_amt).quantize(Decimal("0.01"))
-                subtotal += item.cost_price * item.quantity
+                norm_upd_cost, line_sub, tax_amt, line_tot = CostManagementEngine.compute_line_cost_totals(
+                    item.cost_price,
+                    item.quantity,
+                    item.gst_rate,
+                    cost_excludes_gst=cost_excludes_gst,
+                )
+                subtotal += line_sub
                 tax_total += tax_amt
 
                 po_variant_id = (
@@ -3838,7 +3876,7 @@ class PurchaseService:
                     code=product.code or item.code,
                     name=product.name or item.name,
                     quantity=item.quantity,
-                    cost_price=item.cost_price,
+                    cost_price=norm_upd_cost,
                     gst_rate=item.gst_rate,
                     tax_amount=tax_amt,
                     line_total=line_tot,

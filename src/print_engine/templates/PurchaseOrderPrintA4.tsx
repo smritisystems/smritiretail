@@ -599,8 +599,8 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
                   <th rowSpan={2} className="px-1 py-1 border-r border-[#cbd5e1] text-center bg-[#f0f7ff] text-[#1e3a8a] font-extrabold w-[46px] text-[9px]">
                     TOTAL QTY
                   </th>
-                  <th rowSpan={2} className="px-1 py-1 border-r border-[#cbd5e1] text-right w-[54px] text-[9px] whitespace-nowrap">
-                    RATE ({currencySymbol})
+                  <th rowSpan={2} className="px-1 py-1 border-r border-[#cbd5e1] text-right w-[62px] text-[9px] whitespace-nowrap">
+                    RATE ({currencySymbol} Excl. GST)
                   </th>
                   <th rowSpan={2} className="px-0.5 py-1 border-r border-[#cbd5e1] text-center w-[36px] text-[9px] whitespace-nowrap">
                     TAX %
@@ -958,7 +958,7 @@ export const PurchaseOrderPrintA4: React.FC<{ data: PurchaseOrderPrintData }> = 
                 <span className="font-semibold text-slate-900">{displayTotalQty}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-slate-500">Subtotal ({currencySymbol})</span>
+                <span className="text-slate-500">Subtotal (Excl. GST) ({currencySymbol})</span>
                 <span className="font-mono font-semibold text-slate-900">{formatCurrency(displaySubtotal)}</span>
               </div>
               <div className="flex justify-between items-center">

@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import { X, Printer, Download, Copy, Check, Tag, Eye, FileCode } from "lucide-react";
 import { Product } from "../../../types.ts";
 import { compilePrnBatch, BUILTIN_PRN_TEMPLATES, generatePrnDownloadFilename } from "../../barcode/prnInterpolation.ts";
+import { apiFetchV1 } from "../../../lib/apiFetchV1.ts";
 
 interface BatchBarcodePrintModalProps {
   isOpen: boolean;
@@ -41,7 +42,35 @@ export const BatchBarcodePrintModal: React.FC<BatchBarcodePrintModalProps> = ({
 
   const validProducts = products.filter(p => p.barcode && p.barcode.trim() !== "");
 
-  const handleDownloadPRN = () => {
+  const authorizeClientBatchPrint = async (): Promise<boolean> => {
+    try {
+      await apiFetchV1<any>("/barcode/authorize-print", {
+        method: "POST",
+        body: JSON.stringify({
+          sourceType: "ITEM_MASTER",
+          items: validProducts.map(p => ({
+            product_id: p.id,
+            variant_id: (p as any).item_variant_id || (p as any).variant_id,
+            code: p.code,
+            barcode: p.barcode,
+            qty: copiesPerItem,
+          })),
+        }),
+      });
+      return true;
+    } catch (err: any) {
+      onNotification?.(
+        "Barcode Print Blocked",
+        err?.message || "Please complete and post the GRN and verify SKU barcode print permissions before printing.",
+        "error"
+      );
+      return false;
+    }
+  };
+
+  const handleDownloadPRN = async () => {
+    const allowed = await authorizeClientBatchPrint();
+    if (!allowed) return;
     const template = BUILTIN_PRN_TEMPLATES["Tattly Threads Footwear — 100x50.7mm"];
     const prnItems = validProducts.map(p => ({
       stockNo: p.code,
@@ -118,7 +147,7 @@ export const BatchBarcodePrintModal: React.FC<BatchBarcodePrintModalProps> = ({
         onClose();
       } else if (e.key === "F9" || ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P"))) {
         e.preventDefault();
-        window.print();
+        void handleBrowserPrint();
       }
     };
 
@@ -126,7 +155,9 @@ export const BatchBarcodePrintModal: React.FC<BatchBarcodePrintModalProps> = ({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
-  const handleBrowserPrint = () => {
+  const handleBrowserPrint = async () => {
+    const allowed = await authorizeClientBatchPrint();
+    if (!allowed) return;
     window.print();
   };
 

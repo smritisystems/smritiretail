@@ -38,6 +38,7 @@ async def override_db_and_tenant(db_session, monkeypatch):
     async def _legacy_open_print_policy(self, include_canonical: bool = False):
         cfg = await orig_get_policy(self, include_canonical=include_canonical)
         cfg.enforce_grn_only_label_printing = False
+        cfg.allow_non_gs1_print_default = True
         return cfg
 
     monkeypatch.setattr(POPolicyConfigService, "get_policy", _legacy_open_print_policy)
