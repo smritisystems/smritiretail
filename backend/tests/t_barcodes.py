@@ -333,6 +333,7 @@ async def test_batch_label_print_dispatch_and_audit_history():
 @pytest.mark.asyncio
 async def test_api_barcodes_endpoints():
     """Verify REST API barcodes endpoints: generate, validate, compile, print/batch, and history."""
+    from sqlalchemy import delete
     from app.models.inventory import Product, Warehouse
     from app.models.item_master import Item, ItemVariant, ItemBarcode
     from app.models.purchase import PurchaseReceipt, PurchaseReceiptItem, Supplier
@@ -430,6 +431,7 @@ async def test_api_barcodes_endpoints():
                 name=f"API Test Supplier {unique_suffix}",
                 code=f"SUPAPI-{unique_suffix}",
             )
+            created_wh_id = None
             wh = await session.scalar(select(Warehouse).where(Warehouse.company_id == "COMP-001").limit(1))
             if not wh:
                 wh = Warehouse(
@@ -438,8 +440,12 @@ async def test_api_barcodes_endpoints():
                     branch_id="BR-001",
                     name="API Test Warehouse",
                     code=f"WHAPI-{unique_suffix}",
+                    city="Mumbai",
+                    state="Maharashtra",
+                    pincode="400001",
                     is_active=True,
                 )
+                created_wh_id = wh.id
                 session.add(wh)
                 await session.flush()
 
@@ -486,52 +492,65 @@ async def test_api_barcodes_endpoints():
             session.add(gi)
             await session.commit()
 
-        # 3. Compile label (strict GRN-gated GS1 print)
-        cmp_res = await client.post(
-            "/api/v1/barcodes/compile",
-            json={
-                "printer_language": "ZPL",
-                "dpi": 203,
-                "width_mm": 50.0,
-                "height_mm": 25.0,
-                "item_code": variant.variant_sku,
-                "item_name": "API Test Product",
-                "barcode": bc_val,
-                "mrp": 999.0,
-                "selling_price": 799.0,
-                "source_type": "GRN",
-                "grn_id": grn_id,
-            },
-            headers=_get_auth_headers(),
-        )
-        assert cmp_res.status_code == 200
-        assert "^XA" in cmp_res.json()["compiled_command_stream"]
+        try:
+            # 3. Compile label (strict GRN-gated GS1 print)
+            cmp_res = await client.post(
+                "/api/v1/barcodes/compile",
+                json={
+                    "printer_language": "ZPL",
+                    "dpi": 203,
+                    "width_mm": 50.0,
+                    "height_mm": 25.0,
+                    "item_code": variant.variant_sku,
+                    "item_name": "API Test Product",
+                    "barcode": bc_val,
+                    "mrp": 999.0,
+                    "selling_price": 799.0,
+                    "source_type": "GRN",
+                    "grn_id": grn_id,
+                },
+                headers=_get_auth_headers(),
+            )
+            assert cmp_res.status_code == 200
+            assert "^XA" in cmp_res.json()["compiled_command_stream"]
 
-        # 4. Dispatch batch print via API (strict GRN-gated GS1 print)
-        prn_res = await client.post(
-            "/api/v1/barcodes/print/batch",
-            json={
-                "printer_language": "ZPL",
-                "dpi": 203,
-                "source_type": "GRN",
-                "grn_id": grn_id,
-                "items": [
-                    {
-                        "item_code": variant.variant_sku,
-                        "item_name": "API Test Product",
-                        "barcode": bc_val,
-                        "mrp": 999.0,
-                        "selling_price": 799.0,
-                        "quantity": 1,
-                    }
-                ],
-            },
-            headers=_get_auth_headers(),
-        )
-        assert prn_res.status_code == 201
-        assert prn_res.json()["total_labels_spooled"] == 1
+            # 4. Dispatch batch print via API (strict GRN-gated GS1 print)
+            prn_res = await client.post(
+                "/api/v1/barcodes/print/batch",
+                json={
+                    "printer_language": "ZPL",
+                    "dpi": 203,
+                    "source_type": "GRN",
+                    "grn_id": grn_id,
+                    "items": [
+                        {
+                            "item_code": variant.variant_sku,
+                            "item_name": "API Test Product",
+                            "barcode": bc_val,
+                            "mrp": 999.0,
+                            "selling_price": 799.0,
+                            "quantity": 1,
+                        }
+                    ],
+                },
+                headers=_get_auth_headers(),
+            )
+            assert prn_res.status_code == 201
+            assert prn_res.json()["total_labels_spooled"] == 1
 
-        # 5. Query history via API
-        hist_res = await client.get("/api/v1/barcodes/history?limit=10", headers=_get_auth_headers())
-        assert hist_res.status_code == 200
-        assert len(hist_res.json()) >= 1
+            # 5. Query history via API
+            hist_res = await client.get("/api/v1/barcodes/history?limit=10", headers=_get_auth_headers())
+            assert hist_res.status_code == 200
+            assert len(hist_res.json()) >= 1
+        finally:
+            async with sessionmaker() as cleanup_sess:
+                await cleanup_sess.execute(delete(PurchaseReceiptItem).where(PurchaseReceiptItem.id == gi.id))
+                await cleanup_sess.execute(delete(PurchaseReceipt).where(PurchaseReceipt.id == grn_id))
+                await cleanup_sess.execute(delete(Product).where(Product.id == prod.id))
+                await cleanup_sess.execute(delete(ItemBarcode).where(ItemBarcode.id == barcode.id))
+                await cleanup_sess.execute(delete(ItemVariant).where(ItemVariant.id == variant.id))
+                await cleanup_sess.execute(delete(Item).where(Item.id == item.id))
+                await cleanup_sess.execute(delete(Supplier).where(Supplier.id == sup.id))
+                if created_wh_id:
+                    await cleanup_sess.execute(delete(Warehouse).where(Warehouse.id == created_wh_id))
+                await cleanup_sess.commit()
