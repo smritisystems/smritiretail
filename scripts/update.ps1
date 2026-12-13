@@ -1,5 +1,6 @@
 param(
-    [switch]$ReleasePackage
+    [switch]$ReleasePackage,
+    [switch]$PreBackupCompleted
 )
 
 # Project      : SMRITI Retail OS
@@ -101,7 +102,9 @@ if ($ReleasePackage) {
 
 # Create a verified database recovery point before changing code or services.
 Write-Host "`n[PRE-UPDATE] Creating mandatory verified database backup..." -ForegroundColor Yellow
-if ($ReleasePackage) {
+if ($PreBackupCompleted) {
+    Write-Host "  [OK] Verified pre-update database backup already completed before workspace sync." -ForegroundColor Green
+} elseif ($ReleasePackage) {
     $apiRunning = $false
     $apiInspection = & docker inspect smriti-api 2>$null
     if ($LASTEXITCODE -eq 0) {
@@ -121,7 +124,14 @@ if ($ReleasePackage) {
     }
 
     if ($apiRunning) {
-        docker exec -i smriti-api python /workspace/scripts/auto_migrate.py --db all --backup-only
+        & docker exec smriti-api test -f /workspace/scripts/auto_migrate.py 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            docker exec -i smriti-api python /workspace/scripts/auto_migrate.py --db all --backup-only
+        } else {
+            Write-Host "  [INFO] Existing container /workspace bind mount is missing scripts/auto_migrate.py; running backup from current single directory..." -ForegroundColor Yellow
+            docker compose run --rm --no-deps --entrypoint python smriti-api `
+                /workspace/scripts/auto_migrate.py --db all --backup-only
+        }
     } else {
         Write-Host "  [INFO] Existing API is unhealthy; building and running the verified release backup job without restarting services." -ForegroundColor Yellow
         docker compose build smriti-api
@@ -140,12 +150,14 @@ if ($ReleasePackage) {
     }
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $migrationScriptPath -BackupOnly
 }
-if ($LASTEXITCODE -ne 0) {
+if (-not $PreBackupCompleted -and $LASTEXITCODE -ne 0) {
     Write-Host "  [FAIL] Verified pre-update database backup failed. Update aborted." -ForegroundColor Red
     Write-Host "  Start PostgreSQL and the SMRITI API, resolve the backup error, then retry." -ForegroundColor Yellow
     exit 1
 }
-Write-Host "  [OK] Verified pre-update database backup completed." -ForegroundColor Green
+if (-not $PreBackupCompleted) {
+    Write-Host "  [OK] Verified pre-update database backup completed." -ForegroundColor Green
+}
 
 function Test-UsableEnvironmentValue {
     param([AllowNull()][string]$Value)
@@ -511,7 +523,7 @@ if (-not $ReleasePackage) {
         exit $LASTEXITCODE
     }
 } else {
-    Write-Host "`n[1/8] Using the verified clean release package; the original checkout was not merged or modified." -ForegroundColor Yellow
+    Write-Host "`n[1/8] Updating repository files safely inside the single application directory ($repoRoot)..." -ForegroundColor Yellow
 }
 
 # 2. Validate Compose Configuration

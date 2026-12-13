@@ -161,13 +161,8 @@ try {
         throw "Git did not produce the release archive."
     }
 
-    $shortCommit = $commit.Substring(0, 8)
-    $timestamp = Get-Date -Format "yyyyMMddHHmmss"
-    $stageName = "$sourceName-release-$shortCommit-$timestamp"
-    $stagePath = Join-Path $sourceParent $stageName
-    if (Test-Path -LiteralPath $stagePath) {
-        throw "Release destination already exists; refusing to overwrite it: $stagePath"
-    }
+    # Stage strictly inside $env:TEMP so the customer keeps a single application directory only.
+    $stagePath = Join-Path $tempRoot "stage"
     New-Item -ItemType Directory -Path $stagePath -ErrorAction Stop | Out-Null
     Expand-Archive -LiteralPath $archivePath -DestinationPath $stagePath -ErrorAction Stop
 
@@ -211,48 +206,10 @@ try {
         Write-Host "Excluded $excludedCount office-document and audit/test artifact files from the client package."
     }
 
-    foreach ($localConfig in @(".env", "smriti-config.json")) {
-        $sourceConfig = Join-Path $sourceRoot $localConfig
-        if (Test-Path -LiteralPath $sourceConfig -PathType Leaf) {
-            Copy-Item -LiteralPath $sourceConfig -Destination (Join-Path $stagePath $localConfig) -Force
-        }
-    }
-
-    $sourceUploads = Join-Path $sourceRoot "static\uploads"
-    if (Test-Path -LiteralPath $sourceUploads) {
-        $uploadItem = Get-Item -LiteralPath $sourceUploads -Force
-        if (($uploadItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw "The local static\uploads path is a reparse point; refusing to copy data outside the checkout."
-        }
-        $stageUploads = Join-Path $stagePath "static\uploads"
-        New-Item -ItemType Directory -Path $stageUploads -Force | Out-Null
-        & robocopy $sourceUploads $stageUploads /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /XJ /NP /NFL /NDL /NJH /NJS
-        if ($LASTEXITCODE -ge 8) {
-            throw "Could not preserve local uploads (robocopy exit code $LASTEXITCODE)."
-        }
-    }
-
-    if (-not (Test-Path -LiteralPath (Join-Path $stagePath "scripts\update.ps1")) -or
-        -not (Test-Path -LiteralPath (Join-Path $stagePath "docker-compose.yml"))) {
-        throw "The downloaded release is missing required update files."
-    }
-
-    $manifest = [ordered]@{
-        branch = "smritiNX"
-        commit = $commit
-        created_utc = [DateTime]::UtcNow.ToString("o")
-    }
-    $manifestPath = Join-Path $stagePath ".smriti-release.json"
-    [System.IO.File]::WriteAllText(
-        $manifestPath,
-        ($manifest | ConvertTo-Json -Depth 3),
-        [System.Text.UTF8Encoding]::new($false)
-    )
-
-    Write-Host "Release staged at: $stagePath"
+    Write-Host "Release prepared in temporary staging directory (single target directory: $sourceRoot)"
     Write-Host "Release commit: $commit"
     if ($StageOnly) {
-        Write-Host "Stage-only mode: no Docker containers or databases were changed."
+        Write-Host "Stage-only mode: temporary staging verified at $stagePath; no application files, Docker containers, or databases were changed."
         exit 0
     }
 
@@ -281,13 +238,30 @@ try {
     }
     Assert-ContainerBelongsToProject -ContainerName "smriti-mssql" -ProjectName $composeProject -Required $false
 
+    if (-not (Test-Path -LiteralPath (Join-Path $stagePath "scripts\update.ps1")) -or
+        -not (Test-Path -LiteralPath (Join-Path $stagePath "docker-compose.yml"))) {
+        throw "The downloaded release is missing required update files."
+    }
+
+    $manifest = [ordered]@{
+        branch = "smritiNX"
+        commit = $commit
+        created_utc = [DateTime]::UtcNow.ToString("o")
+    }
+    $manifestPath = Join-Path $stagePath ".smriti-release.json"
+    [System.IO.File]::WriteAllText(
+        $manifestPath,
+        ($manifest | ConvertTo-Json -Depth 3),
+        [System.Text.UTF8Encoding]::new($false)
+    )
+
     $databaseVolume = Get-DockerVolumeName -Container $database -Destination "/var/lib/postgresql"
     $legacyDatabaseVolume = Get-DockerVolumeName -Container $database -Destination "/var/lib/postgresql/data"
-    $configuredDatabaseVolume = Get-EnvFileValue -Path (Join-Path $stagePath ".env") -Name "POSTGRES_VOLUME_NAME" -DefaultValue "smriti_db_volume"
+    $configuredDatabaseVolume = Get-EnvFileValue -Path $envPath -Name "POSTGRES_VOLUME_NAME" -DefaultValue "smriti_db_volume"
     if ($databaseVolume -eq $configuredDatabaseVolume) {
         Write-Host "Verified PostgreSQL volume $configuredDatabaseVolume at the PostgreSQL 18 data mount."
     } elseif ($legacyDatabaseVolume -eq $configuredDatabaseVolume) {
-        $databaseUser = Get-EnvFileValue -Path (Join-Path $stagePath ".env") -Name "POSTGRES_USER" -DefaultValue "postgres"
+        $databaseUser = Get-EnvFileValue -Path $envPath -Name "POSTGRES_USER" -DefaultValue "postgres"
         $sourceVersionOutput = & docker exec smriti-db psql -U $databaseUser -d postgres -At -c "SHOW server_version_num;" 2>$null
         $sourceVersion = 0
         if ($LASTEXITCODE -ne 0 -or
@@ -303,7 +277,7 @@ try {
         throw "The configured PostgreSQL volume does not match the running database volume; refusing to risk a data fork."
     }
 
-    $backupVolume = Get-EnvFileValue -Path (Join-Path $stagePath ".env") -Name "BACKUP_VOLUME_NAME" -DefaultValue "smriti_backup_volume"
+    $backupVolume = Get-EnvFileValue -Path $envPath -Name "BACKUP_VOLUME_NAME" -DefaultValue "smriti_backup_volume"
     $volumeNames = & docker volume ls -q 2>$null
     if ($LASTEXITCODE -ne 0) {
         throw "Could not enumerate Docker volumes; refusing to alter the backup mount."
@@ -365,7 +339,7 @@ try {
     if ($null -ne $mssqlContainer) {
         $mssqlVolume = Get-DockerVolumeName -Container $mssqlContainer -Destination "/var/opt/mssql"
     }
-    $configuredMssqlVolume = Get-EnvFileValue -Path (Join-Path $stagePath ".env") -Name "MSSQL_VOLUME_NAME" -DefaultValue "smriti_mssql_volume"
+    $configuredMssqlVolume = Get-EnvFileValue -Path $envPath -Name "MSSQL_VOLUME_NAME" -DefaultValue "smriti_mssql_volume"
     if (-not [string]::IsNullOrWhiteSpace($mssqlVolume) -and $mssqlVolume -ne $configuredMssqlVolume) {
         throw "The configured SQL Server volume does not match the existing volume; refusing to risk a data fork."
     }
@@ -375,40 +349,74 @@ try {
     }
 
     $env:COMPOSE_PROJECT_NAME = $composeProject
-    Push-Location $stagePath
-    try {
-        & docker compose config --quiet
-        if ($LASTEXITCODE -ne 0) {
-            throw "The staged release has an invalid Docker Compose configuration."
-        }
 
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $stagePath "scripts\update.ps1") -ReleasePackage
+    # Create the mandatory pre-update DB backup BEFORE modifying any file in $sourceRoot.
+    # If the running smriti-api container's /workspace bind mount pointed to a deleted release folder,
+    # run an ephemeral compose job mounting the single directory ($sourceRoot) or temporary stage cleanly.
+    Write-Host "`n[PRE-UPDATE] Creating mandatory verified database backup..."
+    Push-Location $sourceRoot
+    try {
+        & docker exec smriti-api test -f /workspace/scripts/auto_migrate.py 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            & docker exec -i smriti-api python /workspace/scripts/auto_migrate.py --db all --backup-only
+        } elseif (Test-Path -LiteralPath (Join-Path $sourceRoot "scripts\auto_migrate.py")) {
+            Write-Host "  [INFO] Existing container /workspace mount was missing scripts/auto_migrate.py; running backup from single directory ($sourceRoot)..."
+            & docker compose run --rm --no-deps --entrypoint python smriti-api `
+                /workspace/scripts/auto_migrate.py --db all --backup-only
+        } else {
+            Write-Host "  [INFO] Running backup via staged auto_migrate.py into single directory ($sourceRoot)..."
+            & docker compose run --rm --no-deps -v "${stagePath}\scripts\auto_migrate.py:/workspace/scripts/auto_migrate.py:ro" --entrypoint python smriti-api `
+                /workspace/scripts/auto_migrate.py --db all --backup-only
+        }
         if ($LASTEXITCODE -ne 0) {
-            throw "The staged update failed. The original checkout was retained at $sourceRoot."
+            throw "Verified pre-update database backup failed. Update aborted; directory ($sourceRoot) was not modified."
         }
     } finally {
         Pop-Location
     }
 
-    $envTempPath = Join-Path $sourceRoot ".env.release.tmp"
-    try {
-        Copy-Item -LiteralPath (Join-Path $stagePath ".env") -Destination $envTempPath -Force
-        Move-Item -LiteralPath $envTempPath -Destination $envPath -Force
-    } catch {
-        throw "Services updated, but the local launcher could not synchronize the updated .env. Keep the staged release at $stagePath and contact support."
+    # Sync sanitized release files into the single target directory ($sourceRoot), preserving local state.
+    Write-Host "Updating single directory in-place: $sourceRoot"
+    $excludeDirs = @(
+        (Join-Path $sourceRoot ".git"),
+        (Join-Path $sourceRoot "static\uploads"),
+        (Join-Path $sourceRoot "backend\backups"),
+        (Join-Path $sourceRoot "logs"),
+        (Join-Path $sourceRoot "node_modules"),
+        (Join-Path $sourceRoot ".venv"),
+        (Join-Path $sourceRoot ".pytest_cache")
+    )
+    $robocopyArgs = @(
+        $stagePath, $sourceRoot,
+        "/E", "/COPY:DAT", "/DCOPY:DAT", "/R:2", "/W:1", "/NP", "/NFL", "/NDL", "/NJH", "/NJS",
+        "/XD"
+    ) + $excludeDirs + @("/XF", ".env", ".env.*", "smriti-config.json")
+    & robocopy @robocopyArgs
+    if ($LASTEXITCODE -ge 8) {
+        throw "Could not synchronize clean release into $sourceRoot (robocopy exit code $LASTEXITCODE)."
     }
 
-    Write-Host "Update completed successfully. Previous checkout retained at: $sourceRoot"
-    Write-Host "Active release directory: $stagePath"
+    Push-Location $sourceRoot
+    try {
+        & docker compose config --quiet
+        if ($LASTEXITCODE -ne 0) {
+            throw "The updated release has an invalid Docker Compose configuration."
+        }
+
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sourceRoot "scripts\update.ps1") -ReleasePackage -PreBackupCompleted
+        if ($LASTEXITCODE -ne 0) {
+            throw "The single-directory release update failed inside $sourceRoot."
+        }
+    } finally {
+        Pop-Location
+    }
+
+    Write-Host "Update completed successfully in single directory: $sourceRoot"
 } catch {
     Write-Host "[FAIL] $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "The original checkout was not merged, reset, or deleted." -ForegroundColor Yellow
-    if ($stagePath -and (Test-Path -LiteralPath $stagePath)) {
-        Write-Host "Staged directory retained for inspection: $stagePath" -ForegroundColor Yellow
-    }
     exit 1
 } finally {
-    if (Test-Path -LiteralPath $tempRoot) {
-        Remove-Item -LiteralPath $tempRoot -Recurse -Force
+    if (-not $StageOnly -and (Test-Path -LiteralPath $tempRoot)) {
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

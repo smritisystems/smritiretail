@@ -23,7 +23,7 @@ echo =====================================================================
 echo.
 echo  This will:
 echo   1. Download a clean release from the private GitHub repository
-echo   2. Keep this checkout unchanged and preserve local settings/uploads
+echo   2. Update this single directory in-place and preserve .env/uploads
 echo   3. Create a verified database backup before updating services
 echo   4. Rebuild services and apply the release database bootstrap
 echo   5. Verify PostgreSQL 18.x and application health

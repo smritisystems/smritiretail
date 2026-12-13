@@ -95,3 +95,21 @@ def test_release_update_can_backup_when_existing_api_is_unhealthy():
     assert "docker compose build smriti-api" in update
     assert "docker compose run --rm --no-deps --entrypoint python smriti-api" in update
     assert "/workspace/scripts/auto_migrate.py --db all --backup-only" in update
+
+
+def test_release_update_uses_single_directory_and_temp_staging():
+    release_update = (ROOT / "scripts" / "release_update.ps1").read_text(encoding="utf-8")
+
+    assert '$stagePath = Join-Path $tempRoot "stage"' in release_update
+    assert "$sourceName-release-" not in release_update
+    assert "Update completed successfully in single directory: $sourceRoot" in release_update
+    assert "Remove-Item -LiteralPath $tempRoot -Recurse -Force" in release_update
+
+
+def test_update_recovers_when_running_container_workspace_mount_missing():
+    release_update = (ROOT / "scripts" / "release_update.ps1").read_text(encoding="utf-8")
+    update = (ROOT / "scripts" / "update.ps1").read_text(encoding="utf-8")
+
+    assert "docker exec smriti-api test -f /workspace/scripts/auto_migrate.py" in release_update
+    assert "docker exec smriti-api test -f /workspace/scripts/auto_migrate.py" in update
+    assert "docker compose run --rm --no-deps --entrypoint python smriti-api" in release_update
