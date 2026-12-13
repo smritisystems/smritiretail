@@ -155,3 +155,9 @@ public/assets/prn/
 
 # TypeScript incremental build cache
 *.tsbuildinfo
+
+# Local migration archives, patch leftovers & ad-hoc media exports
+Backup/
+postgres18-client-healthcheck.patch
+assets/Media/Item_Master_Import_Template.tsv
+assets/Media/Smrit Retail.mp4
