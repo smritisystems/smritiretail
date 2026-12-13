@@ -352,6 +352,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
   const [saving, setSaving] = useState(false);
   const [strictItemMasterOnly, setStrictItemMasterOnly] = useState<boolean>(true);
   const [costTaxMode, setCostTaxMode] = useState<"EXCLUSIVE" | "INCLUSIVE">("EXCLUSIVE");
+  const [allowBackdatedPo, setAllowBackdatedPo] = useState<boolean>(false);
   const [toolbarSearch, setToolbarSearch] = useState("");
   const [copiedBarcodeIdx, setCopiedBarcodeIdx] = useState<number | null>(null);
 
@@ -402,10 +403,14 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
   const toolbarSearchInputRef = useRef<HTMLInputElement>(null);
   const firstArticleInputRef = useRef<HTMLInputElement>(null);
 
+  const nowLocalDate = new Date();
+  const todayLocalStr = `${nowLocalDate.getFullYear()}-${String(nowLocalDate.getMonth() + 1).padStart(2, "0")}-${String(nowLocalDate.getDate()).padStart(2, "0")}`;
+
   // Document & Supplier Header State
   const [header, setHeader] = useState<PurchaseOrderHeader>(() => {
-    const todayStr = new Date().toISOString().split("T")[0];
-    const defaultDelivery = new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0];
+    const todayStr = todayLocalStr;
+    const defDel = new Date(nowLocalDate.getTime() + 7 * 86400000);
+    const defaultDelivery = `${defDel.getFullYear()}-${String(defDel.getMonth() + 1).padStart(2, "0")}-${String(defDel.getDate()).padStart(2, "0")}`;
     const d = new Date();
     const m = d.getMonth() + 1;
     const y = d.getFullYear();
@@ -649,6 +654,9 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
           if (policyRes.cost_tax_mode === "INCLUSIVE" || policyRes.cost_tax_mode === "EXCLUSIVE") {
             setCostTaxMode(policyRes.cost_tax_mode);
           }
+          if (typeof policyRes.allow_backdated_po === "boolean") {
+            setAllowBackdatedPo(policyRes.allow_backdated_po);
+          }
         }
       } catch {
         // Default strict Item Master policy remains active
@@ -724,15 +732,14 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         setWarehousesLoading(false);
       }
 
-      // Fetch next order number sequence
+      // Fetch next order number sequence from Bill Prefix & Numbering System
       try {
         const nextRes: any = await apiFetchV1(`/purchase/orders/next-number?prefix=${encodeURIComponent(header.prefix || "PO")}`);
-        if (nextRes?.suggested_order_no) {
-          setHeader(h => ({ ...h, orderNumber: nextRes.suggested_order_no }));
-        } else if (nextRes?.next_order_no) {
-          setHeader(h => ({ ...h, orderNumber: nextRes.next_order_no }));
+        if (nextRes?.suggested_order_no || nextRes?.next_order_no) {
+          const sug = String(nextRes.suggested_order_no || nextRes.next_order_no);
+          setHeader(h => ({ ...h, prefix: nextRes?.prefix ? String(nextRes.prefix) : h.prefix, orderNumber: sug }));
         } else if (nextRes?.next_number) {
-          setHeader(h => ({ ...h, orderNumber: String(nextRes.next_number) }));
+          setHeader(h => ({ ...h, prefix: nextRes?.prefix ? String(nextRes.prefix) : h.prefix, orderNumber: String(nextRes.next_number) }));
         }
       } catch {
         // keep current value
@@ -1893,6 +1900,16 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
       if (onNotification) onNotification("Validation Error", "Please enter at least one line item with quantity.", "error");
       return;
     }
+    if (!allowBackdatedPo && !openedOrder?.id && header.orderDate && header.orderDate !== todayLocalStr) {
+      if (onNotification) {
+        onNotification(
+          header.orderDate < todayLocalStr ? "Backdated Purchase Order Not Allowed" : "Purchase Order Date Must Be Today",
+          `Purchase Order date must always be today's current date (${todayLocalStr}) unless enabled in System Parameters.`,
+          "error"
+        );
+      }
+      return;
+    }
 
     if (strictItemMasterOnly) {
       const invalidMasterRow = itemView !== "size_pivot"
@@ -1958,7 +1975,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
 
       const payload = {
         order_no: orderNo,
-        order_date: header.orderDate || new Date().toISOString().split("T")[0],
+        order_date: (!allowBackdatedPo && !openedOrder?.id) ? todayLocalStr : (header.orderDate || todayLocalStr),
         supplier_id: header.supplierId,
         supplier_name: header.supplierName,
         warehouse_id: header.warehouseId || undefined,
@@ -2360,47 +2377,53 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                 </div>
                 <div className="grid grid-cols-12 gap-2">
                   <div className="col-span-4">
-                    <label className="block font-medium text-slate-500 dark:text-slate-400 mb-1 text-[11px]">Prefix</label>
+                    <label htmlFor="po-gen-prefix" className="block font-medium text-slate-500 dark:text-slate-400 mb-1 text-[11px]">Prefix (Auto)</label>
                     <input
+                      id="po-gen-prefix"
                       type="text"
                       value={header.prefix}
-                      onChange={(e) => setHeader({ ...header, prefix: e.target.value })}
-                      className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-2 h-7 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-mono font-bold outline-none focus:border-blue-600 text-center"
+                      readOnly
+                      title="Read-only: Resolved automatically from Bill Prefix & Numbering System"
+                      className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-2 h-7 bg-slate-100 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-mono font-bold outline-none text-center cursor-not-allowed"
                     />
                   </div>
                   <div className="col-span-8">
-                    <label className="block font-medium text-slate-500 dark:text-slate-400 mb-1 text-[11px]">
-                      Order number <span className="text-rose-500">*</span>
+                    <label htmlFor="po-gen-order-number" className="block font-medium text-slate-500 dark:text-slate-400 mb-1 text-[11px]">
+                      Order number <span className="text-rose-500">*</span> <span className="text-slate-400">(Locked)</span>
                     </label>
                     <div className="relative flex items-center">
                       <input
+                        id="po-gen-order-number"
                         type="text"
                         value={header.orderNumber}
-                        onChange={(e) => setHeader({ ...header, orderNumber: e.target.value })}
-                        className="w-full border border-slate-300 dark:border-slate-600 rounded-lg pl-2.5 pr-7 h-7 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-mono font-bold outline-none focus:border-blue-600"
+                        readOnly
+                        title="Read-only: Assigned automatically from Bill Prefix & Numbering System. Contact your administrator to change series."
+                        className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-2.5 h-7 bg-slate-100 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-mono font-bold outline-none cursor-not-allowed"
                       />
-                      <button
-                        type="button"
-                        title="Configure sequence"
-                        onClick={() => {
-                          const cur = parseInt(header.orderNumber.replace(/\D/g, ""), 10) || 1;
-                          setHeader(h => ({ ...h, orderNumber: `PO${String(cur + 1).padStart(3, "0")}` }));
-                        }}
-                        className="absolute right-1.5 text-slate-400 hover:text-blue-600"
-                      >
-                        <span className="material-symbols-outlined text-[15px]">settings</span>
-                      </button>
                     </div>
                   </div>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-500 dark:text-slate-400 mb-1 text-[11px]">
-                    Order date <span className="text-rose-500">*</span>
+                  <label htmlFor="po-gen-order-date" className="block font-medium text-slate-500 dark:text-slate-400 mb-1 text-[11px]">
+                    Order date <span className="text-rose-500">*</span> {!allowBackdatedPo && <span className="text-slate-400">(Today · Locked)</span>}
                   </label>
                   <input
+                    id="po-gen-order-date"
                     type="date"
                     value={header.orderDate}
+                    readOnly={!allowBackdatedPo}
+                    min={!allowBackdatedPo ? todayLocalStr : undefined}
+                    max={!allowBackdatedPo ? todayLocalStr : undefined}
+                    title={
+                      allowBackdatedPo
+                        ? "Select Purchase Order date"
+                        : "Read-only: Purchase Order date is locked to today's current date (configurable in System Parameters)"
+                    }
+                    onKeyDown={(e) => {
+                      if (!allowBackdatedPo) e.preventDefault();
+                    }}
                     onChange={(e) => {
+                      if (!allowBackdatedPo) return;
                       const orderDate = e.target.value;
                       setHeader((current) => ({
                         ...current,
@@ -2412,7 +2435,11 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                         ),
                       }));
                     }}
-                    className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-2.5 h-7 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-mono outline-none focus:border-blue-600"
+                    className={`w-full border border-slate-300 dark:border-slate-600 rounded-lg px-2.5 h-7 font-mono outline-none ${
+                      allowBackdatedPo
+                        ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:border-blue-600"
+                        : "bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 cursor-not-allowed"
+                    }`}
                   />
                 </div>
               </div>

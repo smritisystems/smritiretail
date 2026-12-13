@@ -268,6 +268,7 @@ async def create_purchase_order_contract(
         order_in,
         strict_item_master_only=bool(policy.strict_item_master_only),
         cost_tax_mode=str(policy.cost_tax_mode or "EXCLUSIVE"),
+        allow_backdated_po=bool(policy.allow_backdated_po),
     )
 
 
@@ -416,6 +417,7 @@ async def update_purchase_order_contract(
         order_in,
         strict_item_master_only=bool(policy.strict_item_master_only),
         cost_tax_mode=str(policy.cost_tax_mode or "EXCLUSIVE"),
+        allow_backdated_po=bool(policy.allow_backdated_po),
     )
 
 

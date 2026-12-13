@@ -675,4 +675,119 @@ describe("Size-wise PO Product Name removal, Item Master Tax Precedence & Work O
       container.remove();
     }
   });
+
+  it("6. Order date is read-only (locked to today) by default, blocks backdated PO save, and Order No stays read-only from Bill Prefix", async () => {
+    const ch33Products = [
+      {
+        id: "p-ch33-blk-36",
+        code: "CH-33-BLACK-36",
+        name: "Chappal 33 BLACK Size 36",
+        articleNo: "CH-33",
+        styleCode: "CH-33",
+        color: "BLACK",
+        size: "36",
+        barcode: "8904551000036",
+        gs1Barcode: "8904551000036",
+        price: 999,
+        costPrice: 500,
+        gstPercentage: 5,
+        stock: 0,
+      },
+    ];
+    mockApiFetchV1.mockImplementation(async (path: string) => {
+      if (path.includes("/purchase/purchasing-policy")) {
+        return {
+          strict_item_master_only: true,
+          cost_tax_mode: "EXCLUSIVE",
+          allow_backdated_po: false,
+        };
+      }
+      if (path.includes("/purchase/orders/next-number")) {
+        return {
+          prefix: "TTPO",
+          suggested_order_no: "TTPO/26-27/0015",
+          next_number: 15,
+        };
+      }
+      if (path.includes("/purchase/suppliers")) {
+        return [{ id: "sup-1", name: "Sameer Bhai", payment_terms: "30 Days" }];
+      }
+      if (path.includes("/wms/warehouses")) {
+        return [{ id: "wh-1", code: "WH-MAIN", name: "Main Warehouse", is_active: true, is_central_godown: true }];
+      }
+      return [];
+    });
+
+    const onNotification = vi.fn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <F2DispatcherProvider>
+            <PoSizewiseTab
+              products={ch33Products}
+              suppliers={[{ id: "sup-1", name: "Sameer Bhai", payment_terms: "30 Days" }]}
+              sizes={["36", "37"]}
+              initialHeader={{ supplierId: "sup-1", supplierName: "Sameer Bhai", orderDate: "2024-01-15" }}
+              initialLines={[
+                {
+                  sNo: 1,
+                  itemCode: "CH-33",
+                  style: "CH-33",
+                  articleNo: "CH-33",
+                  product: "Chappal 33",
+                  shade: "BLACK",
+                  sizeQuantities: { "36": 4 },
+                  totalQty: 4,
+                  unit: "PRS",
+                  rate: 500,
+                  taxPercent: 5,
+                  netValue: 2000,
+                } as any,
+              ]}
+              onNotification={onNotification}
+              onClose={() => {}}
+            />
+          </F2DispatcherProvider>
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const headerToggle = Array.from(container.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Header Details")
+      );
+      if (headerToggle) {
+        await act(async () => {
+          headerToggle.click();
+        });
+      }
+
+      const dateInput = container.querySelector<HTMLInputElement>("#sw-po-order-date");
+      expect(dateInput).not.toBeNull();
+      expect(dateInput!.readOnly).toBe(true);
+
+      const orderBadge = container.querySelector<HTMLElement>("#sw-po-order-number-badge");
+      expect(orderBadge?.textContent).toContain("TTPO/26-27/0015");
+
+      const saveDraftBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Save Draft")
+      )!;
+      await act(async () => {
+        saveDraftBtn.click();
+      });
+      expect(onNotification).toHaveBeenCalledWith(
+        "Backdated Purchase Order Not Allowed",
+        expect.stringContaining("Purchase Order date must always be today's current date"),
+        "error"
+      );
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
 });

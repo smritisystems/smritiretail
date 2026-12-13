@@ -440,6 +440,9 @@ class NumberingService:
             "SALES_INVOICE": ("SALES_INVOICE", "SALES", "TT2026-2027/"),
             "STANDARD_SALES": ("SALES_INVOICE", "SALES", "TT2026-2027/"),
             "STANDARD_SALES_INVOICE": ("SALES_INVOICE", "SALES", "TT2026-2027/"),
+            "PURCHASE_ORDER": ("PURCHASE_ORDER", "PURCHASE", "PO/"),
+            "PURCHASE ORDER": ("PURCHASE_ORDER", "PURCHASE", "PO/"),
+            "PO": ("PURCHASE_ORDER", "PURCHASE", "PO/"),
         }
 
         canonical_doc_type, tx_group, default_pfx = tx_type_mapping.get(
@@ -510,7 +513,7 @@ class NumberingService:
                 transaction_group=tx_group,
                 terminal_id="COMMON",
                 is_common_across_terminals=True,
-                module="Sales" if tx_group == "SALES" else ("Cash" if tx_group == "CASH" else "Slips"),
+                module="Sales" if tx_group == "SALES" else ("Purchase" if tx_group == "PURCHASE" else ("Cash" if tx_group == "CASH" else "Slips")),
                 prefix=default_pfx,
                 suffix=f"{fy_suffix}/",
                 running_length=4,

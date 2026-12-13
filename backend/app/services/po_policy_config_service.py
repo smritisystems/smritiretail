@@ -48,6 +48,7 @@ _P_ALLOW_PRE_GRN_PRINT = "SMRITI.BARCODE.ALLOW_PRE_GRN_PRINT_OVERRIDE"
 _P_ALLOW_NON_GS1_PRINT = "SMRITI.BARCODE.ALLOW_NON_GS1_PRINT_DEFAULT"
 _P_ALLOW_BLOCKED_OVERRIDE = "SMRITI.BARCODE.ALLOW_BLOCKED_BARCODE_OVERRIDE"
 _P_GRN_REPRINT   = "SMRITI.PURCHASE.ORDER.ALLOW_GRN_LABEL_REPRINT_WITH_APPROVAL"
+_P_ALLOW_BACKDATED = "SMRITI.PURCHASE.ORDER.ALLOW_BACKDATED_PO"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Business-language labels (Rule 5 — normal user must never see param codes)
@@ -88,6 +89,7 @@ _TEMPLATES: List[Dict[str, Any]] = [
             _P_GRN_BC_MODE:   "POOL_FIRST",
             _P_GRN_PRINT_ONLY: True,
             _P_GRN_REPRINT:   True,
+            _P_ALLOW_BACKDATED: False,
         },
     },
     {
@@ -166,6 +168,7 @@ _TEMPLATES: List[Dict[str, Any]] = [
             _P_GRN_BC_MODE:   "POOL_FIRST",
             _P_GRN_PRINT_ONLY: True,
             _P_GRN_REPRINT:   True,
+            _P_ALLOW_BACKDATED: False,
         },
     },
     {
@@ -188,6 +191,7 @@ _TEMPLATES: List[Dict[str, Any]] = [
             _P_GRN_BC_MODE:   "POOL_FIRST",
             _P_GRN_PRINT_ONLY: True,
             _P_GRN_REPRINT:   True,
+            _P_ALLOW_BACKDATED: False,
         },
     },
     {
@@ -224,6 +228,7 @@ _TEMPLATES: List[Dict[str, Any]] = [
             _P_GRN_BC_MODE:   "POOL_FIRST",
             _P_GRN_PRINT_ONLY: True,
             _P_GRN_REPRINT:   True,
+            _P_ALLOW_BACKDATED: False,
         },
     },
     {
@@ -354,6 +359,7 @@ class POPolicyConfigService:
             allow_non_gs1_print_default=bool(False if vals.get(_P_ALLOW_NON_GS1_PRINT) is None else vals.get(_P_ALLOW_NON_GS1_PRINT)),
             allow_blocked_barcode_override=bool(True if vals.get(_P_ALLOW_BLOCKED_OVERRIDE) is None else vals.get(_P_ALLOW_BLOCKED_OVERRIDE)),
             allow_grn_label_reprint_with_approval=bool(True if vals.get(_P_GRN_REPRINT) is None else vals.get(_P_GRN_REPRINT)),
+            allow_backdated_po=bool(False if vals.get(_P_ALLOW_BACKDATED) is None else vals.get(_P_ALLOW_BACKDATED)),
             canonical_params=vals if include_canonical else None,
         )
         return result
@@ -430,6 +436,7 @@ class POPolicyConfigService:
             _P_STRICT_IM, _P_ALLOW_PROV, _P_PER_SIZE_COST, _P_COST_TAX_MODE, _P_COST_EXCL_GST,
             _P_BARCODE_STAGE, _P_GRN_BC_MODE, _P_GRN_PRINT_ONLY,
             _P_ALLOW_PRE_GRN_PRINT, _P_ALLOW_NON_GS1_PRINT, _P_ALLOW_BLOCKED_OVERRIDE, _P_GRN_REPRINT,
+            _P_ALLOW_BACKDATED,
         ]:
             p = await SystemParameterService.resolve_parameter(
                 db=self.db,
@@ -547,6 +554,7 @@ class POPolicyConfigService:
                 allow_non_gs1_print_default=bool(False if vals.get(_P_ALLOW_NON_GS1_PRINT) is None else vals.get(_P_ALLOW_NON_GS1_PRINT)),
                 allow_blocked_barcode_override=bool(True if vals.get(_P_ALLOW_BLOCKED_OVERRIDE) is None else vals.get(_P_ALLOW_BLOCKED_OVERRIDE)),
                 allow_grn_label_reprint_with_approval=bool(True if vals.get(_P_GRN_REPRINT) is None else vals.get(_P_GRN_REPRINT)),
+                allow_backdated_po=bool(False if vals.get(_P_ALLOW_BACKDATED) is None else vals.get(_P_ALLOW_BACKDATED)),
             ),
         )
 

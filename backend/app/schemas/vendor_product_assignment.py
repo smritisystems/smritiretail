@@ -294,6 +294,7 @@ class POPolicyConfigOut(BaseModel):
     allow_non_gs1_print_default: bool = False
     allow_blocked_barcode_override: bool = True
     allow_grn_label_reprint_with_approval: bool = True
+    allow_backdated_po: bool = False
 
     # Internal — only returned in Advanced mode
     canonical_params: Optional[Dict[str, Any]] = None

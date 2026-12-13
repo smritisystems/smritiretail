@@ -226,7 +226,8 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   onHeaderChange,
   onSizesChange,
 }) => {
-  const today = new Date().toISOString().split("T")[0];
+  const nowLocal = new Date();
+  const today = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, "0")}-${String(nowLocal.getDate()).padStart(2, "0")}`;
   const defaultDelivery = addDaysToDate(today, 7);
 
   // Detect initial scale
@@ -378,6 +379,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
   const [supplierCommercialDefaults, setSupplierCommercialDefaults] = useState<Partial<CommercialDeliveryData> | undefined>(undefined);
   const [strictItemMasterOnly, setStrictItemMasterOnly] = useState<boolean>(true);
   const [costTaxMode, setCostTaxMode] = useState<"EXCLUSIVE" | "INCLUSIVE">("EXCLUSIVE");
+  const [allowBackdatedPo, setAllowBackdatedPo] = useState<boolean>(false);
   const [previewInitialTemplateId, setPreviewInitialTemplateId] = useState<string | undefined>(undefined);
   const [barcodeModalTarget, setBarcodeModalTarget] = useState<{
     article: string;
@@ -796,6 +798,9 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           if (policyRes.cost_tax_mode === "INCLUSIVE" || policyRes.cost_tax_mode === "EXCLUSIVE") {
             setCostTaxMode(policyRes.cost_tax_mode);
           }
+          if (typeof policyRes.allow_backdated_po === "boolean") {
+            setAllowBackdatedPo(policyRes.allow_backdated_po);
+          }
         }
       } catch {
         // Default strict footwear policy remains active
@@ -829,20 +834,21 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
         const nextRes: any = await apiFetchV1(
           `/purchase/orders/next-number?prefix=${encodeURIComponent(header.prefix || "PO")}`
         );
-        if (nextRes?.suggested_order_no) {
-          const sug = String(nextRes.suggested_order_no);
+        if (nextRes?.suggested_order_no || nextRes?.next_order_no) {
+          const sug = String(nextRes.suggested_order_no || nextRes.next_order_no);
+          const apiPrefix = nextRes?.prefix ? String(nextRes.prefix) : undefined;
           if (sug.includes("/")) {
-            setHeader(h => ({ ...h, orderNumber: sug }));
+            setHeader(h => ({ ...h, prefix: apiPrefix || sug.split("/")[0] || h.prefix, orderNumber: sug }));
           } else if (sug.includes("-")) {
             const lastDash = sug.lastIndexOf("-");
             const pfx = sug.slice(0, lastDash);
             const num = sug.slice(lastDash + 1);
-            setHeader(h => ({ ...h, prefix: pfx || h.prefix, orderNumber: num }));
+            setHeader(h => ({ ...h, prefix: apiPrefix || pfx || h.prefix, orderNumber: num }));
           } else {
-            setHeader(h => ({ ...h, orderNumber: sug }));
+            setHeader(h => ({ ...h, prefix: apiPrefix || h.prefix, orderNumber: sug }));
           }
         } else if (nextRes?.next_number) {
-          setHeader(h => ({ ...h, orderNumber: String(nextRes.next_number) }));
+          setHeader(h => ({ ...h, prefix: nextRes?.prefix ? String(nextRes.prefix) : h.prefix, orderNumber: String(nextRes.next_number) }));
         }
       } catch {
         // sequence fetch is non-fatal
@@ -1147,25 +1153,27 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
     setEditingOrderNo(null);
     setEditingStatus(null);
     onClearOrderToEdit?.();
+    setHeader(h => ({ ...h, orderDate: today }));
     setLines([buildBlankLine(0, sizes, header.deliveryDate, undefined)]);
     try {
       const nextRes: any = await apiFetchV1(
         `/purchase/orders/next-number?prefix=${encodeURIComponent(header.prefix || "PO")}`
       );
-      if (nextRes?.suggested_order_no) {
-        const sug = String(nextRes.suggested_order_no);
+      if (nextRes?.suggested_order_no || nextRes?.next_order_no) {
+        const sug = String(nextRes.suggested_order_no || nextRes.next_order_no);
+        const apiPrefix = nextRes?.prefix ? String(nextRes.prefix) : undefined;
         if (sug.includes("/")) {
-          setHeader(h => ({ ...h, orderNumber: sug }));
+          setHeader(h => ({ ...h, prefix: apiPrefix || sug.split("/")[0] || h.prefix, orderNumber: sug }));
         } else if (sug.includes("-")) {
           const lastDash = sug.lastIndexOf("-");
           const pfx = sug.slice(0, lastDash);
           const num = sug.slice(lastDash + 1);
-          setHeader(h => ({ ...h, prefix: pfx || h.prefix, orderNumber: num }));
+          setHeader(h => ({ ...h, prefix: apiPrefix || pfx || h.prefix, orderNumber: num }));
         } else {
-          setHeader(h => ({ ...h, orderNumber: sug }));
+          setHeader(h => ({ ...h, prefix: apiPrefix || h.prefix, orderNumber: sug }));
         }
       } else if (nextRes?.next_number) {
-        setHeader(h => ({ ...h, orderNumber: String(nextRes.next_number) }));
+        setHeader(h => ({ ...h, prefix: nextRes?.prefix ? String(nextRes.prefix) : h.prefix, orderNumber: String(nextRes.next_number) }));
       }
     } catch {
       // non-fatal
@@ -2846,6 +2854,14 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
       onNotification?.("No Items", "Add at least one line item with valid article/code and size quantities.", "error");
       return;
     }
+    if (!allowBackdatedPo && !editingOrderId && header.orderDate && header.orderDate !== today) {
+      onNotification?.(
+        header.orderDate < today ? "Backdated Purchase Order Not Allowed" : "Purchase Order Date Must Be Today",
+        `Purchase Order date must always be today's current date (${today}) unless enabled in System Parameters.`,
+        "error"
+      );
+      return;
+    }
 
     // Comprehensive validations
     for (const l of activeLines) {
@@ -3388,13 +3404,13 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
               <option>Indent</option>
             </select>
           </div>
-          {/* Phase 1: Document identity — composite read-only badge, Prefix+Number fields removed */}
+          {/* Phase 1: Document identity — composite read-only badge from Bill Prefix & Numbering System */}
           <div>
-            <label className="block text-[10px] text-slate-400 font-medium mb-0.5">Order number</label>
+            <label className="block text-[10px] text-slate-400 font-medium mb-0.5">Order number (Auto · Locked)</label>
             <div
               id="sw-po-order-number-badge"
-              title="Document number is assigned automatically. Contact your administrator to change the series."
-              className="inline-flex items-center gap-1.5 h-7 px-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg font-mono font-bold text-xs text-slate-700 dark:text-slate-200 select-all cursor-default"
+              title="Read-only: Assigned automatically from Bill Prefix & Numbering System. Contact your administrator to change series."
+              className="inline-flex items-center gap-1.5 h-7 px-3 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg font-mono font-bold text-xs text-slate-700 dark:text-slate-200 select-all cursor-not-allowed"
             >
               <span className="material-symbols-outlined text-[13px] text-slate-400">tag</span>
               {(header.orderNumber.startsWith(header.prefix) || header.orderNumber.includes("/"))
@@ -3404,11 +3420,26 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
           </div>
           {/* Date */}
           <div>
-            <label className="block text-[10px] text-slate-400 font-medium mb-0.5">Order date</label>
+            <label htmlFor="sw-po-order-date" className="block text-[10px] text-slate-400 font-medium mb-0.5">
+              Order date {!allowBackdatedPo && <span className="text-slate-400">(Today · Locked)</span>}
+            </label>
             <input
+              id="sw-po-order-date"
               type="date"
               value={header.orderDate}
+              readOnly={!allowBackdatedPo}
+              min={!allowBackdatedPo ? today : undefined}
+              max={!allowBackdatedPo ? today : undefined}
+              title={
+                allowBackdatedPo
+                  ? "Select Purchase Order date"
+                  : "Read-only: Purchase Order date is locked to today's current date (configurable in System Parameters)"
+              }
+              onKeyDown={e => {
+                if (!allowBackdatedPo) e.preventDefault();
+              }}
               onChange={e => {
+                if (!allowBackdatedPo) return;
                 const orderDate = e.target.value;
                 setHeader(h => ({
                   ...h,
@@ -3417,7 +3448,11 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                   deliveryDate: addDaysToDate(orderDate, calculateLeadTimeDays(h.orderDate, h.deliveryDate)),
                 }));
               }}
-              className="border border-slate-300 dark:border-slate-700 rounded-lg px-2 h-7 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-mono outline-none focus:border-indigo-500 text-xs"
+              className={`border border-slate-300 dark:border-slate-700 rounded-lg px-2 h-7 font-mono outline-none text-xs ${
+                allowBackdatedPo
+                  ? "bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:border-indigo-500"
+                  : "bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 cursor-not-allowed"
+              }`}
             />
           </div>
           {/* Supplier — Proportionate max-w-md (448px) on desktop per Decision D */}

@@ -30,6 +30,7 @@ import uuid
 from typing import Optional, List, Any, Dict
 from decimal import Decimal
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -923,12 +924,104 @@ class PurchaseService:
                 },
             )
 
+    @staticmethod
+    def _coerce_iso_date(raw_val: Any) -> Optional[date]:
+        """Parse an explicit date/datetime/string value into a calendar date."""
+        if raw_val is None:
+            return None
+        if isinstance(raw_val, datetime):
+            return raw_val.date()
+        if isinstance(raw_val, date):
+            return raw_val
+        s = str(raw_val).strip()
+        if not s:
+            return None
+        for fmt in ("%Y-%m-%d",):
+            try:
+                return datetime.strptime(s[:10], fmt).date()
+            except ValueError:
+                pass
+        try:
+            return datetime.fromisoformat(s.replace("Z", "+00:00")).date()
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "SMRITI-PO-INVALID-DATE",
+                    "title": "Invalid Purchase Order Date",
+                    "explanation": f"Purchase Order date '{s}' is not a valid calendar date.",
+                    "suggested_action": "Use YYYY-MM-DD format with today's current date.",
+                },
+            ) from exc
+
+    @classmethod
+    def _resolve_and_validate_po_order_date(
+        cls,
+        req: Any,
+        *,
+        allow_backdated_po: bool,
+        existing_order_date: Optional[date] = None,
+    ) -> date:
+        """Enforce today's IST date unless SMRITI.PURCHASE.ORDER.ALLOW_BACKDATED_PO is enabled."""
+        today_ist = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        req_snaps = getattr(req, "rule_snapshots", None) or {}
+        raw_req_date = getattr(req, "order_date", None)
+        if raw_req_date is None and isinstance(req_snaps, dict):
+            raw_req_date = req_snaps.get("order_date")
+        parsed_date = cls._coerce_iso_date(raw_req_date)
+
+        if not allow_backdated_po:
+            if parsed_date is not None:
+                if existing_order_date is not None and parsed_date == existing_order_date:
+                    return existing_order_date
+                if parsed_date < today_ist:
+                    raise HTTPException(
+                        status_code=422,
+                        detail={
+                            "code": "SMRITI-PO-BACKDATED-NOT-ALLOWED",
+                            "title": "Backdated Purchase Order Not Allowed",
+                            "explanation": (
+                                f"Backdated Purchase Order date ({parsed_date.isoformat()}) is blocked by policy. "
+                                f"Purchase Order date must always be today's current date ({today_ist.isoformat()})."
+                            ),
+                            "suggested_action": (
+                                "Use today's current date or ask an administrator to enable "
+                                "Backdated Purchase Orders in System Parameters."
+                            ),
+                            "order_date": parsed_date.isoformat(),
+                            "expected_date": today_ist.isoformat(),
+                        },
+                    )
+                if parsed_date > today_ist:
+                    raise HTTPException(
+                        status_code=422,
+                        detail={
+                            "code": "SMRITI-PO-DATE-MUST-BE-TODAY",
+                            "title": "Purchase Order Date Must Be Today",
+                            "explanation": (
+                                f"Purchase Order date ({parsed_date.isoformat()}) must match today's current date "
+                                f"({today_ist.isoformat()})."
+                            ),
+                            "suggested_action": (
+                                "Use today's current date or ask an administrator to enable "
+                                "custom Purchase Order dates in System Parameters."
+                            ),
+                            "order_date": parsed_date.isoformat(),
+                            "expected_date": today_ist.isoformat(),
+                        },
+                    )
+                return parsed_date
+            return existing_order_date if existing_order_date is not None else today_ist
+
+        return parsed_date or existing_order_date or today_ist
+
     async def create_purchase_order(
         self,
         req: PurchaseOrderCreate,
         *,
         strict_item_master_only: bool = True,
         cost_tax_mode: str = "EXCLUSIVE",
+        allow_backdated_po: bool = False,
     ) -> PurchaseOrder:
         # Validate supplier belongs to tenant
         supplier = await self._get_supplier(req.supplier_id)
@@ -947,6 +1040,10 @@ class PurchaseService:
         if strict_item_master_only:
             for idx, item in enumerate(req.items):
                 self._enforce_strict_item_master_line(item, idx + 1)
+
+        resolved_order_date = self._resolve_and_validate_po_order_date(
+            req, allow_backdated_po=allow_backdated_po
+        )
 
         # ── Prevent duplicate order_no for this company (HREP-compliant 409) ──
         if req.order_no:
@@ -1175,6 +1272,7 @@ class PurchaseService:
         po_status = raw_status if raw_status == "DRAFT" else "DRAFT"
 
         rule_snaps = dict(getattr(req, "rule_snapshots", {}) or {})
+        rule_snaps["order_date"] = resolved_order_date.isoformat()
         rule_snaps.setdefault("cost_tax_mode", cost_tax_mode)
         rule_snaps.setdefault("cost_price_excludes_gst", cost_excludes_gst)
         if getattr(req, "commercial_terms", None):
@@ -1316,21 +1414,39 @@ class PurchaseService:
         pfx = (prefix or "PO").strip().rstrip("/-")
         fy = self.get_financial_year(order_date)
 
-        # Align with DocumentSeries Studio configuration if active
+        # Align with configured Bill Prefix / DocumentSeries Studio configuration if active
         active_ds = None
-        if not prefix or prefix == "PO":
+        if not prefix or prefix.strip().upper() == "PO":
             try:
                 from ..models.numbering import DocumentSeries
+                from .documents_engine import resolve_document_type_aliases
                 from sqlalchemy import or_
+
+                po_aliases = resolve_document_type_aliases("PURCHASE_ORDER")
                 ds_stmt = select(DocumentSeries).where(
-                    DocumentSeries.document_type.in_(["PURCHASE_ORDER", "Purchase Order", "PURCHASE ORDER"]),
+                    func.upper(DocumentSeries.document_type).in_(po_aliases),
                     DocumentSeries.is_deleted == False,
                     DocumentSeries.is_active == True,
                 )
                 if self.tenant.company_id:
-                    ds_stmt = ds_stmt.where(or_(DocumentSeries.company_id == self.tenant.company_id, DocumentSeries.company_id.is_(None)))
+                    ds_stmt = ds_stmt.where(
+                        or_(
+                            DocumentSeries.company_id == self.tenant.company_id,
+                            DocumentSeries.company_code == self.tenant.company_id,
+                            DocumentSeries.company_id.is_(None),
+                        )
+                    )
                 ds_res = await self.db.execute(ds_stmt)
-                active_ds = ds_res.scalars().first()
+                candidates = list(ds_res.scalars().all())
+                if candidates:
+                    candidates.sort(
+                        key=lambda s: (
+                            0 if (getattr(s, "company_id", None) == self.tenant.company_id or getattr(s, "company_code", None) == self.tenant.company_id) else 1,
+                            0 if getattr(s, "branch_id", None) == self.tenant.branch_id else 1,
+                            0 if (getattr(s, "terminal_id", None) == "COMMON" or getattr(s, "is_common_across_terminals", False)) else 1,
+                        )
+                    )
+                    active_ds = candidates[0]
                 if active_ds and active_ds.prefix:
                     pfx = active_ds.prefix.strip().rstrip("/-")
             except Exception:
@@ -1363,7 +1479,10 @@ class PurchaseService:
                     simple_seqs.append(val)
 
         run_len = getattr(active_ds, "running_length", None) or 4
-        next_canonical = max(canonical_seqs) + 1 if canonical_seqs else 1
+        ds_start = getattr(active_ds, "start_number", None) or 1
+        ds_curr = getattr(active_ds, "current_number", None) or 0
+        ds_floor = max(ds_curr + 1, ds_start) if ds_curr > 0 else ds_start
+        next_canonical = max((max(canonical_seqs) + 1) if canonical_seqs else 1, ds_floor)
         while f"{pfx}/{fy}/{next_canonical:0{run_len}d}" in existing_set:
             next_canonical += 1
 
@@ -3677,6 +3796,7 @@ class PurchaseService:
         *,
         strict_item_master_only: bool = True,
         cost_tax_mode: str = "EXCLUSIVE",
+        allow_backdated_po: bool = False,
     ) -> PurchaseOrder:
         """
         Update an existing purchase order in DRAFT status.
@@ -3688,6 +3808,15 @@ class PurchaseService:
                 status_code=400,
                 detail=f"Only Draft purchase orders can be edited directly. Current status is '{order.status}'. For Confirmed orders, use the Amendment workflow.",
             )
+
+        existing_snap_date = self._coerce_iso_date((order.rule_snapshots or {}).get("order_date"))
+        if existing_snap_date is None and getattr(order, "created_at", None):
+            existing_snap_date = order.created_at.astimezone(ZoneInfo("Asia/Kolkata")).date()
+        resolved_order_date = self._resolve_and_validate_po_order_date(
+            req,
+            allow_backdated_po=allow_backdated_po,
+            existing_order_date=existing_snap_date,
+        )
 
         if req.supplier_id and req.supplier_id != order.supplier_id:
             await self._get_supplier(req.supplier_id)
@@ -3707,6 +3836,7 @@ class PurchaseService:
         snaps.setdefault("cost_tax_mode", cost_tax_mode)
         if getattr(req, "rule_snapshots", None):
             snaps.update(req.rule_snapshots)
+        snaps["order_date"] = resolved_order_date.isoformat()
         if getattr(req, "commercial_terms", None):
             snaps["commercial_terms"] = req.commercial_terms
         order.rule_snapshots = snaps

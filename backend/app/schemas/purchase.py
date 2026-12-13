@@ -209,6 +209,7 @@ class PurchaseOrderItemResponse(BaseModel):
 class PurchaseOrderCreate(BaseModel):
     id:          Optional[str] = Field(None, max_length=50, description="Persistent technical IDs are governed and generated server-side by IdentityEngine.")
     order_no:    Optional[str] = None
+    order_date:  Optional[Union[date, datetime, str]] = None
     supplier_id: str
     warehouse_id: Optional[str] = Field(default=None, description="Canonical receiving warehouse ID for this purchase order.")
     notes:       Optional[str] = None

@@ -17,8 +17,10 @@ Integration tests for:
 4) system_parameters Cost Price Excluding GST default & Including GST normalization across PO, GRN & WAC valuation.
 """
 
+from datetime import datetime, timedelta
 from decimal import Decimal
 import uuid
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 import pytest
@@ -747,5 +749,200 @@ async def test_sysparameter_cost_price_excluding_vs_including_gst(session_factor
                 confirmed=True,
                 applied_by="test_cost",
                 custom_values={"SMRITI.COSTING.COST_PRICE_EXCLUDES_GST": True},
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_po_backdated_guard_sysparameter_and_bill_prefix_numbering(session_factory):
+    from app.models.numbering import DocumentSeries
+    from app.models.purchase import Supplier
+    from app.schemas.purchase import PurchaseOrderCreate, PurchaseOrderItemCreate
+    from app.schemas.vendor_product_assignment import POPolicyApplyRequest
+    from app.services.po_policy_config_service import POPolicyConfigService
+    from app.services.purchase import PurchaseService
+
+    company_id = "COMP-001"
+    branch_id = "BR-MAIN-001"
+    tenant_ctx = TenantContext(company_id=company_id, branch_id=branch_id)
+    sfx = uuid.uuid4().hex[:6].upper()
+    today_ist = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    yesterday_str = (today_ist - timedelta(days=1)).isoformat()
+    tomorrow_str = (today_ist + timedelta(days=1)).isoformat()
+
+    async with session_factory() as session:
+        svc_pol = POPolicyConfigService(session, tenant_ctx)
+        await svc_pol.apply_policy(
+            POPolicyApplyRequest(
+                confirmed=True,
+                applied_by="test_date",
+                custom_values={"SMRITI.PURCHASE.ORDER.ALLOW_BACKDATED_PO": False},
+            )
+        )
+        pol = await svc_pol.get_policy()
+        assert pol.allow_backdated_po is False
+
+        sup = Supplier(
+            id=f"sup-dt-{sfx}",
+            company_id=company_id,
+            branch_id=branch_id,
+            name=f"Date Supplier {sfx}",
+            code=f"SUPDT-{sfx}",
+        )
+        wh = await session.scalar(select(Warehouse).where(Warehouse.company_id == company_id).limit(1))
+        if not wh:
+            wh = Warehouse(
+                id=f"wh-dt-{sfx}",
+                company_id=company_id,
+                branch_id=branch_id,
+                name="Main Warehouse",
+                code=f"WHDT-{sfx}",
+                is_active=True,
+            )
+            session.add(wh)
+        session.add(sup)
+        ds = DocumentSeries(
+            id=f"ser-po-{sfx}",
+            company_id=company_id,
+            company_code=company_id,
+            branch_id=branch_id,
+            name=f"Tattly PO Series {sfx}",
+            document_type="PURCHASE_ORDER",
+            transaction_group="PURCHASE",
+            module="Purchase",
+            terminal_id="COMMON",
+            is_common_across_terminals=True,
+            prefix="TTPO",
+            running_length=4,
+            start_number=1,
+            current_number=4,
+            mode="Auto",
+            is_active=True,
+            is_deleted=False,
+        )
+        session.add(ds)
+        await session.flush()
+
+        _, var1, prod1 = await _ensure_sku_with_product(session, company_id, branch_id, suffix=f"D1{sfx}")
+        p_svc = PurchaseService(session, tenant_ctx)
+
+        # Bill prefix / DocumentSeries drives next PO number cleanly
+        next_info = await p_svc.get_next_order_number("PO")
+        assert next_info["prefix"] == "TTPO"
+        assert next_info["suggested_order_no"].startswith("TTPO/")
+        assert next_info["next_number"] >= 5
+
+        # Backdated PO blocked by default
+        with pytest.raises(HTTPException) as exc_past:
+            await p_svc.create_purchase_order(
+                PurchaseOrderCreate(
+                    order_no=f"TTPO-PAST-{sfx}",
+                    order_date=yesterday_str,
+                    supplier_id=sup.id,
+                    warehouse_id=wh.id,
+                    items=[
+                        PurchaseOrderItemCreate(
+                            product_id=prod1.id,
+                            variant_id=var1.id,
+                            code=prod1.code,
+                            name=prod1.name,
+                            quantity=Decimal("1"),
+                            cost_price=Decimal("500.00"),
+                            gst_rate=Decimal("5.00"),
+                        )
+                    ],
+                ),
+                allow_backdated_po=pol.allow_backdated_po,
+            )
+        assert exc_past.value.status_code == 422
+        assert exc_past.value.detail["code"] == "SMRITI-PO-BACKDATED-NOT-ALLOWED"
+
+        # Future PO blocked when locked to today's date
+        with pytest.raises(HTTPException) as exc_future:
+            await p_svc.create_purchase_order(
+                PurchaseOrderCreate(
+                    order_no=f"TTPO-FUT-{sfx}",
+                    order_date=tomorrow_str,
+                    supplier_id=sup.id,
+                    warehouse_id=wh.id,
+                    items=[
+                        PurchaseOrderItemCreate(
+                            product_id=prod1.id,
+                            variant_id=var1.id,
+                            code=prod1.code,
+                            name=prod1.name,
+                            quantity=Decimal("1"),
+                            cost_price=Decimal("500.00"),
+                            gst_rate=Decimal("5.00"),
+                        )
+                    ],
+                ),
+                allow_backdated_po=pol.allow_backdated_po,
+            )
+        assert exc_future.value.status_code == 422
+        assert exc_future.value.detail["code"] == "SMRITI-PO-DATE-MUST-BE-TODAY"
+
+        # Today's PO succeeds and records order_date in rule_snapshots
+        po_today = await p_svc.create_purchase_order(
+            PurchaseOrderCreate(
+                order_no=f"TTPO-TDY-{sfx}",
+                order_date=today_ist.isoformat(),
+                supplier_id=sup.id,
+                warehouse_id=wh.id,
+                items=[
+                    PurchaseOrderItemCreate(
+                        product_id=prod1.id,
+                        variant_id=var1.id,
+                        code=prod1.code,
+                        name=prod1.name,
+                        quantity=Decimal("1"),
+                        cost_price=Decimal("500.00"),
+                        gst_rate=Decimal("5.00"),
+                    )
+                ],
+            ),
+            allow_backdated_po=pol.allow_backdated_po,
+        )
+        assert po_today.rule_snapshots["order_date"] == today_ist.isoformat()
+
+        # Enable ALLOW_BACKDATED_PO in sysparameter -> backdated PO succeeds cleanly
+        await svc_pol.apply_policy(
+            POPolicyApplyRequest(
+                confirmed=True,
+                applied_by="test_date",
+                custom_values={"SMRITI.PURCHASE.ORDER.ALLOW_BACKDATED_PO": True},
+            )
+        )
+        pol_open = await svc_pol.get_policy()
+        assert pol_open.allow_backdated_po is True
+
+        po_backdated = await p_svc.create_purchase_order(
+            PurchaseOrderCreate(
+                order_no=f"TTPO-OLD-{sfx}",
+                order_date=yesterday_str,
+                supplier_id=sup.id,
+                warehouse_id=wh.id,
+                items=[
+                    PurchaseOrderItemCreate(
+                        product_id=prod1.id,
+                        variant_id=var1.id,
+                        code=prod1.code,
+                        name=prod1.name,
+                        quantity=Decimal("1"),
+                        cost_price=Decimal("500.00"),
+                        gst_rate=Decimal("5.00"),
+                    )
+                ],
+            ),
+            allow_backdated_po=pol_open.allow_backdated_po,
+        )
+        assert po_backdated.rule_snapshots["order_date"] == yesterday_str
+
+        # Restore strict default False
+        await svc_pol.apply_policy(
+            POPolicyApplyRequest(
+                confirmed=True,
+                applied_by="test_date",
+                custom_values={"SMRITI.PURCHASE.ORDER.ALLOW_BACKDATED_PO": False},
             )
         )
