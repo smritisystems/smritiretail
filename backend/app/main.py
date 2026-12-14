@@ -135,7 +135,7 @@ from .api.v1 import (
     workflow,
     workspace_ui,
 )
-from .core.config import settings
+from .core.config import is_trusted_request_origin, settings
 from .core.constants import SMRITI_BANNER
 from .core.error_handlers import register_error_handlers
 from .core.logging import logger
@@ -334,13 +334,7 @@ app = FastAPI(
 async def protect_cookie_authenticated_requests(request: Request, call_next):
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         origin = request.headers.get("origin")
-        trusted_origin = bool(
-            origin
-            and (
-                origin in settings.ALLOWED_ORIGINS
-                or origin == f"{request.url.scheme}://{request.url.netloc}"
-            )
-        )
+        trusted_origin = is_trusted_request_origin(origin, request)
         has_auth_cookie = bool(
             request.cookies.get("access_token") or request.cookies.get("refresh_token")
         )
@@ -375,6 +369,7 @@ register_error_handlers(app)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
+    allow_origin_regex=getattr(settings, "ALLOWED_ORIGIN_REGEX", None) or None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],

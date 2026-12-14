@@ -12,6 +12,7 @@ License      : Proprietary Commercial Software
 """
 
 import os
+import re
 import sys
 import json
 import socket
@@ -176,6 +177,13 @@ class Settings(BaseSettings):
         "http://localhost:4173",
         "http://127.0.0.1:4173",
     ]
+    ALLOWED_ORIGIN_REGEX: str = (
+        r"^https?://(10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+        r"|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
+        r"|192\.168\.\d{1,3}\.\d{1,3}"
+        r"|[a-zA-Z0-9-]+\.local)(:\d+)?$"
+        r"|^https://([a-zA-Z0-9-]+\.)*smritisys\.com$"
+    )
 
     # Feature Flags for Transactional Core Cutover
     USE_FASTAPI_SALES: bool = False
@@ -347,3 +355,22 @@ except ImportError:
     settings = load_settings()
 
 BaseDir = Path(__file__).resolve().parent.parent.parent.parent
+
+
+def is_trusted_request_origin(origin: str | None, request: object) -> bool:
+    """Validate browser Origin against explicit allowlist, same-origin Host, and ALLOWED_ORIGIN_REGEX."""
+    if not origin:
+        return False
+    if origin in settings.ALLOWED_ORIGINS:
+        return True
+    url = getattr(request, "url", None)
+    if url is not None and origin == f"{url.scheme}://{url.netloc}":
+        return True
+    regex_pat = (getattr(settings, "ALLOWED_ORIGIN_REGEX", None) or "").strip()
+    if regex_pat:
+        try:
+            if re.match(regex_pat, origin):
+                return True
+        except re.error:
+            pass
+    return False

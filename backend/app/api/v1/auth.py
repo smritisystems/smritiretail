@@ -36,7 +36,7 @@ from sqlalchemy.future import select
 
 from ...api.deps import get_db, get_current_user
 from ...services.auth import AuthService
-from ...core.config import settings
+from ...core.config import is_trusted_request_origin, settings
 from ...core.security import decode_token, verify_password
 from ...schemas.auth import (
     LoginRequest, TokenResponse, AccessTokenResponse,
@@ -57,11 +57,9 @@ COOKIE_TRANSPORT_HEADER = "x-auth-transport"
 
 def _uses_cookie_transport(request: Request) -> bool:
     origin = request.headers.get("origin")
-    same_origin = origin == f"{request.url.scheme}://{request.url.netloc}"
     return (
         request.headers.get(COOKIE_TRANSPORT_HEADER, "").lower() == "cookie"
-        or same_origin
-        or bool(origin and origin in settings.ALLOWED_ORIGINS)
+        or is_trusted_request_origin(origin, request)
     )
 
 

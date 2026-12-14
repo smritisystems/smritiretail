@@ -56,7 +56,8 @@ export default defineConfig({
     proxy: {
       "/api/v1": {
         target: pythonCoreTarget,
-        changeOrigin: true,
+        changeOrigin: pythonCoreTarget.startsWith("https://"),
+        xfwd: true,
         secure: false
       }
     }
@@ -71,7 +72,8 @@ export default defineConfig({
     proxy: {
       "/api/v1": {
         target: pythonCoreTarget,
-        changeOrigin: true,
+        changeOrigin: pythonCoreTarget.startsWith("https://"),
+        xfwd: true,
         secure: false
       }
     }

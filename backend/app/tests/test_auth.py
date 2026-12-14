@@ -658,3 +658,33 @@ async def test_protected_route_no_token(db_session):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         res = await client.get("/api/v1/products/")
     assert res.status_code == 401
+
+
+async def test_cookie_login_origin_policy_allows_lan_subdomain_same_host_and_blocks_external(db_session):
+    """
+    Verify cookie login accepts RFC-1918 LAN IPs, *.smritisys.com subdomains, and matching Host same-origin
+    proxied requests while rejecting external untrusted origins with HTTP 403.
+    """
+    suffix = uuid.uuid4().hex[:6]
+    await _make_user(db_session, suffix, UserRole.SYSADMIN)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for trusted_origin, base_url in (
+            ("http://192.168.1.50:8101", "http://test"),
+            ("https://retail2.smritisys.com", "http://test"),
+            ("http://store-counter-1:8101", "http://store-counter-1:8101"),
+        ):
+            res = await client.post(
+                f"{base_url}/api/v1/auth/login",
+                headers={"Origin": trusted_origin, "X-Auth-Transport": "cookie"},
+                json={"username": f"user_{suffix}", "password": "Password@123"},
+            )
+            assert res.status_code == 200, f"Expected 200 for {trusted_origin}, got {res.status_code}: {res.text}"
+
+        evil_res = await client.post(
+            "/api/v1/auth/login",
+            headers={"Origin": "https://evil.example.com", "X-Auth-Transport": "cookie"},
+            json={"username": f"user_{suffix}", "password": "Password@123"},
+        )
+        assert evil_res.status_code == 403
+        assert evil_res.json()["detail"] == "Untrusted request origin."
