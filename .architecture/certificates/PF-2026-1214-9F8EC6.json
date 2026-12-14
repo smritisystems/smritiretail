@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1214-9F8EC6",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "service",
+  "proposed_name": "reports_sales_analytics.py",
+  "target_file_path": "backend/app/services/reports_sales_analytics.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "e16a8e5a3f6787adfe544911d3f107745bc11b9921a9a7d6f6e092b21bbe5b5c",
+  "git_commit": "702d04f8836ad0c531cfebb52a5974bf197ca1fb",
+  "issued_at": "2026-12-14T12:45:12.115426+00:00",
+  "expires_at": "2026-12-21T12:45:12.115426+00:00",
+  "status": "ISSUED"
+}

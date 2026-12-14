@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1214-DFFB3D",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "component",
+  "proposed_name": "SalesOrderTrackingViews.tsx",
+  "target_file_path": "src/components/reports/views/SalesOrderTrackingViews.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "39558d1f36fddcd84cc85589f6159834fd5d50b98b4e9a8b4f7c7d91a88322a4",
+  "git_commit": "702d04f8836ad0c531cfebb52a5974bf197ca1fb",
+  "issued_at": "2026-12-14T12:46:15.107464+00:00",
+  "expires_at": "2026-12-21T12:46:15.107464+00:00",
+  "status": "ISSUED"
+}

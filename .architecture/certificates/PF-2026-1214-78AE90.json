@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1214-78AE90",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "component",
+  "proposed_name": "SalesOrderSummaryViews.tsx",
+  "target_file_path": "src/components/reports/views/SalesOrderSummaryViews.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "cd0209431dd695a4911fa944dfcc19db67ec1d1e8856038588721da741a36c07",
+  "git_commit": "702d04f8836ad0c531cfebb52a5974bf197ca1fb",
+  "issued_at": "2026-12-14T12:46:10.558579+00:00",
+  "expires_at": "2026-12-21T12:46:10.558579+00:00",
+  "status": "ISSUED"
+}

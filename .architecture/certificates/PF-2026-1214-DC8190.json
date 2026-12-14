@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1214-DC8190",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "service",
+  "proposed_name": "reports_envelope.py",
+  "target_file_path": "backend/app/services/reports_envelope.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "04f47ca7021af0b995ccecc3e88c5f6954a375af9651d704511feadb1af355c9",
+  "git_commit": "702d04f8836ad0c531cfebb52a5974bf197ca1fb",
+  "issued_at": "2026-12-14T12:45:03.207393+00:00",
+  "expires_at": "2026-12-21T12:45:03.207393+00:00",
+  "status": "ISSUED"
+}

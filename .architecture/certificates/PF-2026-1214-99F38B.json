@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1214-99F38B",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "service",
+  "proposed_name": "reports_sales_orders_summary.py",
+  "target_file_path": "backend/app/services/reports_sales_orders_summary.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "8b47ba621dd9441a20dc128d537abd903b90cdc45f73158cd7acffc5a3ff2a0b",
+  "git_commit": "702d04f8836ad0c531cfebb52a5974bf197ca1fb",
+  "issued_at": "2026-12-14T12:45:21.081072+00:00",
+  "expires_at": "2026-12-21T12:45:21.081072+00:00",
+  "status": "ISSUED"
+}

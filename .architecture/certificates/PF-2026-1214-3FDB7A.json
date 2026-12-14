@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1214-3FDB7A",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "component",
+  "proposed_name": "ReportShareModal.tsx",
+  "target_file_path": "src/components/reports/modals/ReportShareModal.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "252da112e527aad56ecc8ed79695cd6a1cc2bf7320f1e156eff30ded6ae56c91",
+  "git_commit": "702d04f8836ad0c531cfebb52a5974bf197ca1fb",
+  "issued_at": "2026-12-14T12:45:43.706077+00:00",
+  "expires_at": "2026-12-21T12:45:43.706077+00:00",
+  "status": "ISSUED"
+}

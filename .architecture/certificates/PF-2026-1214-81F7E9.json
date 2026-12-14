@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1214-81F7E9",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "component",
+  "proposed_name": "ReportViewerToolbar.tsx",
+  "target_file_path": "src/components/reports/views/ReportViewerToolbar.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "11c784d003709611c623f67b2492007ca629551e52f470a87a0c198ecbbe98ae",
+  "git_commit": "702d04f8836ad0c531cfebb52a5974bf197ca1fb",
+  "issued_at": "2026-12-14T12:46:06.069904+00:00",
+  "expires_at": "2026-12-21T12:46:06.069904+00:00",
+  "status": "ISSUED"
+}

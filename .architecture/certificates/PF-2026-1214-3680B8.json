@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1214-3680B8",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "service",
+  "proposed_name": "reports_builder_domains.py",
+  "target_file_path": "backend/app/services/reports_builder_domains.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "f3c9450ec35e835bbc9864d59d240af43a8765a113cbe9dcd5c426bdcfbf0f6d",
+  "git_commit": "702d04f8836ad0c531cfebb52a5974bf197ca1fb",
+  "issued_at": "2026-12-14T12:44:49.703290+00:00",
+  "expires_at": "2026-12-21T12:44:49.703290+00:00",
+  "status": "ISSUED"
+}

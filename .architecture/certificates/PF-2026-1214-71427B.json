@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1214-71427B",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "service",
+  "proposed_name": "reports_core.py",
+  "target_file_path": "backend/app/services/reports_core.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "718729e59e2aaca0e0a64eec6c886a07d067418010f39aeed6dfee8d60d21273",
+  "git_commit": "702d04f8836ad0c531cfebb52a5974bf197ca1fb",
+  "issued_at": "2026-12-14T12:44:58.693608+00:00",
+  "expires_at": "2026-12-21T12:44:58.693608+00:00",
+  "status": "ISSUED"
+}
