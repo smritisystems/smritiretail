@@ -49,6 +49,7 @@ B2C_DEFAULTS: Dict[str, Any] = {
     "post_scan_focus": "scan_field",
     "scan_beep": "ENABLED",
     "default_invoice_format": "RETAIL_RECEIPT",
+    "billing_window_mode": "STANDALONE_POPUP",
     "salesperson_attribution": "ENABLED",
     # Billing Price Level: governs which stored price field is used as the default unit rate.
     # MRP          → item_prices.mrp / item_sales_settings.mrp (statutory ceiling; also default retail)
@@ -88,6 +89,7 @@ B2B_DEFAULTS: Dict[str, Any] = {
     "post_scan_focus": "scan_field",
     "scan_beep": "ENABLED",
     "default_invoice_format": "B2B_TAX_INVOICE",
+    "billing_window_mode": "STANDALONE_POPUP",
     "salesperson_attribution": "OPTIONAL",
     # B2B default: SELLING_PRICE is the standard trade price.
     # Cashier override ALLOWED for B2B negotiations (manager approval still available).
@@ -224,6 +226,7 @@ class BillingProfileService:
             "default_source_type": "DIRECT",
             "default_bill_type": "Product",
             "customer_po_reference": "OPTIONAL",
+            "billing_window_mode": "STANDALONE_POPUP",
         }
         result = await session.execute(
             select(CompanyPolicySetting).where(
@@ -673,6 +676,8 @@ class BillingProfileService:
             # Price Level governance
             "default_price_level": {"MRP", "SELLING_PRICE", "WHOLESALE_PRICE", "PRICE_BOOK"},
             "cashier_price_override": {"DISABLED", "ALLOWED", "AUTHORIZED_ONLY"},
+            # Billing Workspace window behavior
+            "billing_window_mode": {"STANDALONE_POPUP", "FOCUS_IN_TAB"},
         }
         ALLOWED_LIST_VALUES = {
             "allowed_sales_channels": {

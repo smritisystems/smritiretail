@@ -27,6 +27,13 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import { apiFetchV1 } from "../../../lib/apiFetchV1.ts";
+import {
+  type BillingWindowMode,
+  getUserBillingWindowModeOverride,
+  normalizeBillingWindowMode,
+  persistCachedBillingWindowMode,
+  setUserBillingWindowModeOverride,
+} from "../../../lib/billingWindowMode.ts";
 
 export interface BillingProfileConfigModalProps {
   isOpen: boolean;
@@ -130,6 +137,14 @@ export const BillingProfileConfigModal: React.FC<BillingProfileConfigModalProps>
       (activeProfile === "B2C_ONLY" ? "DISABLED" : "ALLOWED")
   );
 
+  // ── Billing Window Launch Mode (Company Default + Optional Device Override)
+  const [billingWindowMode, setBillingWindowMode] = useState<BillingWindowMode>(
+    normalizeBillingWindowMode(effectiveConfig?.billing_window_mode)
+  );
+  const [userWindowOverride, setUserWindowOverride] = useState<string>(
+    getUserBillingWindowModeOverride() || "INHERIT"
+  );
+
   const PRICE_LEVEL_META: Record<string, { label: string; hint: string }> = {
     MRP: {
       label: "MRP (Statutory Ceiling)",
@@ -181,11 +196,17 @@ export const BillingProfileConfigModal: React.FC<BillingProfileConfigModalProps>
         // Price Level Governance
         default_price_level: defaultPriceLevel,
         cashier_price_override: cashierPriceOverride,
+        // Billing Window Mode Governance
+        billing_window_mode: billingWindowMode,
       };
       const res = await apiFetchV1("/billing/configuration", {
         method: "PUT",
         body: JSON.stringify(payload),
       });
+      persistCachedBillingWindowMode(billingWindowMode);
+      setUserBillingWindowModeOverride(
+        userWindowOverride === "INHERIT" ? null : normalizeBillingWindowMode(userWindowOverride)
+      );
       onNotification?.("Settings Saved", "Billing Studio configuration updated successfully.", "success");
       onConfigSaved(res);
       onClose();
@@ -758,6 +779,52 @@ export const BillingProfileConfigModal: React.FC<BillingProfileConfigModalProps>
                     <option value="ENABLED">ENABLED (All Operators)</option>
                     <option value="DISABLED">DISABLED (Strict Lock)</option>
                   </select>
+                </div>
+
+                {/* 14. Billing Window Launch Mode */}
+                <div className="p-3 border border-indigo-200 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 rounded-xl space-y-2.5">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                      Billing Window Launch Mode (Single Active Default)
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Controls what opens when an operator clicks Billing. Only one active mode runs by default.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Company / Branch Default
+                      <select
+                        id="config-billing-window-mode-select"
+                        value={billingWindowMode}
+                        onChange={(e) => setBillingWindowMode(normalizeBillingWindowMode(e.target.value))}
+                        disabled={!canManage}
+                        className="mt-1 w-full px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-bold bg-white dark:bg-[#131b2e] outline-none"
+                      >
+                        <option value="STANDALONE_POPUP">STANDALONE_POPUP — New Zero-Chrome Window (Default)</option>
+                        <option value="FOCUS_IN_TAB">FOCUS_IN_TAB — Current Tab Zero-Chrome Focus Mode</option>
+                      </select>
+                    </label>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      This Terminal / Device Override
+                      <select
+                        id="config-user-window-override-select"
+                        value={userWindowOverride}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setUserWindowOverride(val);
+                          setUserBillingWindowModeOverride(
+                            val === "INHERIT" ? null : normalizeBillingWindowMode(val)
+                          );
+                        }}
+                        className="mt-1 w-full px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-bold bg-white dark:bg-[#131b2e] outline-none"
+                      >
+                        <option value="INHERIT">INHERIT — Use Company/Branch Default</option>
+                        <option value="STANDALONE_POPUP">STANDALONE_POPUP — Force New Window Here</option>
+                        <option value="FOCUS_IN_TAB">FOCUS_IN_TAB — Force Same-Tab Focus Here</option>
+                      </select>
+                    </label>
+                  </div>
                 </div>
               </div>
             </div>

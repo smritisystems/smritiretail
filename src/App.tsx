@@ -66,6 +66,12 @@ import { TabRenderer, mapModuleId, TabLoadingFallback } from "./components/shell
 import { useInactivityTimeout } from "./hooks/useInactivityTimeout.ts";
 import { InactivityWarningModal } from "./components/auth/InactivityWarningModal.tsx";
 import { clearCustomerSessionCache } from "./services/customerStore.ts";
+import {
+  getBillingSingletonWindowName,
+  getResolvedBillingWindowMode,
+  isBillingWindowTab,
+  persistCachedBillingWindowMode,
+} from "./lib/billingWindowMode.ts";
 
 const PrintPreviewModal = lazy(() => import("./components/PrintPreviewModal.tsx").then(m => ({ default: m.PrintPreviewModal })));
 const LoginScreen = lazy(() => import("./components/LoginScreen.tsx").then(m => ({ default: m.LoginScreen })));
@@ -156,10 +162,15 @@ const AppContent: React.FC = () => {
   const standaloneVendorReturn = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("standalone_vendor_return") === "1";
   const standaloneSupplierAdvance = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("standalone_supplier_advance") === "1";
   const standaloneVendorAdvanceKnockoff = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("standalone_vendor_advance_knockoff") === "1";
+  const standaloneTabParam = typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("standalone_tab")
+    : null;
+  const resolvedStandaloneTab = standaloneTabParam ? mapModuleId(standaloneTabParam) : null;
   const standaloneWindowActive = typeof window !== "undefined" && (
     new URLSearchParams(window.location.search).has("standalone_tab") ||
     new URLSearchParams(window.location.search).get("standalone_sales_order") === "1"
   );
+  const { popOutExternalWindow } = useWorkspace();
 
   const checkAuth = async () => {
     try {
@@ -246,20 +257,33 @@ const AppContent: React.FC = () => {
 
   const [sessionTimeoutNotice, setSessionTimeoutNotice] = useState<string | null>(null);
 
+  const broadcastSessionSync = useCallback((payload: { type: "LOGOUT" | "COMPANY_SWITCH"; reason?: string; companyId?: string }) => {
+    if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+    try {
+      const ch = new BroadcastChannel("smriti_session_sync");
+      ch.postMessage(payload);
+      ch.close();
+    } catch {
+      // Ignore BroadcastChannel errors
+    }
+  }, []);
+
   const handleLogout = useCallback((reason = "manual_logout") => {
     void apiFetchV1("/auth/logout", { method: "POST" }).catch(() => undefined);
     clearAuthSession(reason);
+    broadcastSessionSync({ type: "LOGOUT", reason });
     setCurrentUser(null);
     setCompanyContextResolved(false);
-  }, []);
+  }, [broadcastSessionSync]);
 
   const handleAutoLogout = useCallback((notice = "Your session expired due to 15 minutes of inactivity. Please log in again.") => {
     void apiFetchV1("/auth/logout", { method: "POST" }).catch(() => undefined);
     clearAuthSession("inactivity_timeout");
+    broadcastSessionSync({ type: "LOGOUT", reason: "inactivity_timeout" });
     setCurrentUser(null);
     setCompanyContextResolved(false);
     setSessionTimeoutNotice(notice);
-  }, []);
+  }, [broadcastSessionSync]);
 
   useEffect(() => {
     const handleSessionCleared = (e: Event) => {
@@ -275,11 +299,43 @@ const AppContent: React.FC = () => {
       setCompanyContextResolved(false);
     };
 
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === "smriti_company_id" && e.newValue && standaloneWindowActive) {
+        window.location.reload();
+      }
+      if (e.key === "smriti_auth_session" && !e.newValue) {
+        setCurrentUser(null);
+        setCompanyContextResolved(false);
+      }
+    };
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        channel = new BroadcastChannel("smriti_session_sync");
+        channel.onmessage = (event) => {
+          const msg = event.data as { type?: string; reason?: string };
+          if (msg?.type === "LOGOUT") {
+            clearCustomerSessionCache();
+            setCurrentUser(null);
+            setCompanyContextResolved(false);
+          } else if (msg?.type === "COMPANY_SWITCH" && standaloneWindowActive) {
+            window.location.reload();
+          }
+        };
+      } catch {
+        channel = null;
+      }
+    }
+
     window.addEventListener("smriti_auth_session_cleared", handleSessionCleared);
+    window.addEventListener("storage", handleStorageSync);
     return () => {
       window.removeEventListener("smriti_auth_session_cleared", handleSessionCleared);
+      window.removeEventListener("storage", handleStorageSync);
+      if (channel) channel.close();
     };
-  }, []);
+  }, [standaloneWindowActive]);
 
   const {
     isWarningOpen,
@@ -350,6 +406,11 @@ const AppContent: React.FC = () => {
       : preferences.lastWorkspace;
 
   const [activeTab, setActiveTabState] = useState(safeLastWorkspace || "dashboard");
+  const [zeroChromeFocusTab, setZeroChromeFocusTab] = useState<boolean>(() => (
+    !standaloneWindowActive &&
+    isBillingWindowTab(mapModuleId(safeLastWorkspace || "")) &&
+    getResolvedBillingWindowMode() === "FOCUS_IN_TAB"
+  ));
 
   useEffect(() => {
     setActiveTabState(safeLastWorkspace || "dashboard");
@@ -469,6 +530,33 @@ const AppContent: React.FC = () => {
 
   const setActiveTab = (tab: string) => {
     const mappedTab = mapModuleId(tab);
+    if (!standaloneWindowActive && isBillingWindowTab(mappedTab)) {
+      const mode = getResolvedBillingWindowMode();
+      if (mode === "STANDALONE_POPUP") {
+        const tabMeta = registeredWorkspaces.find((w) => w.id === mappedTab);
+        const opened = popOutExternalWindow(
+          mappedTab,
+          tabMeta?.label || "Billing Workspace",
+          tabMeta?.icon || "point_of_sale",
+          {
+            zeroChrome: true,
+            singletonKey: getBillingSingletonWindowName(currentUser?.companyId),
+            fallbackToFloating: false,
+          }
+        );
+        if (opened) {
+          return;
+        }
+        addNotification(
+          "Popup Blocked — Focus Mode Active",
+          "Browser blocked the new Billing window. Opened in zero-chrome Focus Mode (Alt+Esc to exit).",
+          "info"
+        );
+      }
+      setZeroChromeFocusTab(true);
+    } else {
+      setZeroChromeFocusTab(false);
+    }
     setActiveTabState(tab);
     addToRecentlyUsed(tab);
     if (
@@ -479,6 +567,8 @@ const AppContent: React.FC = () => {
       void fetchProducts();
     }
   };
+  const setActiveTabRef = useRef(setActiveTab);
+  setActiveTabRef.current = setActiveTab;
 
   // Print Preview Dialog State
   const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(() => {
@@ -550,10 +640,15 @@ const AppContent: React.FC = () => {
     try {
       // Migrated: /pos/registers/ → /pos/profiles/ (returns camelCase POSProfileResponse)
       // Migrated: /pos/shifts/ (FastAPI list endpoint — v3.22.0, replaces broken Express stub)
-      const [profData, shiftsData] = await Promise.all([
+      const [profData, shiftsData, billingProfileData] = await Promise.all([
         apiFetchV1("/pos/profiles/"),
         apiFetchV1("/pos/shifts/").catch(() => []),  // graceful fallback if no shifts yet
+        apiFetchV1<any>("/billing/profile").catch(() => null),
       ]);
+
+      if (billingProfileData?.effective_configuration?.billing_window_mode) {
+        persistCachedBillingWindowMode(billingProfileData.effective_configuration.billing_window_mode);
+      }
 
       if (Array.isArray(profData)) setProfiles(profData);
       if (Array.isArray(shiftsData)) setShifts(shiftsData);
@@ -564,7 +659,7 @@ const AppContent: React.FC = () => {
       setFormulas([]);
       setPsvParties([]);
 
-      if (tabNeedsProductCatalog(activeTab, uxMode)) {
+      if (tabNeedsProductCatalog(resolvedStandaloneTab || activeTab, uxMode)) {
         await fetchProducts();
       }
 
@@ -609,13 +704,13 @@ const AppContent: React.FC = () => {
       if (moduleId === "stock-ledger" && detail?.searchQuery) {
         sessionStorage.setItem("smriti_stock_ledger_search", detail.searchQuery);
       }
-      if (moduleId) setActiveTab(mapModuleId(moduleId));
+      if (moduleId) setActiveTabRef.current(mapModuleId(moduleId));
     };
     window.addEventListener("smriti_navigate_module", handleMenuSearchNavigation);
     return () => window.removeEventListener("smriti_navigate_module", handleMenuSearchNavigation);
   }, []);
 
-  const renderTabSafe = (tabId: string) => (
+  const renderTabSafe = (tabId: string, isStandalone = false) => (
     <TabRenderer
       tabId={tabId}
       currentUser={currentUser}
@@ -630,6 +725,7 @@ const AppContent: React.FC = () => {
       setActiveTab={setActiveTab}
       setSelectedFormula={setSelectedFormula}
       markSetupCompleted={markSetupCompleted}
+      isStandaloneTab={isStandalone}
     />
   );
 
@@ -709,6 +805,7 @@ const AppContent: React.FC = () => {
             onCompanySelected={(ctx) => {
               setCurrentUser((prev) => prev ? { ...prev, companyId: ctx.companyId, branchId: ctx.branchId } : prev);
               setCompanyContextResolved(true);
+              broadcastSessionSync({ type: "COMPANY_SWITCH", companyId: ctx.companyId });
               fetchSystemState();
             }}
             onLogout={handleLogout}
@@ -752,6 +849,86 @@ const AppContent: React.FC = () => {
     return id.replace(/-/g, " ").toUpperCase();
   };
 
+  const toastStack = (
+    <div className="fixed top-4 right-4 z-[10050] space-y-2 pointer-events-none">
+      <AnimatePresence>
+        {notifications.map((n) => {
+          const toneClass =
+            n.type === "success"
+              ? "bg-emerald-950 bg-opacity-95 border-emerald-500 text-emerald-200"
+              : n.type === "info"
+              ? "bg-sky-950 bg-opacity-95 border-sky-500 text-sky-100"
+              : n.type === "warning"
+              ? "bg-amber-950 bg-opacity-95 border-amber-500 text-amber-100"
+              : "bg-rose-950 bg-opacity-95 border-rose-500 text-rose-200";
+          const toneIcon =
+            n.type === "success"
+              ? "check_circle"
+              : n.type === "info"
+              ? "info"
+              : n.type === "warning"
+              ? "warning"
+              : "error";
+          return (
+            <motion.div
+              key={n.id}
+              role={n.type === "error" || n.type === "warning" ? "alert" : "status"}
+              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.2 }}
+              className={`pointer-events-auto p-4 rounded-xl shadow-2xl border flex items-start space-x-3 max-w-sm backdrop-blur ${toneClass}`}
+            >
+              <span className="material-symbols-outlined mt-0.5">{toneIcon}</span>
+              <div>
+                <h5 className="font-bold text-xs uppercase tracking-wide font-display">
+                  {n.title}
+                </h5>
+                <p className="text-[11px] mt-0.5 leading-relaxed opacity-90">
+                  {n.message}
+                </p>
+              </div>
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
+    </div>
+  );
+
+  // Pure standalone window short-circuit: never mount AppShell, NavRail, GlobalHeader, or WorkspaceStatusBar
+  if (standaloneWindowActive) {
+    return (
+      <>
+        {toastStack}
+        <UniversalBrowseEngine userRole={currentUser?.role} />
+        <Suspense fallback={<TabLoadingFallback />}>
+          <StandaloneWindowView
+            registeredWorkspaces={registeredWorkspaces}
+            renderTabSafe={(id) => renderTabSafe(id, true)}
+          />
+        </Suspense>
+        {isPrintPreviewOpen && (
+          <Suspense fallback={null}>
+            <PrintPreviewModal
+              isOpen={isPrintPreviewOpen}
+              onClose={() => setIsPrintPreviewOpen(false)}
+              activeTabId={resolvedStandaloneTab || activeTab}
+            />
+          </Suspense>
+        )}
+        {isWarningOpen && (
+          <InactivityWarningModal
+            remainingSeconds={remainingSeconds}
+            onStayLoggedIn={resetTimer}
+            onLogoutNow={handleLogout}
+          />
+        )}
+      </>
+    );
+  }
+
+  const activeZeroChromeFocus = zeroChromeFocusTab && isBillingWindowTab(mapModuleId(activeTab));
+
   return (
     <>
       <AppShell
@@ -759,73 +936,26 @@ const AppContent: React.FC = () => {
       activeModuleTitle={getTabLabel(activeTab)}
       onSelectModule={(id) => setActiveTab(mapModuleId(id))}
       onNavigateHome={() => {
+        setZeroChromeFocusTab(false);
         addToRecentlyUsed("dashboard");
         setActiveTab("dashboard");
       }}
       onLogout={handleLogout}
       userName={currentUser?.name}
       userRole={currentUser?.role}
+      zeroChromeFocus={activeZeroChromeFocus}
     >
       <div className="relative w-full h-full">
-      {/* Toast Notification Stack */}
-      <div className="fixed top-4 right-4 z-50 space-y-2 pointer-events-none">
-        <AnimatePresence>
-          {notifications.map((n) => {
-            const toneClass =
-              n.type === "success"
-                ? "bg-emerald-950 bg-opacity-95 border-emerald-500 text-emerald-200"
-                : n.type === "info"
-                ? "bg-sky-950 bg-opacity-95 border-sky-500 text-sky-100"
-                : n.type === "warning"
-                ? "bg-amber-950 bg-opacity-95 border-amber-500 text-amber-100"
-                : "bg-rose-950 bg-opacity-95 border-rose-500 text-rose-200";
-            const toneIcon =
-              n.type === "success"
-                ? "check_circle"
-                : n.type === "info"
-                ? "info"
-                : n.type === "warning"
-                ? "warning"
-                : "error";
-            return (
-              <motion.div
-                key={n.id}
-                role={n.type === "error" || n.type === "warning" ? "alert" : "status"}
-                initial={{ opacity: 0, y: -20, scale: 0.95 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.2 }}
-                className={`pointer-events-auto p-4 rounded-xl shadow-2xl border flex items-start space-x-3 max-w-sm backdrop-blur ${toneClass}`}
-              >
-                <span className="material-symbols-outlined mt-0.5">{toneIcon}</span>
-                <div>
-                  <h5 className="font-bold text-xs uppercase tracking-wide font-display">
-                    {n.title}
-                  </h5>
-                  <p className="text-[11px] mt-0.5 leading-relaxed opacity-90">
-                    {n.message}
-                  </p>
-                </div>
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
-      </div>
-
-      {standaloneWindowActive && (
-        <Suspense fallback={<TabLoadingFallback />}>
-          <StandaloneWindowView registeredWorkspaces={registeredWorkspaces} renderTabSafe={renderTabSafe} />
-        </Suspense>
-      )}
+      {toastStack}
 
       {/* UniversalBrowseEngine v2 — canonical F2 lookup dialog */}
       <UniversalBrowseEngine userRole={currentUser?.role} />
 
       {/* Authoritative Single Application Workspace Canvas */}
       <div className="flex-1 flex flex-col h-full w-full min-w-0 max-w-full overflow-hidden relative">
-        <DrillDownBreadcrumbs />
+        {!activeZeroChromeFocus && <DrillDownBreadcrumbs />}
         <div className={`flex-1 min-w-0 max-w-full relative ${
-          activeTab === "grn-studio" || activeTab === "billing-workspace" || activeTab === "pos" || activeTab === "grn" || (uxMode === "classic" && (activeTab === "dashboard" || activeTab === "billing-workspace" || activeTab === "launchpad" || activeTab === "workspaces" || activeTab === "sales" || activeTab === "purchase" || activeTab === "item-master" || activeTab === "stock-ledger" || activeTab === "report-designer"))
+          activeZeroChromeFocus || activeTab === "grn-studio" || activeTab === "billing-workspace" || activeTab === "pos" || activeTab === "grn" || (uxMode === "classic" && (activeTab === "dashboard" || activeTab === "billing-workspace" || activeTab === "launchpad" || activeTab === "workspaces" || activeTab === "sales" || activeTab === "purchase" || activeTab === "item-master" || activeTab === "stock-ledger" || activeTab === "report-designer"))
             ? "p-0 overflow-hidden"
             : uxMode === "classic"
             ? "overflow-y-auto overflow-x-hidden p-1.5 text-xs"
@@ -845,7 +975,7 @@ const AppContent: React.FC = () => {
                   : undefined
               }
             >
-              {renderTabSafe(activeTab)}
+              {renderTabSafe(activeTab, activeZeroChromeFocus)}
             </motion.div>
           </AnimatePresence>
         </div>

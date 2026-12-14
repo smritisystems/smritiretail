@@ -33,6 +33,7 @@ interface AppShellProps {
   onLogout?: () => void;
   userName?: string;
   userRole?: string;
+  zeroChromeFocus?: boolean;
   children: React.ReactNode;
 }
 
@@ -72,6 +73,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   onLogout,
   userName,
   userRole,
+  zeroChromeFocus = false,
   children,
 }) => {
   const { uxMode, reloadResolvedMenus } = useLayoutEngine();
@@ -207,6 +209,37 @@ export const AppShell: React.FC<AppShellProps> = ({
     onSelectModule(moduleId);
     setIsMobileNavOpen(false);
   };
+
+  useEffect(() => {
+    if (!zeroChromeFocus) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey && event.key === 'Escape') {
+        event.preventDefault();
+        onNavigateHome();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zeroChromeFocus, onNavigateHome]);
+
+  if (zeroChromeFocus) {
+    return (
+      <BreadcrumbProvider
+        activeModuleId={activeModuleId}
+        userRole={userRole}
+        onNavigate={onSelectModule}
+      >
+        <div
+          data-testid="appshell-zero-chrome-focus"
+          className="flex flex-col h-screen w-screen overflow-hidden bg-[#f8f9ff] dark:bg-[#121721] text-[#0b1c30] dark:text-[#f8fafc] font-sans antialiased"
+        >
+          <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden relative">
+            {children}
+          </main>
+        </div>
+      </BreadcrumbProvider>
+    );
+  }
 
   return (
     <BreadcrumbProvider

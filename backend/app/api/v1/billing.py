@@ -187,6 +187,9 @@ class BillingConfigurationUpdateRequest(BaseModel):
     default_bill_type: Optional[str] = None
     allowed_transactions: Optional[List[str]] = None
     default_transaction: Optional[str] = None
+    default_price_level: Optional[str] = Field(None, description="MRP, SELLING_PRICE, WHOLESALE_PRICE, or PRICE_BOOK")
+    cashier_price_override: Optional[str] = Field(None, description="DISABLED, ALLOWED, or AUTHORIZED_ONLY")
+    billing_window_mode: Optional[str] = Field(None, description="STANDALONE_POPUP or FOCUS_IN_TAB")
 
 
 @router.get(

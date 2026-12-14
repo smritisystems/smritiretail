@@ -14,6 +14,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { apiFetchV1 } from "../../lib/apiFetch.ts";
 import { clearAuthSession, getTenantCompanyContext } from "../../lib/apiFetchV1.ts";
+import { isBillingWindowTab } from "../../lib/billingWindowMode.ts";
 import {
   ReceiptText,
   Boxes,
@@ -1485,6 +1486,22 @@ export const StandaloneWindowView: React.FC<StandaloneWindowViewProps> = ({
   }
 
   if (!standaloneTab) return null;
+
+  const searchParams = new URLSearchParams(window.location.search);
+  const isZeroChrome = searchParams.get("chrome") === "none" || isBillingWindowTab(standaloneTab);
+
+  if (isZeroChrome) {
+    return (
+      <div
+        data-testid="standalone-zero-chrome-shell"
+        className="fixed inset-0 z-[10000] flex flex-col overflow-hidden bg-theme-base text-theme-body font-sans"
+      >
+        <div className="flex-1 min-h-0 overflow-hidden">
+          {renderTabSafe(standaloneTab)}
+        </div>
+      </div>
+    );
+  }
 
   const tabMeta = registeredWorkspaces.find((w) => w.id === standaloneTab);
   const title = tabMeta ? tabMeta.label : standaloneTab;

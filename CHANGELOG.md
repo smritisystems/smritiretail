@@ -1,5 +1,17 @@
 <!--
 
+## [Unreleased] - 2026-12-14 - Billing: Configurable Standalone Zero-Chrome Billing Window Mode (`STANDALONE_POPUP` / `FOCUS_IN_TAB`)
+
+### Added
+- **Configurable Billing Window Launch Policy (`backend/app/services/billing_profile_service.py`, `backend/app/api/v1/billing.py`)**:
+  - Added `billing_window_mode` to `B2C_DEFAULTS`, `B2B_DEFAULTS`, and `resolve_transaction_configuration` defaulting to `STANDALONE_POPUP`, with explicit allowlist `{"STANDALONE_POPUP", "FOCUS_IN_TAB"}`.
+  - Extended `BillingConfigurationUpdateRequest` with `billing_window_mode`, `default_price_level`, and `cashier_price_override`.
+- **Single Active Default Launcher & Zero-Chrome Rendering (`src/lib/billingWindowMode.ts`, `src/App.tsx`, `src/components/standalone/StandaloneWindowView.tsx`, `src/components/shell/AppShell.tsx`)**:
+  - Added centralized mode resolution (`user localStorage override` > `company/branch default` > `STANDALONE_POPUP`), per-company singleton popup naming, `&chrome=none` deep-linking, and automatic `FOCUS_IN_TAB` fallback if popups are blocked.
+  - Added pure zero-chrome standalone shell (`standalone-zero-chrome-shell`) and `AppShell` focus shell (`appshell-zero-chrome-focus` with `Alt+Escape` return) plus `BroadcastChannel("smriti_session_sync")` + `storage` cross-window session/company sync and standalone product catalog preloading.
+  - Added Company/Branch Default and Device Override selectors in `BillingProfileConfigModal.tsx`, extended `WorkspaceContext.tsx` `popOutExternalWindow`, and forwarded `isStandaloneTab` in `TabRenderer.tsx`.
+  - Added unit/component test coverage in `src/tests/standaloneBillingWindow.test.tsx` and `backend/app/tests/test_billing_window_mode_policy.py`.
+
 ## [Unreleased] - 2026-12-09 - Inventory & Purchase: System Lookup Barcode Classification, Size-wise PO Strict GS1 & Modernized Import Templates
 
 ### Added

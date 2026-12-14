@@ -320,6 +320,7 @@ export interface TabRendererContextProps {
   setSelectedFormula: (f: Formula | null) => void;
   markSetupCompleted: () => void;
   uxMode?: UXMode;
+  isStandaloneTab?: boolean;
 }
 
 export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): React.ReactNode => {
@@ -337,6 +338,7 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
     setSelectedFormula,
     markSetupCompleted,
     uxMode,
+    isStandaloneTab,
   } = ctx;
 
   switch (tabId) {
@@ -392,6 +394,7 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           currentUser={currentUser}
           onRefreshData={fetchSystemState}
           onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
           initialMode="RETAIL_POS"
           initialView="EOD_Z_REPORT"
         />
@@ -454,6 +457,7 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           currentUser={currentUser}
           onRefreshData={fetchSystemState}
           onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
           initialMode="RETAIL_POS"
         />
       );
@@ -467,6 +471,7 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           currentUser={currentUser}
           onRefreshData={fetchSystemState}
           onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
           initialMode="CREDIT_BILLING"
         />
       );
@@ -480,6 +485,7 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           currentUser={currentUser}
           onRefreshData={fetchSystemState}
           onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
           initialView="SALES_MANAGEMENT"
         />
       );
@@ -494,6 +500,7 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           currentUser={currentUser}
           onRefreshData={fetchSystemState}
           onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
           initialMode="B2B_DISTRIBUTOR"
           initialView="B2B_DISTRIBUTOR"
         />
@@ -507,6 +514,7 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           currentUser={currentUser}
           onRefreshData={fetchSystemState}
           onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
           initialView="SALES_MANAGEMENT"
         />
       );
