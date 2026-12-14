@@ -1,0 +1,4244 @@
+# Phase 0 — Repository Module Grouping (`docs/refactor/02_modules.md`)
+
+Grouped strictly by **actual functional responsibility and import/route dependency**, not folder layout alone. Generated deterministically by `docs/refactor/tools/analyze_modules_and_deps.py` from `01_files.csv` and verified against `global_graph.json`.
+
+## Summary Table
+
+| Module ID | Module Name | Files | LOC | Test Files / Covered Files | Risk |
+|---|---|---:|---:|---|---:|
+| `MOD-01` | App Shell, Navigation & Layout Engine | 85 | 33,559 | 8 test files / 28/77 non-test files w/ static test imports | **HIGH** |
+| `MOD-02` | Billing, POS & Store Shift Core | 128 | 67,174 | 57 test files / 43/71 non-test files w/ static test imports | **HIGH** |
+| `MOD-03` | Sales, Distribution, Invoices & Returns | 126 | 66,652 | 51 test files / 50/75 non-test files w/ static test imports | **HIGH** |
+| `MOD-04` | Purchasing, GRN & Supplier Management | 144 | 74,509 | 51 test files / 38/93 non-test files w/ static test imports | **HIGH** |
+| `MOD-05` | Item Master, Barcodes, Catalog & Pricing | 185 | 98,050 | 68 test files / 58/117 non-test files w/ static test imports | **HIGH** |
+| `MOD-06` | Inventory, WMS, Stock Ledger & PSV | 84 | 52,737 | 40 test files / 30/44 non-test files w/ static test imports | **MED** |
+| `MOD-07` | CRM, Customers, Credit & Loyalty | 101 | 42,076 | 35 test files / 45/66 non-test files w/ static test imports | **HIGH** |
+| `MOD-08` | Accounting, Ledgers, Payments & Reconciliation | 23 | 16,452 | 10 test files / 5/13 non-test files w/ static test imports | **HIGH** |
+| `MOD-09` | Statutory Tax, GST Compliance & Numbering | 104 | 28,696 | 33 test files / 38/71 non-test files w/ static test imports | **HIGH** |
+| `MOD-10` | Print Engine, Document Templates & Hardware Outputs | 72 | 119,959 | 35 test files / 16/37 non-test files w/ static test imports | **MED** |
+| `MOD-11` | BI Reporting, Analytics & AI Scaffolding | 55 | 29,705 | 21 test files / 22/34 non-test files w/ static test imports | **MED** |
+| `MOD-12` | Auth, Multi-Tenant Control, RBAC, Staff & HR | 146 | 49,068 | 51 test files / 36/95 non-test files w/ static test imports | **HIGH** |
+| `MOD-13` | Universal Search, F2 Lookup & Generic Studio Framework | 92 | 33,749 | 11 test files / 38/81 non-test files w/ static test imports | **MED** |
+| `MOD-14` | Offline Edge Sync & Multi-Terminal Hub | 21 | 5,511 | 9 test files / 9/12 non-test files w/ static test imports | **MED** |
+| `MOD-15` | Shared Frontend Transport, Core Runtime, Config & Formatters | 277 | 62,680 | 176 test files / 40/101 non-test files w/ static test imports | **LOW** |
+| `MOD-16` | Database Models, Migrations, Repositories & DataBridge | 504 | 95,615 | 30 test files / 112/474 non-test files w/ static test imports | **MED** |
+| `MOD-17` | Architecture Governance, Certificates, CI & Scripts | 1602 | 147,547 | 70 test files / 9/1532 non-test files w/ static test imports | **LOW** |
+| `MOD-18` | Quarantined Legacy Scaffolding & Ad-Hoc Root Files | 37 | 8,185 | 2 test files / 3/35 non-test files w/ static test imports | **LOW** |
+| `MOD-19` | Universal Lifecycle, Workflow, Event Outbox & Governance Policies | 125 | 35,548 | 36 test files / 39/89 non-test files w/ static test imports | **MED** |
+
+**Total Assigned in `02_modules.md`:** `3911` (exact match with `01_files.csv` rows = `3911`; `UNCLASSIFIED = 0`).
+
+## MOD-01: App Shell, Navigation & Layout Engine
+- **Responsibility:** Controls root React bootstrapping, Auth/Company shell gating, AppShell chrome, Header/NavRail/StatusBar, StandaloneWindowView, routing/TabRenderer, UX mode, and shortcut orchestration.
+- **Counts:** 85 files | 33,559 LOC
+- **Inbound Dependencies:** `MOD-15` (46 imports), `MOD-13` (8 imports), `MOD-02` (6 imports), `MOD-17` (3 imports), `MOD-03` (2 imports), `MOD-12` (2 imports), `MOD-07` (2 imports), `MOD-16` (2 imports), `MOD-04` (2 imports), `MOD-11` (1 imports), `MOD-10` (1 imports), `MOD-08` (1 imports), `MOD-05` (1 imports)
+- **Outbound Dependencies:** `MOD-15` (43 imports), `MOD-12` (30 imports), `MOD-13` (26 imports), `MOD-16` (14 imports), `MOD-07` (12 imports), `MOD-04` (8 imports), `MOD-06` (6 imports), `MOD-10` (5 imports), `MOD-19` (5 imports), `MOD-11` (5 imports), `MOD-09` (5 imports), `MOD-17` (4 imports), `MOD-05` (4 imports), `MOD-02` (4 imports), `MOD-08` (2 imports), `MOD-18` (2 imports), `MOD-03` (2 imports), `MOD-14` (1 imports)
+- **Shared State:** App.tsx company/user state; localStorage (smriti_nav_rail_state, smriti_ux_mode, smriti_billing_window_mode*, smriti_recently_used_workspaces); BroadcastChannel(smriti_session_sync); LayoutEngine/Workspace/Shortcut Contexts
+- **Owned DB Tables (12 detected):** Model:ActionDefinition, Model:FieldDefinition, Model:IconRegistry, Model:PlatformCapability, Model:ScreenDefinition, Model:SmritiMenu, Model:SmritiTheme, Model:SmritiWorkspaceProfile, Model:TenantCapabilityBinding, Model:UserWorkspaceConfig, Model:WorkspaceTemplate, smriti_audit_log
+- **Test Coverage:** 8 owned test files; 28 non-test source files have direct static test imports (8 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** HIGH — AppShell dual-tree zeroChromeFocus remounts children; two disconnected sidebar/focus stores (AppShell vs LayoutEngineProvider/WorkspaceContext); App.tsx (1,050 LOC) couples routing, auth, sync, and catalog preloading.
+
+<details>
+<summary>Full File List for MOD-01 (85 files)</summary>
+
+- `backend/app/api/v1/docs.py` (158 LOC, Python)
+- `backend/app/api/v1/menus.py` (414 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/ui_control_plane.py` (254 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/workspace_ui.py` (111 LOC, Python)
+- `backend/app/schemas/menu.py` (66 LOC, Python)
+- `backend/app/schemas/ui_control_plane.py` (67 LOC, Python)
+- `backend/app/schemas/ui_registry.py` (113 LOC, Python)
+- `backend/app/services/workspace_cap_svc.py` (294 LOC, Python)
+- `backend/app/services/workspace_ui_svc.py` (365 LOC, Python)
+- `backend/tests/t_workspace_cap.py` (171 LOC, Python)
+- `backend/tests/t_workspace_ui.py` (189 LOC, Python)
+- `src/App.tsx` (1050 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/AboutSmritiTab.tsx` (1273 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/AboutSmritiWidget.tsx` (88 LOC, TypeScript JSX)
+- `src/components/AdminMenuMgmtDlg.tsx` (359 LOC, TypeScript JSX)
+- `src/components/DashboardTab.tsx` (1573 LOC, TypeScript JSX) [>800 LOC; dead code candidate (0 static inbound)]
+- `src/components/FloatingWindowHost.tsx` (543 LOC, TypeScript JSX)
+- `src/components/MenuManagerStudioTab.tsx` (875 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/QuickActionsMenu.tsx` (36 LOC, TypeScript JSX)
+- `src/components/SetupWizard/GuidedSetupWizard.tsx` (329 LOC, TypeScript JSX)
+- `src/components/SetupWizard/SetupWizardTab.tsx` (1330 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/ShortcutPalette.tsx` (533 LOC, TypeScript JSX)
+- `src/components/WikiTab.tsx` (497 LOC, TypeScript JSX)
+- `src/components/WorkspaceTaskbar.tsx` (887 LOC, TypeScript JSX) [>800 LOC; inline business math; dead code candidate (0 static inbound)]
+- `src/components/WorkspaceToolbar.tsx` (295 LOC, TypeScript JSX)
+- `src/components/backup/BackupRestoreWorkspace.tsx` (1598 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/customer/corporateWorkspace/CustomerMasterSideNav.tsx` (95 LOC, TypeScript JSX)
+- `src/components/dashboard/ClassicUxWorkspace.tsx` (247 LOC, TypeScript JSX)
+- `src/components/dashboard/GuidedHome.tsx` (236 LOC, TypeScript JSX)
+- `src/components/dashboard/RegularUxDashboard.tsx` (297 LOC, TypeScript JSX)
+- `src/components/hr/CommissionWorkspaceTab.tsx` (467 LOC, TypeScript JSX)
+- `src/components/launchpad/ClassicWorkspaceDirectory.tsx` (1207 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/launchpad/FioriLaunchpad.tsx` (641 LOC, TypeScript JSX)
+- `src/components/launchpad/launchpadCatalog.ts` (993 LOC, TypeScript) [>800 LOC]
+- `src/components/layout/CompanySelector.tsx` (332 LOC, TypeScript JSX)
+- `src/components/reports/reportLayoutEngine.ts` (754 LOC, TypeScript) [duplicate logic (symbol SortDirection->src/utils/tableSort.ts)]
+- `src/components/security/SecurityAccessShell.tsx` (410 LOC, TypeScript JSX)
+- `src/components/shell/AppShell.tsx` (359 LOC, TypeScript JSX)
+- `src/components/shell/EnterpriseMenuBar.tsx` (661 LOC, TypeScript JSX)
+- `src/components/shell/GlobalHeader.tsx` (540 LOC, TypeScript JSX)
+- `src/components/shell/NavRail.tsx` (351 LOC, TypeScript JSX)
+- `src/components/shell/TabRenderer.tsx` (832 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/shell/UxSwitcherModal.tsx` (311 LOC, TypeScript JSX)
+- `src/components/shell/WorkspaceStatusBar.tsx` (136 LOC, TypeScript JSX)
+- `src/components/shell/navigationAccess.ts` (106 LOC, TypeScript)
+- `src/components/shell/navigationResolver.ts` (414 LOC, TypeScript)
+- `src/components/standalone/StandaloneWindowView.tsx` (1561 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/ui/ScrollableGridShell.tsx` (122 LOC, TypeScript JSX)
+- `src/context-actions/ContextAction.ts` (56 LOC, TypeScript)
+- `src/context-actions/ContextBottomSheet.tsx` (246 LOC, TypeScript JSX)
+- `src/context-actions/ContextDialog.tsx` (287 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/context-actions/ContextPopover.tsx` (283 LOC, TypeScript JSX)
+- `src/context-actions/ContextProvider.tsx` (272 LOC, TypeScript JSX)
+- `src/context-actions/ContextRegistry.ts` (218 LOC, TypeScript)
+- `src/context-actions/ContextRenderer.tsx` (62 LOC, TypeScript JSX)
+- `src/context-actions/providers/SMRITIModuleActions.ts` (358 LOC, TypeScript)
+- `src/context-actions/useContextActions.ts` (125 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/contexts/ShortcutContext.tsx` (524 LOC, TypeScript JSX)
+- `src/contexts/ThemeContext.tsx` (152 LOC, TypeScript JSX)
+- `src/contexts/WorkspaceContext.tsx` (695 LOC, TypeScript JSX)
+- `src/layout_engine/NavRenderer.tsx` (838 LOC, TypeScript JSX) [>800 LOC; dead code candidate (0 static inbound)]
+- `src/layout_engine/dock_manager.tsx` (244 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/layout_engine/layout_manager.tsx` (316 LOC, TypeScript JSX)
+- `src/layout_engine/layout_store.tsx` (819 LOC, TypeScript JSX) [>800 LOC]
+- `src/layout_engine/responsive_manager.ts` (81 LOC, TypeScript)
+- `src/lib/billingWindowMode.ts` (151 LOC, TypeScript)
+- `src/main.tsx` (40 LOC, TypeScript JSX)
+- `src/navigation/breadcrumb/Breadcrumb.tsx` (115 LOC, TypeScript JSX)
+- `src/navigation/breadcrumb/BreadcrumbCompat.tsx` (56 LOC, TypeScript JSX)
+- `src/navigation/breadcrumb/BreadcrumbContext.tsx` (212 LOC, TypeScript JSX)
+- `src/navigation/breadcrumb/BreadcrumbItem.tsx` (110 LOC, TypeScript JSX)
+- `src/navigation/breadcrumb/BreadcrumbRegistry.ts` (196 LOC, TypeScript)
+- `src/navigation/breadcrumb/BreadcrumbResolver.ts` (133 LOC, TypeScript)
+- `src/navigation/breadcrumb/BreadcrumbTypes.ts` (140 LOC, TypeScript)
+- `src/navigation/breadcrumb/breadcrumbUtils.ts` (119 LOC, TypeScript)
+- `src/navigation/breadcrumb/index.ts` (60 LOC, TypeScript)
+- `src/notifications/NotificationCenter.tsx` (160 LOC, TypeScript JSX)
+- `src/notifications/notification_store.tsx` (145 LOC, TypeScript JSX)
+- `src/services/barcodeLayoutRegistry.ts` (261 LOC, TypeScript)
+- `src/tests/backupRestoreWorkspace.test.tsx` (329 LOC, TypeScript JSX)
+- `src/tests/barcodeLayoutRegistry.test.ts` (105 LOC, TypeScript)
+- `src/tests/corporateCustomerWorkspace.test.tsx` (362 LOC, TypeScript JSX)
+- `src/tests/persistentGlobalNavigationContextualSubmenus.test.tsx` (402 LOC, TypeScript JSX)
+- `src/tests/phase8ShellTokensAndMonolithSplit.test.tsx` (130 LOC, TypeScript JSX)
+- `src/tests/standaloneBillingWindow.test.tsx` (217 LOC, TypeScript JSX)
+
+</details>
+
+## MOD-02: Billing, POS & Store Shift Core
+- **Responsibility:** Manages retail counter POS, distributor/credit billing terminals, cart calculations, GST/rounding/promotions, bill parking, settlement drawers, cashier shifts, and billing window policies.
+- **Counts:** 128 files | 67,174 LOC
+- **Inbound Dependencies:** `MOD-15` (22 imports), `MOD-03` (11 imports), `MOD-09` (8 imports), `MOD-06` (7 imports), `MOD-17` (6 imports), `MOD-10` (6 imports), `MOD-05` (5 imports), `MOD-19` (5 imports), `MOD-07` (4 imports), `MOD-01` (4 imports), `MOD-12` (3 imports), `MOD-08` (3 imports), `MOD-04` (2 imports), `MOD-13` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (105 imports), `MOD-15` (67 imports), `MOD-03` (27 imports), `MOD-12` (22 imports), `MOD-07` (21 imports), `MOD-13` (18 imports), `MOD-09` (16 imports), `MOD-06` (10 imports), `MOD-04` (10 imports), `MOD-19` (9 imports), `MOD-05` (7 imports), `MOD-08` (7 imports), `MOD-10` (7 imports), `MOD-01` (6 imports), `MOD-14` (3 imports)
+- **Shared State:** localStorage (smriti_billing_window_mode*); BillingProfileService CompanyPolicySetting JSON; ProPosOfflineSyncEngine; Shift props & POS profiles
+- **Owned DB Tables (60 detected):** Model:BillingCsvTemplate, Model:Branch, Model:CashRegister, Model:Company, Model:CompanyPolicySetting, Model:ComplianceImmutableAuditLog, Model:Customer, Model:CustomerBillingLocation, Model:CustomerCreditLedgerEntry, Model:CustomerDeliveryLocation, Model:CustomerGSTRegistration, Model:CustomerGroup, Model:CustomerPolicy, Model:CustomerPriceAssignment, Model:CustomerPriceTier, Model:CustomerPurchaseOrder, Model:CustomerPurchaseOrderLine, Model:CustomerRelationship, Model:GeneralLedgerEntry, Model:ItemBarcode, Model:ItemBatch, Model:ItemPrice, Model:ItemSerial, Model:ItemVariant, Model:ItemWarehouseLocation, Model:JournalVoucher, Model:LoyaltyMember, Model:LoyaltyTier, Model:OutboxEvent, Model:POSParkedCart, Model:POSShiftDenominationCount, Model:PackingSlip, Model:PackingSlipItem, Model:PaymentTransaction, Model:PolicyDefinition ... (+25 more)
+- **Test Coverage:** 57 owned test files; 43 non-test source files have direct static test imports (57 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** HIGH — Duplicate parallel terminals (BillingTerm.tsx 7,458 LOC vs SmritiBillingStudio.tsx 3,454 LOC vs propos/*); mixed UI+network+tax math concerns; hardcoded REG-01 shift badge in BillingTerm.tsx:5034.
+
+<details>
+<summary>Full File List for MOD-02 (128 files)</summary>
+
+- `backend/app/api/v1/billing.py` (765 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/billing_csv.py` (1150 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/pos.py` (726 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/store_day.py` (289 LOC, Python)
+- `backend/app/schemas/billing_catalog.py` (76 LOC, Python)
+- `backend/app/schemas/pos.py` (411 LOC, Python)
+- `backend/app/schemas/source_billing.py` (137 LOC, Python)
+- `backend/app/services/billing_catalog_service.py` (617 LOC, Python)
+- `backend/app/services/billing_profile_service.py` (788 LOC, Python)
+- `backend/app/services/canonical_sales_writer.py` (2040 LOC, Python) [>800 LOC]
+- `backend/app/services/headless_billing.py` (976 LOC, Python) [>800 LOC]
+- `backend/app/services/pos.py` (1693 LOC, Python) [>800 LOC]
+- `backend/app/services/source_billing.py` (1518 LOC, Python) [>800 LOC]
+- `backend/app/services/store_day_svc.py` (561 LOC, Python)
+- `backend/app/tests/test_billing.py` (179 LOC, Python)
+- `backend/app/tests/test_billing_adjustments_and_discounts.py` (186 LOC, Python) [inline business math]
+- `backend/app/tests/test_billing_payment_mode_resolver.py` (120 LOC, Python)
+- `backend/app/tests/test_billing_profile_engine.py` (110 LOC, Python)
+- `backend/app/tests/test_billing_window_mode_policy.py` (90 LOC, Python)
+- `backend/app/tests/test_item_master_phase6_pos_grn_tracking_wiring.py` (471 LOC, Python)
+- `backend/app/tests/test_p04_billing_compatibility.py` (720 LOC, Python)
+- `backend/app/tests/test_phase1_canonical_billing.py` (1039 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_phase2_headless_billing.py` (1165 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_phase3_phase4_billing_catalog.py` (247 LOC, Python)
+- `backend/app/tests/test_source_billing_discounts.py` (215 LOC, Python)
+- `backend/tests/t_pos_drawer.py` (1193 LOC, Python) [>800 LOC]
+- `backend/tests/t_pos_sct_fk.py` (169 LOC, Python)
+- `backend/tests/t_pos_shift_gl.py` (518 LOC, Python)
+- `backend/tests/test_billing_csv.py` (294 LOC, Python) [inline business math]
+- `backend/tests/test_billing_input_validations.py` (267 LOC, Python)
+- `backend/tests/test_canonical_sales_writer.py` (541 LOC, Python) [inline business math]
+- `backend/tests/test_child_customer_billing_visibility.py` (353 LOC, Python)
+- `backend/tests/test_pos_shift_listing_scope.py` (70 LOC, Python)
+- `backend/tests/test_pos_shift_sales_aggregation.py` (90 LOC, Python)
+- `backend/tests/test_pos_tender_reconciliation.py` (177 LOC, Python)
+- `backend/tests/test_shift_close_frontend_schema_regression.py` (241 LOC, Python)
+- `backend/tests/test_store_day_close_guard.py` (366 LOC, Python)
+- `backend/tests/test_store_day_listing.py` (108 LOC, Python)
+- `backend/tests/test_wms_rf_terminal.py` (504 LOC, Python)
+- `src/components/PosProfilesTab.tsx` (47 LOC, TypeScript JSX)
+- `src/components/billing/BarcodeCSVImportModal.tsx` (917 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/billing/BillingGridColumnSettings.tsx` (154 LOC, TypeScript JSX)
+- `src/components/billing/BillingMobileCartCards.tsx` (226 LOC, TypeScript JSX)
+- `src/components/billing/BillingTerm.tsx` (7458 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/billing/BillingWorkspace.tsx` (634 LOC, TypeScript JSX)
+- `src/components/billing/CustomerMasterModal.tsx` (398 LOC, TypeScript JSX)
+- `src/components/billing/DockedProductList.tsx` (521 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/InvoiceSettlementD.tsx` (727 LOC, TypeScript JSX)
+- `src/components/billing/ProductListModal.tsx` (408 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/SalesOrderFulfillmentGrid.tsx` (345 LOC, TypeScript JSX)
+- `src/components/billing/SmritiDefineSalesPromotionsModal.tsx` (722 LOC, TypeScript JSX)
+- `src/components/billing/SmritiF2AdvancedItemSearch.tsx` (1026 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/billing/SmritiF6PromotionalDiscountsModal.tsx` (818 LOC, TypeScript JSX) [>800 LOC; inline business math]
+- `src/components/billing/billingDockProtocol.ts` (86 LOC, TypeScript)
+- `src/components/billing/billingGridPreferences.ts` (122 LOC, TypeScript)
+- `src/components/billing/billingPreview.ts` (233 LOC, TypeScript)
+- `src/components/billing/discountAllocation.ts` (54 LOC, TypeScript)
+- `src/components/billing/modals/BillingProfileConfigModal.tsx` (944 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/billing/modals/BillingProfileSetupModal.tsx` (229 LOC, TypeScript JSX)
+- `src/components/billing/modals/BulkAddItemsModal.tsx` (675 LOC, TypeScript JSX)
+- `src/components/billing/modals/ConsolidatedBillingModal.tsx` (564 LOC, TypeScript JSX)
+- `src/components/billing/modals/PackingSlipManagementModal.tsx` (782 LOC, TypeScript JSX)
+- `src/components/billing/modals/SourceBillingSelectionModal.tsx` (525 LOC, TypeScript JSX)
+- `src/components/billing/propos/CustBrowseDlg.tsx` (401 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/propos/ProPosCancellation.tsx` (282 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/propos/ProPosCashMovesDlg.tsx` (452 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/propos/ProPosCommissionBu.tsx` (151 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/propos/ProPosDailyReports.tsx` (337 LOC, TypeScript JSX)
+- `src/components/billing/propos/ProPosDenomination.tsx` (245 LOC, TypeScript JSX)
+- `src/components/billing/propos/ProPosEodReportVie.tsx` (1107 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/billing/propos/ProPosHotkeysDlg.tsx` (128 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/propos/ProPosLoyaltyLooku.tsx` (297 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/propos/ProPosPromotionEng.tsx` (160 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/propos/ProPosRecallDlg.tsx` (212 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/propos/ProPosReconciliationDlg.tsx` (355 LOC, TypeScript JSX)
+- `src/components/billing/propos/ProPosSalesReturnD.tsx` (519 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/billing/propos/ProPosSettlementDl.tsx` (869 LOC, TypeScript JSX) [>800 LOC; dead code candidate (0 static inbound)]
+- `src/components/billing/propos/ProPosShiftCloseDl.tsx` (590 LOC, TypeScript JSX)
+- `src/components/billing/propos/ProPosShiftHandoverSlip.tsx` (298 LOC, TypeScript JSX)
+- `src/components/billing/propos/ProPosStoreDayPanel.tsx` (684 LOC, TypeScript JSX)
+- `src/components/billing/propos/ProPosSupervisorAuthModal.tsx` (290 LOC, TypeScript JSX)
+- `src/components/billing/propos/ProPosTaxInvoiceRc.tsx` (504 LOC, TypeScript JSX) [inline business math]
+- `src/components/billing/propos/types.ts` (410 LOC, TypeScript)
+- `src/components/billing/types.ts` (436 LOC, TypeScript)
+- `src/components/billing/useBillingCatalog.ts` (227 LOC, TypeScript)
+- `src/components/pos/GiftVoucherModal.tsx` (239 LOC, TypeScript JSX)
+- `src/components/pos/OmniOrderStudioModal.tsx` (191 LOC, TypeScript JSX)
+- `src/components/purchase/PoSizewiseSummaryPanels.tsx` (228 LOC, TypeScript JSX)
+- `src/components/purchase/PoSizewiseTab.tsx` (6576 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/purchase/poSizewiseHelpers.ts` (1002 LOC, TypeScript) [>800 LOC]
+- `src/components/wms/WmsRfScanTerminal.tsx` (1150 LOC, TypeScript JSX) [>800 LOC]
+- `src/services/smritiPosParkedCartService.ts` (292 LOC, TypeScript)
+- `src/tests/b2bPackingConsolidatedBilling.test.ts` (411 LOC, TypeScript)
+- `src/tests/billingAdjustmentsConvergence.test.ts` (470 LOC, TypeScript)
+- `src/tests/billingCorporateWiring.test.ts` (393 LOC, TypeScript)
+- `src/tests/billingCsvHeaderOrderValidation.test.ts` (125 LOC, TypeScript)
+- `src/tests/billingDiscountAllocation.test.ts` (24 LOC, TypeScript)
+- `src/tests/billingGridPreferences.test.ts` (63 LOC, TypeScript)
+- `src/tests/billingInputValidations.test.ts` (383 LOC, TypeScript)
+- `src/tests/billingPreview.test.ts` (104 LOC, TypeScript)
+- `src/tests/billingTerm.test.ts` (442 LOC, TypeScript) [inline business math]
+- `src/tests/billingWorkspaceClock.test.tsx` (14 LOC, TypeScript JSX)
+- `src/tests/billingWorkspaceConvergence.test.ts` (133 LOC, TypeScript)
+- `src/tests/canonicalBillingConsolidation.test.ts` (134 LOC, TypeScript)
+- `src/tests/childCustomerBillingVisibility.test.tsx` (250 LOC, TypeScript JSX)
+- `src/tests/customerPoBillingContract.test.ts` (56 LOC, TypeScript)
+- `src/tests/fullBilling.test.ts` (304 LOC, TypeScript) [inline business math]
+- `src/tests/p0BillingRemediationAndUx.test.ts` (859 LOC, TypeScript) [>800 LOC]
+- `src/tests/poSizewiseGrouping.test.tsx` (552 LOC, TypeScript JSX)
+- `src/tests/poSizewiseUX.test.ts` (1144 LOC, TypeScript) [>800 LOC]
+- `src/tests/posCashierLoyaltyWiring.test.ts` (424 LOC, TypeScript)
+- `src/tests/posCashierTendersAndWallet.test.ts` (415 LOC, TypeScript)
+- `src/tests/proPosKeys.test.ts` (264 LOC, TypeScript) [inline business math]
+- `src/tests/proposCatalogCache.test.ts` (264 LOC, TypeScript)
+- `src/tests/proposReconciliation.test.ts` (107 LOC, TypeScript)
+- `src/tests/proposShiftCloseModal.test.tsx` (56 LOC, TypeScript JSX)
+- `src/tests/proposStoreDayTenderReconciliation.test.tsx` (36 LOC, TypeScript JSX)
+- `src/tests/proposSupervisorAuth.test.ts` (94 LOC, TypeScript)
+- `src/tests/proposTaxInvoiceReceipt.test.tsx` (120 LOC, TypeScript JSX)
+- `src/tests/smritiPosParkedCart.test.ts` (207 LOC, TypeScript)
+- `src/tests/sourceBillingCommit.test.ts` (38 LOC, TypeScript)
+- `src/tests/sourceBillingDiscount.test.ts` (87 LOC, TypeScript)
+- `src/tests/storeTerminalBroadcast.test.ts` (88 LOC, TypeScript)
+- `src/tests/ttInvoiceBillingCalculation.test.ts` (256 LOC, TypeScript) [inline business math]
+- `src/utils/billingValidators.ts` (253 LOC, TypeScript) [inline business math; duplicate logic (symbol ValidationResult->src/services/itemMasterLookupGate.ts)]
+- `src/utils/sourceBillingCommit.ts` (30 LOC, TypeScript)
+- `src/utils/sourceBillingDiscount.ts` (28 LOC, TypeScript)
+- `src/utils/sourceBillingQuantities.ts` (119 LOC, TypeScript)
+
+</details>
+
+## MOD-03: Sales, Distribution, Invoices & Returns
+- **Responsibility:** Handles B2B sales orders, wholesale tax invoices, credit notes, dispatches, source-backed invoice posting, delivery schedules, and invoice lifecycle workflows.
+- **Counts:** 126 files | 66,652 LOC
+- **Inbound Dependencies:** `MOD-17` (43 imports), `MOD-15` (33 imports), `MOD-02` (27 imports), `MOD-06` (14 imports), `MOD-19` (11 imports), `MOD-11` (8 imports), `MOD-09` (8 imports), `MOD-12` (7 imports), `MOD-10` (7 imports), `MOD-07` (4 imports), `MOD-05` (4 imports), `MOD-04` (3 imports), `MOD-16` (2 imports), `MOD-14` (2 imports), `MOD-01` (2 imports)
+- **Outbound Dependencies:** `MOD-16` (212 imports), `MOD-15` (74 imports), `MOD-12` (57 imports), `MOD-06` (31 imports), `MOD-19` (19 imports), `MOD-13` (15 imports), `MOD-09` (12 imports), `MOD-02` (11 imports), `MOD-05` (11 imports), `MOD-07` (10 imports), `MOD-08` (9 imports), `MOD-11` (2 imports), `MOD-14` (2 imports), `MOD-01` (2 imports), `MOD-04` (1 imports)
+- **Shared State:** CanonicalSalesPostingWriter shared locks; PostgreSQL sales/customer_po/source_billing service cycle
+- **Owned DB Tables (97 detected):** Model:Branch, Model:CashRegister, Model:CommissionLedger, Model:CommissionParticipant, Model:Company, Model:CompanyBankAccount, Model:CompanyPolicySetting, Model:ComplianceImmutableAuditLog, Model:Customer, Model:CustomerCreditLedgerEntry, Model:CustomerDeliveryLocation, Model:CustomerGroup, Model:CustomerPOInvoiceAllocation, Model:CustomerPolicy, Model:CustomerPurchaseOrder, Model:CustomerPurchaseOrderLine, Model:DealerAssignment, Model:DeliveryCommissionSettlement, Model:Dispatch, Model:DispatchBatch, Model:DistributionClaim, Model:DistributionOrder, Model:DistributionRoute, Model:DistributionTerritory, Model:DocumentSeries, Model:EWayBill, Model:EcomChannel, Model:EcomOrderImport, Model:EcomSkuMapping, Model:GeneralLedgerEntry, Model:InvoiceDocumentArtifact, Model:Item, Model:ItemBarcode, Model:ItemVariant, Model:JournalVoucher ... (+62 more)
+- **Test Coverage:** 51 owned test files; 50 non-test source files have direct static test imports (51 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** HIGH — 4-way circular import in backend/app/services (canonical_sales_writer <-> customer_po <-> sales <-> source_billing); oversized SalesStudioTab (4,743 LOC) and SalesOrderFormPremium (2,483 LOC).
+
+<details>
+<summary>Full File List for MOD-03 (126 files)</summary>
+
+- `backend/app/ai/recommendations/__init__.py` (14 LOC, Python)
+- `backend/app/api/v1/dispatch_invoicing.py` (305 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/distribution.py` (337 LOC, Python)
+- `backend/app/api/v1/ecom.py` (682 LOC, Python)
+- `backend/app/api/v1/fulfillment.py` (251 LOC, Python)
+- `backend/app/api/v1/sales.py` (1277 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/sales_reports.py` (795 LOC, Python) [mixed concerns; duplicate logic (symbol item_wise_returns->backend/app/api/v1/reports.py)]
+- `backend/app/core/invoice_reconciliation.py` (68 LOC, Python)
+- `backend/app/core/sales_channels.py` (93 LOC, Python)
+- `backend/app/schemas/challan_281.py` (91 LOC, Python)
+- `backend/app/schemas/customer_po.py` (122 LOC, Python)
+- `backend/app/schemas/dispatch_invoicing.py` (111 LOC, Python)
+- `backend/app/schemas/distribution.py` (240 LOC, Python)
+- `backend/app/schemas/ecom.py` (174 LOC, Python)
+- `backend/app/schemas/fulfillment.py` (225 LOC, Python)
+- `backend/app/schemas/sales.py` (572 LOC, Python) [duplicate logic (symbol EWayBillResponse->backend/app/compliance/schemas/compliance.py)]
+- `backend/app/schemas/sales_factor.py` (100 LOC, Python)
+- `backend/app/services/challan_281.py` (460 LOC, Python)
+- `backend/app/services/customer_po.py` (532 LOC, Python)
+- `backend/app/services/dispatch_artifact_pipeline.py` (498 LOC, Python)
+- `backend/app/services/dispatch_import.py` (782 LOC, Python)
+- `backend/app/services/dispatch_invoicing_engine.py` (933 LOC, Python) [>800 LOC]
+- `backend/app/services/dispatch_matrix_parser.py` (243 LOC, Python)
+- `backend/app/services/distribution_svc.py` (631 LOC, Python)
+- `backend/app/services/ecom_engine.py` (572 LOC, Python)
+- `backend/app/services/ecom_reservation.py` (92 LOC, Python)
+- `backend/app/services/fulfillment_engine.py` (1037 LOC, Python) [>800 LOC]
+- `backend/app/services/invoice_errors.py` (52 LOC, Python)
+- `backend/app/services/invoice_pdf_service.py` (1918 LOC, Python) [>800 LOC; duplicate logic (symbol number_to_indian_words->backend/scripts/update_20260902_dispatch_25_invoices.py)]
+- `backend/app/services/psv_partner_sales_reports.py` (643 LOC, Python)
+- `backend/app/services/reporting_distribution_svc.py` (637 LOC, Python)
+- `backend/app/services/sales.py` (2670 LOC, Python) [>800 LOC]
+- `backend/app/services/sales_hook.py` (758 LOC, Python)
+- `backend/app/services/sales_ledger_svc.py` (337 LOC, Python)
+- `backend/app/services/sales_order_calculations.py` (27 LOC, Python)
+- `backend/app/services/sales_order_pdf_service.py` (664 LOC, Python)
+- `backend/app/services/sales_return_policy.py` (200 LOC, Python)
+- `backend/app/services/sales_return_refund_adapter.py` (198 LOC, Python)
+- `backend/app/services/sales_stock_authority.py` (526 LOC, Python)
+- `backend/app/services/tax_invoice_spec.py` (181 LOC, Python)
+- `backend/app/services/tax_invoice_v1.css` (351 LOC, CSS)
+- `backend/app/services/tax_invoice_v1.json` (14 LOC, JSON)
+- `backend/app/services/tt2026_sales_stock_reconciliation.py` (380 LOC, Python) [duplicate logic (symbol reconcile_tt2026_sales_stock->backend/app/api/v1/inventory.py)]
+- `backend/app/tests/t_ecom_connect.py` (254 LOC, Python)
+- `backend/app/tests/t_sales_commission_hook_verify.py` (299 LOC, Python)
+- `backend/app/tests/test_auto_psv_sales_invoice.py` (676 LOC, Python)
+- `backend/app/tests/test_customer_po_credit_override.py` (73 LOC, Python)
+- `backend/app/tests/test_dispatch_invoicing_engine.py` (252 LOC, Python)
+- `backend/app/tests/test_ecom_channel.py` (54 LOC, Python)
+- `backend/app/tests/test_item1_sales_return_stock.py` (273 LOC, Python)
+- `backend/app/tests/test_item2_sales_ledger_authority.py` (248 LOC, Python)
+- `backend/app/tests/test_p2_1_invoice_gl_atomicity.py` (768 LOC, Python)
+- `backend/app/tests/test_p2_5_credit_notes_wallet_refund.py` (1490 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_psv_invoice_reconciliation.py` (1679 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_sales.py` (1393 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_sales_return_contracts.py` (1800 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_sales_stock_authority.py` (639 LOC, Python)
+- `backend/app/tests/test_sales_stock_dual_key_depletion.py` (281 LOC, Python)
+- `backend/app/tests/test_tt2026_sales_stock_reconciliation.py` (417 LOC, Python)
+- `backend/tests/t_distribution.py` (482 LOC, Python)
+- `backend/tests/t_ecom_connect.py` (488 LOC, Python)
+- `backend/tests/t_ecom_webhooks.py` (303 LOC, Python)
+- `backend/tests/t_fulfillment.py` (434 LOC, Python)
+- `backend/tests/t_purch_invoice.py` (99 LOC, Python)
+- `backend/tests/t_sales_contract.py` (446 LOC, Python)
+- `backend/tests/t_sales_factors.py` (109 LOC, Python)
+- `backend/tests/t_sales_ledger.py` (298 LOC, Python)
+- `backend/tests/t_sales_return.py` (94 LOC, Python)
+- `backend/tests/t_tax_invoice.py` (85 LOC, Python) [inline business math]
+- `backend/tests/test_b2b_credit_sales_contract.py` (787 LOC, Python)
+- `backend/tests/test_b2b_sales_wiring.py` (1063 LOC, Python) [>800 LOC]
+- `backend/tests/test_branch_isolation_customer_po.py` (443 LOC, Python)
+- `backend/tests/test_canonical_customer_po_parity.py` (1307 LOC, Python) [>800 LOC]
+- `backend/tests/test_dispatch_from_canonical.py` (1119 LOC, Python) [>800 LOC]
+- `backend/tests/test_invoice_reconciliation.py` (63 LOC, Python)
+- `backend/tests/test_sales_order_barcode_contract.py` (82 LOC, Python)
+- `backend/tests/test_sales_order_reports.py` (287 LOC, Python) [inline business math]
+- `backend/tests/test_sales_orders_api.py` (188 LOC, Python)
+- `backend/tests/test_sales_orders_full.py` (154 LOC, Python)
+- `backend/tests/test_wms_dispatch_and_dock.py` (335 LOC, Python)
+- `src/components/PrepareDispatchDlg.tsx` (201 LOC, TypeScript JSX)
+- `src/components/ProcessSalesReturn.tsx` (349 LOC, TypeScript JSX)
+- `src/components/PsvPartnerSalesReports.tsx` (534 LOC, TypeScript JSX)
+- `src/components/SalesStudioTab.tsx` (4743 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/customer/corporateWorkspace/CustomerTaxInvoicePreview.tsx` (309 LOC, TypeScript JSX)
+- `src/components/pricing/SmritiDefineSalesFactorsModal.tsx` (824 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/promotions/SmritiSalesPromotionsStudio.tsx` (1933 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/purchase/CommercialDeliveryDrawer.tsx` (627 LOC, TypeScript JSX)
+- `src/components/sales/DistTaxInvoice.tsx` (1581 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/sales/SalesOrderFormPremium.tsx` (2483 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/sales/SalesOrderMatrixEntry.tsx` (333 LOC, TypeScript JSX) [inline business math]
+- `src/components/sales/SalesOrderTab.tsx` (320 LOC, TypeScript JSX)
+- `src/components/sales/components/TaxEntryBar.tsx` (255 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/sales/components/TaxFooterTabs.tsx` (353 LOC, TypeScript JSX)
+- `src/components/sales/components/TaxHeaderBar.tsx` (250 LOC, TypeScript JSX)
+- `src/components/sales/components/TaxInvoiceDoc.tsx` (863 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/sales/components/TaxInvoiceItemGrid.tsx` (738 LOC, TypeScript JSX) [inline business math]
+- `src/components/sales/components/TaxNetValues.tsx` (102 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/sales/components/TaxStatusBar.tsx` (99 LOC, TypeScript JSX)
+- `src/components/sales/types.ts` (104 LOC, TypeScript)
+- `src/components/templates/SalesOrderA4.tsx` (300 LOC, TypeScript JSX) [inline business math]
+- `src/components/templates/TaxInvoiceA4.tsx` (824 LOC, TypeScript JSX) [>800 LOC; inline business math]
+- `src/components/vendor/tabs/VendorChallan281Modal.tsx` (1107 LOC, TypeScript JSX) [>800 LOC]
+- `src/domain/sales/transaction.ts` (45 LOC, TypeScript)
+- `src/services/sales/transactionCalculator.ts` (42 LOC, TypeScript)
+- `src/services/sales/transactionValidator.ts` (42 LOC, TypeScript)
+- `src/services/salesReturnService.ts` (147 LOC, TypeScript)
+- `src/services/smritiSalesFactorService.ts` (599 LOC, TypeScript) [inline business math]
+- `src/services/smritiSalesPromotionService.ts` (2232 LOC, TypeScript) [>800 LOC; inline business math]
+- `src/tests/distTaxInv.test.ts` (138 LOC, TypeScript)
+- `src/tests/distTaxInvoiceStitchFlow.test.ts` (501 LOC, TypeScript)
+- `src/tests/lookupImportRecommend.test.ts` (176 LOC, TypeScript)
+- `src/tests/packingSlipManagementModal.test.tsx` (73 LOC, TypeScript JSX)
+- `src/tests/salesAuditAndFormatters.test.ts` (374 LOC, TypeScript)
+- `src/tests/salesOrderPayload.test.ts` (76 LOC, TypeScript)
+- `src/tests/salesOrderValidation.test.ts` (55 LOC, TypeScript)
+- `src/tests/salesPromo.integration.test.ts` (498 LOC, TypeScript) [inline business math]
+- `src/tests/salesReturn.integration.test.ts` (464 LOC, TypeScript)
+- `src/tests/salesReturnService.test.ts` (133 LOC, TypeScript)
+- `src/tests/smritiSalesFactorEngine.test.ts` (465 LOC, TypeScript)
+- `src/tests/smritiSalesPromotionEngine.test.ts` (363 LOC, TypeScript)
+- `src/tests/smritiSalesPromotionsStudio.test.ts` (347 LOC, TypeScript)
+- `src/tests/wmsDeliveryChallanModal.test.tsx` (69 LOC, TypeScript JSX)
+- `src/utils/normalizeSales.ts` (427 LOC, TypeScript)
+- `src/utils/salesOrderPayload.ts` (42 LOC, TypeScript)
+- `src/utils/salesOrderValidation.ts` (57 LOC, TypeScript)
+
+</details>
+
+## MOD-04: Purchasing, GRN & Supplier Management
+- **Responsibility:** Covers Purchase Orders (standard & size-wise), Goods Receipt Notes (GRN), debit notes, inward landed costs, and supplier/vendor master CRUD.
+- **Counts:** 144 files | 74,509 LOC
+- **Inbound Dependencies:** `MOD-17` (60 imports), `MOD-15` (32 imports), `MOD-16` (10 imports), `MOD-05` (10 imports), `MOD-02` (10 imports), `MOD-10` (8 imports), `MOD-01` (8 imports), `MOD-19` (6 imports), `MOD-11` (4 imports), `MOD-06` (4 imports), `MOD-13` (3 imports), `MOD-09` (2 imports), `MOD-03` (1 imports), `MOD-12` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (117 imports), `MOD-15` (75 imports), `MOD-12` (26 imports), `MOD-19` (12 imports), `MOD-13` (11 imports), `MOD-05` (10 imports), `MOD-08` (10 imports), `MOD-10` (7 imports), `MOD-09` (6 imports), `MOD-06` (3 imports), `MOD-03` (3 imports), `MOD-17` (2 imports), `MOD-11` (2 imports), `MOD-02` (2 imports), `MOD-01` (2 imports), `MOD-07` (1 imports)
+- **Shared State:** localStorage preferences; Supplier/PO/GRN tables in tenant DB
+- **Owned DB Tables (65 detected):** Model:Account, Model:ApprovalRequest, Model:Branch, Model:Company, Model:ComplianceImmutableAuditLog, Model:Dashboard, Model:DocumentSeries, Model:GeneralLedgerEntry, Model:GoodsReceiptNote, Model:IntegrationOutboxEvent, Model:InvoiceProfitabilityLedger, Model:InwardCostAllocation, Model:InwardCostComponent, Model:InwardCostComponentType, Model:Item, Model:ItemBarcode, Model:ItemVariant, Model:ItemWarehouseLocation, Model:JournalVoucher, Model:MasterType, Model:MasterValue, Model:POProductDecisionLog, Model:Party, Model:PartyAddress, Model:PartyContact, Model:Product, Model:ProductCostValuation, Model:PurchaseBill, Model:PurchaseJurisdictionConfig, Model:PurchaseOrder, Model:PurchaseOrderItem, Model:PurchaseReceipt, Model:PurchaseReceiptItem, Model:PurchaseReorderConfig, Model:PurchaseRequisition ... (+30 more)
+- **Test Coverage:** 51 owned test files; 38 non-test source files have direct static test imports (51 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** HIGH — Circular TSX import (GrnReceiptTab.tsx <-> GrnMobileReceivingCards.tsx); 4 monolithic UIs >4,300 LOC each (PoSizewiseTab 6,576, GrnReceiptTab 4,658, PoGenerateTab 4,407, GrnDesktopTerminal 4,311) plus backend purchase.py (4,788 LOC).
+
+<details>
+<summary>Full File List for MOD-04 (144 files)</summary>
+
+- `backend/app/api/v1/cost.py` (216 LOC, Python)
+- `backend/app/api/v1/grn.py` (446 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/procurement_phase2.py` (271 LOC, Python)
+- `backend/app/api/v1/purchase.py` (2032 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/supplier_payment.py` (150 LOC, Python)
+- `backend/app/api/v1/vendor.py` (398 LOC, Python) [mixed concerns]
+- `backend/app/schemas/inward_cost.py` (198 LOC, Python)
+- `backend/app/schemas/procurement_phase2.py` (295 LOC, Python)
+- `backend/app/schemas/procurement_visual_reports.py` (240 LOC, Python)
+- `backend/app/schemas/purchase.py` (792 LOC, Python)
+- `backend/app/schemas/supplier_payment.py` (143 LOC, Python)
+- `backend/app/schemas/vendor.py` (262 LOC, Python)
+- `backend/app/schemas/vendor_product_assignment.py` (471 LOC, Python)
+- `backend/app/schemas/vendor_statement.py` (78 LOC, Python)
+- `backend/app/services/cost_engine.py` (1504 LOC, Python) [>800 LOC]
+- `backend/app/services/landed_cost.py` (463 LOC, Python)
+- `backend/app/services/po_item_import_service.py` (129 LOC, Python)
+- `backend/app/services/po_policy_config_service.py` (569 LOC, Python)
+- `backend/app/services/po_product_policy_engine.py` (740 LOC, Python)
+- `backend/app/services/procurement_phase2.py` (748 LOC, Python)
+- `backend/app/services/procurement_visual_reports_service.py` (1162 LOC, Python) [>800 LOC]
+- `backend/app/services/purchase.py` (4788 LOC, Python) [>800 LOC; inline business math]
+- `backend/app/services/supplier_payment.py` (866 LOC, Python) [>800 LOC]
+- `backend/app/services/vendor_product_assignment.py` (455 LOC, Python)
+- `backend/app/services/vendor_svc.py` (1380 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_admin_grn_date_remediation.py` (87 LOC, Python)
+- `backend/app/tests/test_admin_po_date_remediation.py` (77 LOC, Python)
+- `backend/app/tests/test_debit_note_gl_atomicity.py` (472 LOC, Python)
+- `backend/app/tests/test_grn.py` (105 LOC, Python)
+- `backend/app/tests/test_procurement_cycle_e2e_audit.py` (513 LOC, Python)
+- `backend/app/tests/test_provisional_purchase_order_items.py` (252 LOC, Python)
+- `backend/app/tests/test_purchase.py` (2306 LOC, Python) [>800 LOC; inline business math]
+- `backend/app/tests/test_purchase_bill_gl_atomicity.py` (644 LOC, Python)
+- `backend/app/tests/test_purchase_bill_listing.py` (212 LOC, Python)
+- `backend/app/tests/test_supplier_advance_batch_knockoff.py` (550 LOC, Python)
+- `backend/app/tests/test_supplier_advance_gl_knockoff.py` (638 LOC, Python)
+- `backend/app/tests/test_supplier_payment_gl_knockoff.py` (543 LOC, Python)
+- `backend/app/tests/test_vendor_statement_of_account.py` (352 LOC, Python)
+- `backend/app/tests/test_vendor_subentity_persistence.py` (411 LOC, Python)
+- `backend/tests/t_grn_stock.py` (148 LOC, Python)
+- `backend/tests/t_po_flow.py` (120 LOC, Python)
+- `backend/tests/test_debit_note.py` (97 LOC, Python)
+- `backend/tests/test_po_vendor_product_control.py` (700 LOC, Python)
+- `backend/tests/test_procurement_phase2.py` (270 LOC, Python)
+- `backend/tests/test_procurement_reports_audit.py` (42 LOC, Python)
+- `backend/tests/test_procurement_visual_reports.py` (294 LOC, Python)
+- `backend/tests/test_purchase_order_barcode_assignment.py` (237 LOC, Python)
+- `backend/tests/test_purchase_variant_and_vendor_autobridge.py` (292 LOC, Python)
+- `backend/tests/test_purchase_warehouse_attribution.py` (63 LOC, Python)
+- `backend/tests/test_supplier_crud.py` (58 LOC, Python)
+- `backend/tests/test_tattly_po_reconciliation.py` (133 LOC, Python)
+- `backend/tests/test_vendor_service.py` (532 LOC, Python)
+- `src/components/CreateDebitNoteDlg.tsx` (256 LOC, TypeScript JSX) [inline business math; mixed concerns]
+- `src/components/GrnStudioTab.tsx` (48 LOC, TypeScript JSX)
+- `src/components/PurchaseStudioTab.tsx` (441 LOC, TypeScript JSX)
+- `src/components/SupplierDashTab.tsx` (51 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/CorporatePurchaseTrendWidget.tsx` (139 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/procurement/AutoPOModal.tsx` (179 LOC, TypeScript JSX)
+- `src/components/procurement/ConsignmentStudioModal.tsx` (165 LOC, TypeScript JSX)
+- `src/components/procurement/ProcurementVisualReportsTab.tsx` (2438 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/procurement/SupplierAdvanceKnockoffVisualizer.tsx` (420 LOC, TypeScript JSX)
+- `src/components/procurement/SupplierPaymentModal.tsx` (209 LOC, TypeScript JSX)
+- `src/components/procurement/VendorReturnModal.tsx` (192 LOC, TypeScript JSX)
+- `src/components/procurement/procurementVisualReportsTypes.ts` (235 LOC, TypeScript)
+- `src/components/purchase/AddCostComponentModal.tsx` (403 LOC, TypeScript JSX) [inline business math]
+- `src/components/purchase/AddProductToGrnModal.tsx` (418 LOC, TypeScript JSX) [inline business math]
+- `src/components/purchase/ArticleDetailsFields.tsx` (71 LOC, TypeScript JSX)
+- `src/components/purchase/ArticleMappingReviewDialog.tsx` (360 LOC, TypeScript JSX)
+- `src/components/purchase/ArticleProfileControls.tsx` (130 LOC, TypeScript JSX)
+- `src/components/purchase/ConfirmGrnPostModal.tsx` (294 LOC, TypeScript JSX)
+- `src/components/purchase/CostAllocationPreviewModal.tsx` (190 LOC, TypeScript JSX)
+- `src/components/purchase/GrnCameraScannerModal.tsx` (390 LOC, TypeScript JSX)
+- `src/components/purchase/GrnCsvImportModal.tsx` (554 LOC, TypeScript JSX) [inline business math]
+- `src/components/purchase/GrnDesktopTerminal.tsx` (4311 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/purchase/GrnMobileReceivingCards.tsx` (235 LOC, TypeScript JSX)
+- `src/components/purchase/GrnPostedSuccessModal.tsx` (138 LOC, TypeScript JSX)
+- `src/components/purchase/GrnReceiptTab.tsx` (4658 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/purchase/InwardCostDock.tsx` (326 LOC, TypeScript JSX)
+- `src/components/purchase/POAmendDialog.tsx` (473 LOC, TypeScript JSX)
+- `src/components/purchase/POAssignmentInfo.tsx` (110 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/purchase/POCancelReasonDialog.tsx` (352 LOC, TypeScript JSX)
+- `src/components/purchase/POIssuesSummaryBar.tsx` (112 LOC, TypeScript JSX)
+- `src/components/purchase/POProductDecisionPanel.tsx` (105 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/purchase/POProductStatusBadge.tsx` (200 LOC, TypeScript JSX)
+- `src/components/purchase/POPurchasingPolicyConfig.tsx` (326 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/purchase/POValidationSummary.tsx` (148 LOC, TypeScript JSX)
+- `src/components/purchase/POVendorChangeDialog.tsx` (164 LOC, TypeScript JSX)
+- `src/components/purchase/POVendorContext.tsx` (99 LOC, TypeScript JSX)
+- `src/components/purchase/POWorkspaceTab.tsx` (844 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/purchase/PoGenerateTab.tsx` (4407 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/purchase/ProcurementReportsModal.tsx` (514 LOC, TypeScript JSX)
+- `src/components/purchase/PurchaseRequisitionWorkspace.tsx` (1329 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/purchase/RMAManagementModal.tsx` (190 LOC, TypeScript JSX)
+- `src/components/purchase/SizewiseGs1BarcodesModal.tsx` (209 LOC, TypeScript JSX)
+- `src/components/purchase/SupplierRfqWorkspace.tsx` (1070 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/purchase/SupplierScorecardModal.tsx` (589 LOC, TypeScript JSX)
+- `src/components/purchase/WhyThisCostModal.tsx` (155 LOC, TypeScript JSX)
+- `src/components/purchase/articleCreationProfiles.ts` (60 LOC, TypeScript)
+- `src/components/purchase/articleFiltering.ts` (727 LOC, TypeScript)
+- `src/components/purchase/grnPoEligibility.ts` (311 LOC, TypeScript) [inline business math]
+- `src/components/purchase/manualAllocation.ts` (144 LOC, TypeScript) [duplicate logic (symbol AllocationMethodValue->src/components/purchase/types/inwardCost.ts)]
+- `src/components/purchase/poModeConversion.ts` (469 LOC, TypeScript) [inline business math]
+- `src/components/purchase/types.ts` (287 LOC, TypeScript)
+- `src/components/purchase/types/inwardCost.ts` (108 LOC, TypeScript) [duplicate logic (symbol AllocationMethodValue->src/components/purchase/manualAllocation.ts)]
+- `src/components/vendor/StandaloneVendorPayablesPreview.tsx` (660 LOC, TypeScript JSX)
+- `src/components/vendor/VendorDeleteConfirmationModal.tsx` (302 LOC, TypeScript JSX)
+- `src/components/vendor/VendorMasterWs.tsx` (2078 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/vendor/tabs/VendorAddressTab.tsx` (570 LOC, TypeScript JSX)
+- `src/components/vendor/tabs/VendorAdvanceKnockoffModal.tsx` (858 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/vendor/tabs/VendorBankingTab.tsx` (427 LOC, TypeScript JSX)
+- `src/components/vendor/tabs/VendorCommercialTab.tsx` (249 LOC, TypeScript JSX)
+- `src/components/vendor/tabs/VendorContactTab.tsx` (401 LOC, TypeScript JSX)
+- `src/components/vendor/tabs/VendorMergeModal.tsx` (164 LOC, TypeScript JSX)
+- `src/components/vendor/tabs/VendorOverviewTab.tsx` (236 LOC, TypeScript JSX)
+- `src/components/vendor/tabs/VendorPayablesTab.tsx` (711 LOC, TypeScript JSX)
+- `src/components/vendor/tabs/VendorProcurementTab.tsx` (368 LOC, TypeScript JSX)
+- `src/components/vendor/tabs/VendorScorecardTab.tsx` (643 LOC, TypeScript JSX)
+- `src/components/vendor/tabs/VendorStatementOfAccountModal.tsx` (821 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/vendor/tabs/vendorPurchaseOrders.ts` (48 LOC, TypeScript)
+- `src/tests/grnBarcodeScanner.test.ts` (183 LOC, TypeScript)
+- `src/tests/grnCsvImportEngine.test.ts` (201 LOC, TypeScript)
+- `src/tests/grnDesktopTerminal.test.ts` (458 LOC, TypeScript) [inline business math]
+- `src/tests/grnGridIntake.test.ts` (231 LOC, TypeScript)
+- `src/tests/grnImmutability.test.ts` (287 LOC, TypeScript)
+- `src/tests/grnManualLandedCostAllocation.test.ts` (164 LOC, TypeScript)
+- `src/tests/grnPoEligibilityAndConfirmation.test.ts` (452 LOC, TypeScript)
+- `src/tests/poGenerate.test.ts` (172 LOC, TypeScript) [inline business math]
+- `src/tests/poGenerateUX.test.ts` (492 LOC, TypeScript) [inline business math]
+- `src/tests/procurementAndReportsAudit.test.ts` (56 LOC, TypeScript)
+- `src/tests/procurementDataIntegrityAndDummyElimination.test.tsx` (250 LOC, TypeScript JSX)
+- `src/tests/procurementOps.integration.test.ts` (353 LOC, TypeScript) [inline business math]
+- `src/tests/procurementPhase2.test.ts` (142 LOC, TypeScript) [inline business math]
+- `src/tests/procurementVisualReports.test.ts` (602 LOC, TypeScript)
+- `src/tests/purchaseReturn.integration.test.ts` (488 LOC, TypeScript) [inline business math]
+- `src/tests/reportsPurchaseInwardLogistics.test.ts` (214 LOC, TypeScript)
+- `src/tests/reportsPurchaseInwardLogisticsFacets.test.ts` (247 LOC, TypeScript)
+- `src/tests/reportsPurchaseInwardWysiwyeExport.test.ts` (243 LOC, TypeScript)
+- `src/tests/supplierProductionWorkOrder.test.tsx` (154 LOC, TypeScript JSX)
+- `src/tests/vendorArticleIsolation.test.ts` (125 LOC, TypeScript)
+- `src/tests/vendorMasterWsLoopGuard.test.ts` (99 LOC, TypeScript)
+- `src/tests/vendorPurchaseOrders.test.ts` (52 LOC, TypeScript)
+- `src/tests/vendorStatementOfAccountModal.test.tsx` (156 LOC, TypeScript JSX)
+- `src/tests/vendorStatusFilter.test.ts` (193 LOC, TypeScript)
+- `src/types/vendor.ts` (262 LOC, TypeScript)
+
+</details>
+
+## MOD-05: Item Master, Barcodes, Catalog & Pricing
+- **Responsibility:** Governs SKUs, article/variant attributes, barcodes (GS1/EAN/UNREGISTERED), label studio/design, price books, bulk price revisions, and sales promotions.
+- **Counts:** 185 files | 98,050 LOC
+- **Inbound Dependencies:** `MOD-15` (45 imports), `MOD-17` (26 imports), `MOD-10` (23 imports), `MOD-16` (18 imports), `MOD-13` (14 imports), `MOD-06` (12 imports), `MOD-03` (11 imports), `MOD-04` (10 imports), `MOD-02` (7 imports), `MOD-12` (5 imports), `MOD-11` (4 imports), `MOD-07` (4 imports), `MOD-01` (4 imports), `MOD-14` (3 imports), `MOD-09` (3 imports), `MOD-19` (2 imports)
+- **Outbound Dependencies:** `MOD-16` (235 imports), `MOD-15` (94 imports), `MOD-12` (45 imports), `MOD-13` (16 imports), `MOD-10` (11 imports), `MOD-04` (10 imports), `MOD-06` (9 imports), `MOD-07` (8 imports), `MOD-14` (5 imports), `MOD-02` (5 imports), `MOD-03` (4 imports), `MOD-17` (3 imports), `MOD-19` (3 imports), `MOD-08` (2 imports), `MOD-09` (1 imports), `MOD-01` (1 imports)
+- **Shared State:** footwearStyleCatalog.ts (17,084 LOC); canonicalFieldRegistry (4,551 LOC); ItemMasterStudio/unifiedFieldCatalog circular type coupling
+- **Owned DB Tables (78 detected):** Model:ArticleCreationProfile, Model:AttributeDefinition, Model:AttributeGroup, Model:BarcodeLayout, Model:BarcodePrintJob, Model:BarcodeRegistryAudit, Model:Branch, Model:CategoryAttributeGroupMapping, Model:Company, Model:ComplianceImmutableAuditLog, Model:Coupon, Model:Customer, Model:CustomerArticleMapping, Model:CustomerPriceAssignment, Model:CustomerPriceTier, Model:DistributionOrder, Model:DocumentSeries, Model:GiftCard, Model:GiftCardTransaction, Model:GiftVoucher, Model:Item, Model:ItemBarcode, Model:ItemBatch, Model:ItemPrice, Model:ItemPriceRevision, Model:ItemSerial, Model:ItemVariant, Model:ItemWarehouseLocation, Model:LegacyIdMapping, Model:LoyaltyMember, Model:LoyaltyRule, Model:LoyaltyTier, Model:MasterType, Model:MasterValue, Model:NumberingAuditLog ... (+43 more)
+- **Test Coverage:** 68 owned test files; 58 non-test source files have direct static test imports (68 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** HIGH — Circular dependency (itemMaster/types.ts <-> unifiedFieldCatalog.ts); dual backend service hierarchy (services/item/* + facade item_master_svc.py); massive static catalog & UI files >3,500 LOC.
+
+<details>
+<summary>Full File List for MOD-05 (185 files)</summary>
+
+- `backend/app/api/v1/article_profiles.py` (171 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/attributes.py` (1002 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/barcode.py` (1497 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/barcode_registry.py` (68 LOC, Python)
+- `backend/app/api/v1/barcodes.py` (177 LOC, Python)
+- `backend/app/api/v1/gift_cards.py` (379 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/item_domain.py` (876 LOC, Python) [>800 LOC]
+- `backend/app/api/v1/pricing.py` (1164 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/product_resolution.py` (157 LOC, Python)
+- `backend/app/api/v1/promotions.py` (551 LOC, Python) [mixed concerns]
+- `backend/app/core/item_master_validation.py` (904 LOC, Python) [>800 LOC]
+- `backend/app/schemas/article_profile.py` (78 LOC, Python)
+- `backend/app/schemas/attributes.py` (216 LOC, Python)
+- `backend/app/schemas/barcode.py` (113 LOC, Python) [duplicate logic (symbol PrintJobAckRequest->backend/app/schemas/barcode_job.py)]
+- `backend/app/schemas/barcode_job.py` (75 LOC, Python) [duplicate logic (symbol PrintJobAckRequest->backend/app/schemas/barcode.py)]
+- `backend/app/schemas/barcode_registry.py` (74 LOC, Python)
+- `backend/app/schemas/barcodes.py` (127 LOC, Python)
+- `backend/app/schemas/gift_cards.py` (104 LOC, Python)
+- `backend/app/schemas/item_master.py` (790 LOC, Python)
+- `backend/app/schemas/pricing.py` (426 LOC, Python)
+- `backend/app/schemas/product_resolution.py` (125 LOC, Python)
+- `backend/app/schemas/promotions.py` (254 LOC, Python)
+- `backend/app/services/attributes.py` (689 LOC, Python)
+- `backend/app/services/barcode_classification_svc.py` (488 LOC, Python)
+- `backend/app/services/barcode_engine/__init__.py` (35 LOC, Python) [duplicate logic (symbol LabelTemplate->backend/app/services/barcode_engine/models.py)]
+- `backend/app/services/barcode_engine/compiler.py` (92 LOC, Python) [duplicate logic (symbol CompilationResult->backend/app/services/barcode_engine/__init__.py)]
+- `backend/app/services/barcode_engine/dpi.py` (50 LOC, Python) [duplicate logic (symbol DpiEngine->backend/app/services/barcode_engine/__init__.py)]
+- `backend/app/services/barcode_engine/models.py` (90 LOC, Python) [duplicate logic (symbol ElementType->backend/app/services/barcode_engine/__init__.py)]
+- `backend/app/services/barcode_engine/registry.py` (140 LOC, Python) [duplicate logic (symbol TemplateRegistry->backend/app/services/barcode_engine/__init__.py)]
+- `backend/app/services/barcode_engine/renderers/__init__.py` (19 LOC, Python) [duplicate logic (symbol render_zpl->backend/app/services/barcode_engine/__init__.py)]
+- `backend/app/services/barcode_engine/renderers/dpl_renderer.py` (51 LOC, Python) [duplicate logic (symbol render_dpl->backend/app/services/barcode_engine/__init__.py)]
+- `backend/app/services/barcode_engine/renderers/svg_renderer.py` (102 LOC, Python) [duplicate logic (symbol render_svg->backend/app/services/barcode_engine/__init__.py)]
+- `backend/app/services/barcode_engine/renderers/zpl_renderer.py` (136 LOC, Python) [duplicate logic (symbol render_zpl->backend/app/services/barcode_engine/__init__.py)]
+- `backend/app/services/barcode_policy.py` (63 LOC, Python)
+- `backend/app/services/barcode_registry.py` (256 LOC, Python)
+- `backend/app/services/barcodes_engine.py` (353 LOC, Python)
+- `backend/app/services/catalog_validation.py` (1095 LOC, Python) [>800 LOC]
+- `backend/app/services/commercial_growth.py` (376 LOC, Python)
+- `backend/app/services/item/__init__.py` (74 LOC, Python) [duplicate logic (symbol UniversalItemMasterService->backend/app/services/item_master_svc.py)]
+- `backend/app/services/item/barcode_resolver_svc.py` (758 LOC, Python) [duplicate logic (symbol BarcodeResolverService->backend/app/services/item/__init__.py)]
+- `backend/app/services/item/item_catalog_svc.py` (1113 LOC, Python) [>800 LOC; duplicate logic (symbol ItemCatalogService->backend/app/services/item/__init__.py)]
+- `backend/app/services/item/item_pricing_svc.py` (256 LOC, Python) [duplicate logic (symbol ItemPricingService->backend/app/services/item/__init__.py)]
+- `backend/app/services/item/item_review_triage_svc.py` (200 LOC, Python) [duplicate logic (symbol ItemReviewTriageService->backend/app/services/item/__init__.py)]
+- `backend/app/services/item/item_tracking_svc.py` (508 LOC, Python) [duplicate logic (symbol ItemTrackingService->backend/app/services/item/__init__.py)]
+- `backend/app/services/item/legacy_reconciliation_svc.py` (337 LOC, Python) [duplicate logic (symbol LegacyProductReconciliationService->backend/app/services/item/__init__.py)]
+- `backend/app/services/item/variant_matrix_svc.py` (241 LOC, Python) [duplicate logic (symbol VariantMatrixService->backend/app/services/item/__init__.py)]
+- `backend/app/services/item_domain_svc.py` (2777 LOC, Python) [>800 LOC]
+- `backend/app/services/item_master_svc.py` (43 LOC, Python) [duplicate logic (symbol UniversalItemMasterService->backend/app/services/item/__init__.py)]
+- `backend/app/services/item_readiness_svc.py` (367 LOC, Python)
+- `backend/app/services/legacy_product_telemetry.py` (230 LOC, Python)
+- `backend/app/services/price_revision_service.py` (1054 LOC, Python) [>800 LOC]
+- `backend/app/services/pricing_engine.py` (494 LOC, Python)
+- `backend/app/services/pricing_payment.py` (326 LOC, Python)
+- `backend/app/services/product_code_parser.py` (411 LOC, Python)
+- `backend/app/services/product_resolution_service.py` (834 LOC, Python) [>800 LOC]
+- `backend/app/services/promotions_engine.py` (551 LOC, Python)
+- `backend/app/services/report_field_registry.py` (914 LOC, Python) [>800 LOC]
+- `backend/app/services/size_groups.py` (30 LOC, Python)
+- `backend/app/services/univ_item_svc.py` (217 LOC, Python)
+- `backend/app/tests/run_item_master_422_unit_tests.py` (402 LOC, Python)
+- `backend/app/tests/t_dyn_attr.py` (220 LOC, Python)
+- `backend/app/tests/test_article_creation_profiles.py` (134 LOC, Python)
+- `backend/app/tests/test_barcode.py` (442 LOC, Python)
+- `backend/app/tests/test_barcode_classification.py` (1099 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_barcode_client_prn_dynamic.py` (301 LOC, Python)
+- `backend/app/tests/test_barcode_registry.py` (83 LOC, Python)
+- `backend/app/tests/test_item_master_422_validation.py` (804 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_item_master_domain_refactor.py` (276 LOC, Python)
+- `backend/app/tests/test_item_master_import_pipeline.py` (770 LOC, Python)
+- `backend/app/tests/test_item_master_phase10_attribute_dedup.py` (238 LOC, Python)
+- `backend/app/tests/test_item_master_phase11_tracking_mode_harmonization.py` (195 LOC, Python)
+- `backend/app/tests/test_item_master_phase12_e2e_pipeline.py` (533 LOC, Python)
+- `backend/app/tests/test_item_master_phase2.py` (574 LOC, Python)
+- `backend/app/tests/test_item_master_phase5_tracking_wiring.py` (601 LOC, Python)
+- `backend/app/tests/test_item_master_phase7_legacy_reconciliation.py` (352 LOC, Python)
+- `backend/app/tests/test_item_variant_hard_delete.py` (584 LOC, Python)
+- `backend/app/tests/test_p03_missing_items_and_integrity.py` (1033 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_p04_item_master_failures.py` (477 LOC, Python)
+- `backend/app/tests/test_price_level_resolver.py` (43 LOC, Python)
+- `backend/app/tests/test_price_revision_immutability.py` (248 LOC, Python)
+- `backend/app/tests/test_product_code_parser.py` (218 LOC, Python)
+- `backend/production.txt` (37 LOC, Config/Manifest)
+- `backend/tests/db_test_items.py` (62 LOC, Python)
+- `backend/tests/t_barcodes.py` (556 LOC, Python)
+- `backend/tests/t_dist_pricing.py` (340 LOC, Python)
+- `backend/tests/t_item_master.py` (562 LOC, Python)
+- `backend/tests/t_pricing_eng.py` (253 LOC, Python)
+- `backend/tests/t_pricing_engine.py` (451 LOC, Python)
+- `backend/tests/t_promo_conflict.py` (104 LOC, Python)
+- `backend/tests/t_promo_engine.py` (75 LOC, Python)
+- `backend/tests/t_promotions.py` (449 LOC, Python)
+- `backend/tests/t_univ_item.py` (688 LOC, Python)
+- `backend/tests/test_batch_product_resolution.py` (407 LOC, Python)
+- `backend/tests/test_catalog_dimension_validation.py` (483 LOC, Python)
+- `backend/tests/test_dpl_footwear_label.py` (244 LOC, Python)
+- `backend/tests/test_global_product_resolution.py` (538 LOC, Python)
+- `backend/tests/test_item_master_sku_barcode_refactor_v6707.py` (1072 LOC, Python) [>800 LOC]
+- `backend/tests/test_items_orm_db_parity.py` (214 LOC, Python)
+- `backend/tests/test_master_article_ownership.py` (45 LOC, Python)
+- `backend/tests/test_price_revisions.py` (2327 LOC, Python) [>800 LOC]
+- `backend/tests/test_promotions_schemes_api.py` (124 LOC, Python)
+- `backend/tests/test_sku_barcode_architecture_refactor.py` (632 LOC, Python)
+- `backend/tests/test_style_article_required_parameter.py` (58 LOC, Python)
+- `backend/tests/test_zpl_footwear_label.py` (283 LOC, Python)
+- `backend/tests/verify_customer_article_mappings_schema.py` (184 LOC, Python)
+- `src/components/AttrAnalyticsSec.tsx` (237 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/AttrManagerSec.tsx` (786 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/BarcodeManagementTab.tsx` (607 LOC, TypeScript JSX)
+- `src/components/BarcodeMappingSec.tsx` (241 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/BarcodeStudioTab.tsx` (153 LOC, TypeScript JSX)
+- `src/components/VariantTemplateSec.tsx` (1023 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/barcode/BarcodeScriptGenVi.tsx` (1418 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/barcode/EditQuantityDetDlg.tsx` (232 LOC, TypeScript JSX)
+- `src/components/barcode/SearchableMultiSel.tsx` (213 LOC, TypeScript JSX)
+- `src/components/barcode/ThermalBarcodeSvg.tsx` (91 LOC, TypeScript JSX)
+- `src/components/barcode/VisualLabelDesign.tsx` (907 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/barcode/barcodeTransactionS.ts` (270 LOC, TypeScript)
+- `src/components/barcode/prnInterpolation.ts` (494 LOC, TypeScript)
+- `src/components/barcode/ptFileParser.ts` (205 LOC, TypeScript)
+- `src/components/barcode/rangeFilter.ts` (224 LOC, TypeScript)
+- `src/components/barcode/types.ts` (131 LOC, TypeScript)
+- `src/components/customer/CustPriceGroupDlg.tsx` (631 LOC, TypeScript JSX)
+- `src/components/itemMaster/AddProductDrawer.tsx` (3536 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/itemMaster/AttrMgmtStudio.tsx` (736 LOC, TypeScript JSX)
+- `src/components/itemMaster/CodeSelectDlg.tsx` (294 LOC, TypeScript JSX)
+- `src/components/itemMaster/DataLoadConfirm.tsx` (78 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/itemMaster/GovernedLookupCombobox.tsx` (324 LOC, TypeScript JSX)
+- `src/components/itemMaster/ImgPathStudio.tsx` (291 LOC, TypeScript JSX)
+- `src/components/itemMaster/ItemCatalogGrid.tsx` (1688 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/itemMaster/ItemDetailsGrid.tsx` (1992 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/itemMaster/ItemEntryView.tsx` (524 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/itemMaster/ItemMasterStudio.tsx` (1627 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/itemMaster/ItemMasterWs.tsx` (555 LOC, TypeScript JSX)
+- `src/components/itemMaster/ItemShortcuts.tsx` (110 LOC, TypeScript JSX)
+- `src/components/itemMaster/ItemViewConfig.tsx` (558 LOC, TypeScript JSX)
+- `src/components/itemMaster/ReplaceDataDlg.tsx` (140 LOC, TypeScript JSX)
+- `src/components/itemMaster/adapters/spreadsheetAdapter.ts` (126 LOC, TypeScript)
+- `src/components/itemMaster/itemMasterExportPresets.ts` (363 LOC, TypeScript)
+- `src/components/itemMaster/modals/ItemMasterValidationAdvisorModal.tsx` (491 LOC, TypeScript JSX)
+- `src/components/itemMaster/modals/ItemSaveWarnDlg.tsx` (81 LOC, TypeScript JSX)
+- `src/components/itemMaster/modals/SkuBarcodesModal.tsx` (515 LOC, TypeScript JSX)
+- `src/components/itemMaster/modals/VariantEditModal.tsx` (779 LOC, TypeScript JSX)
+- `src/components/itemMaster/tabs/FieldSelectViewTab.tsx` (364 LOC, TypeScript JSX)
+- `src/components/itemMaster/tabs/ItemDetailsGridTab.tsx` (973 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/itemMaster/types.ts` (231 LOC, TypeScript)
+- `src/components/masterRegistry/colorManagement.tsx` (151 LOC, TypeScript JSX)
+- `src/components/masterRegistry/sizeManagement.tsx` (269 LOC, TypeScript JSX)
+- `src/components/pricing/BundlingModal.tsx` (204 LOC, TypeScript JSX)
+- `src/components/pricing/MarkdownPlanningModal.tsx` (184 LOC, TypeScript JSX)
+- `src/components/pricing/PriceRevisionStudioModal.tsx` (57 LOC, TypeScript JSX)
+- `src/components/pricing/PriceRevisionStudioWorkspace.tsx` (1553 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/lib/footwearStyleCatalog.ts` (17084 LOC, TypeScript) [>800 LOC]
+- `src/services/barcodeEngine.ts` (123 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/services/barcodePlaceholderService.ts` (96 LOC, TypeScript)
+- `src/services/imagePathConfig.ts` (81 LOC, TypeScript)
+- `src/services/itemMasterLookupGate.ts` (483 LOC, TypeScript) [duplicate logic (symbol ValidationResult->src/utils/billingValidators.ts)]
+- `src/services/itemMasterTemplateGenerator.ts` (599 LOC, TypeScript)
+- `src/services/itemMasterValidationMapper.ts` (426 LOC, TypeScript)
+- `src/services/skuGenerationEngine.ts` (107 LOC, TypeScript)
+- `src/services/smritiPromotionClawbackService.ts` (194 LOC, TypeScript)
+- `src/services/unifiedFieldCatalog.ts` (838 LOC, TypeScript) [>800 LOC]
+- `src/tests/articleCreationProfiles.test.ts` (15 LOC, TypeScript)
+- `src/tests/articleFiltering.test.ts` (251 LOC, TypeScript)
+- `src/tests/barcodeManagementIntake.test.ts` (124 LOC, TypeScript)
+- `src/tests/barcodePlaceholderService.test.ts` (115 LOC, TypeScript)
+- `src/tests/custPriceGrp.test.ts` (198 LOC, TypeScript)
+- `src/tests/customerPricingBasisAndPromo.test.ts` (243 LOC, TypeScript) [inline business math]
+- `src/tests/dynamicPricing.integration.test.ts` (353 LOC, TypeScript) [inline business math]
+- `src/tests/itemAttrs.test.ts` (312 LOC, TypeScript)
+- `src/tests/itemCatalogDateFilterAndBatch.test.ts` (236 LOC, TypeScript)
+- `src/tests/itemFilter.test.ts` (308 LOC, TypeScript)
+- `src/tests/itemGrid.test.ts` (273 LOC, TypeScript)
+- `src/tests/itemMaster422Validation.test.ts` (594 LOC, TypeScript)
+- `src/tests/itemMasterBarcodeClassificationAndPoGs1.test.tsx` (951 LOC, TypeScript JSX) [>800 LOC]
+- `src/tests/itemMasterExport.test.ts` (377 LOC, TypeScript)
+- `src/tests/itemMasterMandatoryLookupsSysparam.test.ts` (213 LOC, TypeScript)
+- `src/tests/itemMasterStudioIntake.test.ts` (88 LOC, TypeScript)
+- `src/tests/itemMasterTemplateModernization.test.ts` (185 LOC, TypeScript)
+- `src/tests/masterRegistrySizeManagement.test.ts` (25 LOC, TypeScript)
+- `src/tests/priceOverride.integration.test.ts` (384 LOC, TypeScript)
+- `src/tests/priceRevisionStudio.test.ts` (263 LOC, TypeScript) [inline business math]
+- `src/tests/smritiAutoSelectPromotion.test.ts` (602 LOC, TypeScript)
+- `src/tests/smritiPromotionClawback.test.ts` (172 LOC, TypeScript)
+- `src/tests/variantTemplateCostHardening.test.ts` (77 LOC, TypeScript)
+- `src/utils/barcodeUtils.ts` (90 LOC, TypeScript) [dead code candidate (0 static inbound)]
+
+</details>
+
+## MOD-06: Inventory, WMS, Stock Ledger & PSV
+- **Responsibility:** Tracks physical stock verification (PSV), stock ledger movements, warehouse/bin locations, replenishment, and stock valuation projections.
+- **Counts:** 84 files | 52,737 LOC
+- **Inbound Dependencies:** `MOD-15` (45 imports), `MOD-03` (31 imports), `MOD-17` (11 imports), `MOD-02` (10 imports), `MOD-05` (9 imports), `MOD-11` (7 imports), `MOD-19` (6 imports), `MOD-01` (6 imports), `MOD-12` (5 imports), `MOD-14` (4 imports), `MOD-04` (3 imports), `MOD-16` (2 imports), `MOD-07` (2 imports), `MOD-08` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (156 imports), `MOD-15` (52 imports), `MOD-12` (44 imports), `MOD-03` (14 imports), `MOD-05` (12 imports), `MOD-14` (10 imports), `MOD-13` (8 imports), `MOD-02` (7 imports), `MOD-17` (5 imports), `MOD-19` (5 imports), `MOD-07` (5 imports), `MOD-09` (4 imports), `MOD-04` (4 imports), `MOD-08` (4 imports), `MOD-10` (1 imports)
+- **Shared State:** Stock ledger & warehouse/bin tables; inventory_wms (3,236 LOC) and psv_projection (3,695 LOC)
+- **Owned DB Tables (76 detected):** Model:Account, Model:Branch, Model:CashRegister, Model:CommissionLedger, Model:CommissionParticipant, Model:CommissionRule, Model:Company, Model:ControlPSVConfig, Model:Customer, Model:CustomerArticleMapping, Model:CustomerDeliveryLocation, Model:CustomerRelationship, Model:EcomSkuMapping, Model:FeatureFlag, Model:GeneralLedgerEntry, Model:InwardCostAdjustment, Model:Item, Model:ItemBarcode, Model:ItemVariant, Model:ItemWarehouseLocation, Model:JournalVoucher, Model:PDTDemandSignal, Model:PDTModelRegistry, Model:PDTSkuTwinCache, Model:PSVPartnerSalesReport, Model:PSVParty, Model:PSVPartyScope, Model:PSVReceipt, Model:PSVStockBalance, Model:PSVStockEvent, Model:PSVVisibilityPolicy, Model:PolicyDefinition, Model:Product, Model:ProductBatchStock, Model:ProductCostValuation ... (+41 more)
+- **Test Coverage:** 40 owned test files; 30 non-test source files have direct static test imports (40 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** MED — Core domain is backend-authoritative, but contains very large monolithic files (PsvTab 6,063 LOC, psv_projection 3,695 LOC, inventory_wms 3,236 LOC).
+
+<details>
+<summary>Full File List for MOD-06 (84 files)</summary>
+
+- `backend/app/api/v1/inventory.py` (1053 LOC, Python) [>800 LOC; mixed concerns; duplicate logic (symbol reconcile_tt2026_sales_stock->backend/app/services/tt2026_sales_stock_reconciliation.py)]
+- `backend/app/api/v1/inventory_reports.py` (852 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/pdt.py` (110 LOC, Python)
+- `backend/app/api/v1/physical_stock.py` (790 LOC, Python)
+- `backend/app/api/v1/psv.py` (847 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/wms.py` (1883 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/cli/commands/stock_cmd.py` (217 LOC, Python) [duplicate logic (symbol register_subparser->backend/app/cli/commands/attendance_cmd.py)]
+- `backend/app/core/inventory_snapshot_engine.py` (141 LOC, Python)
+- `backend/app/schemas/inventory.py` (484 LOC, Python) [duplicate logic (symbol StockMovementResponse->backend/app/schemas/stock_acct.py)]
+- `backend/app/schemas/pdt.py` (66 LOC, Python)
+- `backend/app/schemas/psv.py` (570 LOC, Python)
+- `backend/app/schemas/stock_acct.py` (138 LOC, Python) [duplicate logic (symbol StockMovementResponse->backend/app/schemas/inventory.py)]
+- `backend/app/schemas/wms.py` (973 LOC, Python) [>800 LOC; duplicate logic (symbol WarehouseCreate->backend/app/schemas/masters_tier2.py)]
+- `backend/app/services/inventory.py` (748 LOC, Python)
+- `backend/app/services/inventory_warehouse_resolver.py` (208 LOC, Python)
+- `backend/app/services/inventory_wms.py` (3236 LOC, Python) [>800 LOC]
+- `backend/app/services/partner_resolver.py` (229 LOC, Python)
+- `backend/app/services/pdt_analytics.py` (156 LOC, Python)
+- `backend/app/services/pdt_engine.py` (277 LOC, Python)
+- `backend/app/services/psv_projection.py` (3695 LOC, Python) [>800 LOC]
+- `backend/app/services/reconcile_svc.py` (83 LOC, Python)
+- `backend/app/services/stock_acct_svc.py` (431 LOC, Python)
+- `backend/app/services/stock_audit_service.py` (495 LOC, Python)
+- `backend/app/services/stock_ledger.py` (806 LOC, Python) [>800 LOC]
+- `backend/app/services/stock_ledger_query.py` (240 LOC, Python)
+- `backend/app/services/stock_movement_types.py` (69 LOC, Python)
+- `backend/app/services/stock_reconciliation_engine.py` (615 LOC, Python) [duplicate logic (symbol StockReconciliationReport->backend/app/schemas/stock_acct.py)]
+- `backend/app/tests/single_door_fixtures/forbidden_stock_assign.py` (7 LOC, Python)
+- `backend/app/tests/test_cost_accounting_batch1.py` (684 LOC, Python)
+- `backend/app/tests/test_cost_valuation_batch2.py` (2581 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_inventory.py` (253 LOC, Python)
+- `backend/app/tests/test_item3_transfer_stock.py` (182 LOC, Python)
+- `backend/app/tests/test_item4_adjust_stock.py` (166 LOC, Python)
+- `backend/app/tests/test_negative_stock_policy.py` (317 LOC, Python)
+- `backend/app/tests/test_psv.py` (240 LOC, Python)
+- `backend/app/tests/test_psv_store_mapping.py` (1097 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_single_door_stock_ledger.py` (722 LOC, Python)
+- `backend/app/tests/test_stock_debug.py` (219 LOC, Python)
+- `backend/app/tests/test_stock_movement_reconciliation_audit.py` (1021 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_stock_reconciliation.py` (323 LOC, Python)
+- `backend/app/tests/test_warehouse_debug.py` (141 LOC, Python)
+- `backend/app/tests/test_warehouse_location_management.py` (277 LOC, Python)
+- `backend/tests/t_pdt_engine.py` (227 LOC, Python)
+- `backend/tests/t_psv_scope.py` (323 LOC, Python)
+- `backend/tests/t_stock_acct.py` (347 LOC, Python)
+- `backend/tests/t_tt_batch_74_103.py` (285 LOC, Python)
+- `backend/tests/t_wms_phase2.py` (502 LOC, Python)
+- `backend/tests/t_wms_phase3.py` (618 LOC, Python)
+- `backend/tests/t_wms_phase4.py` (721 LOC, Python)
+- `backend/tests/test_inventory_image_upload.py` (61 LOC, Python)
+- `backend/tests/test_inventory_snapshots_and_lineage.py` (164 LOC, Python)
+- `backend/tests/test_inventory_warehouse_resolver.py` (135 LOC, Python)
+- `backend/tests/test_psv_feed_mapping_hardening.py` (257 LOC, Python)
+- `backend/tests/test_stock_movement_ledger.py` (832 LOC, Python) [>800 LOC]
+- `backend/tests/test_stock_reconciliation.py` (89 LOC, Python)
+- `backend/tests/test_warehouse_validation.py` (149 LOC, Python)
+- `backend/tests/test_wms_cycle_counting.py` (377 LOC, Python)
+- `backend/tests/test_wms_integrity_deferred.py` (119 LOC, Python)
+- `backend/tests/test_wms_phase1.py` (432 LOC, Python)
+- `backend/tests/test_wms_putaway_and_location_matrix.py` (339 LOC, Python)
+- `backend/tests/test_wms_replenishment_and_slotting.py` (323 LOC, Python)
+- `backend/tests/test_wms_wave_picking.py` (357 LOC, Python)
+- `src/components/InventoryForecastW.tsx` (172 LOC, TypeScript JSX)
+- `src/components/PhysicalStockTab.tsx` (1036 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/PsvTab.tsx` (6063 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/StockLedgerTab.tsx` (55 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/CorporatePsvWidget.tsx` (230 LOC, TypeScript JSX)
+- `src/components/inventory/RFIDFittingRoomStudioModal.tsx` (432 LOC, TypeScript JSX) [inline business math]
+- `src/components/inventory/SmartReplenishmentModal.tsx` (365 LOC, TypeScript JSX) [inline business math; mixed concerns]
+- `src/components/inventory/StockReconciliationAuditModal.tsx` (600 LOC, TypeScript JSX)
+- `src/components/inventory/StockTransferStudioModal.tsx` (311 LOC, TypeScript JSX)
+- `src/components/inventory/WarehouseWavePickingModal.tsx` (446 LOC, TypeScript JSX)
+- `src/components/psv/PsvFloorPanels.tsx` (936 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/warehouse/IPOStudioModal.tsx` (190 LOC, TypeScript JSX)
+- `src/components/warehouse/StockExpiryModal.tsx` (182 LOC, TypeScript JSX)
+- `src/components/wms/WarehouseLocationManager.tsx` (2293 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/wms/WmsStudioTab.tsx` (3478 LOC, TypeScript JSX) [>800 LOC]
+- `src/services/importBatchManager.ts` (78 LOC, TypeScript)
+- `src/services/partnerSellThru.ts` (86 LOC, TypeScript)
+- `src/tests/conditionalStoreCodePsv.test.ts` (131 LOC, TypeScript)
+- `src/tests/inventoryOps.integration.test.ts` (448 LOC, TypeScript)
+- `src/tests/psvEngine.test.ts` (93 LOC, TypeScript)
+- `src/tests/psvTaskHome.test.tsx` (742 LOC, TypeScript JSX)
+- `src/tests/warehouseWavePicking.test.ts` (71 LOC, TypeScript)
+
+</details>
+
+## MOD-07: CRM, Customers, Credit & Loyalty
+- **Responsibility:** Manages customer master records, N-tier hierarchies, GST registrations, leads/opportunities, credit terms/limits, loyalty tiers, and customer portal views.
+- **Counts:** 101 files | 42,076 LOC
+- **Inbound Dependencies:** `MOD-17` (37 imports), `MOD-02` (21 imports), `MOD-15` (19 imports), `MOD-19` (19 imports), `MOD-13` (12 imports), `MOD-01` (12 imports), `MOD-03` (10 imports), `MOD-12` (9 imports), `MOD-05` (8 imports), `MOD-06` (5 imports), `MOD-09` (4 imports), `MOD-14` (3 imports), `MOD-04` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (83 imports), `MOD-15` (41 imports), `MOD-12` (21 imports), `MOD-19` (12 imports), `MOD-09` (9 imports), `MOD-13` (7 imports), `MOD-03` (4 imports), `MOD-02` (4 imports), `MOD-05` (4 imports), `MOD-08` (3 imports), `MOD-06` (2 imports), `MOD-01` (2 imports)
+- **Shared State:** customerStore session cache; CRM customer/loyalty tables; crm.py (3,573 LOC) & api/v1/crm.py (3,777 LOC)
+- **Owned DB Tables (42 detected):** Model:Branch, Model:CommissionParticipant, Model:CommissionRule, Model:Company, Model:ComplianceImmutableAuditLog, Model:CrmLead, Model:CrmOpportunity, Model:CrmSegment, Model:CrmSegmentMembership, Model:Customer, Model:CustomerCompanyRelationship, Model:CustomerCreditLedgerEntry, Model:CustomerExternalIdentity, Model:CustomerGSTRegistration, Model:CustomerGroup, Model:CustomerGroupModel, Model:CustomerPolicy, Model:CustomerProfile, Model:CustomerRelationship, Model:GeneralLedgerEntry, Model:JournalVoucher, Model:LoyaltyMember, Model:LoyaltyPointsLedger, Model:LoyaltyTier, Model:PSVParty, Model:Party, Model:PartyRole, Model:ReferralProgram, Model:ReferralRelationship, Model:SalesInvoice, Model:SalesOrder, Model:SmritiAuditLog, Model:SmritiNumberingRegistry, Model:Supplier, Model:SupplierProfile ... (+7 more)
+- **Test Coverage:** 35 owned test files; 45 non-test source files have direct static test imports (35 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** HIGH — api/v1/crm.py (3,777 LOC) triggers mixed-concerns flag (direct ORM ops in API router alongside service calls) plus 3,334 LOC CustMasterWs.
+
+<details>
+<summary>Full File List for MOD-07 (101 files)</summary>
+
+- `backend/app/api/v1/crm.py` (3777 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/crm_reports.py` (602 LOC, Python) [mixed concerns; duplicate logic (symbol bill_wise_items->backend/app/api/v1/reports.py)]
+- `backend/app/api/v1/loyalty.py` (579 LOC, Python) [mixed concerns]
+- `backend/app/core/reconcile_customers.py` (60 LOC, Python)
+- `backend/app/schemas/canonical_posting.py` (312 LOC, Python)
+- `backend/app/schemas/crm.py` (1755 LOC, Python) [>800 LOC]
+- `backend/app/schemas/party_master.py` (189 LOC, Python)
+- `backend/app/services/crm.py` (3573 LOC, Python) [>800 LOC]
+- `backend/app/services/crm_engine.py` (624 LOC, Python)
+- `backend/app/services/customer_discount_policy.py` (147 LOC, Python)
+- `backend/app/services/party_master_svc.py` (526 LOC, Python)
+- `backend/app/services/univ_party_svc.py` (528 LOC, Python)
+- `backend/app/tests/test_corporate_customer_360.py` (907 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_customer.py` (108 LOC, Python)
+- `backend/app/tests/test_customer_code_policy.py` (150 LOC, Python)
+- `backend/app/tests/test_customer_code_policy_db.py` (458 LOC, Python)
+- `backend/app/tests/test_customer_discount_policy.py` (213 LOC, Python)
+- `backend/app/tests/test_loyalty.py` (203 LOC, Python)
+- `backend/app/tests/test_p3_loyalty_double_entry_accounting.py` (799 LOC, Python)
+- `backend/tests/t_crm_loyalty.py` (102 LOC, Python)
+- `backend/tests/t_party_master.py` (335 LOC, Python)
+- `backend/tests/t_univ_party.py` (143 LOC, Python)
+- `backend/tests/test_crm_customer_contract.py` (382 LOC, Python)
+- `backend/tests/test_customer_audit_regressions.py` (24 LOC, Python)
+- `backend/tests/test_customer_credit_exposure_bd6.py` (412 LOC, Python)
+- `backend/tests/test_customer_directory_hierarchy.py` (402 LOC, Python)
+- `backend/tests/test_customer_discount_policy.py` (131 LOC, Python)
+- `backend/tests/test_customer_linked_soft_delete_restore.py` (192 LOC, Python)
+- `backend/tests/test_customer_master_ux_contract.py` (39 LOC, Python)
+- `backend/tests/test_customer_merge_bd2.py` (384 LOC, Python)
+- `backend/tests/test_customer_ntier_hierarchy_and_bulk_assign.py` (349 LOC, Python)
+- `src/components/CrmStudioTab.tsx` (597 LOC, TypeScript JSX)
+- `src/components/CustomerMasterTab.tsx` (31 LOC, TypeScript JSX)
+- `src/components/LoyaltyStudioTab.tsx` (220 LOC, TypeScript JSX)
+- `src/components/crm/ComplaintCRMModal.tsx` (158 LOC, TypeScript JSX)
+- `src/components/crm/Customer360LoyaltyModal.tsx` (141 LOC, TypeScript JSX)
+- `src/components/crm/CustomerCreditModal.tsx` (169 LOC, TypeScript JSX)
+- `src/components/crm/CustomerSegmentationModal.tsx` (164 LOC, TypeScript JSX)
+- `src/components/crm/LeadManager.tsx` (106 LOC, TypeScript JSX)
+- `src/components/crm/LoyaltyLedgerModal.tsx` (145 LOC, TypeScript JSX)
+- `src/components/crm/LoyaltyTierModal.tsx` (193 LOC, TypeScript JSX)
+- `src/components/crm/OppPipe.tsx` (59 LOC, TypeScript JSX)
+- `src/components/customer/AdvancedCustSearch.tsx` (131 LOC, TypeScript JSX)
+- `src/components/customer/BulkAssignCustomerModal.tsx` (448 LOC, TypeScript JSX)
+- `src/components/customer/CustAddlDetTab.tsx` (484 LOC, TypeScript JSX)
+- `src/components/customer/CustFormTab.tsx` (675 LOC, TypeScript JSX)
+- `src/components/customer/CustMailingDlg.tsx` (1055 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/customer/CustMasterWs.tsx` (3334 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/customer/CustRetailDetTab.tsx` (498 LOC, TypeScript JSX)
+- `src/components/customer/CustomerDirectoryRelationshipCell.tsx` (142 LOC, TypeScript JSX)
+- `src/components/customer/CustomerHierarchyModal.tsx` (731 LOC, TypeScript JSX)
+- `src/components/customer/CustomerHierarchyTree.tsx` (305 LOC, TypeScript JSX) [duplicate logic (symbol CustomerHierarchyTree->src/components/customer/corporateWorkspace/CustomerHierarchyTree.tsx)]
+- `src/components/customer/CustomerLedger.tsx` (63 LOC, TypeScript JSX)
+- `src/components/customer/CustomerProfile.tsx` (167 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/CorporateAccountHeader.tsx` (334 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/CorporateCustomer360.tsx` (208 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/CorporateCustomerTabs.tsx` (83 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/CorporateKpiCards.tsx` (142 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/CorporateRecentOrdersWidget.tsx` (115 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/CorporateStoreNetwork.tsx` (494 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/CorporateStoreTypeWidget.tsx` (145 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/CorporateTopCategoriesWidget.tsx` (98 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/Customer360DashboardView.tsx` (954 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/customer/corporate360/StoreAddressModal.tsx` (734 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/StoreCodeLookupModal.tsx` (332 LOC, TypeScript JSX)
+- `src/components/customer/corporate360/types.ts` (286 LOC, TypeScript)
+- `src/components/customer/corporateWorkspace/AddEditContactModal.tsx` (225 LOC, TypeScript JSX)
+- `src/components/customer/corporateWorkspace/CorporateActivityAuditPanel.tsx` (174 LOC, TypeScript JSX)
+- `src/components/customer/corporateWorkspace/CorporateAddressesContactsPanel.tsx` (434 LOC, TypeScript JSX)
+- `src/components/customer/corporateWorkspace/CorporateIntegrationsPanel.tsx` (192 LOC, TypeScript JSX)
+- `src/components/customer/corporateWorkspace/CorporateMasterAccountHeader.tsx` (217 LOC, TypeScript JSX)
+- `src/components/customer/corporateWorkspace/CorporateNetworkPanel.tsx` (287 LOC, TypeScript JSX)
+- `src/components/customer/corporateWorkspace/CustomerHierarchyTree.tsx` (241 LOC, TypeScript JSX) [duplicate logic (symbol CustomerHierarchyTree->src/components/customer/CustomerHierarchyTree.tsx)]
+- `src/components/customer/corporateWorkspace/CustomerSummaryCard.tsx` (176 LOC, TypeScript JSX)
+- `src/components/customer/corporateWorkspace/EnterpriseCustomerMasterView.tsx` (1550 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/customer/corporateWorkspace/IntegrationLogsModal.tsx` (146 LOC, TypeScript JSX)
+- `src/components/customer/customerProfileTabs.ts` (49 LOC, TypeScript)
+- `src/components/customer/types.ts` (506 LOC, TypeScript) [duplicate logic (symbol CustomerPriceGroup->src/types.ts)]
+- `src/components/loyalty/TierManager.tsx` (43 LOC, TypeScript JSX)
+- `src/components/loyalty/WalletManager.tsx` (79 LOC, TypeScript JSX)
+- `src/services/crmService.ts` (46 LOC, TypeScript)
+- `src/services/custPolicyEngine.ts` (145 LOC, TypeScript)
+- `src/services/customerStore.ts` (878 LOC, TypeScript) [>800 LOC]
+- `src/services/customerValidation.ts` (56 LOC, TypeScript)
+- `src/services/loyaltyService.ts` (30 LOC, TypeScript)
+- `src/tests/corporateCustomer360.test.tsx` (699 LOC, TypeScript JSX)
+- `src/tests/crmLoyalty.test.ts` (102 LOC, TypeScript)
+- `src/tests/custPolicy.test.ts` (97 LOC, TypeScript)
+- `src/tests/customer360DashboardView.test.tsx` (429 LOC, TypeScript JSX)
+- `src/tests/customerAddressSaveValidation.test.ts` (466 LOC, TypeScript)
+- `src/tests/customerCodeAssignmentPolicy.test.tsx` (135 LOC, TypeScript JSX)
+- `src/tests/customerDataIntegrityAndDummyElimination.test.tsx` (199 LOC, TypeScript JSX)
+- `src/tests/customerGovernedMasterLookup.test.tsx` (209 LOC, TypeScript JSX)
+- `src/tests/customerHierarchyDirectory.test.tsx` (385 LOC, TypeScript JSX)
+- `src/tests/customerLocationHydration.test.ts` (139 LOC, TypeScript)
+- `src/tests/customerMailingLocationValidation.test.ts` (246 LOC, TypeScript)
+- `src/tests/customerMasterAndActiveField.test.ts` (297 LOC, TypeScript)
+- `src/tests/customerNTierHierarchyAndBulkAssign.test.tsx` (261 LOC, TypeScript JSX)
+- `src/tests/customerProfileTabs.test.ts` (27 LOC, TypeScript)
+- `src/tests/customerRehydration.test.ts` (200 LOC, TypeScript)
+- `src/tests/enterpriseCustomerMasterView.test.tsx` (365 LOC, TypeScript JSX)
+
+</details>
+
+## MOD-08: Accounting, Ledgers, Payments & Reconciliation
+- **Responsibility:** Handles general/business ledgers, Chart of Accounts, payment allocation/gateway settlement, advances, knock-offs, and Tally/financial exports.
+- **Counts:** 23 files | 16,452 LOC
+- **Inbound Dependencies:** `MOD-15` (10 imports), `MOD-04` (10 imports), `MOD-03` (9 imports), `MOD-02` (7 imports), `MOD-19` (6 imports), `MOD-11` (4 imports), `MOD-06` (4 imports), `MOD-09` (3 imports), `MOD-07` (3 imports), `MOD-05` (2 imports), `MOD-01` (2 imports), `MOD-16` (1 imports), `MOD-12` (1 imports), `MOD-10` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (65 imports), `MOD-12` (13 imports), `MOD-15` (8 imports), `MOD-19` (3 imports), `MOD-02` (3 imports), `MOD-13` (3 imports), `MOD-09` (2 imports), `MOD-06` (1 imports), `MOD-01` (1 imports)
+- **Shared State:** unified_ledger.py (5,397 LOC); PaymentsEngine transaction boundary; ledger & voucher tables
+- **Owned DB Tables (38 detected):** Model:Account, Model:AccountBalanceSnapshot, Model:BankStatement, Model:BankStatementLine, Model:Branch, Model:CashRegister, Model:Company, Model:ConnectorRegistry, Model:CurrencyExchangeRate, Model:Customer, Model:FiscalPeriod, Model:FiscalYear, Model:GeneralLedgerEntry, Model:IntegrationOutboxEvent, Model:IntegrationRegistry, Model:InvoiceProfitabilityLedger, Model:JournalVoucher, Model:LoyaltyMember, Model:LoyaltyTier, Model:Party, Model:PaymentAllocation, Model:PaymentTransaction, Model:Product, Model:ProductCostValuation, Model:ProviderRegistry, Model:PurchaseBill, Model:PurchaseJurisdictionConfig, Model:PurchaseReceipt, Model:SalesInvoice, Model:SalesInvoiceItem, Model:SalesReturn, Model:SalesReturnItem, Model:Shift, Model:StateRef, Model:StockAudit ... (+3 more)
+- **Test Coverage:** 10 owned test files; 5 non-test source files have direct static test imports (10 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** HIGH — Largest single backend service (unified_ledger.py 5,397 LOC); LedgerScreen.tsx (1,574 LOC) mixes accounting UI with direct fetch/calculation paths.
+
+<details>
+<summary>Full File List for MOD-08 (23 files)</summary>
+
+- `backend/app/api/v1/accounting.py` (402 LOC, Python) [mixed concerns; duplicate logic (symbol post_journal_voucher->backend/app/api/v1/boundaries.py)]
+- `backend/app/api/v1/finance.py` (671 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/integration.py` (234 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/payments.py` (155 LOC, Python)
+- `backend/app/schemas/accounting.py` (240 LOC, Python) [duplicate logic (symbol JournalVoucherResponse->backend/app/schemas/stock_acct.py)]
+- `backend/app/schemas/payments.py` (148 LOC, Python)
+- `backend/app/services/payments_engine.py` (995 LOC, Python) [>800 LOC]
+- `backend/app/services/tally_service.py` (210 LOC, Python)
+- `backend/app/services/unified_ledger.py` (5397 LOC, Python) [>800 LOC]
+- `backend/app/tests/t_supp_payment.py` (358 LOC, Python)
+- `backend/app/tests/test_p2_3_payment_gl_atomicity.py` (933 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_p2_4_advance_payment.py` (1003 LOC, Python) [>800 LOC]
+- `backend/tests/t_payments.py` (344 LOC, Python)
+- `backend/tests/t_unified_ledger.py` (646 LOC, Python)
+- `backend/tests/test_accounting_api.py` (286 LOC, Python)
+- `backend/tests/test_eod_bank_reconciliation.py` (618 LOC, Python)
+- `src/components/BusinessLedgerTab.tsx` (1979 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/finance/CostTruthDashboardTab.tsx` (630 LOC, TypeScript JSX)
+- `src/components/finance/PLDashboardModal.tsx` (151 LOC, TypeScript JSX)
+- `src/services/bankStore.ts` (81 LOC, TypeScript)
+- `src/tests/businessLedgerTab.test.tsx` (384 LOC, TypeScript JSX)
+- `src/tests/cashDrawer.integration.test.ts` (432 LOC, TypeScript)
+- `src/tests/paymentModeHarmonization.test.ts` (155 LOC, TypeScript)
+
+</details>
+
+## MOD-09: Statutory Tax, GST Compliance & Numbering
+- **Responsibility:** Provides GST rules, HSN/SAC lookups, E-Invoice/IRN, E-Way Bill generation, statutory registers, document series prefixing, and fiscal sequence engines.
+- **Counts:** 104 files | 28,696 LOC
+- **Inbound Dependencies:** `MOD-15` (25 imports), `MOD-02` (16 imports), `MOD-03` (12 imports), `MOD-17` (10 imports), `MOD-07` (9 imports), `MOD-04` (6 imports), `MOD-19` (5 imports), `MOD-01` (5 imports), `MOD-06` (4 imports), `MOD-16` (3 imports), `MOD-08` (2 imports), `MOD-13` (2 imports), `MOD-12` (2 imports), `MOD-05` (1 imports), `MOD-11` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (65 imports), `MOD-15` (33 imports), `MOD-12` (24 imports), `MOD-03` (8 imports), `MOD-02` (8 imports), `MOD-19` (4 imports), `MOD-07` (4 imports), `MOD-13` (4 imports), `MOD-08` (3 imports), `MOD-05` (3 imports), `MOD-04` (2 imports), `MOD-14` (2 imports)
+- **Shared State:** Control/tenant document numbering locks; GSTN/NIC external gateway clients
+- **Owned DB Tables (43 detected):** Model:Branch, Model:Company, Model:ComplianceAuditLog, Model:ComplianceCredentials, Model:ComplianceImmutableAuditLog, Model:ComplianceOutbox, Model:Customer, Model:DocumentSeries, Model:EInvoice, Model:EInvoiceBatch, Model:EWayBill, Model:GeneralLedgerEntry, Model:GovernmentService, Model:IntegrationOutboxEvent, Model:InvoiceDocumentArtifact, Model:JournalVoucher, Model:MasterType, Model:MasterValue, Model:NumberingAuditLog, Model:Party, Model:Product, Model:SalesInvoice, Model:SmritiIdentityAlias, Model:StockTransfer, Model:Supplier, Model:TaxInvoiceTemplate, Model:User, Model:Warehouse, companies, compliance_audit_logs, compliance_credentials, compliance_outboxes, document_series, eway_bills, government_services ... (+8 more)
+- **Test Coverage:** 33 owned test files; 38 non-test source files have direct static test imports (33 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** HIGH — Circular import between documents_engine.py and numbering.py; duplicated EWayBillService class across app/compliance/services/ewaybill_service.py and app/services/eway_bill_service.py.
+
+<details>
+<summary>Full File List for MOD-09 (104 files)</summary>
+
+- `backend/app/api/v1/documents.py` (209 LOC, Python)
+- `backend/app/api/v1/einvoice.py` (232 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/numbering.py` (344 LOC, Python) [duplicate logic (symbol list_logs->backend/app/api/v1/terms.py)]
+- `backend/app/api/v1/tds_compliance.py` (177 LOC, Python)
+- `backend/app/compliance/__init__.py` (33 LOC, Python) [duplicate logic (symbol EInvoiceConnector->backend/app/compliance/connectors/einvoice/connector.py)]
+- `backend/app/compliance/api/__init__.py` (17 LOC, Python)
+- `backend/app/compliance/api/router.py` (603 LOC, Python) [mixed concerns]
+- `backend/app/compliance/connectors/__init__.py` (17 LOC, Python)
+- `backend/app/compliance/connectors/base.py` (43 LOC, Python)
+- `backend/app/compliance/connectors/einvoice/connector.py` (173 LOC, Python) [duplicate logic (symbol EInvoiceConnector->backend/app/compliance/__init__.py)]
+- `backend/app/compliance/connectors/einvoice/manifest.yaml` (40 LOC, YAML)
+- `backend/app/compliance/connectors/ewaybill/connector.py` (130 LOC, Python) [duplicate logic (symbol EWayBillConnector->backend/app/compliance/__init__.py)]
+- `backend/app/compliance/connectors/ewaybill/manifest.yaml` (40 LOC, YAML)
+- `backend/app/compliance/connectors/ewaybill/nic_client.py` (144 LOC, Python)
+- `backend/app/compliance/connectors/ewaybill/payloads.py` (104 LOC, Python)
+- `backend/app/compliance/exceptions.py` (41 LOC, Python)
+- `backend/app/compliance/models/__init__.py` (27 LOC, Python) [duplicate logic (symbol ComplianceAuditLog->backend/app/compliance/models/compliance.py)]
+- `backend/app/compliance/models/compliance.py` (83 LOC, Python) [duplicate logic (symbol GovernmentService->backend/app/compliance/models/__init__.py)]
+- `backend/app/compliance/registry/__init__.py` (17 LOC, Python)
+- `backend/app/compliance/registry/registry.py` (130 LOC, Python)
+- `backend/app/compliance/repositories/__init__.py` (25 LOC, Python) [duplicate logic (symbol ComplianceAuditLogRepository->backend/app/compliance/repositories/audit_log_repo.py)]
+- `backend/app/compliance/repositories/audit_log_repo.py` (28 LOC, Python) [duplicate logic (symbol ComplianceAuditLogRepository->backend/app/compliance/repositories/__init__.py)]
+- `backend/app/compliance/repositories/credentials_repo.py` (41 LOC, Python) [duplicate logic (symbol ComplianceCredentialsRepository->backend/app/compliance/repositories/__init__.py)]
+- `backend/app/compliance/repositories/gov_service_repo.py` (28 LOC, Python) [duplicate logic (symbol GovernmentServiceRepository->backend/app/compliance/repositories/__init__.py)]
+- `backend/app/compliance/schemas/__init__.py` (47 LOC, Python) [duplicate logic (symbol ComplianceAuditLogBase->backend/app/compliance/schemas/compliance.py)]
+- `backend/app/compliance/schemas/compliance.py` (270 LOC, Python) [duplicate logic (symbol GovernmentServiceBase->backend/app/compliance/schemas/__init__.py)]
+- `backend/app/compliance/services/__init__.py` (27 LOC, Python) [duplicate logic (symbol AuditService->backend/app/compliance/services/audit_service.py)]
+- `backend/app/compliance/services/audit_service.py` (56 LOC, Python) [duplicate logic (symbol AuditService->backend/app/compliance/services/__init__.py)]
+- `backend/app/compliance/services/compliance_service.py` (81 LOC, Python) [duplicate logic (symbol ComplianceService->backend/app/compliance/services/__init__.py)]
+- `backend/app/compliance/services/credential_service.py` (99 LOC, Python) [duplicate logic (symbol CredentialService->backend/app/compliance/services/__init__.py)]
+- `backend/app/compliance/services/einvoice_service.py` (184 LOC, Python) [duplicate logic (symbol EInvoiceService->backend/app/compliance/__init__.py)]
+- `backend/app/compliance/services/ewaybill_service.py` (317 LOC, Python) [duplicate logic (symbol EWayBillService->backend/app/compliance/__init__.py)]
+- `backend/app/compliance/services/policy_service.py` (53 LOC, Python) [duplicate logic (symbol PolicyService->backend/app/compliance/services/__init__.py)]
+- `backend/app/compliance/services/registry_service.py` (53 LOC, Python) [duplicate logic (symbol RegistryService->backend/app/compliance/services/__init__.py)]
+- `backend/app/compliance/services/retry_worker.py` (75 LOC, Python) [duplicate logic (symbol ComplianceRetryWorker->backend/app/compliance/__init__.py)]
+- `backend/app/compliance/tests/__init__.py` (13 LOC, Python)
+- `backend/app/compliance/tests/conftest.py` (23 LOC, Python)
+- `backend/app/compliance/tests/fixtures/manifest.example.yaml` (32 LOC, YAML)
+- `backend/app/compliance/tests/test_compliance_fou.py` (461 LOC, Python)
+- `backend/app/compliance/tests/test_ewaybill_v103_payload.py` (74 LOC, Python)
+- `backend/app/compliance/vault/__init__.py` (17 LOC, Python)
+- `backend/app/compliance/vault/crypto.py` (97 LOC, Python)
+- `backend/app/core/gst_engine.py` (221 LOC, Python)
+- `backend/app/schemas/documents.py` (161 LOC, Python) [duplicate logic (symbol DocumentSeriesResponse->backend/app/schemas/numbering.py)]
+- `backend/app/schemas/einvoice.py` (69 LOC, Python)
+- `backend/app/schemas/form26q.py` (89 LOC, Python)
+- `backend/app/schemas/numbering.py` (328 LOC, Python) [duplicate logic (symbol DocumentSeriesResponse->backend/app/schemas/documents.py)]
+- `backend/app/schemas/tds.py` (61 LOC, Python)
+- `backend/app/services/compliance_audit.py` (331 LOC, Python)
+- `backend/app/services/customer_gstin_validator.py` (378 LOC, Python)
+- `backend/app/services/documents_engine.py` (817 LOC, Python) [>800 LOC]
+- `backend/app/services/eway_bill_service.py` (627 LOC, Python) [duplicate logic (symbol EWayBillService->backend/app/compliance/__init__.py)]
+- `backend/app/services/form26q_generator.py` (333 LOC, Python)
+- `backend/app/services/gst_gateway_service.py` (273 LOC, Python)
+- `backend/app/services/numbering.py` (903 LOC, Python) [>800 LOC]
+- `backend/app/services/tax_rule_service.py` (48 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/services/tds_engine.py` (135 LOC, Python)
+- `backend/app/tests/test_challan281_form26q_engine.py` (573 LOC, Python)
+- `backend/app/tests/test_compliance_audit_service_visibility.py` (43 LOC, Python)
+- `backend/app/tests/test_gst_engine.py` (196 LOC, Python)
+- `backend/app/tests/test_gst_gateway.py` (111 LOC, Python)
+- `backend/app/tests/test_invoice_pdf_gst_rendering.py` (121 LOC, Python)
+- `backend/app/tests/test_statutory_tds_engine.py` (523 LOC, Python)
+- `backend/tests/t_eway_dispatch.py` (94 LOC, Python)
+- `backend/tests/test_b2b_gst_delivery_api.py` (1364 LOC, Python) [>800 LOC]
+- `backend/tests/test_b2b_gst_delivery_schema.py` (292 LOC, Python)
+- `backend/tests/test_category_article_numbering.py` (575 LOC, Python)
+- `backend/tests/test_gst_2_slab_validation.py` (161 LOC, Python)
+- `backend/tests/test_master_lookup_compliance_audit.py` (176 LOC, Python)
+- `backend/tests/test_numbering_auth_contract.py` (283 LOC, Python)
+- `backend/tests/test_numbering_authority.py` (571 LOC, Python)
+- `backend/tests/test_numbering_duplicate_prevention.py` (247 LOC, Python)
+- `backend/tests/test_sgip_einvoice_ewaybill.py` (384 LOC, Python)
+- `src/components/AuditLogsTab.tsx` (45 LOC, TypeScript JSX)
+- `src/components/DocumentSeriesTab.tsx` (398 LOC, TypeScript JSX)
+- `src/components/billing/SmritiBillingStudio.tsx` (3454 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/billing/SmritiDefineBillPrefixModal.tsx` (543 LOC, TypeScript JSX)
+- `src/components/billing/propos/DynamicPricingStudioModal.tsx` (163 LOC, TypeScript JSX)
+- `src/components/compliance/EInvoiceStudioModal.tsx` (272 LOC, TypeScript JSX)
+- `src/components/compliance/EWayBillManagementTab.tsx` (222 LOC, TypeScript JSX)
+- `src/components/customer/corporateWorkspace/AddEditGstModal.tsx` (278 LOC, TypeScript JSX)
+- `src/components/customer/corporateWorkspace/CorporateIdentityCompliancePanel.tsx` (552 LOC, TypeScript JSX)
+- `src/components/global/configs/documentSeries.con.tsx` (710 LOC, TypeScript JSX)
+- `src/components/pricing/PricingStudioModal.tsx` (233 LOC, TypeScript JSX)
+- `src/components/purchase/ThreeWayMatchingModal.tsx` (392 LOC, TypeScript JSX)
+- `src/components/sales/DispatchInvoicingStudioTab.tsx` (897 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/sales/components/ComplianceDispatchModal.tsx` (598 LOC, TypeScript JSX)
+- `src/services/numberingEngine.ts` (224 LOC, TypeScript)
+- `src/services/smritiBillPrefixService.ts` (605 LOC, TypeScript) [duplicate logic (symbol GstValidationResult->src/utils/gstEngine.ts)]
+- `src/services/trainingStore.ts` (258 LOC, TypeScript)
+- `src/tests/complianceAndCRM.integration.test.ts` (553 LOC, TypeScript) [inline business math]
+- `src/tests/complianceDispatchModal.test.ts` (133 LOC, TypeScript)
+- `src/tests/documentSeries.test.ts` (163 LOC, TypeScript)
+- `src/tests/documentSeriesStudio.test.ts` (380 LOC, TypeScript)
+- `src/tests/gst.test.ts` (48 LOC, TypeScript)
+- `src/tests/gstEngine.test.ts` (107 LOC, TypeScript)
+- `src/tests/hsnMaster.test.ts` (44 LOC, TypeScript)
+- `src/tests/numbering.test.ts` (73 LOC, TypeScript)
+- `src/tests/smritiBillPrefix.test.ts` (240 LOC, TypeScript)
+- `src/tests/smritiBillingStudio.test.ts` (1152 LOC, TypeScript) [>800 LOC]
+- `src/tests/threeWayMatch.integration.test.ts` (443 LOC, TypeScript) [inline business math]
+- `src/tests/threeWayMatching.test.ts` (102 LOC, TypeScript)
+- `src/utils/gstEngine.ts` (166 LOC, TypeScript) [inline business math; duplicate logic (symbol GstValidationResult->src/services/smritiBillPrefixService.ts)]
+- `src/utils/hsnMaster.ts` (55 LOC, TypeScript) [dead code candidate (0 static inbound)]
+
+</details>
+
+## MOD-10: Print Engine, Document Templates & Hardware Outputs
+- **Responsibility:** Single-tree portal print architecture (`PrintProvider`, `PrintPreviewModal`, thermal ESC/POS & A4/A5 tax/PO/GRN/label templates) and FastAPI HTML error templates.
+- **Counts:** 72 files | 119,959 LOC
+- **Inbound Dependencies:** `MOD-05` (11 imports), `MOD-02` (7 imports), `MOD-04` (7 imports), `MOD-19` (7 imports), `MOD-01` (5 imports), `MOD-17` (3 imports), `MOD-12` (1 imports), `MOD-06` (1 imports), `MOD-15` (1 imports)
+- **Outbound Dependencies:** `MOD-15` (37 imports), `MOD-05` (23 imports), `MOD-16` (12 imports), `MOD-13` (9 imports), `MOD-04` (8 imports), `MOD-03` (7 imports), `MOD-02` (6 imports), `MOD-19` (4 imports), `MOD-12` (3 imports), `MOD-11` (2 imports), `MOD-17` (1 imports), `MOD-08` (1 imports), `MOD-01` (1 imports)
+- **Shared State:** PrintContext portal state; #root print isolation CSS; 34/34 certified print modals
+- **Owned DB Tables (20 detected):** Model:BarcodePrintJob, Model:Company, Model:CompanyBankAccount, Model:Item, Model:ItemBarcode, Model:ItemVariant, Model:MasterType, Model:MasterValue, Model:PrintHistory, Model:Product, Model:PurchaseOrder, Model:PurchaseReceipt, Model:PurchaseReceiptItem, Model:Supplier, Model:SystemConfig, companies, company_bank_accounts, sales_invoices, vamenu, vavertable
+- **Test Coverage:** 35 owned test files; 16 non-test source files have direct static test imports (35 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** MED — Certified 34/34 print isolation compliance, though PrintPreviewModal (2,459 LOC) embeds inline totals/formatting logic and thermal/label dispatch overlaps MOD-05.
+
+<details>
+<summary>Full File List for MOD-10 (72 files)</summary>
+
+- `backend/app/services/grn_barcode_print_guard.py` (988 LOC, Python) [>800 LOC]
+- `backend/app/services/printer_service.py` (555 LOC, Python)
+- `backend/app/templates/errors/base.html` (92 LOC, HTML)
+- `backend/app/templates/errors/error.html` (96 LOC, HTML)
+- `backend/app/templates/errors/landing.html` (105 LOC, HTML)
+- `backend/app/tests/test_barcode_print_engine.py` (220 LOC, Python)
+- `backend/tests/test_printer_service_headless_audit.py` (218 LOC, Python)
+- `backend/tests/test_printing_safety.py` (729 LOC, Python)
+- `backend/tests/test_semantic_fingerprint.py` (191 LOC, Python)
+- `backend/tests/test_shoper9_blueprint_parser.py` (166 LOC, Python)
+- `docs/legacy_blueprints/shoper9/canonical_mapping.json` (835 LOC, JSON) [>800 LOC]
+- `docs/legacy_blueprints/shoper9/display_layouts.json` (4065 LOC, JSON) [>800 LOC]
+- `docs/legacy_blueprints/shoper9/distributor_blueprint.json` (62 LOC, JSON)
+- `docs/legacy_blueprints/shoper9/general_lookups.json` (30296 LOC, JSON) [>800 LOC]
+- `docs/legacy_blueprints/shoper9/menus.json` (89 LOC, JSON)
+- `docs/legacy_blueprints/shoper9/parameters.json` (54174 LOC, JSON) [>800 LOC]
+- `docs/legacy_blueprints/shoper9/retail_blueprint.json` (17 LOC, JSON)
+- `docs/legacy_blueprints/shoper9/template_manifest.json` (172 LOC, JSON)
+- `src/components/PrintPreviewModal.tsx` (2459 LOC, TypeScript JSX) [>800 LOC; inline business math]
+- `src/components/TaxInvoicePrintPag.tsx` (1399 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/barcode/BarcodePrinterSele.tsx` (438 LOC, TypeScript JSX)
+- `src/components/barcode/PrintLabelsStudio.tsx` (3921 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/barcode/TagLabelPrintingTa.tsx` (3883 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/barcode/barcodePrintHelpers.ts` (88 LOC, TypeScript)
+- `src/components/billing/propos/ProPosReprintDlg.tsx` (257 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/itemMaster/modals/BatchBarcodePrintModal.tsx` (441 LOC, TypeScript JSX)
+- `src/components/purchase/GrnPrintModal.tsx` (533 LOC, TypeScript JSX)
+- `src/components/purchase/POPrintPreviewModal.tsx` (1705 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/staff/StaffPrintModal.tsx` (751 LOC, TypeScript JSX)
+- `src/components/vendor/VendorPrintModal.tsx` (843 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/warehouse/LabelPrintModal.tsx` (170 LOC, TypeScript JSX)
+- `src/print_engine/PrintHistoryTab.tsx` (531 LOC, TypeScript JSX) [inline business math]
+- `src/print_engine/PrintStudioTab.tsx` (249 LOC, TypeScript JSX)
+- `src/print_engine/print_store.tsx` (458 LOC, TypeScript JSX)
+- `src/print_engine/templates/BarcodeLabel.tsx` (47 LOC, TypeScript JSX)
+- `src/print_engine/templates/FootwearPurchaseOrderA4.tsx` (568 LOC, TypeScript JSX)
+- `src/print_engine/templates/GoodsReceiptNoteA4.tsx` (94 LOC, TypeScript JSX)
+- `src/print_engine/templates/PurchaseOrderPrintA4.tsx` (1102 LOC, TypeScript JSX) [>800 LOC]
+- `src/print_engine/templates/SizePivotMatrixA4.tsx` (341 LOC, TypeScript JSX)
+- `src/print_engine/templates/StandardInvoiceA4.tsx` (909 LOC, TypeScript JSX) [>800 LOC; inline business math]
+- `src/print_engine/templates/SupplierProductionWorkOrderA4.tsx` (602 LOC, TypeScript JSX)
+- `src/print_engine/templates/ThermalReceipt80mm.tsx` (124 LOC, TypeScript JSX)
+- `src/tests/aboutSmritiTabPrint.test.tsx` (84 LOC, TypeScript JSX)
+- `src/tests/attendanceMusterAndWagesPrint.test.tsx` (49 LOC, TypeScript JSX)
+- `src/tests/batchBarcodePrintModal.test.tsx` (117 LOC, TypeScript JSX)
+- `src/tests/devTrackerPrint.test.tsx` (75 LOC, TypeScript JSX)
+- `src/tests/distTaxInvoicePrint.test.tsx` (96 LOC, TypeScript JSX) [inline business math]
+- `src/tests/drillDownProfilePrint.test.tsx` (85 LOC, TypeScript JSX)
+- `src/tests/itemDetailsGridPrint.test.tsx` (87 LOC, TypeScript JSX)
+- `src/tests/platformPrintArchitectureCertification.test.ts` (94 LOC, TypeScript)
+- `src/tests/poPrintCorporateIdentityUnblocking.test.tsx` (278 LOC, TypeScript JSX)
+- `src/tests/poSizewiseTaxAndWorkOrderPrint.test.tsx` (793 LOC, TypeScript JSX)
+- `src/tests/printLabelsStudio.test.ts` (749 LOC, TypeScript)
+- `src/tests/printLabelsStudioPreviewModal.test.tsx` (54 LOC, TypeScript JSX)
+- `src/tests/printingFailClosedSafety.test.tsx` (216 LOC, TypeScript JSX)
+- `src/tests/proposEodZReportPrint.test.tsx` (290 LOC, TypeScript JSX)
+- `src/tests/proposShiftHandoverDailyReportsPrint.test.tsx` (85 LOC, TypeScript JSX)
+- `src/tests/quickReportsPrintModal.test.tsx` (39 LOC, TypeScript JSX)
+- `src/tests/reportBuilderPrint.test.tsx` (84 LOC, TypeScript JSX)
+- `src/tests/reportDesignerSalesOrderPrint.test.tsx` (31 LOC, TypeScript JSX)
+- `src/tests/salesStudioQuotationPrint.test.tsx` (71 LOC, TypeScript JSX)
+- `src/tests/shoper9BlueprintMapping.test.ts` (119 LOC, TypeScript)
+- `src/tests/smritiBillingReceiptPrint.test.tsx` (82 LOC, TypeScript JSX)
+- `src/tests/smritiReportEnginePrint.test.tsx` (71 LOC, TypeScript JSX)
+- `src/tests/smritiSalesPromotionsPrint.test.tsx` (84 LOC, TypeScript JSX)
+- `src/tests/staffBankDetailsAndPrint.test.ts` (162 LOC, TypeScript)
+- `src/tests/staffPrintModal.test.tsx` (201 LOC, TypeScript JSX)
+- `src/tests/standaloneWindowPrint.test.tsx` (74 LOC, TypeScript JSX)
+- `src/tests/tagLabelPrintThermalPortal.test.tsx` (75 LOC, TypeScript JSX)
+- `src/tests/tagPrinting.test.ts` (399 LOC, TypeScript)
+- `src/tests/vendorPrintModal.test.tsx` (261 LOC, TypeScript JSX)
+- `src/tests/visualLabelDesignPrint.test.tsx` (71 LOC, TypeScript JSX)
+
+</details>
+
+## MOD-11: BI Reporting, Analytics & AI Scaffolding
+- **Responsibility:** Executive BI workspace hub, custom Report Designer/Builder, visual reports, scheduled exports, and placeholder `backend/app/ai/` analytics modules.
+- **Counts:** 55 files | 29,705 LOC
+- **Inbound Dependencies:** `MOD-17` (15 imports), `MOD-15` (12 imports), `MOD-01` (5 imports), `MOD-03` (2 imports), `MOD-04` (2 imports), `MOD-10` (2 imports), `MOD-16` (1 imports), `MOD-19` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (69 imports), `MOD-15` (35 imports), `MOD-12` (21 imports), `MOD-03` (8 imports), `MOD-06` (7 imports), `MOD-04` (4 imports), `MOD-08` (4 imports), `MOD-05` (4 imports), `MOD-14` (3 imports), `MOD-19` (1 imports), `MOD-17` (1 imports), `MOD-09` (1 imports), `MOD-13` (1 imports), `MOD-01` (1 imports)
+- **Shared State:** reports.py (4,665 LOC); ReportDesignerTab (5,776 LOC)
+- **Owned DB Tables (34 detected):** Model:AnalyticsDailySalesFact, Model:Company, Model:Customer, Model:CustomerBillingLocation, Model:CustomerDeliveryLocation, Model:CustomerGSTRegistration, Model:Dashboard, Model:DashboardWidget, Model:Dispatch, Model:InvoiceProfitabilityLedger, Model:Item, Model:ItemInventoryPolicy, Model:PackingSlip, Model:PaymentTransaction, Model:PreparedReport, Model:Product, Model:ProductBatchStock, Model:PurchaseBill, Model:PurchaseOrder, Model:PurchaseOrderItem, Model:PurchaseReceipt, Model:ReportDefinition, Model:ReportSchedule, Model:SalesInvoice, Model:SalesInvoiceItem, Model:SalesOrder, Model:SalesOrderInvoiceAllocation, Model:SalesOrderItem, Model:SalesOrderReservation, Model:SalesReturn, Model:StockMovement, Model:Supplier, Model:SupplierPayment, companies
+- **Test Coverage:** 21 owned test files; 22 non-test source files have direct static test imports (21 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** MED — Huge monolithic report builder UI/service files (ReportDesignerTab 5,776 LOC, reports.py 4,665 LOC); AI directory remains scaffolding-only per policy.
+
+<details>
+<summary>Full File List for MOD-11 (55 files)</summary>
+
+- `backend/app/ai/__init__.py` (14 LOC, Python)
+- `backend/app/ai/analytics/__init__.py` (14 LOC, Python)
+- `backend/app/ai/assistant/__init__.py` (14 LOC, Python)
+- `backend/app/ai/embeddings/__init__.py` (14 LOC, Python)
+- `backend/app/ai/forecast/__init__.py` (14 LOC, Python)
+- `backend/app/ai/llm/__init__.py` (14 LOC, Python)
+- `backend/app/ai/ocr/__init__.py` (14 LOC, Python)
+- `backend/app/ai/prompt_engine/__init__.py` (14 LOC, Python)
+- `backend/app/api/v1/ai.py` (100 LOC, Python)
+- `backend/app/api/v1/analytics.py` (206 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/reports.py` (1194 LOC, Python) [>800 LOC; mixed concerns; duplicate logic (symbol bill_wise_items->backend/app/api/v1/crm_reports.py)]
+- `backend/app/api/v1/scheduled_reports.py` (158 LOC, Python)
+- `backend/app/schemas/report_registry.py` (96 LOC, Python)
+- `backend/app/schemas/report_schedule.py` (56 LOC, Python) [duplicate logic (symbol ReportScheduleCreate->backend/app/schemas/scheduled_reports.py)]
+- `backend/app/schemas/reports.py` (885 LOC, Python) [>800 LOC]
+- `backend/app/schemas/scheduled_reports.py` (101 LOC, Python) [duplicate logic (symbol ReportScheduleCreate->backend/app/schemas/report_schedule.py)]
+- `backend/app/schemas/visual_reports.py` (133 LOC, Python)
+- `backend/app/services/analytics_daemon.py` (180 LOC, Python)
+- `backend/app/services/analytics_svc.py` (292 LOC, Python)
+- `backend/app/services/prepared_report_service.py` (315 LOC, Python)
+- `backend/app/services/report_registry_svc.py` (206 LOC, Python)
+- `backend/app/services/reports.py` (4665 LOC, Python) [>800 LOC]
+- `backend/app/services/visual_reports_service.py` (1004 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_analytics_immutability.py` (157 LOC, Python)
+- `backend/app/tests/test_report_builder_auto_consolidation.py` (349 LOC, Python)
+- `backend/app/tests/test_reports.py` (621 LOC, Python)
+- `backend/app/tests/test_visual_reports_dashboard.py` (154 LOC, Python)
+- `backend/app/tests/test_visual_reports_followup.py` (460 LOC, Python)
+- `backend/app/tests/test_visual_reports_signed_quantities.py` (373 LOC, Python)
+- `backend/tests/t_analytics_hub.py` (476 LOC, Python)
+- `backend/tests/t_report_engine.py` (85 LOC, Python)
+- `backend/tests/t_report_exec.py` (95 LOC, Python)
+- `backend/tests/t_reports_parity.py` (214 LOC, Python)
+- `backend/tests/test_prepared_reports.py` (271 LOC, Python)
+- `backend/tests/test_reporting_api_endpoints.py` (165 LOC, Python)
+- `backend/tests/test_reporting_certification_suite.py` (477 LOC, Python)
+- `backend/tests/test_scheduled_reports_engine.py` (368 LOC, Python)
+- `src/components/QuickReportsWidget.tsx` (1532 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/ReportDesignerTab.tsx` (5776 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/reports/ConsolidatedBalanceSheetModal.tsx` (487 LOC, TypeScript JSX)
+- `src/components/reports/ReportBuilder.tsx` (1744 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/reports/ReportingCenterHub.tsx` (1049 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/reports/ScheduleReportModal.tsx` (591 LOC, TypeScript JSX)
+- `src/components/reports/SmritiReportEngine.tsx` (1519 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/reports/VisualReportsDashboardTab.tsx` (1542 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/reports/reportBuilderDomain.ts` (39 LOC, TypeScript)
+- `src/components/reports/reportBusinessAreas.ts` (79 LOC, TypeScript)
+- `src/components/reports/visualReportsTypes.ts` (129 LOC, TypeScript)
+- `src/tests/reportBuilder.test.ts` (306 LOC, TypeScript)
+- `src/tests/reportBuilderAutoConsolidation.test.ts` (197 LOC, TypeScript)
+- `src/tests/reportBuilderDomain.test.ts` (57 LOC, TypeScript)
+- `src/tests/reportBuilderLiveData.test.ts` (155 LOC, TypeScript)
+- `src/tests/reportingCenterHub.test.tsx` (99 LOC, TypeScript JSX)
+- `src/tests/scheduleReportModal.test.ts` (113 LOC, TypeScript)
+- `src/tests/visualReportsDashboard.test.ts` (323 LOC, TypeScript)
+
+</details>
+
+## MOD-12: Auth, Multi-Tenant Control, RBAC, Staff & HR
+- **Responsibility:** Authentication, JWT/cookies, inactivity timeout, company/branch selector, RBAC role permissions, parameter switches, and staff attendance/HR payroll modules.
+- **Counts:** 146 files | 49,068 LOC
+- **Inbound Dependencies:** `MOD-15` (119 imports), `MOD-17` (85 imports), `MOD-03` (57 imports), `MOD-16` (52 imports), `MOD-19` (46 imports), `MOD-05` (45 imports), `MOD-06` (44 imports), `MOD-01` (30 imports), `MOD-04` (26 imports), `MOD-09` (24 imports), `MOD-02` (22 imports), `MOD-11` (21 imports), `MOD-07` (21 imports), `MOD-08` (13 imports), `MOD-13` (7 imports), `MOD-14` (4 imports), `MOD-10` (3 imports), `MOD-18` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (179 imports), `MOD-15` (77 imports), `MOD-07` (9 imports), `MOD-13` (7 imports), `MOD-03` (7 imports), `MOD-05` (5 imports), `MOD-06` (5 imports), `MOD-02` (3 imports), `MOD-09` (2 imports), `MOD-01` (2 imports), `MOD-08` (1 imports), `MOD-14` (1 imports), `MOD-19` (1 imports), `MOD-17` (1 imports), `MOD-10` (1 imports), `MOD-04` (1 imports)
+- **Shared State:** localStorage session/tenant keys (smriti_auth_session, smriti_company_id, smriti_branch_id); useInactivityTimeout
+- **Owned DB Tables (87 detected):** Model:Account, Model:AttendanceRecord, Model:Branch, Model:CommissionLedger, Model:CommissionParticipant, Model:CommissionProgram, Model:CommissionRule, Model:Company, Model:CompanyBankAccount, Model:CompanyPolicySetting, Model:ComplianceImmutableAuditLog, Model:ComplianceThreshold, Model:CountryRef, Model:CurrencyRef, Model:Customer, Model:CustomerBillingLocation, Model:CustomerDeliveryLocation, Model:CustomerExternalIdentity, Model:CustomerGSTRegistration, Model:DistrictRef, Model:HsnSacCodeRef, Model:JournalVoucher, Model:LanguageRef, Model:LeaveBalance, Model:LeaveRequest, Model:LocaleRef, Model:MasterType, Model:PSVParty, Model:PSVStockBalance, Model:PlatformReferenceData, Model:PostalCodeRef, Model:Product, Model:RefreshTokenBlacklist, Model:Role, Model:SYSADMIN ... (+52 more)
+- **Test Coverage:** 51 owned test files; 36 non-test source files have direct static test imports (51 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** HIGH — Circular dependency (backend/app/api/deps.py <-> backend/app/core/security_matrix.py); api/v1/staff.py (3,411 LOC) mixes API handlers and ORM queries.
+
+<details>
+<summary>Full File List for MOD-12 (146 files)</summary>
+
+- `backend/app/api/deps.py` (476 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/assignments.py` (137 LOC, Python)
+- `backend/app/api/v1/auth.py` (562 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/company_center.py` (201 LOC, Python)
+- `backend/app/api/v1/company_profile.py` (94 LOC, Python)
+- `backend/app/api/v1/identity.py` (315 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/localization.py` (309 LOC, Python) [duplicate logic (symbol convert_uom->backend/app/api/v1/reference_data.py)]
+- `backend/app/api/v1/product_identity.py` (237 LOC, Python)
+- `backend/app/api/v1/reference_data.py` (205 LOC, Python) [duplicate logic (symbol convert_uom->backend/app/api/v1/localization.py)]
+- `backend/app/api/v1/roles.py` (295 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/security.py` (334 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/staff.py` (3411 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/system_parameters.py` (264 LOC, Python)
+- `backend/app/api/v1/users.py` (250 LOC, Python)
+- `backend/app/cli/commands/attendance_cmd.py` (96 LOC, Python) [duplicate logic (symbol register_subparser->backend/app/cli/commands/db_cmd.py)]
+- `backend/app/core/report_security.py` (187 LOC, Python)
+- `backend/app/core/security.py` (171 LOC, Python)
+- `backend/app/core/security_matrix.py` (213 LOC, Python)
+- `backend/app/schemas/auth.py` (116 LOC, Python) [duplicate logic (symbol UserResponse->backend/app/schemas/user.py)]
+- `backend/app/schemas/company_profile.py` (191 LOC, Python)
+- `backend/app/schemas/company_registry.py` (38 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/schemas/identity.py` (166 LOC, Python)
+- `backend/app/schemas/localization.py` (205 LOC, Python)
+- `backend/app/schemas/masters_tier2.py` (170 LOC, Python) [duplicate logic (symbol CompanyCreate->backend/app/schemas/tenant.py)]
+- `backend/app/schemas/product_identity.py` (186 LOC, Python)
+- `backend/app/schemas/role.py` (47 LOC, Python)
+- `backend/app/schemas/security.py` (55 LOC, Python)
+- `backend/app/schemas/tenant.py` (66 LOC, Python) [duplicate logic (symbol CompanyCreate->backend/app/schemas/masters_tier2.py)]
+- `backend/app/schemas/user.py` (502 LOC, Python) [duplicate logic (symbol UserResponse->backend/app/schemas/auth.py)]
+- `backend/app/schemas/user_assignment.py` (90 LOC, Python)
+- `backend/app/services/auth.py` (514 LOC, Python)
+- `backend/app/services/company_policy_service.py` (83 LOC, Python)
+- `backend/app/services/company_profile_service.py` (308 LOC, Python)
+- `backend/app/services/customer_identity.py` (636 LOC, Python)
+- `backend/app/services/identity/__init__.py` (32 LOC, Python) [duplicate logic (symbol is_valid_uuidv7->backend/app/services/identity/uuid7.py)]
+- `backend/app/services/identity/cache.py` (143 LOC, Python)
+- `backend/app/services/identity/code_generator.py` (193 LOC, Python) [duplicate logic (symbol IdentityCodeGenerator->backend/app/services/identity/__init__.py)]
+- `backend/app/services/identity/engine.py` (291 LOC, Python) [duplicate logic (symbol IdentityEngine->backend/app/services/identity/__init__.py)]
+- `backend/app/services/identity/resolver.py` (621 LOC, Python) [duplicate logic (symbol IdentityResolutionResult->backend/app/services/identity/__init__.py)]
+- `backend/app/services/identity/uuid7.py` (92 LOC, Python) [duplicate logic (symbol is_valid_uuidv7->backend/app/services/identity/__init__.py)]
+- `backend/app/services/identity/validator.py` (122 LOC, Python) [duplicate logic (symbol IdentityValidator->backend/app/services/identity/__init__.py)]
+- `backend/app/services/localization_svc.py` (647 LOC, Python)
+- `backend/app/services/product_identity.py` (143 LOC, Python)
+- `backend/app/services/qz_security.py` (130 LOC, Python)
+- `backend/app/services/seller_resolver.py` (282 LOC, Python)
+- `backend/app/services/user.py` (928 LOC, Python) [>800 LOC]
+- `backend/app/services/user_assignment.py` (216 LOC, Python)
+- `backend/app/services/wage_calculation_service.py` (592 LOC, Python)
+- `backend/app/tests/t_company_select.py` (256 LOC, Python)
+- `backend/app/tests/t_prod_identity.py` (135 LOC, Python)
+- `backend/app/tests/t_staff_late_halfday_devpush_verify.py` (444 LOC, Python)
+- `backend/app/tests/t_staff_punch_verify.py` (230 LOC, Python)
+- `backend/app/tests/t_staff_settlement_leave_verify.py` (253 LOC, Python)
+- `backend/app/tests/t_staff_summary_verify.py` (240 LOC, Python)
+- `backend/app/tests/t_staff_verify.py` (597 LOC, Python)
+- `backend/app/tests/t_tenant_iso.py` (211 LOC, Python)
+- `backend/app/tests/t_tenant_isolate.py` (452 LOC, Python)
+- `backend/app/tests/test_bootstrap_company_registration.py` (53 LOC, Python)
+- `backend/app/tests/test_bulk_attendance_security.py` (372 LOC, Python)
+- `backend/app/tests/test_company_policy_thresholds.py` (116 LOC, Python)
+- `backend/app/tests/test_identity_engine.py` (429 LOC, Python)
+- `backend/app/tests/test_item_master_phase8_multitenant_hardening.py` (210 LOC, Python)
+- `backend/app/tests/test_permission_schema.py` (74 LOC, Python)
+- `backend/app/tests/test_staff_attendance_cross_db_reconciliation.py` (182 LOC, Python)
+- `backend/app/tests/test_staff_profile_robustness.py` (372 LOC, Python)
+- `backend/tests/t_company_center.py` (41 LOC, Python)
+- `backend/tests/t_rbac_roles.py` (748 LOC, Python)
+- `backend/tests/t_tenant_migr.py` (361 LOC, Python)
+- `backend/tests/t_tenant_sec.py` (236 LOC, Python)
+- `backend/tests/test_company_profile_api.py` (203 LOC, Python)
+- `backend/tests/test_company_setup_authorization.py` (24 LOC, Python)
+- `backend/tests/test_customer_company_relationships.py` (154 LOC, Python)
+- `backend/tests/test_customer_identity_duplicate.py` (1323 LOC, Python) [>800 LOC]
+- `backend/tests/test_customer_multicompany_repository.py` (278 LOC, Python)
+- `backend/tests/test_identity_engine_phase1.py` (277 LOC, Python)
+- `backend/tests/test_multitenant_concurrency_benchmark.py` (339 LOC, Python)
+- `backend/tests/test_product_identity_refactor.py` (472 LOC, Python)
+- `backend/tests/test_report_security_and_performance.py` (202 LOC, Python)
+- `backend/tests/test_seller_resolver.py` (166 LOC, Python)
+- `backend/tests/test_staff_photo_upload.py` (58 LOC, Python)
+- `backend/tests/test_staff_storage_boundary.py` (28 LOC, Python)
+- `backend/tests/test_store_staff_assignments.py` (858 LOC, Python) [>800 LOC]
+- `backend/tests/test_system_parameters.py` (256 LOC, Python)
+- `backend/tests/test_tenant_data_boundary.py` (938 LOC, Python) [>800 LOC]
+- `src/components/CompanyControlCent.tsx` (245 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/CompanySelectScree.tsx` (435 LOC, TypeScript JSX)
+- `src/components/LoginScreen.tsx` (314 LOC, TypeScript JSX)
+- `src/components/PasswordReset.tsx` (154 LOC, TypeScript JSX)
+- `src/components/StaffManagementTab.tsx` (28 LOC, TypeScript JSX)
+- `src/components/StorePolicyStudio.tsx` (534 LOC, TypeScript JSX)
+- `src/components/UserProfileTab.tsx` (838 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/auth/InactivityWarningModal.tsx` (145 LOC, TypeScript JSX)
+- `src/components/global/configs/staffMaster.config.tsx` (278 LOC, TypeScript JSX)
+- `src/components/hr/AttendanceWorkspaceTab.tsx` (1850 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/hr/CommissionStudioModal.tsx` (375 LOC, TypeScript JSX)
+- `src/components/hr/EmployeeAttendanceModal.tsx` (1476 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/hr/LeaveManagementTab.tsx` (557 LOC, TypeScript JSX)
+- `src/components/login/BrandPanel.tsx` (74 LOC, TypeScript JSX)
+- `src/components/login/EnterpriseDock.tsx` (77 LOC, TypeScript JSX)
+- `src/components/login/FeatureList.tsx` (84 LOC, TypeScript JSX)
+- `src/components/login/LoginCard.tsx` (226 LOC, TypeScript JSX)
+- `src/components/login/LoginForm.tsx` (177 LOC, TypeScript JSX)
+- `src/components/login/QuickAccess.tsx` (75 LOC, TypeScript JSX)
+- `src/components/login/ResponsiveBackground.tsx` (64 LOC, TypeScript JSX)
+- `src/components/login/SecurityFooter.tsx` (36 LOC, TypeScript JSX)
+- `src/components/login/SmritiBrandLogo.tsx` (84 LOC, TypeScript JSX)
+- `src/components/login/index.ts` (23 LOC, TypeScript)
+- `src/components/security/AuditLogView.tsx` (178 LOC, TypeScript JSX)
+- `src/components/security/ChangePasswordView.tsx` (214 LOC, TypeScript JSX)
+- `src/components/security/DataAccessView.tsx` (231 LOC, TypeScript JSX)
+- `src/components/security/LockedUsersView.tsx` (171 LOC, TypeScript JSX)
+- `src/components/security/MenuAccessView.tsx` (589 LOC, TypeScript JSX)
+- `src/components/security/MenuShortcutsView.tsx` (192 LOC, TypeScript JSX)
+- `src/components/security/MyProfileView.tsx` (220 LOC, TypeScript JSX)
+- `src/components/security/RolesGroupsView.tsx` (177 LOC, TypeScript JSX)
+- `src/components/security/SecConfigView.tsx` (289 LOC, TypeScript JSX)
+- `src/components/security/SecManageDlg.tsx` (741 LOC, TypeScript JSX)
+- `src/components/security/UsersView.tsx` (651 LOC, TypeScript JSX)
+- `src/components/security/types.ts` (90 LOC, TypeScript)
+- `src/components/setup/CompanyProfileStudio.tsx` (1691 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/setup/SmritiSystemParametersStudio.tsx` (632 LOC, TypeScript JSX)
+- `src/components/staff/StaffMasterWs.tsx` (1687 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/staff/staffCustomerLoader.ts` (29 LOC, TypeScript)
+- `src/components/staff/staffPlacementHelpers.ts` (84 LOC, TypeScript)
+- `src/components/store/StoreDirectoryWs.tsx` (1036 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/vendor/tabs/VendorIdentityTab.tsx` (196 LOC, TypeScript JSX)
+- `src/hooks/useInactivityTimeout.ts` (391 LOC, TypeScript)
+- `src/lib/loginRememberedOperator.ts` (17 LOC, TypeScript)
+- `src/services/securityStore.ts` (632 LOC, TypeScript)
+- `src/services/smritiSalesStaffIncentiveService.ts` (187 LOC, TypeScript) [inline business math]
+- `src/services/smritiSystemParameterService.ts` (280 LOC, TypeScript)
+- `src/tests/authenticatedDocumentUrl.test.ts` (172 LOC, TypeScript)
+- `src/tests/companyProfileStudio.test.tsx` (115 LOC, TypeScript JSX)
+- `src/tests/companySelect.test.ts` (118 LOC, TypeScript)
+- `src/tests/employeeAttendancePayslipModal.test.tsx` (44 LOC, TypeScript JSX)
+- `src/tests/inactivityTimeout.test.ts` (379 LOC, TypeScript)
+- `src/tests/loginScreen.test.tsx` (38 LOC, TypeScript JSX)
+- `src/tests/smritiSalesStaffAttribution.test.ts` (243 LOC, TypeScript)
+- `src/tests/smritiSystemParameters.test.ts` (188 LOC, TypeScript)
+- `src/tests/sofpF2RowIdentity.test.ts` (177 LOC, TypeScript)
+- `src/tests/staffAttendance.integration.test.ts` (658 LOC, TypeScript)
+- `src/tests/staffCustomerLoader.test.ts` (28 LOC, TypeScript)
+- `src/tests/staffPlacementHelpers.test.ts` (122 LOC, TypeScript)
+- `src/tests/staffShift.integration.test.ts` (424 LOC, TypeScript)
+- `src/tests/storeDirectoryAndAssignments.test.ts` (277 LOC, TypeScript)
+- `src/tests/userStaffCreation.test.ts` (181 LOC, TypeScript)
+
+</details>
+
+## MOD-13: Universal Search, F2 Lookup & Generic Studio Framework
+- **Responsibility:** Omni-search (Ctrl+K), F2 UniversalBrowseEngine v2, ActiveFieldContext, DrillDownSidePanel, config-driven DocStudio/EntityMaster CRUD studios, and shared UI primitives.
+- **Counts:** 92 files | 33,749 LOC
+- **Inbound Dependencies:** `MOD-15` (42 imports), `MOD-01` (26 imports), `MOD-02` (18 imports), `MOD-05` (16 imports), `MOD-03` (15 imports), `MOD-04` (11 imports), `MOD-17` (9 imports), `MOD-10` (9 imports), `MOD-06` (8 imports), `MOD-12` (7 imports), `MOD-07` (7 imports), `MOD-19` (4 imports), `MOD-09` (4 imports), `MOD-08` (3 imports), `MOD-16` (1 imports), `MOD-11` (1 imports), `MOD-18` (1 imports)
+- **Outbound Dependencies:** `MOD-15` (52 imports), `MOD-16` (42 imports), `MOD-05` (14 imports), `MOD-07` (12 imports), `MOD-01` (8 imports), `MOD-12` (7 imports), `MOD-04` (3 imports), `MOD-09` (2 imports), `MOD-19` (1 imports), `MOD-14` (1 imports), `MOD-02` (1 imports)
+- **Shared State:** F2DispatcherContext screen registry; ActiveFieldContext; DrillDownContext; entity config descriptors
+- **Owned DB Tables (32 detected):** Model:ApprovalRequest, Model:AttributeDefinition, Model:AttributeGroup, Model:Branch, Model:CategoryAttributeGroupMapping, Model:Dispatch, Model:Item, Model:ItemBarcode, Model:ItemVariant, Model:MasterType, Model:MasterValue, Model:Party, Model:PaymentTransaction, Model:Product, Model:ProductBatchStock, Model:PurchaseOrder, Model:SalesInvoice, Model:SalesOrder, Model:SalesOrderItem, Model:SizeGroup, Model:SizeGroupValue, Model:StockMovement, Model:Supplier, Model:VariantTemplate, Model:Warehouse, companies, item_barcodes, item_variants, items, master_values, party_roles, price_book_entries
+- **Test Coverage:** 11 owned test files; 38 non-test source files have direct static test imports (11 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** MED — Well-scoped platform abstraction used across screens, but DocStudio/Ledger screens embed inline math and direct fetch.
+
+<details>
+<summary>Full File List for MOD-13 (92 files)</summary>
+
+- `backend/app/api/v1/master_lookup.py` (2097 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/api/v1/masters.py` (413 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/search.py` (132 LOC, Python)
+- `backend/app/api/v1/universal_master.py` (609 LOC, Python) [mixed concerns]
+- `backend/app/schemas/master_lookup.py` (109 LOC, Python)
+- `backend/app/schemas/search.py` (79 LOC, Python)
+- `backend/app/services/canonical_resolver.py` (363 LOC, Python)
+- `backend/app/services/code_allocator.py` (106 LOC, Python)
+- `backend/app/services/master_delete_guard.py` (600 LOC, Python)
+- `backend/app/services/master_lookup_import_service.py` (94 LOC, Python)
+- `backend/app/services/master_lookup_presets.py` (313 LOC, Python)
+- `backend/app/services/search_engine.py` (489 LOC, Python)
+- `backend/app/services/spif.py` (114 LOC, Python)
+- `backend/app/services/vendor_code_allocator.py` (31 LOC, Python)
+- `backend/app/tests/test_spif.py` (164 LOC, Python)
+- `backend/tests/test_master_lookup_attribute_group_sku_matrix_e2e.py` (432 LOC, Python)
+- `backend/tests/test_master_lookup_delete_guard.py` (455 LOC, Python)
+- `src/components/ExplainModal.tsx` (143 LOC, TypeScript JSX)
+- `src/components/FieldExplorerTab.tsx` (254 LOC, TypeScript JSX)
+- `src/components/FormulaRegistryTab.tsx` (146 LOC, TypeScript JSX)
+- `src/components/MasterMgmtTab.tsx` (536 LOC, TypeScript JSX)
+- `src/components/SmartFilter.tsx` (228 LOC, TypeScript JSX)
+- `src/components/SmritiBaseModule.tsx` (86 LOC, TypeScript JSX)
+- `src/components/SmritiScrollArea.tsx` (252 LOC, TypeScript JSX)
+- `src/components/billing/InvoicingTransactionBrowserModal.tsx` (518 LOC, TypeScript JSX)
+- `src/components/common/FlexContextGrid.tsx` (346 LOC, TypeScript JSX)
+- `src/components/common/ImageDisplayPolicy.tsx` (252 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/common/ItemTypeaheadDrop.tsx` (350 LOC, TypeScript JSX)
+- `src/components/common/PlainLanguageHelp.tsx` (58 LOC, TypeScript JSX)
+- `src/components/common/ProductImage.tsx` (126 LOC, TypeScript JSX)
+- `src/components/common/SmritiConfirmDialog.tsx` (306 LOC, TypeScript JSX)
+- `src/components/common/SmritiEmptyState.tsx` (100 LOC, TypeScript JSX)
+- `src/components/common/SmritiTableSkeleton.tsx` (96 LOC, TypeScript JSX)
+- `src/components/common/SupplierSelect.tsx` (290 LOC, TypeScript JSX)
+- `src/components/common/TransactionAttachmentPanel.tsx` (390 LOC, TypeScript JSX) [TODO/FIXME]
+- `src/components/common/TransactionStepper.tsx` (124 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/common/TypeaheadDrop.tsx` (139 LOC, TypeScript JSX)
+- `src/components/common/UniversalInvoiceQr.tsx` (175 LOC, TypeScript JSX)
+- `src/components/drilldown/CtxInspectorHUD.tsx` (297 LOC, TypeScript JSX)
+- `src/components/drilldown/DrillDownCrumbs.tsx` (60 LOC, TypeScript JSX)
+- `src/components/drilldown/DrillDownSidePanel.tsx` (1049 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/drilldown/DrillableLink.tsx` (129 LOC, TypeScript JSX)
+- `src/components/drilldown/GlobalSearch.tsx` (415 LOC, TypeScript JSX)
+- `src/components/drilldown/UniversalBrowseEngine.tsx` (981 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/drilldown/drilldown_store.tsx` (108 LOC, TypeScript JSX)
+- `src/components/global/CanonicalInlineInput.tsx` (174 LOC, TypeScript JSX)
+- `src/components/global/StoreBroadcastNotificationBanner.tsx` (148 LOC, TypeScript JSX)
+- `src/components/global/configs/customerMaster.con.tsx` (271 LOC, TypeScript JSX)
+- `src/components/global/configs/itemMaster.config.tsx` (444 LOC, TypeScript JSX)
+- `src/components/global/configs/masterLookup.confi.tsx` (212 LOC, TypeScript JSX)
+- `src/components/global/configs/posProfiles.config.tsx` (187 LOC, TypeScript JSX)
+- `src/components/global/configs/supplierMaster.con.tsx` (217 LOC, TypeScript JSX)
+- `src/components/global/document/BottomScanBar.tsx` (149 LOC, TypeScript JSX)
+- `src/components/global/document/DocStudioScreen.tsx` (551 LOC, TypeScript JSX) [inline business math; mixed concerns]
+- `src/components/global/document/configs/purchaseDoc.config.ts` (27 LOC, TypeScript)
+- `src/components/global/document/configs/salesDoc.config.ts` (27 LOC, TypeScript)
+- `src/components/global/document/types.ts` (89 LOC, TypeScript)
+- `src/components/global/ledger/LedgerScreen.tsx` (1574 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/global/ledger/configs/auditLogs.config.tsx` (221 LOC, TypeScript JSX)
+- `src/components/global/ledger/configs/stockLedger.config.tsx` (539 LOC, TypeScript JSX)
+- `src/components/global/ledger/types.ts` (47 LOC, TypeScript)
+- `src/components/global/master/LookupRecommendModal.tsx` (429 LOC, TypeScript JSX)
+- `src/components/global/master/MasterFormDrawer.tsx` (408 LOC, TypeScript JSX)
+- `src/components/global/master/MasterListScreen.tsx` (1150 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/global/master/MasterLookupDetailDrawer.tsx` (583 LOC, TypeScript JSX)
+- `src/components/global/master/lookupStandardPresets.ts` (393 LOC, TypeScript)
+- `src/components/global/master/types.ts` (142 LOC, TypeScript) [duplicate logic (symbol MasterConfig->src/masters_registry.ts)]
+- `src/components/purchase/POProductExplainModal.tsx` (187 LOC, TypeScript JSX)
+- `src/components/purchase/PurchBrowseDlg.tsx` (398 LOC, TypeScript JSX)
+- `src/components/ui/Badge.tsx` (46 LOC, TypeScript JSX)
+- `src/components/ui/Button.tsx` (71 LOC, TypeScript JSX)
+- `src/components/ui/Card.tsx` (42 LOC, TypeScript JSX)
+- `src/components/ui/ConfirmDialog.tsx` (19 LOC, TypeScript JSX)
+- `src/components/ui/EmptyState.tsx` (18 LOC, TypeScript JSX)
+- `src/components/ui/Skeleton.tsx` (81 LOC, TypeScript JSX)
+- `src/components/ui/index.ts` (34 LOC, TypeScript)
+- `src/context/ActiveFieldContext.tsx` (384 LOC, TypeScript JSX)
+- `src/context/F2DispatcherContext.tsx` (433 LOC, TypeScript JSX)
+- `src/services/autoPopulateService.ts` (330 LOC, TypeScript)
+- `src/services/canonicalFieldRegistry.ts` (4551 LOC, TypeScript) [>800 LOC]
+- `src/services/f2LookupRegistry.ts` (649 LOC, TypeScript)
+- `src/services/globalContext/GlobalSearchService.ts` (285 LOC, TypeScript)
+- `src/services/globalContext/fieldContext.ts` (723 LOC, TypeScript)
+- `src/services/globalFieldRegistry.ts` (804 LOC, TypeScript) [>800 LOC]
+- `src/tests/autoPopulate.test.ts` (271 LOC, TypeScript)
+- `src/tests/canonicalFieldRegistry.test.ts` (123 LOC, TypeScript)
+- `src/tests/f2Browse.test.ts` (261 LOC, TypeScript)
+- `src/tests/f2PhaseC_Batch1.test.ts` (294 LOC, TypeScript)
+- `src/tests/f2UniversalArchV2.test.ts` (329 LOC, TypeScript)
+- `src/tests/globalFieldRegistry.test.ts` (72 LOC, TypeScript)
+- `src/tests/invoicingTransactionBrowser.test.ts` (154 LOC, TypeScript)
+- `src/tests/smritiF2BillingSearch.test.ts` (654 LOC, TypeScript)
+
+</details>
+
+## MOD-14: Offline Edge Sync & Multi-Terminal Hub
+- **Responsibility:** Offline POS sale queue (`ProPosOfflineSyncEngine`), local master/customer price cache (`ProPosMasterCatalogCache`), cross-terminal broadcast, and PWA manifest.
+- **Counts:** 21 files | 5,511 LOC
+- **Inbound Dependencies:** `MOD-06` (10 imports), `MOD-15` (5 imports), `MOD-05` (5 imports), `MOD-17` (4 imports), `MOD-11` (3 imports), `MOD-02` (3 imports), `MOD-19` (2 imports), `MOD-03` (2 imports), `MOD-09` (2 imports), `MOD-16` (1 imports), `MOD-12` (1 imports), `MOD-13` (1 imports), `MOD-01` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (25 imports), `MOD-15` (9 imports), `MOD-12` (4 imports), `MOD-06` (4 imports), `MOD-05` (3 imports), `MOD-07` (3 imports), `MOD-03` (2 imports), `MOD-19` (1 imports)
+- **Shared State:** localStorage (smriti_propos_offline_queue_v1); IndexedDB edge stores; BroadcastChannel; navigator.onLine
+- **Owned DB Tables (13 detected):** Model:Customer, Model:Item, Model:ItemSalesSetting, Model:ItemVariant, Model:LoyaltyTier, Model:POSOfflineSyncQueue, Model:PriceBook, Model:PriceBookEntry, Model:Product, Model:SalesInvoice, Model:StockMovement, item_variants, items
+- **Test Coverage:** 9 owned test files; 9 non-test source files have direct static test imports (9 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** MED — Clean 3-file sync core (`src/sync/`), but queue/offline metrics are not surfaced in WorkspaceStatusBar.tsx or standalone billing shells.
+
+<details>
+<summary>Full File List for MOD-14 (21 files)</summary>
+
+- `backend/app/api/v1/sync.py` (88 LOC, Python) [mixed concerns]
+- `backend/app/schemas/sync.py` (101 LOC, Python)
+- `backend/app/services/item/item_attribute_sync_svc.py` (255 LOC, Python) [duplicate logic (symbol ItemAttributeSyncService->backend/app/services/item/__init__.py)]
+- `backend/app/services/item/item_pricing_sync_svc.py` (373 LOC, Python) [duplicate logic (symbol ItemPricingSyncService->backend/app/services/item/__init__.py)]
+- `backend/app/services/item/item_tracking_sync_svc.py` (125 LOC, Python) [duplicate logic (symbol ItemTrackingSyncService->backend/app/services/item/__init__.py)]
+- `backend/app/services/offline_sync_svc.py` (190 LOC, Python)
+- `backend/app/services/stock_synchronizer.py` (364 LOC, Python)
+- `backend/app/tests/test_einvoice_async.py` (301 LOC, Python)
+- `backend/app/tests/test_gift_cards_async.py` (373 LOC, Python)
+- `backend/app/tests/test_item_master_phase9_pricing_sync.py` (262 LOC, Python)
+- `backend/app/tests/test_numbering_async.py` (390 LOC, Python)
+- `backend/app/tests/test_phase0_synchronizer_characterization.py` (333 LOC, Python)
+- `backend/tests/t_psv_sync.py` (544 LOC, Python)
+- `backend/tests/test_size_group_sync.py` (23 LOC, Python)
+- `public/manifest.json` (17 LOC, JSON)
+- `src/components/AccountingSyncTab.tsx` (213 LOC, TypeScript JSX)
+- `src/sync/ProPosMasterCatalogCache.ts` (406 LOC, TypeScript)
+- `src/sync/ProPosOfflineSyncEngine.ts` (435 LOC, TypeScript)
+- `src/sync/StoreTerminalBroadcastHub.ts` (166 LOC, TypeScript)
+- `src/tests/customerStateSync.test.ts` (406 LOC, TypeScript)
+- `src/tests/proposOfflineSync.test.ts` (146 LOC, TypeScript)
+
+</details>
+
+## MOD-15: Shared Frontend Transport, Core Runtime, Config & Formatters
+- **Responsibility:** Canonical `apiFetchV1` HTTP wrapper, FastAPI `main.py` ASGI app, core config/logging/exception mapping (HREP), formatting utilities, CSS design tokens, and Vite/Vitest configs.
+- **Counts:** 277 files | 62,680 LOC
+- **Inbound Dependencies:** `MOD-05` (94 imports), `MOD-12` (77 imports), `MOD-04` (75 imports), `MOD-03` (74 imports), `MOD-02` (67 imports), `MOD-06` (52 imports), `MOD-13` (52 imports), `MOD-17` (45 imports), `MOD-01` (43 imports), `MOD-07` (41 imports), `MOD-10` (37 imports), `MOD-16` (36 imports), `MOD-11` (35 imports), `MOD-09` (33 imports), `MOD-19` (27 imports), `MOD-14` (9 imports), `MOD-08` (8 imports), `MOD-18` (4 imports)
+- **Outbound Dependencies:** `MOD-16` (304 imports), `MOD-12` (119 imports), `MOD-01` (46 imports), `MOD-05` (45 imports), `MOD-06` (45 imports), `MOD-13` (42 imports), `MOD-03` (33 imports), `MOD-19` (32 imports), `MOD-04` (32 imports), `MOD-09` (25 imports), `MOD-02` (22 imports), `MOD-07` (19 imports), `MOD-17` (18 imports), `MOD-11` (12 imports), `MOD-08` (10 imports), `MOD-14` (5 imports), `MOD-18` (2 imports), `MOD-10` (1 imports)
+- **Shared State:** HTTP reverse proxy (/api/v1 -> :1981/8000); HREP error dictionary; Tailwind v4 CSS vars
+- **Owned DB Tables (104 detected):** Model:Account, Model:AnalyticsDailySalesFact, Model:BankStatementLine, Model:Branch, Model:CashRegister, Model:Company, Model:CountryRef, Model:CurrencyExchangeRate, Model:Customer, Model:CustomerCreditLedgerEntry, Model:DocumentSeries, Model:EWayBill, Model:FiscalPeriod, Model:FiscalYear, Model:GeneralLedgerEntry, Model:IntegrationOutboxEvent, Model:InvoiceProfitabilityLedger, Model:Item, Model:ItemBatch, Model:ItemSerial, Model:ItemVariant, Model:ItemWarehouseLocation, Model:JournalVoucher, Model:MasterType, Model:MasterValue, Model:NumberingAuditLog, Model:Party, Model:PaymentTransaction, Model:PostalCodeRef, Model:Product, Model:ProductBatchStock, Model:ProductCostValuation, Model:PurchaseOrder, Model:PurchaseReceiptItem, Model:ReportSchedule ... (+69 more)
+- **Test Coverage:** 176 owned test files; 40 non-test source files have direct static test imports (176 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** LOW — Thin foundational plumbing (`apiFetchV1.ts`, `main.py`, configs); low cyclomatic coupling aside from backup_engine <-> backup_restore_service cycle.
+
+<details>
+<summary>Full File List for MOD-15 (277 files)</summary>
+
+- `.env.example` (75 LOC, Env Example)
+- `backend/.dockerignore` (4 LOC, Ignore Config)
+- `backend/.env.example` (46 LOC, Env Example)
+- `backend/.importlinter` (76 LOC, ImportLinter Config)
+- `backend/app/__init__.py` (34 LOC, Python)
+- `backend/app/api/__init__.py` (14 LOC, Python)
+- `backend/app/api/v1/__init__.py` (73 LOC, Python)
+- `backend/app/api/v1/backup.py` (231 LOC, Python)
+- `backend/app/api/v1/boundaries.py` (139 LOC, Python) [duplicate logic (symbol post_journal_voucher->backend/app/api/v1/accounting.py)]
+- `backend/app/api/v1/health_flags.py` (79 LOC, Python)
+- `backend/app/api/v1/system.py` (839 LOC, Python) [>800 LOC; mixed concerns; duplicate logic (symbol health_check->backend/app/main.py)]
+- `backend/app/cli/__init__.py` (21 LOC, Python)
+- `backend/app/cli/__main__.py` (26 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/cli/commands/__init__.py` (11 LOC, Python)
+- `backend/app/cli/commands/db_cmd.py` (248 LOC, Python) [duplicate logic (symbol register_subparser->backend/app/cli/commands/attendance_cmd.py)]
+- `backend/app/cli/commands/fleet_cmd.py` (119 LOC, Python) [duplicate logic (symbol register_subparser->backend/app/cli/commands/attendance_cmd.py)]
+- `backend/app/cli/commands/health_cmd.py` (192 LOC, Python) [duplicate logic (symbol register_subparser->backend/app/cli/commands/attendance_cmd.py)]
+- `backend/app/cli/commands/version_cmd.py` (125 LOC, Python) [duplicate logic (symbol register_subparser->backend/app/cli/commands/attendance_cmd.py)]
+- `backend/app/cli/main.py` (76 LOC, Python)
+- `backend/app/cli/utils.py` (70 LOC, Python)
+- `backend/app/core/__init__.py` (14 LOC, Python)
+- `backend/app/core/audit_lineage.py` (127 LOC, Python)
+- `backend/app/core/backup_engine.py` (887 LOC, Python) [>800 LOC; duplicate logic (symbol format_bytes_pretty->backend/app/services/backup_restore_service.py)]
+- `backend/app/core/backup_scheduler.py` (224 LOC, Python)
+- `backend/app/core/cohort.py` (81 LOC, Python)
+- `backend/app/core/config.py` (376 LOC, Python)
+- `backend/app/core/constants.py` (44 LOC, Python)
+- `backend/app/core/error_handlers.py` (236 LOC, Python)
+- `backend/app/core/errors.py` (138 LOC, Python)
+- `backend/app/core/logging.py` (38 LOC, Python)
+- `backend/app/core/metric_dictionary.py` (536 LOC, Python)
+- `backend/app/core/performance_router.py` (166 LOC, Python)
+- `backend/app/core/scheduler.py` (170 LOC, Python)
+- `backend/app/main.py` (690 LOC, Python) [duplicate logic (symbol health_check->backend/app/api/v1/system.py)]
+- `backend/app/middleware/__init__.py` (14 LOC, Python)
+- `backend/app/middleware/legacy_deprecation_middleware.py` (83 LOC, Python)
+- `backend/app/middleware/rate_limiter.py` (97 LOC, Python)
+- `backend/app/middleware/request_logger.py` (61 LOC, Python)
+- `backend/app/rate_limit.env` (0 LOC, Env Config)
+- `backend/app/schemas/backup.py` (188 LOC, Python)
+- `backend/app/schemas/pagination.py` (30 LOC, Python)
+- `backend/app/schemas/system.py` (341 LOC, Python)
+- `backend/app/schemas/system_parameter.py` (83 LOC, Python)
+- `backend/app/services/backup_restore_service.py` (513 LOC, Python) [duplicate logic (symbol format_bytes_pretty->backend/app/core/backup_engine.py)]
+- `backend/app/services/canonical_telemetry_sink.py` (191 LOC, Python)
+- `backend/app/services/system_parameter.py` (607 LOC, Python)
+- `backend/app/tests/__init__.py` (14 LOC, Python)
+- `backend/app/tests/conftest.py` (541 LOC, Python)
+- `backend/app/tests/live_integration_422_test.py` (341 LOC, Python)
+- `backend/app/tests/live_t5_t6_test.py` (164 LOC, Python)
+- `backend/app/tests/single_door_fixtures/allowed_single_door.py` (25 LOC, Python)
+- `backend/app/tests/single_door_fixtures/forbidden_direct_insert.py` (16 LOC, Python)
+- `backend/app/tests/single_door_fixtures/forbidden_raw_sum.py` (11 LOC, Python)
+- `backend/app/tests/t_api_v1_migr.py` (319 LOC, Python)
+- `backend/app/tests/t_db_manager.py` (193 LOC, Python)
+- `backend/app/tests/t_leave_decision_balance_verify.py` (241 LOC, Python)
+- `backend/app/tests/t_masters_consol.py` (392 LOC, Python)
+- `backend/app/tests/t_prod_page.py` (299 LOC, Python)
+- `backend/app/tests/t_rpt_schedule.py` (194 LOC, Python)
+- `backend/app/tests/t_user_mgmt.py` (364 LOC, Python)
+- `backend/app/tests/test_audit_chain.py` (273 LOC, Python)
+- `backend/app/tests/test_auth.py` (690 LOC, Python)
+- `backend/app/tests/test_backup_integrity_remediation.py` (382 LOC, Python)
+- `backend/app/tests/test_backup_restore_service.py` (146 LOC, Python)
+- `backend/app/tests/test_console_errors_remediation.py` (167 LOC, Python)
+- `backend/app/tests/test_database_routing_guard.py` (38 LOC, Python)
+- `backend/app/tests/test_exchange.py` (148 LOC, Python)
+- `backend/app/tests/test_golive_phase3.py` (582 LOC, Python)
+- `backend/app/tests/test_item5_post_movements_validation.py` (178 LOC, Python)
+- `backend/app/tests/test_item6_movement_types_classification.py` (147 LOC, Python)
+- `backend/app/tests/test_main.py` (76 LOC, Python)
+- `backend/app/tests/test_master_backup_engine.py` (302 LOC, Python)
+- `backend/app/tests/test_max_discount_cap.py` (117 LOC, Python)
+- `backend/app/tests/test_models.py` (73 LOC, Python)
+- `backend/app/tests/test_muster_roll_and_wage_engine.py` (439 LOC, Python)
+- `backend/app/tests/test_operational_punchlist_backend.py` (82 LOC, Python)
+- `backend/app/tests/test_p2_2_return_gl_atomicity.py` (1038 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_p2_5_coa_provisioning.py` (134 LOC, Python)
+- `backend/app/tests/test_phase1_1_entity_integration.py` (249 LOC, Python)
+- `backend/app/tests/test_phase1_2_transactional_integration.py` (286 LOC, Python)
+- `backend/app/tests/test_phase1_3_external_integration.py` (445 LOC, Python)
+- `backend/app/tests/test_phase1_4_master_resolver.py` (375 LOC, Python)
+- `backend/app/tests/test_phase1_operational_hardening.py` (921 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_phase2_canonical_writer_convergence.py` (379 LOC, Python)
+- `backend/app/tests/test_phase2_concurrency_hardening.py` (178 LOC, Python)
+- `backend/app/tests/test_phase2_operational_defaults.py` (181 LOC, Python)
+- `backend/app/tests/test_phase2_resolver_integration.py` (185 LOC, Python)
+- `backend/app/tests/test_phase3_master_registry_and_branding.py` (175 LOC, Python)
+- `backend/app/tests/test_phase4_operational_daemons_and_media.py` (191 LOC, Python)
+- `backend/app/tests/test_pos.py` (1085 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_postal_code_zone_validation.py` (213 LOC, Python)
+- `backend/app/tests/test_repositories.py` (75 LOC, Python)
+- `backend/app/tests/test_schemas.py` (66 LOC, Python)
+- `backend/app/tests/test_seef.py` (82 LOC, Python)
+- `backend/app/tests/test_services.py` (351 LOC, Python)
+- `backend/app/tests/test_single_door_ast_guard.py` (54 LOC, Python)
+- `backend/app/tests/test_smart_import_studio.py` (511 LOC, Python)
+- `backend/app/tests/test_ux_mode_preferences.py` (122 LOC, Python)
+- `backend/app/versioning.py` (17 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/dev.txt` (23 LOC, Config/Manifest)
+- `backend/pyproject.toml` (75 LOC, TOML)
+- `backend/requirements.txt` (12 LOC, Config/Manifest)
+- `backend/tests/benchmark_universal_resolver.py` (186 LOC, Python)
+- `backend/tests/conftest.py` (739 LOC, Python)
+- `backend/tests/db_test_config.py` (21 LOC, Python)
+- `backend/tests/t_canonical_tax.py` (484 LOC, Python)
+- `backend/tests/t_cap_registry.py` (203 LOC, Python)
+- `backend/tests/t_comp_center_e2e.py` (82 LOC, Python)
+- `backend/tests/t_comp_ctr_sec.py` (148 LOC, Python)
+- `backend/tests/t_comp_db_life.py` (68 LOC, Python)
+- `backend/tests/t_comp_db_name.py` (77 LOC, Python)
+- `backend/tests/t_comp_db_prov.py` (77 LOC, Python)
+- `backend/tests/t_comp_db_route.py` (78 LOC, Python)
+- `backend/tests/t_comp_db_wire.py` (81 LOC, Python)
+- `backend/tests/t_conflict_res.py` (497 LOC, Python)
+- `backend/tests/t_cost_profit.py` (113 LOC, Python)
+- `backend/tests/t_ctrl_ref.py` (255 LOC, Python)
+- `backend/tests/t_cust_360.py` (86 LOC, Python)
+- `backend/tests/t_daemon_rollup.py` (134 LOC, Python)
+- `backend/tests/t_documents.py` (329 LOC, Python)
+- `backend/tests/t_fiscal_period.py` (315 LOC, Python)
+- `backend/tests/t_golive_audit.py` (54 LOC, Python)
+- `backend/tests/t_inv_immutable.py` (222 LOC, Python)
+- `backend/tests/t_item_gap.py` (82 LOC, Python)
+- `backend/tests/t_item_val.py` (372 LOC, Python)
+- `backend/tests/t_menu_gov.py` (95 LOC, Python)
+- `backend/tests/t_menu_registry.py` (224 LOC, Python)
+- `backend/tests/t_mock_remedy.py` (35 LOC, Python)
+- `backend/tests/t_multi_comp_db.py` (75 LOC, Python)
+- `backend/tests/t_multicurrency.py` (594 LOC, Python)
+- `backend/tests/t_multidb_plat.py` (145 LOC, Python)
+- `backend/tests/t_number_words.py` (63 LOC, Python)
+- `backend/tests/t_prod_cert.py` (338 LOC, Python)
+- `backend/tests/t_prod_isolate.py` (99 LOC, Python)
+- `backend/tests/t_prod_sec.py` (142 LOC, Python)
+- `backend/tests/t_ref_data_loc.py` (194 LOC, Python)
+- `backend/tests/t_route_boundary.py` (269 LOC, Python)
+- `backend/tests/t_search.py` (376 LOC, Python)
+- `backend/tests/t_sec_menu.py` (123 LOC, Python)
+- `backend/tests/t_soak_conflict.py` (478 LOC, Python)
+- `backend/tests/t_tax_inv_harden.py` (409 LOC, Python)
+- `backend/tests/t_training_e2e.py` (147 LOC, Python)
+- `backend/tests/t_ui_ctrl_plane.py` (40 LOC, Python)
+- `backend/tests/t_univ_converge.py` (275 LOC, Python)
+- `backend/tests/test_alembic_version_table.py` (61 LOC, Python)
+- `backend/tests/test_bill_number_format.py` (123 LOC, Python)
+- `backend/tests/test_bill_prefix.py` (492 LOC, Python)
+- `backend/tests/test_core_api_parity_wiring.py` (202 LOC, Python)
+- `backend/tests/test_cost_management_engine.py` (606 LOC, Python)
+- `backend/tests/test_dual_write.py` (137 LOC, Python)
+- `backend/tests/test_financial_year_defaults.py` (25 LOC, Python)
+- `backend/tests/test_gate8_failure_injection.py` (189 LOC, Python)
+- `backend/tests/test_home_summary_business_date.py` (11 LOC, Python)
+- `backend/tests/test_phase2_transaction_dual_write.py` (891 LOC, Python) [>800 LOC]
+- `backend/tests/test_phase3_canonical_read_supremacy.py` (702 LOC, Python)
+- `backend/tests/test_phase4_external_connectors_canonical_alignment.py` (720 LOC, Python)
+- `backend/tests/test_phase5_legacy_deprecation_and_telemetry.py` (470 LOC, Python)
+- `backend/tests/test_platform_event_service.py` (317 LOC, Python)
+- `backend/tests/test_postal_code_city_lookup.py` (75 LOC, Python)
+- `backend/tests/test_r01_runtime_hardening.py` (967 LOC, Python) [>800 LOC]
+- `backend/tests/test_r01_tracking_concurrency.py` (325 LOC, Python)
+- `backend/tests/test_release_assurance_guards.py` (58 LOC, Python)
+- `backend/tests/test_smriti_cli.py` (303 LOC, Python)
+- `backend/tests/test_stage5_2_domain_writer_integration.py` (381 LOC, Python)
+- `backend/tests/test_universal_item_taxonomy_update.py` (101 LOC, Python)
+- `backend/tests/verify_all_450_reliance_mappings.py` (195 LOC, Python)
+- `backend/tests/verify_v1461_schema.py` (73 LOC, Python)
+- `index.html` (71 LOC, HTML)
+- `package.json` (63 LOC, JSON)
+- `smriti-config.json` (22 LOC, JSON)
+- `src/assets.d.ts` (4 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/components/AuditActivityFeed.tsx` (256 LOC, TypeScript JSX)
+- `src/components/BulkImportSection.tsx` (449 LOC, TypeScript JSX)
+- `src/components/ErrorBoundary.tsx` (111 LOC, TypeScript JSX)
+- `src/components/ExcelGridEntrySec.tsx` (1371 LOC, TypeScript JSX) [>800 LOC; dead code candidate (0 static inbound)]
+- `src/components/export/ExportButton.tsx` (306 LOC, TypeScript JSX)
+- `src/components/export/ExportCenterModal.tsx` (792 LOC, TypeScript JSX)
+- `src/components/export/types.ts` (103 LOC, TypeScript)
+- `src/components/governance/LegacyDeprecationTelemetryTab.tsx` (878 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/gridInput/GlobalGridImportModal.tsx` (1067 LOC, TypeScript JSX) [>800 LOC]
+- `src/config/api.ts` (26 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/config/flags.ts` (35 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/config/theme_presets.ts` (120 LOC, TypeScript)
+- `src/config/version.ts` (22 LOC, TypeScript)
+- `src/constants/indianLocationData.ts` (286 LOC, TypeScript)
+- `src/constants/indianStates.ts` (204 LOC, TypeScript)
+- `src/declarations.d.ts` (20 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/domain/attachment.ts` (148 LOC, TypeScript) [duplicate logic (symbol DocumentType->src/services/workflowEngine.ts)]
+- `src/hooks/useGlobalExport.ts` (128 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/index.css` (570 LOC, CSS)
+- `src/kernel/SPK.ts` (26 LOC, TypeScript)
+- `src/kernel/events.ts` (120 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/lib/apiFetch.ts` (31 LOC, TypeScript)
+- `src/lib/apiFetchV1.ts` (551 LOC, TypeScript)
+- `src/lib/businessError.ts` (47 LOC, TypeScript)
+- `src/lib/helpers.ts` (323 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/services/attachmentService.ts` (312 LOC, TypeScript)
+- `src/services/globalExportService.ts` (1567 LOC, TypeScript) [>800 LOC]
+- `src/services/gridInput/gridInputEngine.ts` (493 LOC, TypeScript)
+- `src/services/gridInput/gridProfiles.ts` (432 LOC, TypeScript)
+- `src/services/gridInput/templateGenerator.ts` (201 LOC, TypeScript)
+- `src/services/gridInput/types.ts` (114 LOC, TypeScript)
+- `src/services/gridInput/useGridClipboardPaste.ts` (249 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/services/universalImportEngine.ts` (289 LOC, TypeScript)
+- `src/smriti_scroll.css` (94 LOC, CSS)
+- `src/tests/about.test.ts` (69 LOC, TypeScript)
+- `src/tests/aliasMap.test.ts` (76 LOC, TypeScript)
+- `src/tests/auxiliaryGridIntake.test.ts` (84 LOC, TypeScript)
+- `src/tests/breadcrumb.test.ts` (351 LOC, TypeScript)
+- `src/tests/consolidatedBalanceSheet.test.ts` (69 LOC, TypeScript)
+- `src/tests/corporateStoreNetworkFilters.test.ts` (72 LOC, TypeScript)
+- `src/tests/custFlow.test.ts` (190 LOC, TypeScript)
+- `src/tests/custLookup.test.ts` (269 LOC, TypeScript)
+- `src/tests/dbManager.test.ts` (47 LOC, TypeScript)
+- `src/tests/e2eTestSuiteRunner.test.ts` (72 LOC, TypeScript) [inline business math]
+- `src/tests/enterpriseMenuBar.test.tsx` (132 LOC, TypeScript JSX)
+- `src/tests/fieldSearch.test.ts` (177 LOC, TypeScript)
+- `src/tests/fioriLaunchpad.test.ts` (210 LOC, TypeScript)
+- `src/tests/giftCard.integration.test.ts` (317 LOC, TypeScript)
+- `src/tests/globalExport.test.ts` (346 LOC, TypeScript)
+- `src/tests/globalGridInputEngine.test.ts` (375 LOC, TypeScript)
+- `src/tests/governedLookupCombobox.test.ts` (90 LOC, TypeScript)
+- `src/tests/guidedUsability.test.tsx` (61 LOC, TypeScript JSX)
+- `src/tests/headerMap.test.ts` (243 LOC, TypeScript)
+- `src/tests/helpers.test.ts` (106 LOC, TypeScript)
+- `src/tests/indianFormat.test.ts` (45 LOC, TypeScript)
+- `src/tests/kpiRegistry.test.ts` (207 LOC, TypeScript)
+- `src/tests/legacyDeprecationTelemetryUI.test.ts` (90 LOC, TypeScript)
+- `src/tests/logoutButtons.test.ts` (62 LOC, TypeScript)
+- `src/tests/masterLookupDeleteGuardUI.test.ts` (126 LOC, TypeScript)
+- `src/tests/masterLookupLoopGuard.test.ts` (139 LOC, TypeScript)
+- `src/tests/masterPage.test.ts` (156 LOC, TypeScript)
+- `src/tests/menuAccess.test.ts` (177 LOC, TypeScript)
+- `src/tests/menuRegistryRouting.test.ts` (108 LOC, TypeScript)
+- `src/tests/metaRegistry.test.ts` (61 LOC, TypeScript)
+- `src/tests/multiMap.test.ts` (249 LOC, TypeScript)
+- `src/tests/numberWords.test.ts` (55 LOC, TypeScript)
+- `src/tests/operationalPunchlistSolutions.test.tsx` (105 LOC, TypeScript JSX)
+- `src/tests/phase1P0UxQuickWins.test.tsx` (130 LOC, TypeScript JSX)
+- `src/tests/phase2Arch.test.ts` (189 LOC, TypeScript) [inline business math]
+- `src/tests/phase2P1UxErgonomics.test.tsx` (99 LOC, TypeScript JSX)
+- `src/tests/phase3P2ModularUiAndFloorCards.test.tsx` (213 LOC, TypeScript JSX)
+- `src/tests/phase4P3DesignPolish.test.tsx` (102 LOC, TypeScript JSX)
+- `src/tests/phase5HrepAndExpressMode.test.tsx` (111 LOC, TypeScript JSX)
+- `src/tests/phase6RemainingGapSweep.test.tsx` (203 LOC, TypeScript JSX)
+- `src/tests/phase7CounterPolishAndBundleSplit.test.tsx` (201 LOC, TypeScript JSX)
+- `src/tests/poModeConversion.test.ts` (193 LOC, TypeScript) [inline business math]
+- `src/tests/poModernizationPhase1.test.ts` (365 LOC, TypeScript)
+- `src/tests/prnInterpolation.test.ts` (221 LOC, TypeScript)
+- `src/tests/qzTrayClient.test.ts` (142 LOC, TypeScript)
+- `src/tests/rangeFilter.test.ts` (200 LOC, TypeScript)
+- `src/tests/skuEngine.test.ts` (70 LOC, TypeScript)
+- `src/tests/smartImportHeaderDisambiguation.test.ts` (107 LOC, TypeScript)
+- `src/tests/smartImportStudio.test.ts` (174 LOC, TypeScript)
+- `src/tests/smritiRelianceDiscountExclusivity.test.ts` (92 LOC, TypeScript)
+- `src/tests/spif.test.ts` (52 LOC, TypeScript)
+- `src/tests/spreadsheetAdapter.test.ts` (127 LOC, TypeScript)
+- `src/tests/tableSort.test.ts` (60 LOC, TypeScript)
+- `src/tests/taxFilter.test.ts` (105 LOC, TypeScript)
+- `src/tests/universalImportEngine.test.ts` (118 LOC, TypeScript)
+- `src/tests/uxSwitcher.test.tsx` (332 LOC, TypeScript JSX)
+- `src/tests/validators.test.ts` (77 LOC, TypeScript)
+- `src/tests/wavePickingOptimiser.test.ts` (124 LOC, TypeScript)
+- `src/tests/wikiGyanKendra.test.ts` (156 LOC, TypeScript)
+- `src/types.ts` (1417 LOC, TypeScript) [>800 LOC; duplicate logic (symbol ProductBatch->src/core/domain/entities.ts)]
+- `src/types/architecture.ts` (70 LOC, TypeScript)
+- `src/utils/csv.ts` (37 LOC, TypeScript)
+- `src/utils/formatters.ts` (145 LOC, TypeScript)
+- `src/utils/indianFormat.ts` (57 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/utils/indianNumberWords.ts` (88 LOC, TypeScript)
+- `src/utils/qzTrayClient.ts` (357 LOC, TypeScript)
+- `src/utils/tableSort.ts` (104 LOC, TypeScript) [duplicate logic (symbol SortDirection->src/components/reports/reportLayoutEngine.ts)]
+- `src/utils/validators.ts` (55 LOC, TypeScript)
+- `src/utils/wavePickingOptimiser.ts` (257 LOC, TypeScript)
+- `tsconfig.json` (36 LOC, JSON)
+- `vite.config.ts` (172 LOC, TypeScript)
+- `vitest.config.ts` (27 LOC, TypeScript)
+
+</details>
+
+## MOD-16: Database Models, Migrations, Repositories & DataBridge
+- **Responsibility:** SQLAlchemy control & tenant ORM models, 300+ Alembic revisions (`control@head` / `tenant@head`), DB session pools, backend repositories, DataBridge connectors/adapters, and universal import.
+- **Counts:** 504 files | 95,615 LOC
+- **Inbound Dependencies:** `MOD-17` (945 imports), `MOD-15` (304 imports), `MOD-05` (235 imports), `MOD-03` (212 imports), `MOD-19` (181 imports), `MOD-12` (179 imports), `MOD-06` (156 imports), `MOD-04` (117 imports), `MOD-02` (105 imports), `MOD-07` (83 imports), `MOD-11` (69 imports), `MOD-08` (65 imports), `MOD-09` (65 imports), `MOD-13` (42 imports), `MOD-14` (25 imports), `MOD-01` (14 imports), `MOD-10` (12 imports), `MOD-18` (2 imports)
+- **Outbound Dependencies:** `MOD-12` (52 imports), `MOD-15` (36 imports), `MOD-17` (21 imports), `MOD-05` (18 imports), `MOD-04` (10 imports), `MOD-09` (3 imports), `MOD-03` (2 imports), `MOD-06` (2 imports), `MOD-01` (2 imports), `MOD-11` (1 imports), `MOD-08` (1 imports), `MOD-18` (1 imports), `MOD-14` (1 imports), `MOD-13` (1 imports)
+- **Shared State:** AsyncSession / psycopg2 dual-DB pools (`smritisys` + tenant `smritiXXX` DBs)
+- **Owned DB Tables (649 detected):** Model:ActionDefinition, Model:ApprovalPolicy, Model:BarcodeProvider, Model:Branch, Model:BusinessRuleDefinition, Model:CashRegister, Model:Company, Model:CompanyDatabaseRegistry, Model:ComplianceImmutableAuditLog, Model:CountryRef, Model:CurrencyRef, Model:Customer, Model:CustomerBillingLocation, Model:CustomerDeliveryLocation, Model:CustomerGSTRegistration, Model:CustomerGroup, Model:DataExchangeFieldMapping, Model:DataExchangeTask, Model:FeatureFlag, Model:FormulaDefinition, Model:IconRegistry, Model:IdentityRule, Model:IntegrationOutboxEvent, Model:Item, Model:ItemBarcode, Model:ItemPrice, Model:ItemUOMSetting, Model:ItemVariant, Model:ItemWarehouseLocation, Model:LanguageRef, Model:LayoutDefinition, Model:LocaleRef, Model:MasterType, Model:MasterValue, Model:POSParkedCart ... (+614 more)
+- **Test Coverage:** 30 owned test files; 112 non-test source files have direct static test imports (30 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** MED — Critical data plane; Databridge adapter/connector exports trigger symbol duplication across __init__.py facades; backup_engine <-> backup_restore_service circularity.
+
+<details>
+<summary>Full File List for MOD-16 (504 files)</summary>
+
+- `backend/alembic.ini` (48 LOC, INI)
+- `backend/alembic/README` (1 LOC, (no_ext))
+- `backend/alembic/__init__.py` (33 LOC, Python)
+- `backend/alembic/env.py` (518 LOC, Python) [duplicate logic (symbol validate_company_database_name->backend/app/db/session.py)]
+- `backend/alembic/migration_contract.py` (107 LOC, Python)
+- `backend/alembic/script.py.mako` (28 LOC, Mako Template)
+- `backend/alembic/versions/012304fb5829_merge_user_assignment_product_identity_.py` (28 LOC, Python)
+- `backend/alembic/versions/12b68ccebec7_baseline_schema.py` (186 LOC, Python)
+- `backend/alembic/versions/3432279dcfb9_add_print_templates_and_profiles.py` (97 LOC, Python)
+- `backend/alembic/versions/44adad58fb7c_extend_customers_table.py` (116 LOC, Python)
+- `backend/alembic/versions/514c894ed938_add_report_user_role.py` (40 LOC, Python)
+- `backend/alembic/versions/51ed6197a1e1_add_stores_and_warehouses.py` (92 LOC, Python)
+- `backend/alembic/versions/59cbc26b919c_add_purchase_module_tables.py` (182 LOC, Python)
+- `backend/alembic/versions/5a24b31e30db_add_missing_transaction_models.py` (306 LOC, Python)
+- `backend/alembic/versions/6682e5e145bd_add_compliance_tables.py` (189 LOC, Python)
+- `backend/alembic/versions/6bc445ac1554_add_tier_4_domains.py` (491 LOC, Python)
+- `backend/alembic/versions/8cf33df7b76a_add_users_and_token_blacklist.py` (97 LOC, Python)
+- `backend/alembic/versions/931451e6eea2_add_companies_and_branches.py` (95 LOC, Python)
+- `backend/alembic/versions/93e07a92812b_add_master_values_soft_delete.py` (32 LOC, Python)
+- `backend/alembic/versions/94d408c3ba68_add_stock_movements_table.py` (69 LOC, Python)
+- `backend/alembic/versions/94fdee7fd6ab_add_cashier_warehouse_is_locked_to_cash_.py` (42 LOC, Python)
+- `backend/alembic/versions/96b45b17b8b1_drop_master_entities.py` (68 LOC, Python)
+- `backend/alembic/versions/9862a004de1c_add_supplier_payments_table.py` (54 LOC, Python)
+- `backend/alembic/versions/a1b2c3d4e5f6_add_missing_core_tables.py` (329 LOC, Python)
+- `backend/alembic/versions/a3e4b5c6d7e8_add_smriti_master_framework_tables.py` (91 LOC, Python)
+- `backend/alembic/versions/cc8a527deb42_add_pos_shift_tables.py` (129 LOC, Python)
+- `backend/alembic/versions/d4e5f6a7b8c9_extend_attribute_definitions.py` (51 LOC, Python)
+- `backend/alembic/versions/e5f6g7h8i9j0_add_print_history.py` (113 LOC, Python)
+- `backend/alembic/versions/f2d3e4a5b6c7_add_spif_columns_to_products.py` (42 LOC, Python)
+- `backend/alembic/versions/g3h4i5j6k7l8_add_workflow_events_table.py` (41 LOC, Python)
+- `backend/alembic/versions/h4i5j6k7l8m9_add_report_schedules_table.py` (64 LOC, Python)
+- `backend/alembic/versions/i1j2k3l4m5n_add_user_assignment_tables.py` (157 LOC, Python)
+- `backend/alembic/versions/j6k7l8m9n0o_add_product_identity_engine_tables.py` (108 LOC, Python)
+- `backend/alembic/versions/v1333_add_reserved_stock.py` (47 LOC, Python)
+- `backend/alembic/versions/v1334_add_v325_enterprise_tables.py` (82 LOC, Python)
+- `backend/alembic/versions/v1335_add_user_role_id_and_seed_roles.py` (142 LOC, Python)
+- `backend/alembic/versions/v1336_add_variant_identity_and_reporting_view.py` (101 LOC, Python)
+- `backend/alembic/versions/v1336_gift_cards_and_einvoice.py` (155 LOC, Python)
+- `backend/alembic/versions/v1337_backfill_variant_id.py` (55 LOC, Python)
+- `backend/alembic/versions/v1338_company_isolated_barcodes.py` (38 LOC, Python)
+- `backend/alembic/versions/v1339_add_wms_phase1_tables.py` (156 LOC, Python)
+- `backend/alembic/versions/v1340_add_grn_sales_batch_columns.py` (59 LOC, Python)
+- `backend/alembic/versions/v1341_add_stock_audit_tables.py` (119 LOC, Python)
+- `backend/alembic/versions/v1342_canonical_outbox.py` (140 LOC, Python)
+- `backend/alembic/versions/v1343_accounting_gl.py` (241 LOC, Python)
+- `backend/alembic/versions/v1344_fiscal_period_brs.py` (168 LOC, Python)
+- `backend/alembic/versions/v1345_multicurrency_fx.py` (123 LOC, Python)
+- `backend/alembic/versions/v1346_pos_cash_denominations.py` (137 LOC, Python)
+- `backend/alembic/versions/v1360_pos_sct_fk_constraints.py` (154 LOC, Python)
+- `backend/alembic/versions/v1361_global_reference_data.py` (252 LOC, Python)
+- `backend/alembic/versions/v1363_governed_logic.py` (149 LOC, Python)
+- `backend/alembic/versions/v1364_party_item_snapshots.py` (352 LOC, Python)
+- `backend/alembic/versions/v1365_distribution_core.py` (154 LOC, Python)
+- `backend/alembic/versions/v1366_cge_pdt_offline_sync.py` (191 LOC, Python)
+- `backend/alembic/versions/v1367_analytics_and_integration.py` (105 LOC, Python)
+- `backend/alembic/versions/v1368_ui_experience_engine.py` (243 LOC, Python)
+- `backend/alembic/versions/v1369_integration_hub_registry.py` (186 LOC, Python)
+- `backend/alembic/versions/v1372_sprint12_parity_tables.py` (263 LOC, Python)
+- `backend/alembic/versions/v1373_sales_invoice_ext.py` (93 LOC, Python)
+- `backend/alembic/versions/v1374_sales_return_cust.py` (47 LOC, Python)
+- `backend/alembic/versions/v1375_backfill_sales_return_cust.py` (70 LOC, Python)
+- `backend/alembic/versions/v1376_sales_return_idempotency.py` (34 LOC, Python)
+- `backend/alembic/versions/v1377_sales_return_policy_snapshot.py` (32 LOC, Python)
+- `backend/alembic/versions/v1378_control_plane_registry_fix.py` (88 LOC, Python)
+- `backend/alembic/versions/v1379_control_plane_security_fix.py` (88 LOC, Python)
+- `backend/alembic/versions/v1380_payment_transactions.py` (207 LOC, Python)
+- `backend/alembic/versions/v1381_company_policy_and_compliance_tables.py` (94 LOC, Python)
+- `backend/alembic/versions/v1382_control_plane_menu_registry.py` (53 LOC, Python)
+- `backend/alembic/versions/v1383_invoice_communicator.py` (181 LOC, Python)
+- `backend/alembic/versions/v1384_company_code_constraint.py` (45 LOC, Python)
+- `backend/alembic/versions/v1385_configurable_company_code.py` (37 LOC, Python)
+- `backend/alembic/versions/v1385_crm_and_approvals.py` (178 LOC, Python)
+- `backend/alembic/versions/v1385_merge_company_and_crm.py` (21 LOC, Python)
+- `backend/alembic/versions/v1386_distribution_warehousing.py` (260 LOC, Python)
+- `backend/alembic/versions/v1387_ecommerce_psv_party.py` (380 LOC, Python)
+- `backend/alembic/versions/v1388_platform_analytics.py` (274 LOC, Python)
+- `backend/alembic/versions/v1389_parked_experimental_architecture.py` (39 LOC, Python)
+- `backend/alembic/versions/v1390_control_plane.py` (112 LOC, Python)
+- `backend/alembic/versions/v1391_missing_platform_tables.py` (268 LOC, Python)
+- `backend/alembic/versions/v1392_users_column_widths.py` (22 LOC, Python)
+- `backend/alembic/versions/v1393_canonical_item_master_migration.py` (113 LOC, Python)
+- `backend/alembic/versions/v1393_product_type_dimension.py` (41 LOC, Python)
+- `backend/alembic/versions/v1396_corp_b2b_gst_delivery.py` (238 LOC, Python)
+- `backend/alembic/versions/v1397_customer_identity_duplicate_protection.py` (200 LOC, Python)
+- `backend/alembic/versions/v1398_report_schedule_compatibility.py` (56 LOC, Python)
+- `backend/alembic/versions/v1399_link_products_to_item_master.py` (73 LOC, Python)
+- `backend/alembic/versions/v1400_transaction_item_master_links.py` (80 LOC, Python)
+- `backend/alembic/versions/v1401_stock_movement_item_link.py` (72 LOC, Python)
+- `backend/alembic/versions/v1402_legacy_item_reconciliation.py` (168 LOC, Python)
+- `backend/alembic/versions/v1403_sales_order_line_reconciliation.py` (105 LOC, Python)
+- `backend/alembic/versions/v1404_sales_order_line_match_fix.py` (57 LOC, Python)
+- `backend/alembic/versions/v1405_sales_order_legacy_variant_match.py` (79 LOC, Python)
+- `backend/alembic/versions/v1406_sales_order_color_alias_match.py` (79 LOC, Python)
+- `backend/alembic/versions/v1407_restore_sales_order_metrics.py` (38 LOC, Python)
+- `backend/alembic/versions/v1408_sales_order_barcode_reservations.py` (62 LOC, Python)
+- `backend/alembic/versions/v1409_merge_sales_order_branches.py` (21 LOC, Python)
+- `backend/alembic/versions/v1410_merge_all_branches.py` (22 LOC, Python)
+- `backend/alembic/versions/v1411_reference_location_integrity.py` (65 LOC, Python)
+- `backend/alembic/versions/v1412_seed_core_lookup_types.py` (57 LOC, Python)
+- `backend/alembic/versions/v1413_customer_price_assignment.py` (48 LOC, Python)
+- `backend/alembic/versions/v1414_customer_credit_ledger.py` (57 LOC, Python)
+- `backend/alembic/versions/v1415_scope_master_values.py` (50 LOC, Python)
+- `backend/alembic/versions/v1416_customer_po_billing.py` (172 LOC, Python)
+- `backend/alembic/versions/v1417_sales_order_po_number_compat.py` (49 LOC, Python)
+- `backend/alembic/versions/v1418_customer_article_mappings.py` (129 LOC, Python)
+- `backend/alembic/versions/v1419_sales_invoice_dispatch_from.py` (95 LOC, Python)
+- `backend/alembic/versions/v1420_cash_registers_warehouse_id.py` (82 LOC, Python)
+- `backend/alembic/versions/v1421_vendor_360_canonical_foundations.py` (167 LOC, Python)
+- `backend/alembic/versions/v1422_quotation_return_variant_parity.py` (80 LOC, Python)
+- `backend/alembic/versions/v1423_hr_attendance_leave_foundations.py` (97 LOC, Python)
+- `backend/alembic/versions/v1424_staff_placement_assignments.py` (73 LOC, Python)
+- `backend/alembic/versions/v1425_psv_partner_identity_reconciliation.py` (87 LOC, Python)
+- `backend/alembic/versions/v1426_item_buying_price_compat.py` (34 LOC, Python)
+- `backend/alembic/versions/v1427_company_staff_profiles.py` (112 LOC, Python)
+- `backend/alembic/versions/v1428_staff_history_and_placement_address.py` (75 LOC, Python)
+- `backend/alembic/versions/v1429_backfill_staff_history_snapshots.py` (62 LOC, Python)
+- `backend/alembic/versions/v1430_enforce_staff_snapshot_immutability.py` (41 LOC, Python)
+- `backend/alembic/versions/v1431_seed_item_catalog_lookup_types.py` (64 LOC, Python)
+- `backend/alembic/versions/v1432_add_product_vendor_code.py` (26 LOC, Python)
+- `backend/alembic/versions/v1433_add_warehouse_locations.py` (43 LOC, Python)
+- `backend/alembic/versions/v1434_add_style_vendor_code.py` (28 LOC, Python)
+- `backend/alembic/versions/v1435_add_warehouse_location_audit_columns.py` (33 LOC, Python)
+- `backend/alembic/versions/v1436_add_master_article_vendor_ownership.py` (32 LOC, Python)
+- `backend/alembic/versions/v1437_link_variant_templates_to_master_articles.py` (46 LOC, Python)
+- `backend/alembic/versions/v1438_seed_size_groups.py` (105 LOC, Python)
+- `backend/alembic/versions/v1439_seed_electronics_category.py` (58 LOC, Python)
+- `backend/alembic/versions/v1440_link_attribute_groups_to_size_groups.py` (46 LOC, Python)
+- `backend/alembic/versions/v1441_add_dedicated_size_group_tables.py` (125 LOC, Python)
+- `backend/alembic/versions/v1442_add_variant_template_base_cost_price.py` (27 LOC, Python)
+- `backend/alembic/versions/v1443_add_color_groups.py` (114 LOC, Python)
+- `backend/alembic/versions/v1444_backfill_all_attribute_groups_governed_dimensions.py` (66 LOC, Python)
+- `backend/alembic/versions/v1445_seed_footwear_color_group.py` (169 LOC, Python)
+- `backend/alembic/versions/v1446_enforce_master_value_reference_guard.py` (145 LOC, Python)
+- `backend/alembic/versions/v1447_barcode_registry_lifecycle.py` (88 LOC, Python)
+- `backend/alembic/versions/v1448_barcode_audit_soft_delete_columns.py` (21 LOC, Python)
+- `backend/alembic/versions/v1449_seed_admin_menu_workspaces.py` (72 LOC, Python)
+- `backend/alembic/versions/v1450_seed_standard_brands.py` (49 LOC, Python)
+- `backend/alembic/versions/v1451_add_item_governed_dimension_columns.py` (87 LOC, Python)
+- `backend/alembic/versions/v1452_canonical_eway_bills_2026.py` (175 LOC, Python)
+- `backend/alembic/versions/v1453_seed_sales_promotions_menu.py` (95 LOC, Python)
+- `backend/alembic/versions/v1454_retire_stores_table.py` (152 LOC, Python)
+- `backend/alembic/versions/v1455_add_is_tax_inclusive_to_items_products.py` (104 LOC, Python)
+- `backend/alembic/versions/v1456_tax_inclusive_barcode_group_customer_snapshot.py` (188 LOC, Python)
+- `backend/alembic/versions/v1457_canonical_smriti_promotions_engine.py` (602 LOC, Python)
+- `backend/alembic/versions/v1458_pos_parked_carts_lsq_and_customer_switch_audit.py` (160 LOC, Python)
+- `backend/alembic/versions/v1459_line_level_salesperson_attribution.py` (61 LOC, Python)
+- `backend/alembic/versions/v1460_numbering_unique_constraints.py` (167 LOC, Python)
+- `backend/alembic/versions/v1461_document_series_number_format.py` (75 LOC, Python)
+- `backend/alembic/versions/v1462_billing_csv_templates_and_import_logs.py` (104 LOC, Python)
+- `backend/alembic/versions/v1463_customer_pricing_basis_and_promotions_on_rate.py` (66 LOC, Python)
+- `backend/alembic/versions/v1464_smriti_unified_identity_control_plane.py` (892 LOC, Python) [>800 LOC]
+- `backend/alembic/versions/v1465_phase1_1_business_entity_identity_code_integration.py` (375 LOC, Python)
+- `backend/alembic/versions/v1466_phase1_2_transactional_identity_integration.py` (417 LOC, Python)
+- `backend/alembic/versions/v1467_phase1_3_external_partner_identity_integration.py` (601 LOC, Python)
+- `backend/alembic/versions/v1468_phase1_4_master_identity_index_and_resolver.py` (151 LOC, Python)
+- `backend/alembic/versions/v1469_phase2_alias_atomic_upsert_and_hardening.py` (87 LOC, Python)
+- `backend/alembic/versions/v1470_purchase_grn_debit_note_purchase_bill_identity.py` (200 LOC, Python)
+- `backend/alembic/versions/v1471_add_canonical_code_to_system_parameters.py` (110 LOC, Python)
+- `backend/alembic/versions/v1472_backfill_canonical_codes.py` (141 LOC, Python)
+- `backend/alembic/versions/v1473_scope_purchase_order_unique_constraint.py` (79 LOC, Python)
+- `backend/alembic/versions/v1474_po_vendor_product_control_params.py` (215 LOC, Python)
+- `backend/alembic/versions/v1475_vendor_product_assignments.py` (144 LOC, Python)
+- `backend/alembic/versions/v1476_po_product_decision_log.py` (129 LOC, Python)
+- `backend/alembic/versions/v1477_po_cross_vendor_reason_master.py` (160 LOC, Python)
+- `backend/alembic/versions/v1478_inward_cost_components_and_allocation_ledger.py` (173 LOC, Python)
+- `backend/alembic/versions/v1479_receipt_po_line_tracking.py` (49 LOC, Python)
+- `backend/alembic/versions/v1480_customer_master_ux_contract.py` (148 LOC, Python)
+- `backend/alembic/versions/v1481_remove_v1480_control_plane_objects.py` (60 LOC, Python)
+- `backend/alembic/versions/v1482_goods_receipt_note_table.py` (129 LOC, Python)
+- `backend/alembic/versions/v1483_dispatch_batch_tables.py` (97 LOC, Python)
+- `backend/alembic/versions/v1484_kpi_definitions_table.py` (83 LOC, Python)
+- `backend/alembic/versions/v1485_audit_log_hash_chain.py` (78 LOC, Python)
+- `backend/alembic/versions/v1486_loyalty_studio_tables.py` (253 LOC, Python)
+- `backend/alembic/versions/v1487_seed_goods_receipt_menu.py` (95 LOC, Python)
+- `backend/alembic/versions/v1488_seed_desktop_billing_menu.py` (96 LOC, Python)
+- `backend/alembic/versions/v1489_transaction_integrity_engine.py` (97 LOC, Python)
+- `backend/alembic/versions/v1490_fk_cascade_to_restrict_wave1.py` (159 LOC, Python)
+- `backend/alembic/versions/v1491_additive_check_constraints_wave2.py` (97 LOC, Python)
+- `backend/alembic/versions/v1492_promotions_company_id_unification_wave3.py` (154 LOC, Python)
+- `backend/alembic/versions/v1492b_create_psv_stock_tables_if_missing.py` (139 LOC, Python)
+- `backend/alembic/versions/v1493_psv_tenant_and_fk_hardening_wave5.py` (227 LOC, Python)
+- `backend/alembic/versions/v1494_product_identity_psv_tenant_hardening.py` (199 LOC, Python)
+- `backend/alembic/versions/v1495_item_master_v22_columns.py` (127 LOC, Python)
+- `backend/alembic/versions/v1496_item_master_domain_refactor.py` (144 LOC, Python)
+- `backend/alembic/versions/v1497a_retire_products_tenant_id.py` (67 LOC, Python)
+- `backend/alembic/versions/v1497b_retire_ctrl_tenant_id_columns.py` (95 LOC, Python)
+- `backend/alembic/versions/v1498_inventory_fk_hardening.py` (175 LOC, Python)
+- `backend/alembic/versions/v1499_purchase_vendor_fk_hardening.py` (129 LOC, Python)
+- `backend/alembic/versions/v1500_sales_ops_fk_hardening_valid.py` (234 LOC, Python)
+- `backend/alembic/versions/v1501_sales_ops_fk_hardening_not_valid.py` (175 LOC, Python)
+- `backend/alembic/versions/v1502_arch_drift_001_schema_drift_002.py` (170 LOC, Python)
+- `backend/alembic/versions/v1503_not_valid_fk_cleanup_schema_drift_003.py` (147 LOC, Python)
+- `backend/alembic/versions/v1504_tombstone_validate_all_fks.py` (167 LOC, Python)
+- `backend/alembic/versions/v1505_sales_order_items_article_no_and_trigger_hardening.py` (208 LOC, Python)
+- `backend/alembic/versions/v1507_category_based_article_numbering.py` (82 LOC, Python)
+- `backend/alembic/versions/v1508_po_lifecycle_submitted_columns.py` (63 LOC, Python)
+- `backend/alembic/versions/v1509_parties_merged_into_party_id.py` (76 LOC, Python)
+- `backend/alembic/versions/v1511_po_cancel_reason_master.py` (168 LOC, Python)
+- `backend/alembic/versions/v1512_po_amendment_audit.py` (77 LOC, Python)
+- `backend/alembic/versions/v1513_purchase_bills_table.py` (92 LOC, Python)
+- `backend/alembic/versions/v1514_purchase_bills_hardening.py` (108 LOC, Python)
+- `backend/alembic/versions/v1515_sales_schema_tenant_hardening.py` (300 LOC, Python)
+- `backend/alembic/versions/v1516_role_tenancy_constraints.py` (95 LOC, Python)
+- `backend/alembic/versions/v1517_item_master_integrity_refactor.py` (208 LOC, Python)
+- `backend/alembic/versions/v1518_sku_barcode_architecture_refactor.py` (261 LOC, Python)
+- `backend/alembic/versions/v1519_item_master_phase2_uom_pricing_tax_policies.py` (217 LOC, Python)
+- `backend/alembic/versions/v1520_item_master_phase5_batch_serial_location_wiring.py` (198 LOC, Python)
+- `backend/alembic/versions/v1521_item_master_phase8_company_id_not_null.py` (130 LOC, Python)
+- `backend/alembic/versions/v1522_item_master_phase11_tracking_mode_harmonization.py` (121 LOC, Python)
+- `backend/alembic/versions/v1523_sku_canonical_physical_contract.py` (64 LOC, Python)
+- `backend/alembic/versions/v1524_item_batch_serial_base_entity_alignment.py` (93 LOC, Python)
+- `backend/alembic/versions/v1525_seed_footwear_master_values.py` (142 LOC, Python)
+- `backend/alembic/versions/v1526_add_barcode_print_jobs_table.py` (75 LOC, Python)
+- `backend/alembic/versions/v1527_attendance_index_and_device_key.py` (145 LOC, Python)
+- `backend/alembic/versions/v1528_canonical_role_permissions_remediation.py` (194 LOC, Python)
+- `backend/alembic/versions/v1529_warehouse_location_zone_and_matrix_enhancements.py` (58 LOC, Python)
+- `backend/alembic/versions/v1530_item_price_revisions.py` (94 LOC, Python)
+- `backend/alembic/versions/v1531_harden_item_price_revisions_fk.py` (63 LOC, Python)
+- `backend/alembic/versions/v1532_cost_management_engine_foundations.py` (426 LOC, Python)
+- `backend/alembic/versions/v1533_attendance_weekly_off_and_wage_statements.py` (145 LOC, Python)
+- `backend/alembic/versions/v1534_procurement_pr_rfq_quotations.py` (242 LOC, Python)
+- `backend/alembic/versions/v1535_psv_parties_store_uniqueness.py` (54 LOC, Python)
+- `backend/alembic/versions/v1536_sales_invoice_sales_channel.py` (59 LOC, Python)
+- `backend/alembic/versions/v1537_company_profile_foundation.py` (160 LOC, Python)
+- `backend/alembic/versions/v1538_staff_multistore_placement_policy.py` (172 LOC, Python)
+- `backend/alembic/versions/v1539_crm_segments_and_group_code.py` (101 LOC, Python)
+- `backend/alembic/versions/v1540_customer_company_relationships.py` (114 LOC, Python)
+- `backend/alembic/versions/v1541_triage_quarantine_items.py` (85 LOC, Python)
+- `backend/alembic/versions/v1542_stock_ledger_idempotency_and_single_door.py` (50 LOC, Python)
+- `backend/alembic/versions/v1543_add_show_child_customers_in_billing.py` (48 LOC, Python)
+- `backend/alembic/versions/v1544_customer_billing_defaults.py` (68 LOC, Python)
+- `backend/alembic/versions/v1545_document_series_prefix_and_padding_limits.py` (60 LOC, Python)
+- `backend/alembic/versions/v1546_invoice_numbering_integrity_fix.py` (89 LOC, Python)
+- `backend/alembic/versions/v1547_customers_pricing_basis_check.py` (87 LOC, Python)
+- `backend/alembic/versions/v1548_item_price_revision_wholesale_audit.py` (48 LOC, Python)
+- `backend/alembic/versions/v1549_stock_movement_unit_cost_not_null.py` (81 LOC, Python)
+- `backend/alembic/versions/v1550_ipl_valuation_method.py` (59 LOC, Python)
+- `backend/alembic/versions/v1551_stock_count_lines_is_reconciled.py` (73 LOC, Python)
+- `backend/alembic/versions/v1552_gift_cards_baseentity_cols.py` (58 LOC, Python)
+- `backend/alembic/versions/v1553_einvoices_baseentity_cols.py` (74 LOC, Python)
+- `backend/alembic/versions/v1554_drop_hardcoded_db_defaults.py` (87 LOC, Python)
+- `backend/alembic/versions/v1555_store_business_days.py` (152 LOC, Python)
+- `backend/alembic/versions/v1556_patch_store_day_base_entity_cols.py` (117 LOC, Python)
+- `backend/alembic/versions/v1557_item_warehouse_location_integrity.py` (91 LOC, Python)
+- `backend/alembic/versions/v1558_warehouse_default_for_branch.py` (61 LOC, Python)
+- `backend/alembic/versions/v1559_pos_parked_cart_branch_fk.py` (53 LOC, Python)
+- `backend/alembic/versions/v1560_purchase_receipt_warehouse_not_null.py` (88 LOC, Python)
+- `backend/alembic/versions/v1561_purchase_order_warehouse.py` (37 LOC, Python)
+- `backend/alembic/versions/v1562_default_warehouse_and_item_location_trigger.py` (121 LOC, Python)
+- `backend/alembic/versions/v1563_sync_vendor_codes_to_master_values.py` (140 LOC, Python)
+- `backend/alembic/versions/v1564_document_series_category_unique_index.py` (58 LOC, Python)
+- `backend/alembic/versions/v1565_mandatory_style_article_parameter.py` (59 LOC, Python)
+- `backend/alembic/versions/v1566_business_environments_master_registry.py` (85 LOC, Python)
+- `backend/alembic/versions/v1567_source_billing_allocations.py` (238 LOC, Python)
+- `backend/alembic/versions/v1568_customer_single_parent.py` (122 LOC, Python)
+- `backend/alembic/versions/v1569_sales_order_item_discounts.py` (27 LOC, Python)
+- `backend/alembic/versions/v1570_sales_order_allocation_schema_parity.py` (135 LOC, Python)
+- `backend/alembic/versions/v1571_sales_order_schema_parity.py` (100 LOC, Python)
+- `backend/alembic/versions/v1572_stock_movement_business_date.py` (33 LOC, Python)
+- `backend/alembic/versions/v1573_allow_negative_synthetic_batch.py` (62 LOC, Python)
+- `backend/alembic/versions/v1574_invoice_document_artifact_base_entity.py` (90 LOC, Python)
+- `backend/alembic/versions/v1575_tt2026_credit_mode_correction.py` (82 LOC, Python)
+- `backend/alembic/versions/v1576_pos_parked_cart_base_entity.py` (53 LOC, Python)
+- `backend/alembic/versions/v1577_company_default_branch.py` (68 LOC, Python)
+- `backend/alembic/versions/v1578_pos_shift_tender_reconciliation.py` (44 LOC, Python)
+- `backend/alembic/versions/v1579_approval_policy_base_entity.py` (58 LOC, Python)
+- `backend/alembic/versions/v1580_approval_requests_base_entity.py` (58 LOC, Python)
+- `backend/alembic/versions/v1581_communicator_base_entity.py` (58 LOC, Python)
+- `backend/alembic/versions/v1583_cge_unified_policy_entity_alignment.py` (92 LOC, Python)
+- `backend/alembic/versions/v1584_crm_tables_base_entity_alignment.py` (63 LOC, Python)
+- `backend/alembic/versions/v1585_distribution_orders_route_id.py` (51 LOC, Python)
+- `backend/alembic/versions/v1586_distribution_base_entity_alignment.py` (72 LOC, Python)
+- `backend/alembic/versions/v1587_tax_invoice_templates_base_entity.py` (59 LOC, Python)
+- `backend/alembic/versions/v1588_items_legacy_uom_nullable.py` (36 LOC, Python)
+- `backend/alembic/versions/v1589_warehouse_code_active_unique_index.py` (30 LOC, Python)
+- `backend/alembic/versions/v1590_defer_default_item_warehouse_location.py` (36 LOC, Python)
+- `backend/alembic/versions/v1591_pdt_base_entity_columns.py` (104 LOC, Python)
+- `backend/alembic/versions/v1592_optional_product_barcode_for_purchase_orders.py` (47 LOC, Python)
+- `backend/alembic/versions/v1593_repair_partial_schema_drift.py` (586 LOC, Python)
+- `backend/alembic/versions/v1594_restore_legacy_schema_repairs.py` (529 LOC, Python)
+- `backend/alembic/versions/v1595_merge_product_type_history.py` (26 LOC, Python)
+- `backend/alembic/versions/v1597_tenant_scoped_head.py` (31 LOC, Python)
+- `backend/alembic/versions/v1598_scope_item_barcodes_by_company.py` (37 LOC, Python)
+- `backend/alembic/versions/v1599_flag_legacy_gst_12_items_for_review.py` (42 LOC, Python)
+- `backend/alembic/versions/v1600_seed_missing_manager_role.py` (49 LOC, Python)
+- `backend/alembic/versions/v1601_restore_tenant_customer_columns.py` (70 LOC, Python)
+- `backend/alembic/versions/v1601_seed_barcode_classification_lookup.py` (65 LOC, Python)
+- `backend/alembic/versions/v1602_restore_item_barcode_price_book_link.py` (145 LOC, Python)
+- `backend/alembic/versions/v1603_provisional_purchase_order_articles.py` (74 LOC, Python)
+- `backend/alembic/versions/v1604_article_creation_profiles.py` (84 LOC, Python)
+- `backend/alembic/versions/v1605_psv_receipt_batches.py` (136 LOC, Python)
+- `backend/alembic/versions/v1606_psv_partner_sales_reports.py` (122 LOC, Python)
+- `backend/alembic/versions/v1608_barcode_classification_registry.py` (281 LOC, Python)
+- `backend/alembic/versions/v1609_remediate_zero_null_footwear_gst.py` (130 LOC, Python)
+- `backend/alembic/versions/v1610_promote_legacy_890_ean_to_gs1.py` (62 LOC, Python)
+- `backend/alembic/versions/v1611_barcode_print_perm_and_sysparams.py` (170 LOC, Python)
+- `backend/alembic/versions/v1612_po_allow_backdated_sysparam.py` (79 LOC, Python)
+- `backend/app/api/v1/database_manager.py` (1016 LOC, Python) [>800 LOC; duplicate logic (symbol format_bytes->scripts/auto_migrate.py)]
+- `backend/app/api/v1/databridge.py` (1297 LOC, Python) [>800 LOC]
+- `backend/app/api/v1/exchange.py` (582 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/universal_import.py` (2277 LOC, Python) [>800 LOC; mixed concerns]
+- `backend/app/db/__init__.py` (14 LOC, Python)
+- `backend/app/db/alembic_version_table.py` (37 LOC, Python)
+- `backend/app/db/backfill.py` (87 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/db/base.py` (41 LOC, Python)
+- `backend/app/db/bootstrap.py` (186 LOC, Python)
+- `backend/app/db/bootstrap_engine.py` (873 LOC, Python) [>800 LOC; duplicate logic (symbol get_pg_credentials->backend/tools/verify_installation.py)]
+- `backend/app/db/company_router.py` (89 LOC, Python)
+- `backend/app/db/connection_manager.py` (90 LOC, Python)
+- `backend/app/db/cp_guard.py` (406 LOC, Python) [duplicate logic (symbol run_guard->scripts/smriti_breadcrumb_guard.py)]
+- `backend/app/db/create_triggers.sql` (25 LOC, SQL)
+- `backend/app/db/ctrl_seeder.py` (1253 LOC, Python) [>800 LOC]
+- `backend/app/db/fleet_migrator.py` (319 LOC, Python)
+- `backend/app/db/gate11e_phase1_migration_manifest.json` (582 LOC, JSON)
+- `backend/app/db/migr_item_ext.py` (116 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/db/migr_party_ext.py` (119 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/db/migr_pdt_psv.py` (270 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/db/migration_scope.py` (43 LOC, Python)
+- `backend/app/db/migrations/add_historical_import_columns.py` (148 LOC, Python)
+- `backend/app/db/ownership.py` (593 LOC, Python)
+- `backend/app/db/provisioning.py` (123 LOC, Python)
+- `backend/app/db/seed_baseline_users.py` (611 LOC, Python)
+- `backend/app/db/seed_cap_master.py` (227 LOC, Python)
+- `backend/app/db/seed_contract.py` (155 LOC, Python)
+- `backend/app/db/seed_ctrl_ref.py` (416 LOC, Python)
+- `backend/app/db/seed_customers.py` (305 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/db/seed_field_definitions.py` (124 LOC, Python) [duplicate logic (symbol seed_database->backend/app/db/seed_architecture_governance.py); dead code candidate (0 static inbound)]
+- `backend/app/db/seed_gov_logic.py` (317 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/db/seed_psv.py` (237 LOC, Python)
+- `backend/app/db/seed_reports_registry.py` (437 LOC, Python)
+- `backend/app/db/seed_tax_invoice.py` (277 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/db/seed_ui_master.py` (205 LOC, Python)
+- `backend/app/db/session.py` (443 LOC, Python) [duplicate logic (symbol validate_company_database_name->backend/app/services/db_resolver.py)]
+- `backend/app/db/tenant_context.py` (122 LOC, Python)
+- `backend/app/db/tenant_harness.py` (300 LOC, Python)
+- `backend/app/models/__init__.py` (299 LOC, Python)
+- `backend/app/models/accounting.py` (263 LOC, Python)
+- `backend/app/models/analytics.py` (38 LOC, Python)
+- `backend/app/models/approval.py` (73 LOC, Python)
+- `backend/app/models/article_profile.py` (63 LOC, Python)
+- `backend/app/models/attributes.py` (91 LOC, Python)
+- `backend/app/models/audit.py` (45 LOC, Python)
+- `backend/app/models/auth.py` (120 LOC, Python)
+- `backend/app/models/barcode.py` (106 LOC, Python)
+- `backend/app/models/billing_csv.py` (74 LOC, Python)
+- `backend/app/models/cge_policy.py` (30 LOC, Python)
+- `backend/app/models/commission.py` (63 LOC, Python)
+- `backend/app/models/communicator.py` (52 LOC, Python)
+- `backend/app/models/company_policy.py` (57 LOC, Python)
+- `backend/app/models/company_registry.py` (45 LOC, Python)
+- `backend/app/models/control/__init__.py` (19 LOC, Python)
+- `backend/app/models/control/control_models.py` (45 LOC, Python)
+- `backend/app/models/crm.py` (651 LOC, Python)
+- `backend/app/models/customer_article_mapping.py` (98 LOC, Python)
+- `backend/app/models/customer_po.py` (102 LOC, Python)
+- `backend/app/models/dispatch_batch.py` (167 LOC, Python)
+- `backend/app/models/distribution.py` (299 LOC, Python)
+- `backend/app/models/ecom.py` (132 LOC, Python)
+- `backend/app/models/einvoice.py` (58 LOC, Python)
+- `backend/app/models/exchange.py` (42 LOC, Python)
+- `backend/app/models/fulfillment.py` (146 LOC, Python)
+- `backend/app/models/gift_cards.py` (71 LOC, Python)
+- `backend/app/models/goods_receipt.py` (182 LOC, Python)
+- `backend/app/models/governed_logic.py` (121 LOC, Python)
+- `backend/app/models/hr.py` (122 LOC, Python)
+- `backend/app/models/identity_registry.py` (142 LOC, Python)
+- `backend/app/models/integration_hub.py` (184 LOC, Python)
+- `backend/app/models/inventory.py` (360 LOC, Python)
+- `backend/app/models/inward_cost.py` (136 LOC, Python)
+- `backend/app/models/item_master.py` (579 LOC, Python)
+- `backend/app/models/kpi_definition.py` (115 LOC, Python)
+- `backend/app/models/localization.py` (294 LOC, Python)
+- `backend/app/models/loyalty.py` (69 LOC, Python)
+- `backend/app/models/master_lookup.py` (63 LOC, Python)
+- `backend/app/models/menu.py` (33 LOC, Python)
+- `backend/app/models/numbering.py` (84 LOC, Python)
+- `backend/app/models/outbox.py` (66 LOC, Python)
+- `backend/app/models/party.py` (222 LOC, Python)
+- `backend/app/models/payment_ledger.py` (60 LOC, Python)
+- `backend/app/models/pdt.py` (82 LOC, Python)
+- `backend/app/models/pos.py` (233 LOC, Python)
+- `backend/app/models/pricing.py` (194 LOC, Python)
+- `backend/app/models/product_identity.py` (65 LOC, Python)
+- `backend/app/models/profitability.py` (74 LOC, Python)
+- `backend/app/models/promotions.py` (442 LOC, Python)
+- `backend/app/models/psv.py` (379 LOC, Python)
+- `backend/app/models/purchase.py` (446 LOC, Python)
+- `backend/app/models/referral.py` (52 LOC, Python)
+- `backend/app/models/report_schedule.py` (96 LOC, Python)
+- `backend/app/models/reporting.py` (110 LOC, Python)
+- `backend/app/models/role.py` (33 LOC, Python)
+- `backend/app/models/sales.py` (474 LOC, Python)
+- `backend/app/models/security.py` (59 LOC, Python)
+- `backend/app/models/size_groups.py` (53 LOC, Python)
+- `backend/app/models/staff_placement.py` (68 LOC, Python)
+- `backend/app/models/staff_profile.py` (56 LOC, Python)
+- `backend/app/models/staff_profile_history.py` (18 LOC, Python)
+- `backend/app/models/supplier_payment.py` (44 LOC, Python)
+- `backend/app/models/sync.py` (39 LOC, Python)
+- `backend/app/models/system.py` (37 LOC, Python)
+- `backend/app/models/system_parameter.py` (117 LOC, Python)
+- `backend/app/models/tax_inv_template.py` (90 LOC, Python)
+- `backend/app/models/tenant.py` (94 LOC, Python)
+- `backend/app/models/terms.py` (71 LOC, Python)
+- `backend/app/models/transaction_integrity.py` (55 LOC, Python)
+- `backend/app/models/ui_control_plane.py` (296 LOC, Python)
+- `backend/app/models/user_assignment.py` (83 LOC, Python)
+- `backend/app/models/vendor_product_assignment.py` (232 LOC, Python)
+- `backend/app/models/workflow.py` (62 LOC, Python)
+- `backend/app/repositories/__init__.py` (19 LOC, Python)
+- `backend/app/repositories/base.py` (104 LOC, Python)
+- `backend/app/repositories/customer.py` (728 LOC, Python)
+- `backend/app/repositories/pos.py` (60 LOC, Python)
+- `backend/app/repositories/product.py` (139 LOC, Python)
+- `backend/app/repositories/product_identity.py` (84 LOC, Python)
+- `backend/app/repositories/sales.py` (110 LOC, Python)
+- `backend/app/repositories/user_assignment.py` (79 LOC, Python)
+- `backend/app/schemas/database_manager.py` (143 LOC, Python)
+- `backend/app/schemas/exchange.py` (84 LOC, Python)
+- `backend/app/services/control_registry.py` (112 LOC, Python)
+- `backend/app/services/databridge/__init__.py` (188 LOC, Python) [duplicate logic (symbol DataBridgeService->backend/app/services/databridge/service.py)]
+- `backend/app/services/databridge/adapters/__init__.py` (51 LOC, Python) [duplicate logic (symbol BaseDataBridgeAdapter->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/adapters/barcode_adapter.py` (338 LOC, Python) [duplicate logic (symbol DataBridgeBarcodeAdapter->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/adapters/base_adapter.py` (230 LOC, Python) [duplicate logic (symbol BaseDataBridgeAdapter->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/adapters/customer_adapter.py` (491 LOC, Python) [duplicate logic (symbol DataBridgeCustomerAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/grn_adapter.py` (610 LOC, Python) [duplicate logic (symbol DataBridgeGrnAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/item_adapter.py` (402 LOC, Python) [duplicate logic (symbol DataBridgeItemAdapter->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/adapters/pricebook_adapter.py` (410 LOC, Python) [duplicate logic (symbol DataBridgePriceBookAdapter->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/adapters/purchase_debit_note_adapter.py` (417 LOC, Python) [duplicate logic (symbol DataBridgePurchaseDebitNoteAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/purchase_invoice_adapter.py` (446 LOC, Python) [duplicate logic (symbol DataBridgePurchaseInvoiceAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/purchase_order_adapter.py` (627 LOC, Python) [duplicate logic (symbol DataBridgePurchaseOrderAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/sales_invoice_adapter.py` (714 LOC, Python) [duplicate logic (symbol DataBridgeSalesInvoiceAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/sales_order_adapter.py` (696 LOC, Python) [duplicate logic (symbol DataBridgeSalesOrderAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/sales_return_adapter.py` (653 LOC, Python) [duplicate logic (symbol DataBridgeSalesReturnAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/stock_audit_adapter.py` (566 LOC, Python) [duplicate logic (symbol DataBridgeStockAuditAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/stock_transfer_adapter.py` (594 LOC, Python) [duplicate logic (symbol DataBridgeStockTransferAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/supplier_adapter.py` (443 LOC, Python) [duplicate logic (symbol DataBridgeSupplierAdapter->backend/app/services/databridge/adapters/__init__.py)]
+- `backend/app/services/databridge/adapters/variant_adapter.py` (544 LOC, Python) [duplicate logic (symbol DataBridgeVariantAdapter->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/async_engine.py` (549 LOC, Python) [duplicate logic (symbol DataBridgeAsyncEngine->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/broadcaster.py` (119 LOC, Python) [duplicate logic (symbol DataBridgeBroadcaster->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/connectors/__init__.py` (31 LOC, Python) [duplicate logic (symbol BaseDataBridgeConnector->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/connectors/base.py` (91 LOC, Python) [duplicate logic (symbol BaseDataBridgeConnector->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/connectors/orchestrator.py` (126 LOC, Python) [duplicate logic (symbol DataBridgeConnectorOrchestrator->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/connectors/sap_b1_connector.py` (292 LOC, Python) [duplicate logic (symbol SAPB1Connector->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/connectors/shopify_connector.py` (314 LOC, Python) [duplicate logic (symbol ShopifyConnector->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/connectors/tally_connector.py` (418 LOC, Python) [duplicate logic (symbol TallyPrimeConnector->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/connectors/unicommerce_connector.py` (279 LOC, Python) [duplicate logic (symbol UnicommerceConnector->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/exceptions.py` (115 LOC, Python) [duplicate logic (symbol DataBridgeError->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/export_engine.py` (598 LOC, Python) [duplicate logic (symbol DataBridgeExportEngine->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/migration_engine.py` (384 LOC, Python) [duplicate logic (symbol DataBridgeMigrationToolkit->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/models.py` (663 LOC, Python) [duplicate logic (symbol DataBridgeStatusResponse->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/scheduler_engine.py` (206 LOC, Python) [duplicate logic (symbol DataBridgeScheduler->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/schema_mapping_engine.py` (673 LOC, Python) [duplicate logic (symbol DataBridgeSchemaMapper->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/service.py` (477 LOC, Python) [duplicate logic (symbol DataBridgeService->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/databridge/webhook_dispatcher.py` (189 LOC, Python) [duplicate logic (symbol DataBridgeWebhookDispatcher->backend/app/services/databridge/__init__.py)]
+- `backend/app/services/db_provisioner.py` (177 LOC, Python)
+- `backend/app/services/db_resolver.py` (243 LOC, Python) [duplicate logic (symbol validate_company_database_name->backend/app/db/session.py)]
+- `backend/app/tests/test_migration_v1532_lifecycle.py` (198 LOC, Python)
+- `backend/app/tests/test_migration_v1567_source_billing.py` (234 LOC, Python)
+- `backend/app/tests/test_migration_v1571_sales_orders.py` (92 LOC, Python)
+- `backend/app/tests/test_migration_v1576_pos_parked_cart.py` (109 LOC, Python)
+- `backend/app/tests/test_migration_v1577_default_branch.py` (98 LOC, Python)
+- `backend/app/tests/test_migration_v1579_approval_policy_base_entity.py` (93 LOC, Python)
+- `backend/tests/test_databridge_phase1.py` (353 LOC, Python)
+- `backend/tests/test_databridge_phase10_websocket.py` (177 LOC, Python)
+- `backend/tests/test_databridge_phase2_catalog.py` (961 LOC, Python) [>800 LOC]
+- `backend/tests/test_databridge_phase3a_party.py` (778 LOC, Python)
+- `backend/tests/test_databridge_phase3b_procurement.py` (800 LOC, Python)
+- `backend/tests/test_databridge_phase3c_sales.py` (649 LOC, Python)
+- `backend/tests/test_databridge_phase3d_inventory.py` (590 LOC, Python)
+- `backend/tests/test_databridge_phase4_async.py` (482 LOC, Python)
+- `backend/tests/test_databridge_phase5_export.py` (360 LOC, Python)
+- `backend/tests/test_databridge_phase6_migration_rollback.py` (394 LOC, Python)
+- `backend/tests/test_databridge_phase7_schema_mapping.py` (269 LOC, Python)
+- `backend/tests/test_databridge_phase8_connectors.py` (518 LOC, Python)
+- `backend/tests/test_databridge_phase9_scheduler_webhook.py` (453 LOC, Python)
+- `backend/tests/test_legacy_catalog_migration.py` (23 LOC, Python)
+- `backend/tests/test_migration_scope.py` (47 LOC, Python)
+- `backend/tests/test_two_track_migration_repair.py` (451 LOC, Python)
+- `backend/tests/test_universal_import_item_master.py` (842 LOC, Python) [>800 LOC]
+- `backend/tests/test_v1397_migration_parity.py` (56 LOC, Python)
+- `backend/tests/test_v1593_migration.py` (68 LOC, Python)
+- `backend/tests/test_v1594_migration.py` (71 LOC, Python)
+- `backend/tests/test_v1596_migration.py` (105 LOC, Python)
+- `backend/tests/verify_smriti002_migration_execution.py` (272 LOC, Python)
+- `src/components/DataExchangeTab.tsx` (1272 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/DatabaseManagerTab.tsx` (1000 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/HeaderAliasManager.tsx` (221 LOC, TypeScript JSX)
+- `src/components/HeaderMappingPrevi.tsx` (800 LOC, TypeScript JSX)
+- `src/components/databridge/CommitConfirmationModal.tsx` (171 LOC, TypeScript JSX)
+- `src/components/databridge/DataBridgeHistoryView.tsx` (203 LOC, TypeScript JSX)
+- `src/components/databridge/DataBridgeTemplatesModal.tsx` (182 LOC, TypeScript JSX)
+- `src/components/databridge/DataBridgeWorkspace.tsx` (1669 LOC, TypeScript JSX) [>800 LOC; inline business math]
+- `src/components/databridge/DiffViewModal.tsx` (178 LOC, TypeScript JSX)
+- `src/components/databridge/IssueReviewModal.tsx` (256 LOC, TypeScript JSX)
+- `src/components/databridge/databridgeService.ts` (357 LOC, TypeScript)
+- `src/components/databridge/databridgeTypes.ts` (210 LOC, TypeScript)
+- `src/components/databridge/useDataBridgeProgressStream.ts` (191 LOC, TypeScript)
+- `src/lib/headerMapping/HeaderAliasRegistry.ts` (1326 LOC, TypeScript) [>800 LOC]
+- `src/lib/headerMapping/HeaderMappingEngine.ts` (335 LOC, TypeScript)
+- `src/lib/headerMapping/HeaderNormalizer.ts` (105 LOC, TypeScript)
+- `src/lib/headerMapping/types.ts` (80 LOC, TypeScript)
+- `src/tests/dataExchangeTab.test.tsx` (104 LOC, TypeScript JSX)
+- `src/tests/databridgeWorkspace.test.ts` (347 LOC, TypeScript)
+
+</details>
+
+## MOD-17: Architecture Governance, Certificates, CI & Scripts
+- **Responsibility:** Preflight certificates (`.architecture/certificates/*.json` x 954), CFOC field governance guards, print/architecture checkers, E2E/headless test scripts, CI workflows, Docker, and installers.
+- **Counts:** 1602 files | 147,547 LOC
+- **Inbound Dependencies:** `MOD-16` (21 imports), `MOD-15` (18 imports), `MOD-06` (5 imports), `MOD-01` (4 imports), `MOD-05` (3 imports), `MOD-04` (2 imports), `MOD-11` (1 imports), `MOD-10` (1 imports), `MOD-12` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (945 imports), `MOD-12` (85 imports), `MOD-04` (60 imports), `MOD-15` (45 imports), `MOD-03` (43 imports), `MOD-07` (37 imports), `MOD-05` (26 imports), `MOD-11` (15 imports), `MOD-06` (11 imports), `MOD-09` (10 imports), `MOD-13` (9 imports), `MOD-02` (6 imports), `MOD-14` (4 imports), `MOD-10` (3 imports), `MOD-01` (3 imports), `MOD-19` (2 imports)
+- **Shared State:** smritisys governance tables; UX_FIELD_GOVERNANCE_AUDIT.*; certificate_manager.py
+- **Owned DB Tables (209 detected):** Model:Account, Model:Branch, Model:CashRegister, Model:Company, Model:ComplianceImmutableAuditLog, Model:Customer, Model:CustomerDeliveryLocation, Model:CustomerGSTRegistration, Model:CustomerGroup, Model:CustomerPOInvoiceAllocation, Model:CustomerPurchaseOrder, Model:CustomerPurchaseOrderLine, Model:FeatureFlag, Model:Item, Model:ItemBarcode, Model:ItemTaxProfile, Model:ItemVariant, Model:ItemWarehouseLocation, Model:KPIDefinition, Model:LegacyIdMapping, Model:MasterType, Model:MasterValue, Model:ModuleState, Model:Party, Model:PlatformCapability, Model:PriceBookEntry, Model:Product, Model:ProductBatchStock, Model:ProductCostValuation, Model:PurchaseReceiptItem, Model:SalesInvoice, Model:SalesInvoiceItem, Model:SizeGroup, Model:SmritiIdentityAlias, Model:StockMovement ... (+174 more)
+- **Test Coverage:** 70 owned test files; 9 non-test source files have direct static test imports (70 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** LOW — Non-runtime tooling/verification plane, though 519 scripts + 954 JSON certificates carry heavy helper duplication (`get_admin_jwt_token` x19, `clean_addr` x13, `InvoiceMock` x12).
+
+<details>
+<summary>Full File List for MOD-17 (1602 files)</summary>
+
+- `.architecture/certificates/PF-2026-0902-003BB0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0902-0AF061.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0902-7F611F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0902-958C8B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0902-C0AF24.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0902-EC041F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0910-A91713.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0910-AC2AF1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0910-BFD057.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0910-C3A0BA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-0EF856.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-1381F9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-19D59F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-2E397B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-2E9EFA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-33A901.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-396373.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-47689E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-4B1978.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-4B9E8F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-52F8AB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-648C83.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-B2BDFD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-D3D0B8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-F92378.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-F998FA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0911-FBE14F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0914-C1D857.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0915-38E8AB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0915-8CF412.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0915-931E69.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0915-D282BA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0915-DB9468.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0915-FEF936.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-09951C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-2C1B44.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-36A261.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-393103.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-70D1BD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-99BD44.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-A68A62.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-A9D0F8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-AAB32D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-AF09C9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-BFBF4A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-C3C4C7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-CA3607.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-CF42B5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-D8F048.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0916-E92812.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-005DA2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-033E58.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-083A3D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-0A5849.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-0E8AE4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-103402.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-15600E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-186B82.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-2787E6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-2EC0B8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-3A758D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-3ED1E7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-456FB8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-48D491.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-493EB1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-4B440B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-5CEE3E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-5EDA82.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-6009EF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-62DC63.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-67F0FC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-6DD7C1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-6FB96C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-6FC12A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-70A519.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-75C4CF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-7BD065.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-7E5932.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-8E061E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-93DA5C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-A7FC2A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-AB19B1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-AC30D6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-B34738.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-B7029F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-C74EB2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-C7F3BD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-CB970A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-D0DBC9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-E8640D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-EA413B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0917-EB4AD4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-1E19FD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-6A2CEC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-74B830.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-9D4FAB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-A519FB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-A951C9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-B2ECFC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-B5A010.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-C5FD9C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-D51B2C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-DCE909.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-DF2028.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0918-F03ADD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-0430B1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-0AC078.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-0D1D75.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-1A7020.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-2CBCFC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-4502E4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-468E9D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-4CF839.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-527983.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-575AB4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-5D37BB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-632BB9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-649987.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-6982A2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-6DA59C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-776CB4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-81E708.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-837BB0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-84F367.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-94266F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-9F9BC4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-A67C1F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-AF8BF6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-AFE319.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-B184CF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-B229CE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-C7F2C0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-D1F970.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-D49C0E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-DCD2F9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-E6A060.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-EA9322.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-EABA11.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-EDD3BC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-F4774E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-F60DF6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-F8DDF4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-F8E6C9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-F93A07.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0919-FA27DD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0920-187BF6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0920-823590.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-0924-EE3EAF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-000601.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-007CC2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-00DEA4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0288BE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0351A0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-03B906.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-043247.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-045464.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-047072.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-04A347.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-04D201.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-051452.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-057077.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-05C4D1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-05EDDE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-070863.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-079743.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-08D401.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-08D550.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-08E5E7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-090B70.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0948AA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-09D583.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0A32CE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0B2E59.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0BC292.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0C8A4E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0CD94A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0CD9BE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0CDA35.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0CE476.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0D9FF3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0DAFC5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0E160E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0E2875.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0E64DB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0ED3D6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0F0175.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-0FAFD2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1086FC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-10E36F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-10FE66.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-11697A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-119180.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-11B062.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1218F1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-12D8BD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-13B021.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-13F1CF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-14ACE3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-152062.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1594FF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-15D48A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1623F5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-165A2A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-166059.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-169786.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-16DDE2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-172C49.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-17544B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-181E1B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-192B0F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-195DA8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1A19FB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1B6958.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1BF039.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1BFCC6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1C6820.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1CCAC6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1CD5F3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1D20E9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1D22C2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1DB2B9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1E34CF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1F34D4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-1F8EF4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-201E91.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2077F4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-209521.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-20B633.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2128DE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-215C45.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-21A7F0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-226010.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-23294A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-23E302.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-23EA37.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-24028D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2423A8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-242641.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-24978A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-24B671.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-24F0FC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2637F7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-266B7F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2683D2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-26AD50.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-27D6BC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-27E9A3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-27EEC6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-286F91.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-28861D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-28D2B5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-28F659.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-293727.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2944D1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-29C8E5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-29D744.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2A22CB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2A86F7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2AB275.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2ACC07.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2B878C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2BA0B8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2BF9F1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2D14B4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2D19BE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2D5436.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2D5587.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2D89FA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2E084A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2E487D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2ECDA7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2ED843.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2F181A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2F3326.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2FAAA9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-2FF47E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3056D4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-305B35.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-30E6E8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-30EBC2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-312E82.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-317F0C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-31B416.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-31CA34.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-31DFDB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-320738.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-32829A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-332F86.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-33486C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-33D0D6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3432BA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-344033.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-34693E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-34A9A0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-34FF1C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-357E49.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-35CE65.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-35DE22.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-36E81E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-377606.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-37BD02.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-37BE82.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-37D92A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3914C9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-397123.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-398304.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-399976.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3A2827.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3A2BAD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3B2826.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3D1E4E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3DBA5F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3DF373.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3EBDD8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3EED18.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3F7031.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-3FBED1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-40A0BA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4144D8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-416A44.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4176ED.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-425C04.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-42C2F2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-430A23.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4379B8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-43814E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-43B524.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-45856A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-46073F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-462FE4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-465C18.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-47068D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4712B1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-47E0B2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4815DD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4869A4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-490D69.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-49CD19.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-49DCE6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4A5DB4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4AAF2B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4B16EB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4BD0C2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4C8763.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4D26D3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4DB0E0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4E512A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4F4ABC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4F6D30.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-4FC340.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-504A2F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-50D5C8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-51042C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-512014.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-513DD8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-516639.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-517B71.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-51D981.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-53D5D1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-53FF06.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-546A75.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5487B5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-550C89.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-551BAD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-55887F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-55976A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-55C16E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-564713.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-56553D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5679D0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-579ADB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-57A822.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-57AE9A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-58082D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5841C0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-586703.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-589047.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5894CA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-58B74B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-58FB78.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-591628.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5A0522.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5ACADE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5B2142.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5B24C2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5B9576.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5C30F9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5C6A95.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5CD60F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5CF91F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5DFA01.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5E2734.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5EC935.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5F14DC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-5FEE2D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-60D39F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-60E2B6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-612C24.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-61911D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-620747.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6267D9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-62F8F4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-63FECA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-64E552.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6579E7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-658C27.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-66696D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-666B4C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-674014.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-67CA0F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-68B809.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6937B7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6963B1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6A24A1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6AE0DC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6C22D8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6C573C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6C910A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6CB318.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6CC36A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6D0B0C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6D656B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6D725E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6D96EA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6DCB94.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6E7D0C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6EA430.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6EB08C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6EF3BB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6EF88E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6F0D45.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-6F57C0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-70FB71.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-715867.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7202D6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7289EC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-739DE7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-73EDBD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-74442F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-746D91.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7494FD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-74AE61.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-75497F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-755742.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-75A22D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-761A2C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-765512.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-769172.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7789A1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-779127.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-782032.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-785C25.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-78746D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-78824E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7892FC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-78DDFB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-798505.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7989C1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-79C8CB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7A04EB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7AAACA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7ABD5F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7B71B4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7BE015.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7C04B1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7C3BD9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7C9C4A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7D2E59.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7D8ED3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7DA017.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7DA3F5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7DFD06.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7E1261.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7E6912.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7EAB8C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7EC7A3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7F1088.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-7FDC6D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-805971.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-808BB9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-808D10.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-80EDE1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-811191.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-815E9A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-81CA47.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-82251F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8251D9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-82D7E0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-82F2B4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-833C6A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-834EED.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-835448.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8561E6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-856B23.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8591EF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-86267E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-863076.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-86CB5C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-870950.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8764CA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-876F3B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8843F6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-889882.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-88A8EA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-89E0D4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8A022C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8A5664.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8A6421.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8A6E15.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8BEC77.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8BEFD3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8BF438.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8C4D50.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8C6196.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8D6A65.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8D8482.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8E50D6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8E51AC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8E94DA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8ED7DF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8EE48B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8FB584.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-8FD234.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-902C38.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9039BF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-90682B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-91DCA2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-922795.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-925004.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-92560F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-92AA9E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9308A7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-93A108.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-948DB4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-949DC0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-94AE5C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-957D3F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-96163A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-96A1F5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-96AE0B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-96AF7E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-971DDE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-975514.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-97744A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-97ACAA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-97B81B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-982CFA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9879A5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-98F6D2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-98FB16.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-995456.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9987FE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-99A755.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-99B62C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9A0E1D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9A7F96.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9B0F4A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9B2A63.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9B6E66.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9BC4E5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9C001B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9C0BC6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9CD02B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9D174D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9DE393.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9DE785.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9E18C1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9E8E40.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9EA2AD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9F1DE3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-9F3190.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A06935.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A0F9DC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A1BD7E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A23CB6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A35FE8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A3BBA7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A3D161.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A49BF3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A4CC42.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A53FF6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A5F947.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A6D2E8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A71665.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A7463B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A89203.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A8B1EE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A8DF9E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A96316.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-A9B6DF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AB0A01.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AB2B22.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-ABF794.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-ACA818.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-ACE400.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AD1909.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AD99D5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AD9CCF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-ADBDA7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AE79BC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AE81C0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AE9A6C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AEA0A1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AED093.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AEEDCC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AF4BDE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-AFC407.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B0A44B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B0BEF7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B0C6EC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B122AD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B1307A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B1CCF0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B1FB95.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B20D20.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B27E23.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B3C567.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B3FC33.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B49569.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B55A76.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B695F3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B6E321.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B73E48.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B74782.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B754A5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B7C78A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B87435.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B9682C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-B9F9EE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BA6081.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BA96DC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BA9A04.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BB44CD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BB5956.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BCEE54.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BD227E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BD4CA4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BD674A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BD6B5C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BDC12F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BE131E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BE723D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BE8CBD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BEB283.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BF7365.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BFC38E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BFEBDB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-BFFD64.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C14AB2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C19907.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C31841.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C3516B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C43B43.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C47D12.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C47F5D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C4A707.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C4ABCB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C4AC29.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C4E094.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C520A6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C5CA84.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C62188.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C67D0A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C78705.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C8DFB4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C960BA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-C98891.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CA4175.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CA4D96.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CA679E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CA8A6D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CAE2A8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CB2C32.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CBFA76.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CC4564.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CD4DCA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CD813D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CDBD02.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CDCA39.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CE3367.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CE636C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CEB970.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CED804.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CEF28D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CF3E47.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CF60C5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CFBA9F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-CFDE75.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D06311.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D17266.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D180BD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D1A581.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D2C82E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D48D87.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D49867.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D4BDC2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D4F0F2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D5C40D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D5DBEB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D626D7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D65FFE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D6B4E8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D6DC89.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D6EB74.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D706C5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D71E3F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D725EA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D7268C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D72D08.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D7337E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D733B9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D79A47.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D7E1BC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D8CC0F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D8E227.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D9B50F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-D9B7AE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DB9D4F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DBE772.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DBFEE4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DC5102.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DCE98C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DD7C3B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DD834D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DDC1D8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DDC224.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DDCFFC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DDEDF5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DE37B7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DE542C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DEA478.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DF0389.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DF9ABC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DFA5BF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-DFB629.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E02DB7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E07BA0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E13BC1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E27EC7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E350FE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E39ED1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E3B8A4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E43247.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E459CB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E5209E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E527F7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E69E99.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E6A390.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E6F73C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E741E7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E7CFC1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E813E6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E8355F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E859F9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E880D5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E996F6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E9C274.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-E9FF2D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-EA4075.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-EBCF00.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-EC84DB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-ECDCFC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-EE7738.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-EE8A23.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-EF6D85.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-EFDC75.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F18C0C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F1E63B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F1FBB9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F2C746.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F2FA04.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F3319F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F397F3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F3AF9C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F516F0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F5B7F8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F5E9AB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F63DF6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F65D02.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F6A78A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F79D16.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F829BE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F849E9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F864ED.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F8C66E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-F9C039.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FA9FF6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FACCBB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FAF15F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FB1C9C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FB55FB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FB62B7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FC3E42.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FC6D1A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FC7BCE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FD9859.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FE4028.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FE9092.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FF14A8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FF5B21.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1006-FFB092.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-015ED2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-05CCB3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-08924A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-09610D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-0D9A6F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-14074E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-1955B0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-1A1F50.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-1C9314.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-1F21B7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-21EC0B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-29C1D1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-2BBDCC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-2C0C4E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-2D74CC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-2ED300.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-2FBD46.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-331CAB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-35D5CB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-36470D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-37133E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-3B9C97.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-470C7B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-491843.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-4BB1C1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-4D6011.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-4DAB6E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-4DCA87.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-5861FF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-61C716.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-6C4B5D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-74F917.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-75B921.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-7BEA70.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-805207.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-821592.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-825315.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-88001F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-8AB286.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-8B4590.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-8D5787.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-8E1F45.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-8F19CA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-8FCA21.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-901090.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-904FAB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-906DF1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-913B8C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-92239C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-9EBA4F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-A07464.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-A0F780.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-A22CAD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-A3C950.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-A4F05A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-A6C5F0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-AB5306.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-AB89EB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-AB9614.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-AD2B20.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-AFB5E2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-B26A54.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-B43FE9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-B53C4E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-B6E50E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-BAB529.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-BE6A74.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-C6B62E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-CF0964.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-CF239B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-D2C1D6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-D710B3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-DAB63C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-E0830B.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-E34EB3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-E7E2ED.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-ED2825.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-F511D2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-FAAB90.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-FDC26E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1007-FF55C8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1008-B8CAED.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1013-CE7597.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1014-3468F0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1014-80EAEB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1014-99C3C5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1014-E9EFEC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1016-07EA07.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1016-28687C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1016-853A1F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1016-B56445.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1016-C19A84.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1016-DC55D1.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1016-F1717D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1016-F36DD6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1016-F45288.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-088833.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-2B7255.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-30628F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-32429E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-589230.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-660FB6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-88F492.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-9E1979.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-C06D7F.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-C783D9.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-E4F73C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1017-F98696.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-00C6FA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-0C57C7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-1B89F5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-203E06.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-4318C6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-5C1FEB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-61A4D4.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-660016.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-67EBA5.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-74823E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-8CC4E0.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-95684D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-961FC2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-A82C92.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-A93463.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-BDF4FE.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-C44553.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-C55EBD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-C8C17D.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-CC252E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-DD3DA8.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-E8C032.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-EB958A.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1019-F5EFCF.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-0F1154.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-1F73B3.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-2812B6.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-3217BB.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-322ABC.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-47237C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-6F0804.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-7ACFDA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-9498FA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-B51649.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-C5519C.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-D8E660.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-ECB3AD.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-EF3A64.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-F2948E.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-F9FAF7.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1020-FBF6C2.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1024-8AB205.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1209-273BAA.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1209-456A55.json` (15 LOC, JSON)
+- `.architecture/certificates/PF-2026-1209-F598A4.json` (15 LOC, JSON)
+- `.dependency-cruiser.js` (73 LOC, JavaScript)
+- `.dockerignore` (36 LOC, Ignore Config)
+- `.editorconfig` (21 LOC, EditorConfig)
+- `.eslintrc` (125 LOC, ESLint Config)
+- `.gitattributes` (11 LOC, Git Attributes)
+- `.github/scripts/check_changed_python_lines.py` (101 LOC, Python)
+- `.github/workflows/ci-cd.yml` (184 LOC, YAML)
+- `.github/workflows/ci.yml` (380 LOC, YAML)
+- `.gitignore` (164 LOC, Git Ignore)
+- `Dockerfile` (42 LOC, Dockerfile)
+- `backend/Dockerfile` (56 LOC, Dockerfile)
+- `backend/alembic/versions/v1362_platform_capabilities.py` (88 LOC, Python)
+- `backend/alembic/versions/v1370_tenant_capability_binding_status.py` (95 LOC, Python)
+- `backend/alembic/versions/v1394_architecture_governance_enforcement.py` (160 LOC, Python)
+- `backend/alembic/versions/v1395_governance_integration_semantics.py` (162 LOC, Python)
+- `backend/alembic/versions/v1506_seed_v22_item_governance_masters.py` (273 LOC, Python)
+- `backend/alembic/versions/v1582_capability_tables_base_entity.py` (64 LOC, Python)
+- `backend/alembic/versions/v1596_control_plane_capability_alignment.py` (167 LOC, Python)
+- `backend/alembic/versions/v1607_footwear_grn_barcode_print_governance.py` (86 LOC, Python)
+- `backend/alembic_diag.ini` (48 LOC, INI)
+- `backend/app/api/v1/capability_registry.py` (197 LOC, Python)
+- `backend/app/api/v1/changelog.py` (55 LOC, Python)
+- `backend/app/api/v1/dev_tracker.py` (70 LOC, Python)
+- `backend/app/api/v1/governance.py` (573 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/kpi_registry.py` (334 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/reporting_governance.py` (122 LOC, Python)
+- `backend/app/api/v1/training.py` (166 LOC, Python)
+- `backend/app/cli/commands/governance_cmd.py` (144 LOC, Python) [duplicate logic (symbol register_subparser->backend/app/cli/commands/attendance_cmd.py)]
+- `backend/app/core/governance.py` (49 LOC, Python)
+- `backend/app/db/seed_architecture_governance.py` (362 LOC, Python) [duplicate logic (symbol seed_database->backend/app/db/seed_field_definitions.py)]
+- `backend/app/dev_tracker/__init__.py` (14 LOC, Python)
+- `backend/app/dev_tracker/reports.py` (265 LOC, Python)
+- `backend/app/dev_tracker/scanner.py` (818 LOC, Python) [>800 LOC; TODO/FIXME]
+- `backend/app/governance/__init__.py` (13 LOC, Python)
+- `backend/app/governance/column_classification.py` (246 LOC, Python)
+- `backend/app/governance/field_registry.py` (1049 LOC, Python) [>800 LOC]
+- `backend/app/models/architecture_governance.py` (178 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/models/capability_template.py` (144 LOC, Python)
+- `backend/app/models/training.py` (67 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/schemas/capabilities.py` (110 LOC, Python)
+- `backend/app/services/capability_service.py` (498 LOC, Python)
+- `backend/app/services/dual_read_comparator.py` (167 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/app/services/gst_governance.py` (402 LOC, Python)
+- `backend/app/test_environment.py` (52 LOC, Python)
+- `backend/app/tests/test_barcode_print_governance.py` (948 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_gst_governance.py` (420 LOC, Python)
+- `backend/app/tests/test_identity_governance_remediation.py` (445 LOC, Python)
+- `backend/app/tests/test_upgrade_migration_governance.py` (227 LOC, Python)
+- `backend/entrypoint.sh` (30 LOC, Shell)
+- `backend/scripts/apply_test_db_schema_sync.py` (128 LOC, Python) [duplicate logic (symbol col_exists->backend/scripts/full_test_schema_sync.py); dead code candidate (0 static inbound)]
+- `backend/scripts/delete_invoices_195_plus.py` (93 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/export_all_tax_invoices_rotated_logo.py` (119 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/full_test_schema_sync.py` (121 LOC, Python) [duplicate logic (symbol col_exists->backend/scripts/apply_test_db_schema_sync.py); dead code candidate (0 static inbound)]
+- `backend/scripts/generate_green_column_o_eway_bills.py` (507 LOC, Python) [duplicate logic (symbol clean_addr->backend/scripts/generate_ril_dispatch3_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/generate_ril_dispatch3_invoices.py` (745 LOC, Python) [duplicate logic (symbol clean_addr->backend/scripts/generate_green_column_o_eway_bills.py); dead code candidate (0 static inbound)]
+- `backend/scripts/generate_ril_dispatch_12102026_invoices.py` (1201 LOC, Python) [>800 LOC; duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_14092026_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/generate_ril_dispatch_14092026_invoices.py` (808 LOC, Python) [>800 LOC; duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/generate_ril_dispatch_15092026_2_invoices.py` (1317 LOC, Python) [>800 LOC; duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/generate_ril_dispatch_15092026_invoices.py` (1305 LOC, Python) [>800 LOC; duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/generate_ril_dispatch_16092026_2nd_invoices.py` (1061 LOC, Python) [>800 LOC; duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/generate_ril_dispatch_16092026_invoices.py` (1335 LOC, Python) [>800 LOC; duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/generate_updated_eway_bills.py` (517 LOC, Python) [duplicate logic (symbol clean_addr->backend/scripts/generate_green_column_o_eway_bills.py); dead code candidate (0 static inbound)]
+- `backend/scripts/import_20260902_store_invoices.py` (268 LOC, Python) [duplicate logic (symbol normalized_color->backend/scripts/update_20260902_dispatch_25_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/import_postal_codes.py` (165 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/migr_item_master.py` (60 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/migr_pricing.py` (94 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/migrate_legacy_catalog.py` (341 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/migrate_to_multidb.py` (79 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/migrate_userrole_enum.py` (51 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/patch_place_of_supply_width.py` (27 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/provision_p2_5_coas.py` (283 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/reconcile_historical_stock.py` (306 LOC, Python) [duplicate logic (symbol run_historical_stock_reconciliation->scripts/reconcile_historical_stock.py); dead code candidate (0 static inbound)]
+- `backend/scripts/regenerate_updated_dispatch_pdfs.py` (232 LOC, Python) [duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/relocate_size_management.py` (316 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/revert_invoices_date_to_sep2.py` (184 LOC, Python) [duplicate logic (symbol run_reconciliation->scripts/reconcile_legacy_products.py); dead code candidate (0 static inbound)]
+- `backend/scripts/run_test_suite.py` (183 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/seed_size_groups.py` (52 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/seed_smritisys_control_sentinel.py` (37 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/seed_tattlythreads_users.py` (279 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/update_12_dispatch_invoices_10092026.py` (563 LOC, Python) [duplicate logic (symbol clean_addr->backend/scripts/generate_green_column_o_eway_bills.py); dead code candidate (0 static inbound)]
+- `backend/scripts/update_20260902_dispatch_25_invoices.py` (337 LOC, Python) [duplicate logic (symbol normalized_color->backend/scripts/import_20260902_store_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/update_and_export_bill_150.py` (404 LOC, Python) [duplicate logic (symbol clean_addr->backend/scripts/generate_green_column_o_eway_bills.py); dead code candidate (0 static inbound)]
+- `backend/scripts/update_and_export_txaj_ty06.py` (466 LOC, Python) [duplicate logic (symbol clean_addr->backend/scripts/generate_green_column_o_eway_bills.py); dead code candidate (0 static inbound)]
+- `backend/scripts/update_audit_report_excel.py` (82 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/scripts/update_dispatch_invoice_242.py` (559 LOC, Python) [duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/update_invoice_182_po_reference.py` (349 LOC, Python) [duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/update_invoices_167_to_171.py` (431 LOC, Python) [duplicate logic (symbol clean_addr->backend/scripts/generate_green_column_o_eway_bills.py); dead code candidate (0 static inbound)]
+- `backend/scripts/verify_dispatch_update_parity.py` (190 LOC, Python) [duplicate logic (symbol normalized_color->backend/scripts/import_20260902_store_invoices.py); dead code candidate (0 static inbound)]
+- `backend/scripts/verify_tattlythreads_auth.py` (154 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/tests/test_footwear_po_grn_barcode_governance.py` (276 LOC, Python)
+- `backend/tests/test_item_tax_inclusive_governance.py` (750 LOC, Python)
+- `backend/tests/test_report_registry_governance.py` (229 LOC, Python)
+- `backend/tests/test_unified_im001_governance.py` (366 LOC, Python)
+- `backend/tests/test_ux_field_governance.py` (686 LOC, Python)
+- `backend/tests/test_vendor_code_governance_e2e.py` (354 LOC, Python)
+- `backend/tests/test_warehouse_code_governance.py` (102 LOC, Python)
+- `backend/tools/__init__.py` (13 LOC, Python)
+- `backend/tools/audit_legacy_vendor_codes.py` (129 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/tools/migrate_fleet.py` (122 LOC, Python) [dead code candidate (0 static inbound)]
+- `backend/tools/tenant_transactional_smoke_test.py` (244 LOC, Python) [duplicate logic (symbol run_smoke_test->scripts/smoke_wms_phase4.py); dead code candidate (0 static inbound)]
+- `backend/tools/test_disaster_recovery.py` (431 LOC, Python)
+- `backend/tools/test_e2e_retail_lifecycle.py` (423 LOC, Python)
+- `backend/tools/test_runtime_tenant_creation.py` (456 LOC, Python)
+- `backend/tools/test_upgrade_lineage.py` (365 LOC, Python)
+- `backend/tools/verify_installation.py` (326 LOC, Python) [duplicate logic (symbol get_pg_credentials->backend/app/db/bootstrap_engine.py); dead code candidate (0 static inbound)]
+- `backend/tools/verify_schema_parity_deep.py` (206 LOC, Python) [duplicate logic (symbol run_audit->scripts/audit_codebase_item_dependencies.py); dead code candidate (0 static inbound)]
+- `docker-compose.dev.yml` (104 LOC, YAML)
+- `docker-compose.yml` (132 LOC, YAML)
+- `eslint-plugin-smriti-registry.js` (134 LOC, JavaScript)
+- `install.bat` (55 LOC, Batch)
+- `install.ps1` (691 LOC, PowerShell)
+- `install.sh` (595 LOC, Shell)
+- `scripts/add_author_header.py` (201 LOC, Python)
+- `scripts/add_registry_fields.cjs` (73 LOC, CommonJS)
+- `scripts/add_registry_fields.js` (55 LOC, JavaScript)
+- `scripts/admin/generate_jwt.py` (16 LOC, Python)
+- `scripts/admin/inspect_test_user.py` (22 LOC, Python)
+- `scripts/admin/query_user_details.py` (23 LOC, Python)
+- `scripts/admin/query_users_root.py` (22 LOC, Python)
+- `scripts/admin/reset_test_pwd.py` (52 LOC, Python)
+- `scripts/admin/seed_auth_users.py` (131 LOC, Python)
+- `scripts/admin/sh9_cfg_extract.py` (334 LOC, Python)
+- `scripts/admin/sh9_migrator.py` (368 LOC, Python)
+- `scripts/admin/smoke_auth_boot.py` (57 LOC, Python)
+- `scripts/admin/verify_admin_boot.py` (64 LOC, Python)
+- `scripts/adversarial_certification_suite.py` (413 LOC, Python)
+- `scripts/alter_purchase_bills.py` (19 LOC, Python)
+- `scripts/analyze_barcode_csv.py` (52 LOC, Python)
+- `scripts/analyze_exported_full_itemmaster.py` (76 LOC, Python)
+- `scripts/analyze_itemmaster_differences.py` (67 LOC, Python)
+- `scripts/analyze_po_items.py` (90 LOC, Python)
+- `scripts/apply_db_registry.py` (181 LOC, Python)
+- `scripts/apply_governance_migration.py` (182 LOC, Python)
+- `scripts/apply_pos_indexes.py` (29 LOC, Python)
+- `scripts/apply_v1468_all_dbs.py` (147 LOC, Python)
+- `scripts/architecture_duplication_gate.py` (418 LOC, Python)
+- `scripts/architecture_preflight.py` (247 LOC, Python)
+- `scripts/audit_all_dbs.py` (57 LOC, Python)
+- `scripts/audit_api_parity.py` (72 LOC, Python)
+- `scripts/audit_barcode_overlap_v6492.py` (268 LOC, Python)
+- `scripts/audit_codebase_item_dependencies.py` (109 LOC, Python) [duplicate logic (symbol run_audit->backend/tools/verify_schema_parity_deep.py)]
+- `scripts/audit_comp_center.py` (193 LOC, Python)
+- `scripts/audit_comp_code.py` (204 LOC, Python)
+- `scripts/audit_comp_ctr_e2e.py` (248 LOC, Python)
+- `scripts/audit_cost_profit.py` (194 LOC, Python)
+- `scripts/audit_crm_loyalty.py` (206 LOC, Python)
+- `scripts/audit_ctrl_plane.py` (355 LOC, Python)
+- `scripts/audit_cust_360.py` (210 LOC, Python)
+- `scripts/audit_customer_catalogue.py` (352 LOC, Python)
+- `scripts/audit_customer_edit_and_save.py` (277 LOC, Python)
+- `scripts/audit_dag.py` (43 LOC, Python)
+- `scripts/audit_db_identity.py` (210 LOC, Python)
+- `scripts/audit_db_life.py` (214 LOC, Python)
+- `scripts/audit_db_naming.py` (150 LOC, Python)
+- `scripts/audit_db_prov.py` (194 LOC, Python)
+- `scripts/audit_endpoint_db.py` (172 LOC, Python)
+- `scripts/audit_fe_arch.py` (222 LOC, Python)
+- `scripts/audit_fe_be_parity.py` (108 LOC, Python)
+- `scripts/audit_fiori_light.py` (68 LOC, Python)
+- `scripts/audit_fiori_qa.py` (173 LOC, Python)
+- `scripts/audit_fulfill.py` (185 LOC, Python)
+- `scripts/audit_gate11a_transaction_schema.py` (119 LOC, Python)
+- `scripts/audit_gate11d_read_reporting_consumers.py` (209 LOC, Python) [duplicate logic (symbol run_audit->backend/tools/verify_schema_parity_deep.py)]
+- `scripts/audit_golive.py` (171 LOC, Python)
+- `scripts/audit_html_language_share.py` (190 LOC, Python)
+- `scripts/audit_item_db.py` (146 LOC, Python) [duplicate logic (symbol get_columns->scripts/audit_item_master.py)]
+- `scripts/audit_item_master.py` (194 LOC, Python) [duplicate logic (symbol get_columns->scripts/audit_item_db.py)]
+- `scripts/audit_multi_comp.py` (295 LOC, Python)
+- `scripts/audit_onboarding.py` (208 LOC, Python)
+- `scripts/audit_pending_ux.py` (93 LOC, Python)
+- `scripts/audit_phase1_3_deep.py` (81 LOC, Python)
+- `scripts/audit_phase2_forensics.py` (135 LOC, Python) [duplicate logic (symbol run_audit->backend/tools/verify_schema_parity_deep.py)]
+- `scripts/audit_phase2a_row_mappings.py` (74 LOC, Python)
+- `scripts/audit_promo_res.py` (206 LOC, Python)
+- `scripts/audit_promotions.py` (197 LOC, Python)
+- `scripts/audit_purchase_studio_headless.py` (559 LOC, Python) [duplicate logic (symbol log_console->scripts/run_b2b_billing_headless_uat.py)]
+- `scripts/audit_remote_smritisys_inventory_accounting.py` (113 LOC, Python) [duplicate logic (symbol check_remote->scripts/inspect_attribute_definitions.py)]
+- `scripts/audit_report_exec.py` (200 LOC, Python)
+- `scripts/audit_reporting.py` (201 LOC, Python)
+- `scripts/audit_retro_inv.py` (150 LOC, Python) [duplicate logic (symbol run_audit->backend/tools/verify_schema_parity_deep.py)]
+- `scripts/audit_roles_and_groups.py` (86 LOC, Python)
+- `scripts/audit_schema_drift.py` (124 LOC, Python)
+- `scripts/audit_sct.py` (45 LOC, Python)
+- `scripts/audit_smritisys_transactions.py` (150 LOC, Python)
+- `scripts/audit_system_sql_state.ps1` (48 LOC, PowerShell)
+- `scripts/audit_tax_invoices.py` (176 LOC, Python) [duplicate logic (symbol get_columns->scripts/audit_item_db.py)]
+- `scripts/audit_ui_ctrl.py` (449 LOC, Python)
+- `scripts/audit_workflow.py` (184 LOC, Python)
+- `scripts/auto_migrate.py` (752 LOC, Python) [duplicate logic (symbol get_pg_connection->backend/tools/verify_installation.py)]
+- `scripts/backfill_register_warehouse_id.py` (103 LOC, Python)
+- `scripts/backup.ps1` (145 LOC, PowerShell)
+- `scripts/benchmark_api_e2e_performance.py` (144 LOC, Python)
+- `scripts/benchmark_canonical_performance.py` (181 LOC, Python)
+- `scripts/benchmark_gate11c_multi_domain_writes.py` (186 LOC, Python)
+- `scripts/benchmark_gate11d_reporting_performance.py` (144 LOC, Python)
+- `scripts/build_consolidated_master_excel.py` (865 LOC, Python) [>800 LOC]
+- `scripts/business_environments_registry.sql` (46 LOC, SQL)
+- `scripts/calc_invs_104.py` (130 LOC, Python)
+- `scripts/calc_language_share.py` (64 LOC, Python)
+- `scripts/capture_advance_knockoff_headless_evidence.py` (110 LOC, Python) [duplicate logic (symbol run_headless_capture->scripts/capture_procurement_headless_evidence.py)]
+- `scripts/capture_credit_billing_screenshots.py` (204 LOC, Python)
+- `scripts/capture_databridge_qa_screenshots.py` (396 LOC, Python)
+- `scripts/capture_db_integrity_baseline.py` (118 LOC, Python)
+- `scripts/capture_draft_tax_invoice_playwright.py` (144 LOC, Python)
+- `scripts/capture_frontend_screenshots.py` (162 LOC, Python) [duplicate logic (symbol get_auth_token->scripts/headless_print_barcode_studio.py)]
+- `scripts/capture_po_recall_modify_recommend_headless.py` (268 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/capture_po_sizewise_article_color_headless.py` (223 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/capture_po_sizewise_edit_headless.py` (229 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/capture_procurement_cycle_visual_audit.py` (207 LOC, Python)
+- `scripts/capture_procurement_headless_evidence.py` (176 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/capture_purchase_studio_headless.py` (446 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/capture_reliance_billing_playwright.py` (289 LOC, Python)
+- `scripts/capture_reporting_center_screenshot.py` (81 LOC, Python)
+- `scripts/capture_role_menu_ux_headless_screenshots.py` (762 LOC, Python)
+- `scripts/capture_vendor_360_advance_knockoff_headless.py` (114 LOC, Python) [duplicate logic (symbol run_headless_capture->scripts/capture_advance_knockoff_headless_evidence.py)]
+- `scripts/capture_vendor_360_batch_advance_knockoff_headless.py` (114 LOC, Python)
+- `scripts/capture_vendor_360_challan281_form26q_headless.py` (135 LOC, Python)
+- `scripts/capture_vendor_360_statement_of_account_headless.py` (124 LOC, Python)
+- `scripts/capture_vendor_360_statutory_tds_headless.py` (98 LOC, Python)
+- `scripts/certify_item_master_pipeline.py` (174 LOC, Python)
+- `scripts/check_192_masters.py` (91 LOC, Python)
+- `scripts/check_40_canonical_inventory.py` (64 LOC, Python)
+- `scripts/check_all_dbs_73.py` (32 LOC, Python)
+- `scripts/check_branches.py` (15 LOC, Python)
+- `scripts/check_client_excel.py` (44 LOC, Python)
+- `scripts/check_dates_101_103.py` (21 LOC, Python)
+- `scripts/check_ecom_tables.py` (33 LOC, Python)
+- `scripts/check_immutable_migrations.py` (54 LOC, Python)
+- `scripts/check_migration_governance.py` (174 LOC, Python) [duplicate logic (symbol check_file->scripts/ci_stock_single_door_guard.py)]
+- `scripts/check_migrations_status.py` (26 LOC, Python)
+- `scripts/check_pending_refs.py` (39 LOC, Python)
+- `scripts/check_po_schema.py` (54 LOC, Python)
+- `scripts/check_po_sizes.py` (30 LOC, Python)
+- `scripts/check_postgres18_policy.py` (84 LOC, Python)
+- `scripts/check_procurement_tables.py` (28 LOC, Python)
+- `scripts/check_registry_compliance.py` (177 LOC, Python)
+- `scripts/check_remaining_fks.py` (22 LOC, Python)
+- `scripts/check_single_unmapped_row.py` (48 LOC, Python)
+- `scripts/check_sis_masters.py` (56 LOC, Python)
+- `scripts/check_stock_drift.py` (122 LOC, Python)
+- `scripts/check_target_sis.py` (76 LOC, Python)
+- `scripts/ci_api_dto_reconciliation.py` (517 LOC, Python)
+- `scripts/ci_migration_cfoc_guard.py` (160 LOC, Python)
+- `scripts/ci_secret_guard.py` (180 LOC, Python)
+- `scripts/ci_stock_single_door_guard.py` (298 LOC, Python) [duplicate logic (symbol check_file->scripts/check_migration_governance.py)]
+- `scripts/ci_tenant_boundary_guard.py` (480 LOC, Python)
+- `scripts/ci_ux_field_governance_guard.py` (793 LOC, Python)
+- `scripts/clean_live_products_styles.py` (126 LOC, Python)
+- `scripts/clean_registries.py` (84 LOC, Python)
+- `scripts/cleanup_control_plane.py` (249 LOC, Python)
+- `scripts/cleanup_duplicate_gunmetal.py` (62 LOC, Python)
+- `scripts/cleanup_smriti001.py` (9 LOC, Python)
+- `scripts/commit_to_live_tattlythreads.py` (133 LOC, Python)
+- `scripts/compare_db_counts.py` (18 LOC, Python)
+- `scripts/compare_excel_to_remote.py` (98 LOC, Python)
+- `scripts/compare_invoices.py` (37 LOC, Python)
+- `scripts/compare_po_grn_excel_dates.py` (75 LOC, Python)
+- `scripts/compare_tables.py` (100 LOC, Python)
+- `scripts/converge_legacy_suppliers.py` (336 LOC, Python)
+- `scripts/convert_po_5182778158_to_excel.py` (647 LOC, Python)
+- `scripts/convert_po_sales_order_demo.py` (94 LOC, Python)
+- `scripts/create_canonical_field.py` (158 LOC, Python)
+- `scripts/create_invs_104.py` (359 LOC, Python)
+- `scripts/db_fix_reliance_child.py` (50 LOC, Python)
+- `scripts/db_safety_check.py` (130 LOC, Python)
+- `scripts/debug_browser_payload.py` (68 LOC, Python)
+- `scripts/debug_live_remote.py` (73 LOC, Python)
+- `scripts/deep_check_73.py` (48 LOC, Python)
+- `scripts/deep_identity_audit.py` (572 LOC, Python) [duplicate logic (symbol audit_database->scripts/audit_item_db.py)]
+- `scripts/deep_inspect_ui_ux.py` (39 LOC, Python)
+- `scripts/dev/audit_route_cov.py` (114 LOC, Python)
+- `scripts/dev/probe_db_sync.py` (88 LOC, Python)
+- `scripts/dev/probe_legacy_api.py` (57 LOC, Python)
+- `scripts/dev/route_audit.py` (61 LOC, Python)
+- `scripts/dev/scan_express_inv.py` (73 LOC, Python)
+- `scripts/dev/update_attributes.sql` (25 LOC, SQL)
+- `scripts/dev/verify_cors.py` (20 LOC, Python)
+- `scripts/diag_browser.py` (23 LOC, Python)
+- `scripts/diagnose_classic_sales.py` (104 LOC, Python)
+- `scripts/discover_phase1_3_entities.py` (92 LOC, Python)
+- `scripts/dry_run_item_master_migration.py` (260 LOC, Python) [duplicate logic (symbol validate_ean13_checksum->scripts/migrate_products_to_canonical_items.py)]
+- `scripts/dump_page1_73.py` (22 LOC, Python)
+- `scripts/dump_pdf_73.py` (24 LOC, Python)
+- `scripts/exec_comp001_prov.py` (262 LOC, Python)
+- `scripts/execute_canonical_comparison.py` (580 LOC, Python) [duplicate logic (symbol mock_create_table->scripts/live_production_schema_matrix.py)]
+- `scripts/execute_gate10_100pct_stabilization.py` (320 LOC, Python)
+- `scripts/execute_gate11b_reconciliation.py` (447 LOC, Python)
+- `scripts/execute_gate11c_write_authority_pilot.py` (274 LOC, Python)
+- `scripts/execute_gate11d1_dependency_closure_audit.py` (205 LOC, Python)
+- `scripts/execute_gate11e_phase1_preflight.py` (285 LOC, Python)
+- `scripts/execute_gate11e_phase2a_backfill.py` (255 LOC, Python)
+- `scripts/execute_gate11e_phase2b1_fk_removal.py` (347 LOC, Python)
+- `scripts/execute_gate11e_phase2b2_evidence_audit.py` (221 LOC, Python)
+- `scripts/execute_gate11e_phase2b2_execution.py` (266 LOC, Python)
+- `scripts/execute_gate11e_phase2b2_preflight.py` (218 LOC, Python)
+- `scripts/execute_gate11e_phase3_preflight_audit.py` (144 LOC, Python)
+- `scripts/execute_gate11e_phase3a_execution.py` (274 LOC, Python)
+- `scripts/execute_gate11e_phase3a_verification.py` (141 LOC, Python)
+- `scripts/execute_gate11e_phase3b_execution.py` (288 LOC, Python)
+- `scripts/execute_gate11e_phase3b_preflight_audit.py` (131 LOC, Python)
+- `scripts/execute_gate9_1_observation_review.py` (189 LOC, Python)
+- `scripts/execute_gate9_2_cohort2_pilot.py` (247 LOC, Python)
+- `scripts/execute_gate9_4_cohort3_50pct_pilot.py` (244 LOC, Python)
+- `scripts/execute_gate9_stage1_activation.py` (159 LOC, Python)
+- `scripts/execute_headless_grn_landed_cost_cycle.py` (995 LOC, Python) [>800 LOC; duplicate logic (symbol get_base64_image->scripts/execute_headless_po_to_grn_cycle.py)]
+- `scripts/execute_headless_po_to_grn_cycle.py` (773 LOC, Python) [duplicate logic (symbol get_base64_image->scripts/execute_headless_grn_landed_cost_cycle.py)]
+- `scripts/export_all_1136_barcodes.py` (387 LOC, Python)
+- `scripts/export_all_pos_to_pdf.py` (703 LOC, Python) [duplicate logic (symbol number_to_indian_words->backend/app/services/invoice_pdf_service.py)]
+- `scripts/export_bill_106.py` (104 LOC, Python)
+- `scripts/export_bill_55.py` (165 LOC, Python)
+- `scripts/export_canonical.py` (225 LOC, Python)
+- `scripts/export_item_list.py` (65 LOC, Python)
+- `scripts/export_master_pack.py` (231 LOC, Python)
+- `scripts/export_menu_review.py` (539 LOC, Python)
+- `scripts/export_po_csv.py` (21 LOC, Python)
+- `scripts/export_ui_modals_inventory.py` (120 LOC, Python)
+- `scripts/fast_scan_sis.py` (45 LOC, Python)
+- `scripts/final_grn_hardening_audit.py` (861 LOC, Python) [>800 LOC; duplicate logic (symbol get_db_conn->scripts/final_sales_hardening_audit.py)]
+- `scripts/final_sales_hardening_audit.py` (963 LOC, Python) [>800 LOC; inline business math; duplicate logic (symbol get_db_conn->scripts/final_grn_hardening_audit.py)]
+- `scripts/final_verification_report.py` (83 LOC, Python)
+- `scripts/find_barcode_sources.py` (65 LOC, Python)
+- `scripts/find_inv.py` (10 LOC, Python)
+- `scripts/find_invoice_73.py` (60 LOC, Python)
+- `scripts/find_sis_files.py` (54 LOC, Python)
+- `scripts/fix-registry-forms.py` (75 LOC, Python)
+- `scripts/fix_full_itemmaster_excel.py` (244 LOC, Python)
+- `scripts/fix_jsx_tags.py` (92 LOC, Python) [duplicate logic (symbol process_file->scripts/fix_tsc_errors.py)]
+- `scripts/fix_tsc_errors.py` (214 LOC, Python) [duplicate logic (symbol process_file->scripts/fix_jsx_tags.py)]
+- `scripts/forensic_ecom_investigation.py` (46 LOC, Python)
+- `scripts/forensic_html_analysis.py` (105 LOC, Python)
+- `scripts/forensic_multi_db.py` (183 LOC, Python)
+- `scripts/forensic_prov_gate.py` (165 LOC, Python)
+- `scripts/full_data_sync.py` (109 LOC, Python)
+- `scripts/gen_batch2_inv.py` (661 LOC, Python) [duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py)]
+- `scripts/gen_menu_matrix.py` (610 LOC, Python)
+- `scripts/generate-registry-form.mjs` (284 LOC, ES Module JS)
+- `scripts/generate_field_governance_baseline.py` (70 LOC, Python)
+- `scripts/generate_headless_prn.ts` (190 LOC, TypeScript)
+- `scripts/generate_p03_headless_artifacts.py` (759 LOC, Python)
+- `scripts/generate_po_user_materials.py` (740 LOC, Python)
+- `scripts/generate_ram_fashion_proposal.py` (0 LOC, Python)
+- `scripts/generate_ram_fashion_quote.py` (0 LOC, Python)
+- `scripts/generate_ts_field_registry.py` (247 LOC, Python)
+- `scripts/harden_multitenant_catalog.py` (130 LOC, Python)
+- `scripts/harmonize_itemmasters_by_article.py` (627 LOC, Python) [duplicate logic (symbol clean_val->scripts/list_all_blanks.py)]
+- `scripts/harmonize_remote_product_attributes.py` (187 LOC, Python)
+- `scripts/harmonize_tracking_modes.py` (131 LOC, Python)
+- `scripts/headless_attendance_client.py` (307 LOC, Python)
+- `scripts/headless_b2b_transactional_uat.py` (390 LOC, Python)
+- `scripts/headless_child_billing_screenshot.py` (246 LOC, Python)
+- `scripts/headless_print_barcode_studio.py` (373 LOC, Python) [duplicate logic (symbol get_auth_token->scripts/capture_frontend_screenshots.py)]
+- `scripts/health.ps1` (112 LOC, PowerShell)
+- `scripts/health.sh` (57 LOC, Shell)
+- `scripts/import_842_items.py` (115 LOC, Python)
+- `scripts/import_historical_tax_invoices.py` (263 LOC, Python)
+- `scripts/import_pdf_bills.py` (177 LOC, Python)
+- `scripts/import_ril_custs.py` (125 LOC, Python)
+- `scripts/import_tax_invoice_items.py` (212 LOC, Python)
+- `scripts/import_with_real_barcodes.py` (219 LOC, Python)
+- `scripts/ingest_all_tt2026_invoices_to_live.py` (234 LOC, Python) [duplicate logic (symbol run_ingestion->scripts/ingest_live_purchase_orders_grn.py)]
+- `scripts/ingest_live_purchase_orders_grn.py` (350 LOC, Python) [duplicate logic (symbol clean_doc_no->scripts/process_vendor_purchase_import.py)]
+- `scripts/inspect_001_tables.py` (16 LOC, Python)
+- `scripts/inspect_addresses.py` (36 LOC, Python)
+- `scripts/inspect_attribute_definitions.py` (49 LOC, Python) [duplicate logic (symbol check_remote->scripts/audit_remote_smritisys_inventory_accounting.py)]
+- `scripts/inspect_be_ui.py` (38 LOC, Python)
+- `scripts/inspect_fe_ui.py` (49 LOC, Python)
+- `scripts/inspect_groups_and_departments.py` (88 LOC, Python)
+- `scripts/inspect_invoice_73.py` (64 LOC, Python)
+- `scripts/inspect_invoices.py` (67 LOC, Python)
+- `scripts/inspect_live_purchase_data.py` (25 LOC, Python)
+- `scripts/inspect_phase2a_details.py` (21 LOC, Python)
+- `scripts/inspect_po_items.py` (19 LOC, Python)
+- `scripts/inspect_purchase_dates.py` (71 LOC, Python)
+- `scripts/inspect_registries.py` (50 LOC, Python)
+- `scripts/inspect_sales_inv.py` (10 LOC, Python)
+- `scripts/inspect_sales_sch.py` (14 LOC, Python)
+- `scripts/inspect_view_def.py` (22 LOC, Python)
+- `scripts/investigate_gate11b_unmapped.py` (83 LOC, Python)
+- `scripts/launch_sales_browser.py` (45 LOC, Python)
+- `scripts/lib/certificate_manager.py` (260 LOC, Python)
+- `scripts/lib/semantic_fingerprinter.py` (118 LOC, Python)
+- `scripts/link_historical_invoice_products.py` (142 LOC, Python) [TODO/FIXME]
+- `scripts/list_all_blanks.py` (302 LOC, Python) [duplicate logic (symbol clean_val->scripts/harmonize_itemmasters_by_article.py)]
+- `scripts/list_files.py` (20 LOC, Python)
+- `scripts/live_production_schema_matrix.py` (522 LOC, Python) [duplicate logic (symbol mock_create_table->scripts/execute_canonical_comparison.py)]
+- `scripts/logs.ps1` (80 LOC, PowerShell)
+- `scripts/logs.sh` (22 LOC, Shell)
+- `scripts/migr_db_to_sys.py` (83 LOC, Python)
+- `scripts/migr_menu_gov.py` (305 LOC, Python)
+- `scripts/migr_wms_phase1.py` (337 LOC, Python) [duplicate logic (symbol get_company_databases->scripts/migr_wms_phase2.py)]
+- `scripts/migr_wms_phase2.py` (132 LOC, Python) [duplicate logic (symbol get_company_databases->scripts/migr_wms_phase1.py)]
+- `scripts/migrate.ps1` (117 LOC, PowerShell)
+- `scripts/migrate_canonical_po_grn_numbers.sql` (174 LOC, SQL)
+- `scripts/migrate_masters.ts` (150 LOC, TypeScript)
+- `scripts/migrate_products_to_canonical_items.py` (462 LOC, Python) [duplicate logic (symbol validate_ean13_checksum->scripts/dry_run_item_master_migration.py)]
+- `scripts/migrate_tenant_dbs.py` (30 LOC, Python)
+- `scripts/migrate_tier4.py` (332 LOC, Python)
+- `scripts/migrate_vendor_article_suffix_ownership.py` (84 LOC, Python)
+- `scripts/naming_scan.py` (82 LOC, Python)
+- `scripts/parse_matrix.py` (77 LOC, Python)
+- `scripts/patch_pos_service.py` (154 LOC, Python)
+- `scripts/populate_missing_historical_products.py` (214 LOC, Python)
+- `scripts/postgres18.7-manifest.json` (10 LOC, JSON)
+- `scripts/pre-commit-registry-check.sh` (83 LOC, Shell)
+- `scripts/print_po_summary.py` (20 LOC, Python)
+- `scripts/print_top_30.py` (9 LOC, Python)
+- `scripts/process_vendor_purchase_import.py` (579 LOC, Python) [duplicate logic (symbol clean_doc_no->scripts/ingest_live_purchase_orders_grn.py)]
+- `scripts/profile_gate11a_line_types.py` (105 LOC, Python)
+- `scripts/purge_native_mssql_admin.ps1` (62 LOC, PowerShell)
+- `scripts/read_item_details.py` (49 LOC, Python)
+- `scripts/read_pdf_73.py` (32 LOC, Python)
+- `scripts/read_tax_invoice_excel.py` (39 LOC, Python)
+- `scripts/reconcile_104_105.py` (98 LOC, Python)
+- `scripts/reconcile_canonical_all_domains.py` (151 LOC, Python)
+- `scripts/reconcile_comp001.py` (199 LOC, Python)
+- `scripts/reconcile_historical_pos.py` (621 LOC, Python) [inline business math]
+- `scripts/reconcile_historical_stock.py` (411 LOC, Python) [duplicate logic (symbol run_historical_stock_reconciliation->backend/scripts/reconcile_historical_stock.py)]
+- `scripts/reconcile_legacy_products.py` (124 LOC, Python) [duplicate logic (symbol run_reconciliation->backend/scripts/revert_invoices_date_to_sep2.py)]
+- `scripts/reconcile_live_grn_dates.py` (321 LOC, Python) [duplicate logic (symbol clean_doc_no->scripts/ingest_live_purchase_orders_grn.py)]
+- `scripts/reconcile_live_po_dates.py` (310 LOC, Python) [duplicate logic (symbol clean_doc_no->scripts/ingest_live_purchase_orders_grn.py)]
+- `scripts/reconcile_menus.py` (128 LOC, Python) [duplicate logic (symbol reconcile->scripts/reconcile_po_inv.py)]
+- `scripts/reconcile_po_inv.py` (146 LOC, Python) [duplicate logic (symbol reconcile->scripts/reconcile_menus.py)]
+- `scripts/reconcile_products_indexes.py` (23 LOC, Python)
+- `scripts/reconcile_reliance_hierarchy.py` (441 LOC, Python)
+- `scripts/reconcile_sales_stock_movements.py` (307 LOC, Python)
+- `scripts/reconcile_ws.py` (61 LOC, Python)
+- `scripts/refresh_guide_idx.py` (57 LOC, Python)
+- `scripts/reg_artifacts_104.py` (62 LOC, Python)
+- `scripts/regenerate_tax_invoices_excel.py` (37 LOC, Python)
+- `scripts/register_company_profile_architecture.py` (176 LOC, Python) [duplicate logic (symbol register_architecture->scripts/register_inward_cost_architecture.py)]
+- `scripts/register_customer_enterprise_workspace.py` (102 LOC, Python)
+- `scripts/register_databridge_phase10_architecture.py` (190 LOC, Python)
+- `scripts/register_databridge_phase1_architecture.py` (152 LOC, Python)
+- `scripts/register_databridge_phase2_architecture.py` (149 LOC, Python)
+- `scripts/register_databridge_phase3a_architecture.py` (142 LOC, Python)
+- `scripts/register_databridge_phase3b_architecture.py` (146 LOC, Python)
+- `scripts/register_databridge_phase3c_architecture.py` (149 LOC, Python)
+- `scripts/register_databridge_phase3d_architecture.py` (151 LOC, Python)
+- `scripts/register_databridge_phase4_architecture.py` (155 LOC, Python)
+- `scripts/register_databridge_phase5_architecture.py` (157 LOC, Python)
+- `scripts/register_databridge_phase6_architecture.py` (168 LOC, Python)
+- `scripts/register_databridge_phase7_architecture.py` (179 LOC, Python)
+- `scripts/register_databridge_phase8_architecture.py` (196 LOC, Python)
+- `scripts/register_databridge_ux_architecture.py` (136 LOC, Python)
+- `scripts/register_default_zpl_template.py` (361 LOC, Python)
+- `scripts/register_grn_scanner_csv_certificates.py` (60 LOC, Python)
+- `scripts/register_grn_studio_ux_certificates.py` (60 LOC, Python)
+- `scripts/register_inward_cost_architecture.py` (300 LOC, Python) [duplicate logic (symbol register_architecture->scripts/register_company_profile_architecture.py)]
+- `scripts/register_phase1_architecture.py` (105 LOC, Python)
+- `scripts/rehearse_transaction_fk_migration.py` (112 LOC, Python)
+- `scripts/release_update.ps1` (422 LOC, PowerShell)
+- `scripts/remediate_gst_2_slab_correction.py` (183 LOC, Python)
+- `scripts/remediate_item_master_standard.py` (159 LOC, Python)
+- `scripts/remediate_po_grn_canonical_numbers.py` (149 LOC, Python) [duplicate logic (symbol clean_doc_no->scripts/ingest_live_purchase_orders_grn.py)]
+- `scripts/remediate_po_grn_excel_dates.py` (206 LOC, Python) [duplicate logic (symbol clean_doc_no->scripts/ingest_live_purchase_orders_grn.py)]
+- `scripts/remove_duplicate_columns_from_excel.py` (65 LOC, Python)
+- `scripts/repair.ps1` (49 LOC, PowerShell)
+- `scripts/repair.sh` (47 LOC, Shell)
+- `scripts/report_legacy_products_dry_run.py` (128 LOC, Python)
+- `scripts/resolve_all_blanks.py` (306 LOC, Python) [duplicate logic (symbol clean_val->scripts/harmonize_itemmasters_by_article.py)]
+- `scripts/restore.ps1` (114 LOC, PowerShell)
+- `scripts/restore_imports.py` (161 LOC, Python) [duplicate logic (symbol process_file->scripts/fix_jsx_tags.py)]
+- `scripts/rigorous_ecom_schema_comparator.py` (374 LOC, Python) [duplicate logic (symbol mock_create_table->scripts/execute_canonical_comparison.py)]
+- `scripts/rollback_menu.py` (92 LOC, Python)
+- `scripts/run_axe_scan.py` (145 LOC, Python)
+- `scripts/run_b2b_billing_headless_uat.py` (969 LOC, Python) [>800 LOC; duplicate logic (symbol log_console->scripts/audit_purchase_studio_headless.py)]
+- `scripts/run_enterprise_omnichannel_e2e.py` (49 LOC, Python)
+- `scripts/run_gate6_dual_read_audit.py` (295 LOC, Python)
+- `scripts/run_hardened_e2e.py` (528 LOC, Python) [duplicate logic (symbol log_console->scripts/audit_purchase_studio_headless.py)]
+- `scripts/run_headless_50_import.py` (248 LOC, Python) [duplicate logic (symbol save_screenshots->scripts/run_live_tattlythreads_import.py)]
+- `scripts/run_headless_e2e.py` (334 LOC, Python) [duplicate logic (symbol log_console->scripts/audit_purchase_studio_headless.py)]
+- `scripts/run_live_tattlythreads_import.py` (212 LOC, Python) [duplicate logic (symbol save_screenshots->scripts/run_headless_50_import.py)]
+- `scripts/run_local_ui_verification.py` (107 LOC, Python) [duplicate logic (symbol save_screenshots->scripts/run_headless_50_import.py)]
+- `scripts/run_migrate.mjs` (79 LOC, ES Module JS)
+- `scripts/run_perf_audit.py` (153 LOC, Python)
+- `scripts/run_pos_promotions_ewaybill_headless_uat.py` (394 LOC, Python) [duplicate logic (symbol log_console->scripts/audit_purchase_studio_headless.py)]
+- `scripts/run_touch_audit.py` (142 LOC, Python)
+- `scripts/run_true_dom_e2e.py` (391 LOC, Python)
+- `scripts/run_true_ui_e2e.py` (461 LOC, Python)
+- `scripts/run_wcag_audit.py` (134 LOC, Python)
+- `scripts/safe_governance_rollback.py` (147 LOC, Python)
+- `scripts/scan_identity_governance.py` (190 LOC, Python)
+- `scripts/search_po_tw07.py` (31 LOC, Python)
+- `scripts/search_prestige.py` (44 LOC, Python)
+- `scripts/search_tw07_po.py` (43 LOC, Python)
+- `scripts/sec_secret_scan.py` (96 LOC, Python)
+- `scripts/seed_192_masters.py` (94 LOC, Python)
+- `scripts/seed_child_billing_demo.py` (105 LOC, Python)
+- `scripts/seed_client_store_users.py` (142 LOC, Python)
+- `scripts/seed_demo_billing_products.py` (76 LOC, Python)
+- `scripts/seed_demo_variants.py` (174 LOC, Python)
+- `scripts/seed_live_tattlythreads_items.py` (237 LOC, Python)
+- `scripts/seed_master_values_from_standard.py` (158 LOC, Python)
+- `scripts/seed_menu_registry.py` (70 LOC, Python)
+- `scripts/seed_phase_d.ts` (114 LOC, TypeScript)
+- `scripts/seed_ui_plane.py` (227 LOC, Python)
+- `scripts/seed_uom.py` (52 LOC, Python)
+- `scripts/sh9_extract.py` (491 LOC, Python)
+- `scripts/sh9_map.py` (660 LOC, Python)
+- `scripts/sh9_seed.py` (263 LOC, Python)
+- `scripts/shoper9_blueprint_parser.py` (711 LOC, Python) [duplicate logic (symbol compute_sha256->scripts/auto_migrate.py)]
+- `scripts/show_modified_tables.py` (80 LOC, Python)
+- `scripts/smoke_test_wms_api.py` (338 LOC, Python) [duplicate logic (symbol generate_test_token->scripts/smoke_wms_phase4.py)]
+- `scripts/smoke_wms_phase4.py` (227 LOC, Python) [duplicate logic (symbol generate_test_token->scripts/smoke_test_wms_api.py)]
+- `scripts/smriti_breadcrumb_guard.py` (168 LOC, Python) [duplicate logic (symbol run_guard->backend/app/db/cp_guard.py)]
+- `scripts/smriti_naming_guard.py` (318 LOC, Python)
+- `scripts/status.ps1` (55 LOC, PowerShell)
+- `scripts/sync_001_sys.py` (111 LOC, Python)
+- `scripts/sync_all_itemmaster_excel_to_live.py` (538 LOC, Python) [duplicate logic (symbol clean_val->scripts/harmonize_itemmasters_by_article.py)]
+- `scripts/sync_all_masters.py` (76 LOC, Python)
+- `scripts/sync_all_rrl_delivery_locations.py` (106 LOC, Python)
+- `scripts/sync_catalog_prices.py` (144 LOC, Python)
+- `scripts/sync_live_grn_notes.py` (90 LOC, Python) [duplicate logic (symbol clean_doc_no->scripts/ingest_live_purchase_orders_grn.py)]
+- `scripts/sync_live_product_footwear_attributes.py` (286 LOC, Python) [duplicate logic (symbol update_remote_server->scripts/harmonize_itemmasters_by_article.py)]
+- `scripts/sync_variant_attributes.py` (150 LOC, Python)
+- `scripts/tdb_v2_data_disposition.py` (320 LOC, Python)
+- `scripts/test_article_consolidation_battery.py` (769 LOC, Python)
+- `scripts/test_barcode_render.py` (38 LOC, Python)
+- `scripts/test_browser_e2e.py` (37 LOC, Python)
+- `scripts/test_canonical_extractor.py` (55 LOC, Python) [duplicate logic (symbol mock_create_table->scripts/execute_canonical_comparison.py)]
+- `scripts/test_commit_504_items.py` (142 LOC, Python)
+- `scripts/test_customer_save_debug.py` (121 LOC, Python)
+- `scripts/test_daily_sales.py` (41 LOC, Python)
+- `scripts/test_debit_note_e2e.py` (90 LOC, Python)
+- `scripts/test_document_type_aliases.py` (72 LOC, Python)
+- `scripts/test_eway_bill_e2e.py` (78 LOC, Python)
+- `scripts/test_fiori_qa_e2e.py` (36 LOC, Python)
+- `scripts/test_grn_rcpt_e2e.py` (115 LOC, Python)
+- `scripts/test_headless_billing_mrp_rrl001.py` (303 LOC, Python)
+- `scripts/test_headless_csv_billing.py` (256 LOC, Python)
+- `scripts/test_headless_csv_header_order.py` (264 LOC, Python)
+- `scripts/test_headless_csv_reliance_discount.py` (369 LOC, Python)
+- `scripts/test_headless_csv_tax_billing.py` (291 LOC, Python)
+- `scripts/test_headless_customer_pricing_basis.py` (204 LOC, Python)
+- `scripts/test_headless_staff_print_and_bank.py` (247 LOC, Python)
+- `scripts/test_invoice_pdf.py` (24 LOC, Python)
+- `scripts/test_live_api.py` (76 LOC, Python)
+- `scripts/test_menu_gov_e2e.py` (85 LOC, Python)
+- `scripts/test_menu_sec.py` (73 LOC, Python)
+- `scripts/test_mock_kpi_e2e.py` (46 LOC, Python)
+- `scripts/test_offline_fall.py` (34 LOC, Python)
+- `scripts/test_param_ux.py` (174 LOC, Python)
+- `scripts/test_playwright_73.py` (50 LOC, Python)
+- `scripts/test_po_create_e2e.py` (99 LOC, Python)
+- `scripts/test_po_extractor_all.py` (240 LOC, Python)
+- `scripts/test_postgres18_upgrade.ps1` (228 LOC, PowerShell)
+- `scripts/test_postgres18_upgrade_package.py` (115 LOC, Python)
+- `scripts/test_preview_full_batch.py` (97 LOC, Python)
+- `scripts/test_purch_bill.py` (69 LOC, Python)
+- `scripts/test_purchase_numbering.py` (74 LOC, Python)
+- `scripts/test_qz_cli.mjs` (133 LOC, ES Module JS)
+- `scripts/test_qz_direct.mjs` (156 LOC, ES Module JS)
+- `scripts/test_qz_e2e_cli.py` (158 LOC, Python)
+- `scripts/test_qz_node_sdk.mjs` (141 LOC, ES Module JS)
+- `scripts/test_qz_pipeline.ps1` (91 LOC, PowerShell)
+- `scripts/test_render_73.py` (87 LOC, Python)
+- `scripts/test_render_73_html.py` (81 LOC, Python)
+- `scripts/test_retail_lifecycle_e2e.py` (541 LOC, Python)
+- `scripts/test_sales_ret_e2e.py` (75 LOC, Python)
+- `scripts/test_screen_load.py` (38 LOC, Python)
+- `scripts/test_staging_hardware_and_integrity.py` (620 LOC, Python)
+- `scripts/test_stock_report.py` (39 LOC, Python)
+- `scripts/test_supplier_e2e.py` (58 LOC, Python)
+- `scripts/test_validate_version_ssot.py` (108 LOC, Python)
+- `scripts/test_vendor_360_headless.py` (317 LOC, Python) [duplicate logic (symbol log_console->scripts/audit_purchase_studio_headless.py)]
+- `scripts/test_vendor_directory_and_aliases.py` (94 LOC, Python)
+- `scripts/test_vendor_print_headless.py` (265 LOC, Python) [duplicate logic (symbol log_console->scripts/audit_purchase_studio_headless.py)]
+- `scripts/uninstall_native_mssql.ps1` (63 LOC, PowerShell)
+- `scripts/update.ps1` (633 LOC, PowerShell)
+- `scripts/update.sh` (130 LOC, Shell)
+- `scripts/update_bill_136_sis_8319.py` (292 LOC, Python) [duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py)]
+- `scripts/update_bill_136_sis_tw07.py` (263 LOC, Python) [duplicate logic (symbol InvoiceItemMock->backend/scripts/generate_ril_dispatch_12102026_invoices.py)]
+- `scripts/update_bill_79_73.py` (76 LOC, Python)
+- `scripts/update_branches.py` (94 LOC, Python)
+- `scripts/update_comp_tt.py` (85 LOC, Python)
+- `scripts/update_db_refs.py` (62 LOC, Python)
+- `scripts/update_inv_73_addr.py` (160 LOC, Python)
+- `scripts/update_item_master.py` (244 LOC, Python)
+- `scripts/update_live_products_gst.py` (137 LOC, Python)
+- `scripts/upgrade_postgres18.ps1` (290 LOC, PowerShell)
+- `scripts/ux_field_governance_baseline.json` (1 LOC, JSON)
+- `scripts/validate-launchpad-registry.mjs` (52 LOC, ES Module JS)
+- `scripts/validate-registry-usage.mjs` (286 LOC, ES Module JS)
+- `scripts/validate_duplicate_prevention_headless.py` (399 LOC, Python) [duplicate logic (symbol save_screenshot_both->scripts/validate_po_to_warehouse_stock_headless.py)]
+- `scripts/validate_f2_barcode_lookup.py` (274 LOC, Python)
+- `scripts/validate_grn_database_parameters.py` (90 LOC, Python)
+- `scripts/validate_menu_registry_comprehensive.py` (233 LOC, Python)
+- `scripts/validate_po_to_warehouse_stock_headless.py` (536 LOC, Python) [duplicate logic (symbol save_screenshot_both->scripts/validate_duplicate_prevention_headless.py)]
+- `scripts/validate_version_ssot.py` (303 LOC, Python)
+- `scripts/validate_zpl_footwear_template.py` (412 LOC, Python)
+- `scripts/verify_and_prepare_dual_key_schema.py` (27 LOC, Python)
+- `scripts/verify_article_based_filtering_headless.py` (317 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/verify_audit_counts.py` (27 LOC, Python)
+- `scripts/verify_canonical_billing_studio_headless.py` (307 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/verify_canonical_item_master.py` (103 LOC, Python)
+- `scripts/verify_classic_ux_headless.py` (284 LOC, Python)
+- `scripts/verify_comp001.py` (232 LOC, Python)
+- `scripts/verify_conditional_store_code_psv_headless.py` (322 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/verify_customer_catalogue_save.py` (237 LOC, Python) [duplicate logic (symbol query_postgres_customer->scripts/verify_customer_edit_button.py)]
+- `scripts/verify_customer_edit_button.py` (183 LOC, Python) [duplicate logic (symbol query_postgres_customer->scripts/verify_customer_catalogue_save.py)]
+- `scripts/verify_customer_hierarchy_headless.py` (158 LOC, Python) [duplicate logic (symbol run_verification->scripts/verify_inward_landed_cost_engine.py)]
+- `scripts/verify_db_integ.py` (55 LOC, Python)
+- `scripts/verify_export.py` (66 LOC, Python)
+- `scripts/verify_grn_real_database_wiring.py` (212 LOC, Python)
+- `scripts/verify_invs_104.py` (104 LOC, Python)
+- `scripts/verify_inward_landed_cost_database_parity.py` (430 LOC, Python) [duplicate logic (symbol audit_database->scripts/audit_item_db.py)]
+- `scripts/verify_inward_landed_cost_engine.py` (294 LOC, Python) [duplicate logic (symbol run_verification->scripts/verify_customer_hierarchy_headless.py)]
+- `scripts/verify_live_catalog.py` (38 LOC, Python)
+- `scripts/verify_menu_migr.py` (70 LOC, Python)
+- `scripts/verify_migration_safety.py` (116 LOC, Python)
+- `scripts/verify_multi_comp.py` (80 LOC, Python)
+- `scripts/verify_ntier_customer_hierarchy_headless.py` (213 LOC, Python) [duplicate logic (symbol run_verification->scripts/verify_customer_hierarchy_headless.py)]
+- `scripts/verify_phase1_1_parity.py` (230 LOC, Python)
+- `scripts/verify_phase1_2_parity.py` (280 LOC, Python)
+- `scripts/verify_phase1_3_parity.py` (290 LOC, Python)
+- `scripts/verify_phase1_4_parity.py` (151 LOC, Python)
+- `scripts/verify_plane_audit.py` (82 LOC, Python)
+- `scripts/verify_platform_print_architecture.py` (166 LOC, Python)
+- `scripts/verify_po_commercial_terms_mapping_headless.py` (416 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/verify_po_print_distortion_audit.py` (460 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/verify_po_print_format_visual_headless.py` (513 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/verify_po_sizewise_to_standard_headless.py` (267 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/verify_purchase_ingestion.py` (124 LOC, Python)
+- `scripts/verify_remediated_grn_dates.py` (106 LOC, Python)
+- `scripts/verify_remediated_po_dates.py` (84 LOC, Python)
+- `scripts/verify_remediation_phases_8_10_headless.py` (294 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/verify_report_builder_ui_headless.py` (593 LOC, Python) [duplicate logic (symbol get_admin_jwt_token->scripts/audit_purchase_studio_headless.py)]
+- `scripts/verify_store_code_mapping.py` (28 LOC, Python)
+- `scripts/verify_ts_registry_drift.py` (95 LOC, Python)
+- `scripts/verify_ui_ux.py` (65 LOC, Python)
+- `scripts/verify_v1464_tables.py` (80 LOC, Python)
+- `src/components/training/CertGenModal.tsx` (165 LOC, TypeScript JSX)
+- `src/components/training/Day1MasterSim.tsx` (290 LOC, TypeScript JSX)
+- `src/components/training/Day2POSimulator.tsx` (163 LOC, TypeScript JSX)
+- `src/components/training/Day3GRNSimulator.tsx` (144 LOC, TypeScript JSX)
+- `src/components/training/Day4BillingSim.tsx` (182 LOC, TypeScript JSX) [inline business math]
+- `src/components/training/Day5Lifecycle.tsx` (176 LOC, TypeScript JSX)
+- `src/components/training/MgrAnalytics.tsx` (67 LOC, TypeScript JSX) [dead code candidate (0 static inbound)]
+- `src/components/training/TrainingAcademyTab.tsx` (327 LOC, TypeScript JSX)
+- `src/tests/architectureGovernance.test.ts` (65 LOC, TypeScript)
+- `src/tests/itemMasterGstGovernance.test.tsx` (192 LOC, TypeScript JSX)
+- `start_backend.py` (31 LOC, Python)
+- `startup.bat` (68 LOC, Batch)
+- `startup.sh` (58 LOC, Shell)
+- `tests/test_headless_attendance_client.py` (168 LOC, Python)
+- `update.bat` (47 LOC, Batch)
+- `update.ps1` (15 LOC, PowerShell)
+- `verify_fresh_migration.py` (66 LOC, Python)
+
+</details>
+
+## MOD-18: Quarantined Legacy Scaffolding & Ad-Hoc Root Files
+- **Responsibility:** Retired local DB/Express/DI scaffolding excluded in `tsconfig.json` (`src/db/*`, `src/bootstrap/*`, `src/modules/dev_tracker/*`, `src/core/*`, `src/state/store.ts`, `src/patchFetch.ts`) plus ad-hoc root diagnostic scripts & Vite timestamp artifact.
+- **Counts:** 37 files | 8,185 LOC
+- **Inbound Dependencies:** `MOD-15` (2 imports), `MOD-01` (2 imports), `MOD-16` (1 imports)
+- **Outbound Dependencies:** `MOD-15` (4 imports), `MOD-16` (2 imports), `MOD-12` (1 imports), `MOD-13` (1 imports)
+- **Shared State:** None in active Vite bundle; db_store.json legacy queue fixture
+- **Owned DB Tables (12 detected):** Model:LegacyMenuMap, branches, columns, companies, customers, ix_legacy_map_menu_id, ix_legacy_map_mnu_no, ix_legacy_map_module, ix_legacy_map_status, sales_orders, smriti_legacy_menu_map, tables
+- **Test Coverage:** 2 owned test files; 3 non-test source files have direct static test imports (2 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** LOW — Safely quarantined from tsc (`tsconfig.json:28-35`) or unused by runtime, should be archived/deleted in cleanup phase after verification.
+
+<details>
+<summary>Full File List for MOD-18 (37 files)</summary>
+
+- `DELETE_NATIVE_MSSQL_ADMIN.bat` (40 LOC, Batch)
+- `backend/alembic/versions/v1371_legacy_menu_map.py` (140 LOC, Python)
+- `backend/app/api/v1/legacy_menu_map.py` (292 LOC, Python) [mixed concerns]
+- `backend/app/models/legacy_menu_map.py` (114 LOC, Python)
+- `backend/app/schemas/legacy_menu_map.py` (118 LOC, Python)
+- `check_db.py` (59 LOC, Python)
+- `check_saved_orders.py` (43 LOC, Python)
+- `check_schema.py` (45 LOC, Python)
+- `db_store.json` (25 LOC, JSON)
+- `final_insert_prep.py` (34 LOC, Python)
+- `get_insert_data.py` (47 LOC, Python)
+- `insert_sales_order.py` (90 LOC, Python)
+- `scratch_routes.py` (19 LOC, Python)
+- `src/bootstrap/di.ts` (126 LOC, TypeScript) [dead code candidate (excluded in tsconfig.json; 0 inbound)]
+- `src/components/LegacyMigDashTab.tsx` (655 LOC, TypeScript JSX)
+- `src/core/domain/entities.ts` (202 LOC, TypeScript) [duplicate logic (symbol ProductBatch->src/types.ts); dead code candidate (0 static inbound)]
+- `src/core/interfaces/db.ts` (118 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/core/services/BillingService.ts` (290 LOC, TypeScript) [inline business math; dead code candidate (0 static inbound)]
+- `src/core/sync/SyncEngine.ts` (137 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/db/indexeddb/IdbRepos.ts` (129 LOC, TypeScript) [dead code candidate (excluded in tsconfig.json; 0 inbound)]
+- `src/db/init.ts` (467 LOC, TypeScript) [dead code candidate (excluded in tsconfig.json; 0 inbound)]
+- `src/db/memory/MemoryRepositories.ts` (458 LOC, TypeScript) [dead code candidate (excluded in tsconfig.json; 0 inbound)]
+- `src/db/pool.ts` (42 LOC, TypeScript) [dead code candidate (excluded in tsconfig.json; 0 inbound)]
+- `src/db/postgres/PgRepos.ts` (1087 LOC, TypeScript) [>800 LOC; dead code candidate (excluded in tsconfig.json; 0 inbound)]
+- `src/db/sqlite/SqliteRepositories.ts` (129 LOC, TypeScript) [dead code candidate (excluded in tsconfig.json; 0 inbound)]
+- `src/modules/dev_tracker/models/interfaces.ts` (127 LOC, TypeScript)
+- `src/modules/dev_tracker/scanner/markdown.ts` (320 LOC, TypeScript) [TODO/FIXME]
+- `src/modules/dev_tracker/scanner/metrics.ts` (681 LOC, TypeScript) [TODO/FIXME; inline business math]
+- `src/modules/dev_tracker/scanner/parser.ts` (227 LOC, TypeScript) [TODO/FIXME]
+- `src/modules/dev_tracker/scanner/reporter.ts` (99 LOC, TypeScript)
+- `src/modules/dev_tracker/scanner/scanner.ts` (46 LOC, TypeScript) [dead code candidate (excluded in tsconfig.json; 0 inbound)]
+- `src/modules/dev_tracker/tests/devTracker.test.ts` (127 LOC, TypeScript)
+- `src/modules/dev_tracker/ui/DevTrackerTab.tsx` (808 LOC, TypeScript JSX) [>800 LOC; TODO/FIXME]
+- `src/patchFetch.ts` (77 LOC, TypeScript) [dead code candidate (0 static inbound)]
+- `src/state/store.ts` (643 LOC, TypeScript) [TODO/FIXME; dead code candidate (0 static inbound)]
+- `test_report_api.py` (50 LOC, Python)
+- `vite.config.ts.timestamp-1788849096376-457fb91afabd3.mjs` (74 LOC, ES Module JS)
+
+</details>
+
+## MOD-19: Universal Lifecycle, Workflow, Event Outbox & Governance Policies
+- **Responsibility:** Cross-domain document lifecycle state machine (`lifecycle/engine.py`), platform event bus & Redis/outbox workers (`platform/events/*`, `outbox_*`), approval/terms matrices, unified communicator, and governed logic/CGE rule evaluators.
+- **Counts:** 125 files | 35,548 LOC
+- **Inbound Dependencies:** `MOD-15` (32 imports), `MOD-03` (19 imports), `MOD-07` (12 imports), `MOD-04` (12 imports), `MOD-02` (9 imports), `MOD-06` (5 imports), `MOD-01` (5 imports), `MOD-09` (4 imports), `MOD-10` (4 imports), `MOD-05` (3 imports), `MOD-08` (3 imports), `MOD-17` (2 imports), `MOD-14` (1 imports), `MOD-11` (1 imports), `MOD-12` (1 imports), `MOD-13` (1 imports)
+- **Outbound Dependencies:** `MOD-16` (181 imports), `MOD-12` (46 imports), `MOD-15` (27 imports), `MOD-07` (19 imports), `MOD-03` (11 imports), `MOD-10` (7 imports), `MOD-06` (6 imports), `MOD-04` (6 imports), `MOD-08` (6 imports), `MOD-09` (5 imports), `MOD-02` (5 imports), `MOD-13` (4 imports), `MOD-05` (2 imports), `MOD-14` (2 imports), `MOD-11` (1 imports)
+- **Shared State:** MemoryTransport / RedisStreamTransport; EventOutbox table; ApprovalWorkflowLog
+- **Owned DB Tables (77 detected):** Model:ApprovalAction, Model:ApprovalPolicy, Model:ApprovalRequest, Model:ApprovalWorkflowLog, Model:Branch, Model:BusinessRuleDefinition, Model:CGEUnifiedPolicy, Model:CashRegister, Model:CommissionLedger, Model:CommunicatorLog, Model:CommunicatorTemplate, Model:Company, Model:ComplianceAuditLog, Model:Customer, Model:CustomerCreditLedgerEntry, Model:CustomerDeliveryLocation, Model:CustomerGroup, Model:CustomerPOInvoiceAllocation, Model:CustomerPurchaseOrder, Model:CustomerPurchaseOrderLine, Model:CustomerRelationship, Model:Dispatch, Model:DispatchItem, Model:EWayBill, Model:FormulaDefinition, Model:GeneralLedgerEntry, Model:GoodsReceiptNote, Model:IntegrationOutboxEvent, Model:JournalVoucher, Model:LoyaltyMember, Model:LoyaltyPointsLedger, Model:PSVParty, Model:PackingSlip, Model:PolicyDefinition, Model:Product ... (+42 more)
+- **Test Coverage:** 36 owned test files; 39 non-test source files have direct static test imports (36 test files listed below; route-only integration hits logged in `07_unverified_and_gaps.md`).
+- **Risk:** MED — Core transaction integrity & event backbone (`PlatformEventService`, `LifecycleEngine`), partially decoupled but touched by sales/GRN/fulfillment handlers.
+
+<details>
+<summary>Full File List for MOD-19 (125 files)</summary>
+
+- `backend/app/api/v1/approval.py` (242 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/approval_matrix.py` (253 LOC, Python)
+- `backend/app/api/v1/cge.py` (124 LOC, Python) [duplicate logic (symbol enroll_loyalty_member->backend/app/api/v1/crm_cge.py)]
+- `backend/app/api/v1/cge_unified.py` (89 LOC, Python)
+- `backend/app/api/v1/communicator.py` (235 LOC, Python)
+- `backend/app/api/v1/crm_cge.py` (314 LOC, Python) [duplicate logic (symbol enroll_loyalty_member->backend/app/api/v1/cge.py)]
+- `backend/app/api/v1/governed_logic.py` (361 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/lifecycle.py` (176 LOC, Python) [mixed concerns]
+- `backend/app/api/v1/metadata.py` (83 LOC, Python)
+- `backend/app/api/v1/terms.py` (386 LOC, Python) [duplicate logic (symbol list_logs->backend/app/api/v1/numbering.py)]
+- `backend/app/api/v1/workflow.py` (258 LOC, Python) [mixed concerns]
+- `backend/app/compliance/repositories/outbox_repository.py` (41 LOC, Python) [duplicate logic (symbol ComplianceOutboxRepository->backend/app/compliance/repositories/__init__.py)]
+- `backend/app/compliance/tests/test_canonical_ewaybill_lifecycle.py` (262 LOC, Python)
+- `backend/app/platform/events/__init__.py` (53 LOC, Python) [duplicate logic (symbol EventEnvelope->backend/app/platform/events/envelope.py)]
+- `backend/app/platform/events/envelope.py` (57 LOC, Python) [duplicate logic (symbol EventEnvelope->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/idempotency.py` (78 LOC, Python) [duplicate logic (symbol IdempotencyRecord->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/outbox.py` (99 LOC, Python) [duplicate logic (symbol IEventOutbox->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/outbox_worker.py` (155 LOC, Python) [duplicate logic (symbol PlatformOutboxWorker->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/policies.py` (78 LOC, Python) [duplicate logic (symbol RetryPolicy->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/postgres_outbox.py` (242 LOC, Python) [duplicate logic (symbol PostgresEventOutbox->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/publisher.py` (64 LOC, Python) [duplicate logic (symbol EventPublisher->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/redis_transport.py` (151 LOC, Python)
+- `backend/app/platform/events/registry.py` (77 LOC, Python) [duplicate logic (symbol EventMetadata->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/retention.py` (69 LOC, Python) [duplicate logic (symbol RetentionTier->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/serializer.py` (59 LOC, Python) [duplicate logic (symbol EventSerializer->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/service.py` (195 LOC, Python) [duplicate logic (symbol PlatformEventService->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/subscriber.py` (114 LOC, Python) [duplicate logic (symbol EventSubscriber->backend/app/platform/events/__init__.py)]
+- `backend/app/platform/events/transport.py` (99 LOC, Python) [duplicate logic (symbol IEventTransport->backend/app/platform/events/__init__.py)]
+- `backend/app/schemas/approval.py` (135 LOC, Python)
+- `backend/app/schemas/cge_unified.py` (61 LOC, Python)
+- `backend/app/schemas/communicator.py` (195 LOC, Python)
+- `backend/app/schemas/crm_cge.py` (254 LOC, Python)
+- `backend/app/schemas/gov_logic.py` (147 LOC, Python)
+- `backend/app/schemas/terms.py` (175 LOC, Python)
+- `backend/app/schemas/tx_reproduce.py` (67 LOC, Python)
+- `backend/app/services/approval_engine.py` (375 LOC, Python)
+- `backend/app/services/canonical_transaction_writer.py` (302 LOC, Python)
+- `backend/app/services/cge_unified_svc.py` (359 LOC, Python)
+- `backend/app/services/communicator_engine.py` (709 LOC, Python)
+- `backend/app/services/conflict_engine.py` (426 LOC, Python)
+- `backend/app/services/governed_rules.py` (365 LOC, Python)
+- `backend/app/services/lifecycle/__init__.py` (65 LOC, Python) [duplicate logic (symbol UniversalLifecycleEngine->backend/app/services/lifecycle/engine.py)]
+- `backend/app/services/lifecycle/context.py` (65 LOC, Python) [duplicate logic (symbol LifecycleTransitionContext->backend/app/services/lifecycle/__init__.py)]
+- `backend/app/services/lifecycle/contracts.py` (198 LOC, Python) [duplicate logic (symbol BaseDocumentLifecycleHandler->backend/app/services/lifecycle/__init__.py)]
+- `backend/app/services/lifecycle/engine.py` (387 LOC, Python) [duplicate logic (symbol UniversalLifecycleEngine->backend/app/services/lifecycle/__init__.py)]
+- `backend/app/services/lifecycle/exceptions.py` (122 LOC, Python) [duplicate logic (symbol LifecycleException->backend/app/services/lifecycle/__init__.py)]
+- `backend/app/services/lifecycle/handlers/__init__.py` (46 LOC, Python) [duplicate logic (symbol PurchaseOrderLifecycleHandler->backend/app/services/lifecycle/handlers/purchase_order.py)]
+- `backend/app/services/lifecycle/handlers/fulfillment.py` (300 LOC, Python) [duplicate logic (symbol PackingSlipLifecycleHandler->backend/app/services/lifecycle/handlers/__init__.py)]
+- `backend/app/services/lifecycle/handlers/goods_receipt.py` (368 LOC, Python) [duplicate logic (symbol GoodsReceiptLifecycleHandler->backend/app/services/lifecycle/handlers/__init__.py)]
+- `backend/app/services/lifecycle/handlers/purchase_bill.py` (314 LOC, Python) [duplicate logic (symbol PurchaseBillLifecycleHandler->backend/app/services/lifecycle/handlers/__init__.py)]
+- `backend/app/services/lifecycle/handlers/purchase_order.py` (303 LOC, Python) [duplicate logic (symbol PurchaseOrderLifecycleHandler->backend/app/services/lifecycle/handlers/__init__.py)]
+- `backend/app/services/lifecycle/handlers/sales_invoice.py` (351 LOC, Python) [duplicate logic (symbol SalesInvoiceLifecycleHandler->backend/app/services/lifecycle/handlers/__init__.py)]
+- `backend/app/services/lifecycle/handlers/sales_order.py` (237 LOC, Python) [duplicate logic (symbol SalesOrderLifecycleHandler->backend/app/services/lifecycle/handlers/__init__.py)]
+- `backend/app/services/lifecycle/handlers/sales_quotation.py` (191 LOC, Python) [duplicate logic (symbol SalesQuotationLifecycleHandler->backend/app/services/lifecycle/handlers/__init__.py)]
+- `backend/app/services/lifecycle/handlers/sales_return.py` (351 LOC, Python) [duplicate logic (symbol SalesReturnLifecycleHandler->backend/app/services/lifecycle/handlers/__init__.py)]
+- `backend/app/services/lifecycle/registry.py` (77 LOC, Python) [duplicate logic (symbol LifecycleRegistry->backend/app/services/lifecycle/__init__.py)]
+- `backend/app/services/outbox_analytics.py` (279 LOC, Python)
+- `backend/app/services/outbox_service.py` (81 LOC, Python)
+- `backend/app/services/outbox_worker.py` (243 LOC, Python)
+- `backend/app/services/terms.py` (386 LOC, Python)
+- `backend/app/services/transaction_integrity_engine.py` (330 LOC, Python)
+- `backend/app/services/tx_reproduce_svc.py` (243 LOC, Python)
+- `backend/app/services/unified_approval.py` (247 LOC, Python)
+- `backend/app/tests/test_approval_engine.py` (329 LOC, Python)
+- `backend/app/tests/test_cross_handler_lifecycle.py` (1069 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_grn_attachments_lifecycle.py` (307 LOC, Python)
+- `backend/app/tests/test_invoice_draft_to_submit_lifecycle.py` (308 LOC, Python)
+- `backend/app/tests/test_physical_stock_approval.py` (555 LOC, Python)
+- `backend/app/tests/test_universal_lifecycle.py` (544 LOC, Python)
+- `backend/app/tests/test_universal_sales_lifecycle.py` (950 LOC, Python) [>800 LOC]
+- `backend/app/tests/test_user_lifecycle_audit_hardening.py` (420 LOC, Python)
+- `backend/tests/t_approval.py` (339 LOC, Python)
+- `backend/tests/t_approval_comm.py` (216 LOC, Python)
+- `backend/tests/t_cge_unified.py` (581 LOC, Python)
+- `backend/tests/t_communicator.py` (364 LOC, Python)
+- `backend/tests/t_crm_cge.py` (523 LOC, Python)
+- `backend/tests/t_gov_logic.py` (492 LOC, Python)
+- `backend/tests/t_outbox_stats.py` (480 LOC, Python)
+- `backend/tests/t_real_workflow.py` (99 LOC, Python)
+- `backend/tests/t_tx_reproduce.py` (267 LOC, Python)
+- `backend/tests/test_accounting_outbox_integration.py` (467 LOC, Python)
+- `backend/tests/test_customer_lifecycle_e2e.py` (776 LOC, Python)
+- `backend/tests/test_customer_lifecycle_security.py` (363 LOC, Python)
+- `backend/tests/test_customer_po_billing_lifecycle.py` (914 LOC, Python) [>800 LOC]
+- `backend/tests/test_postgres_outbox_worker.py` (595 LOC, Python)
+- `backend/tests/test_store_typed_address_metadata.py` (101 LOC, Python)
+- `backend/tests/verify_alembic_lifecycle_execution.py` (151 LOC, Python)
+- `metadata.json` (8 LOC, JSON)
+- `src/components/ApprovalMatrixTab.tsx` (229 LOC, TypeScript JSX)
+- `src/components/TermsEngineTab.tsx` (36 LOC, TypeScript JSX)
+- `src/components/common/RichTextTermsEditor.tsx` (390 LOC, TypeScript JSX)
+- `src/components/common/SafeRichTermsRenderer.tsx` (61 LOC, TypeScript JSX)
+- `src/components/common/lifecycle/DocumentActionToolbar.tsx` (166 LOC, TypeScript JSX)
+- `src/components/common/lifecycle/UniversalStatusBadge.tsx` (146 LOC, TypeScript JSX)
+- `src/components/common/lifecycle/index.ts` (28 LOC, TypeScript)
+- `src/components/communicator/CommunicatorStudioTab.tsx` (420 LOC, TypeScript JSX)
+- `src/components/customer/corporateWorkspace/CorporateCommercialTermsPanel.tsx` (1007 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/customer/lifecycle/CreateCustomerModal.tsx` (866 LOC, TypeScript JSX) [>800 LOC]
+- `src/components/customer/lifecycle/CustomerDeactivateModal.tsx` (199 LOC, TypeScript JSX)
+- `src/components/customer/lifecycle/CustomerDeleteConfirmationModal.tsx` (372 LOC, TypeScript JSX)
+- `src/components/customer/lifecycle/CustomerMergeModal.tsx` (469 LOC, TypeScript JSX)
+- `src/components/customer/lifecycle/EnterpriseCustomerSearchModal.tsx` (661 LOC, TypeScript JSX)
+- `src/components/customer/lifecycle/types.ts` (75 LOC, TypeScript)
+- `src/components/global/configs/approvalMatrix.con.tsx` (314 LOC, TypeScript JSX)
+- `src/components/global/configs/termsEngine.config.tsx` (202 LOC, TypeScript JSX)
+- `src/components/pos/GiftCardLifecycleModal.tsx` (250 LOC, TypeScript JSX)
+- `src/components/pricing/BulkPriceRevisionWorkflow.tsx` (1736 LOC, TypeScript JSX) [>800 LOC; inline business math; mixed concerns]
+- `src/components/purchase/POApprovalReasonDialog.tsx` (155 LOC, TypeScript JSX)
+- `src/components/purchase/grnWorkflow.ts` (127 LOC, TypeScript)
+- `src/components/purchase/poLifecycle.ts` (101 LOC, TypeScript)
+- `src/masters_registry.ts` (151 LOC, TypeScript) [duplicate logic (symbol MasterConfig->src/components/global/master/types.ts); dead code candidate (0 static inbound)]
+- `src/services/metadataRegistry.ts` (99 LOC, TypeScript)
+- `src/services/workflowEngine.ts` (106 LOC, TypeScript) [duplicate logic (symbol DocumentType->src/domain/attachment.ts); dead code candidate (0 static inbound)]
+- `src/tests/billingDraftSubmitLifecycle.test.ts` (182 LOC, TypeScript)
+- `src/tests/communicatorStudio.test.ts` (90 LOC, TypeScript)
+- `src/tests/customerMasterLifecycle.test.tsx` (689 LOC, TypeScript JSX)
+- `src/tests/footwearPoGrnBarcodeWorkflow.test.tsx` (169 LOC, TypeScript JSX)
+- `src/tests/grnLogisticsAndTerms.test.tsx` (172 LOC, TypeScript JSX)
+- `src/tests/grnWorkflowStepIntegration.test.ts` (282 LOC, TypeScript)
+- `src/tests/grnWorkflowWizard.test.ts` (66 LOC, TypeScript)
+- `src/tests/poLifecycle.test.ts` (46 LOC, TypeScript)
+- `src/tests/poPrintBrandingAndTerms.test.tsx` (409 LOC, TypeScript JSX)
+- `src/tests/supplierCommercialTermsRichText.test.tsx` (334 LOC, TypeScript JSX)
+- `src/tests/termsEngine.test.ts` (208 LOC, TypeScript)
+- `src/utils/sanitizeTermsHtml.ts` (149 LOC, TypeScript)
+
+</details>

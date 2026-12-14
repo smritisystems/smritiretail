@@ -1,0 +1,7 @@
+# Partial Batch Reconciliation — .architecture
+batch: .architecture
+expected_analyzed_count: 954
+csv_rows_written: 954
+delta: 0
+sum_loc: 14310
+flag_summary:

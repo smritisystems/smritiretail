@@ -1,0 +1,8 @@
+# Partial Batch Reconciliation — other
+batch: other
+expected_analyzed_count: 51
+csv_rows_written: 51
+delta: 0
+sum_loc: 94028
+flag_summary:
+  >800 LOC: 4

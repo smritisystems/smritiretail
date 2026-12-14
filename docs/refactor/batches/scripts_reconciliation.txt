@@ -1,0 +1,11 @@
+# Partial Batch Reconciliation — scripts
+batch: scripts
+expected_analyzed_count: 519
+csv_rows_written: 519
+delta: 0
+sum_loc: 97574
+flag_summary:
+  duplicate logic: 91
+  >800 LOC: 5
+  inline business math: 2
+  TODO/FIXME: 1

@@ -1,0 +1,13 @@
+# Partial Batch Reconciliation — src
+batch: src
+expected_analyzed_count: 918
+csv_rows_written: 918
+delta: 0
+sum_loc: 407705
+flag_summary:
+  >800 LOC: 110
+  dead code candidate: 63
+  inline business math: 62
+  mixed concerns: 17
+  duplicate logic: 17
+  TODO/FIXME: 6

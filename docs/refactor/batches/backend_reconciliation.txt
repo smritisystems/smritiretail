@@ -1,0 +1,13 @@
+# Partial Batch Reconciliation — backend
+batch: backend
+expected_analyzed_count: 1469
+csv_rows_written: 1469
+delta: 0
+sum_loc: 453855
+flag_summary:
+  duplicate logic: 188
+  >800 LOC: 104
+  dead code candidate: 60
+  mixed concerns: 51
+  inline business math: 7
+  TODO/FIXME: 1
