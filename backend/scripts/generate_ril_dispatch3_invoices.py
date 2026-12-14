@@ -45,6 +45,11 @@ from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 from app.models.sales import SalesInvoice
 
+_SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.address_utils import clean_addr
+
 DISPATCH3_EXCEL = r"F:\Smriti-Clients Data\08-09-2026\RIL_Dispatch3.xlsx"
 PO_DETAILS_EXCEL = r"F:\Smriti-Clients Data\08-09-2026\RIL_Extracted_All_PO_Details.xlsx"
 OUTPUT_BASE_DIR = r"F:\Smriti-Clients Data\08-09-2026\Final_RIL3"
@@ -177,10 +182,6 @@ DISPATCH_FROM_SNAPSHOT = {
     "contact_person": "Operations Manager"
 }
 
-def clean_addr(text, max_len=120):
-    t = re.sub(r'[\r\n\t]+', ' ', str(text or '')).strip()
-    t = re.sub(r'[^a-zA-Z0-9\s@#\-/&.,]', '', t).strip()
-    return t[:max_len]
 
 async def process_pipeline():
     print("=" * 80)

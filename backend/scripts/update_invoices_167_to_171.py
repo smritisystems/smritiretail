@@ -40,6 +40,11 @@ if env_file.exists():
 from app.db.session import get_company_sessionmaker
 from app.services.invoice_pdf_service import InvoicePdfService, number_to_indian_words
 
+_SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.address_utils import clean_addr
+
 DISPATCH4_EXCEL = r"F:\Smriti-Clients Data\08-09-2026\RIL_Dispatch4.xlsx"
 FINAL_DIR = r"F:\Smriti-Clients Data\08-09-2026\Final"
 MIRROR_EWAY_DIR = r"F:\Smriti-Clients Data\Eway\Final"
@@ -116,10 +121,6 @@ STORE_METADATA = {
     },
 }
 
-def clean_addr(text, max_len=120):
-    t = re.sub(r'[\r\n\t]+', ' ', str(text or '')).strip()
-    t = re.sub(r'[^a-zA-Z0-9\s@#\-/&.,]', '', t).strip()
-    return t[:max_len]
 
 async def run_update():
     print("=" * 80)

@@ -19,6 +19,11 @@ import shutil
 import urllib.request
 from playwright.async_api import async_playwright
 
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.headless_auth import get_admin_jwt_token
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
@@ -30,17 +35,6 @@ OUTPUT_DIR = os.path.join(os.getcwd(), "docs", "walkthrough", "purchase", "evide
 ARTIFACT_DIR = r"C:\Users\netma\.gemini\antigravity-ide\brain\1f021eef-4ce0-4a6f-94c5-b253055b2912"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-def get_admin_jwt_token():
-    login_url = f"{API_URL}/api/v1/auth/login"
-    payload = json.dumps({"username": "admin", "password": "Admin@123"}).encode()
-    req = urllib.request.Request(login_url, data=payload, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req) as resp:
-            data = json.loads(resp.read().decode())
-            return data.get("access_token")
-    except Exception as e:
-        print(f"[Auth Error] Failed to get JWT token: {e}")
-        return None
 
 def copy_to_artifacts(src_filename):
     src = os.path.join(OUTPUT_DIR, src_filename)
@@ -58,7 +52,7 @@ async def run_verification():
     print(f"Output Dir   : {OUTPUT_DIR}")
     print("-" * 80)
 
-    token = get_admin_jwt_token()
+    token = get_admin_jwt_token(API_URL)
     if not token:
         print("[FAIL] Could not acquire admin JWT token from backend.")
         sys.exit(1)

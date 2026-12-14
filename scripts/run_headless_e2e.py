@@ -17,6 +17,11 @@ import urllib.request
 import psycopg2
 from playwright.async_api import async_playwright
 
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.headless_auth import get_admin_jwt_token
+
 BASE_URL = "http://localhost:3000"
 API_URL = "http://localhost:8000"
 DB_DSN = "postgresql://postgres:postgres@localhost:5432/smritisys"
@@ -33,17 +38,6 @@ def log_console(msg):
 def log_request_failed(request):
     failed_network.append(f"Network Failure [{request.method} {request.url}]: {request.failure}")
 
-def get_admin_jwt_token():
-    login_url = f"{API_URL}/api/v1/auth/login"
-    payload = json.dumps({"username": "admin", "password": "Admin@123"}).encode()
-    req = urllib.request.Request(login_url, data=payload, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req) as resp:
-            data = json.loads(resp.read().decode())
-            return data.get("access_token")
-    except Exception as e:
-        print(f"[Auth Error] Failed to get JWT token: {e}")
-        return None
 
 async def run_certification():
     print("=" * 80)
@@ -70,7 +64,7 @@ async def run_certification():
         print(f"[DB Verification Error] {e}")
 
     # 2. Authenticate & Retrieve JWT Token
-    jwt_token = get_admin_jwt_token()
+    jwt_token = get_admin_jwt_token(API_URL)
     if jwt_token:
         print(f"[Auth Success] Obtained JWT Bearer Token: {jwt_token[:20]}...")
     else:

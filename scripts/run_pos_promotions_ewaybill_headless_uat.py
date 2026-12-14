@@ -36,6 +36,11 @@ import urllib.request
 import psycopg2
 from playwright.async_api import async_playwright
 
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.headless_auth import get_admin_jwt_token
+
 sys.stdout.reconfigure(encoding='utf-8')
 sys.stderr.reconfigure(encoding='utf-8')
 
@@ -63,17 +68,6 @@ def log_request_failed(request):
     if "favicon" not in request.url:
         network_failures.append(f"Network Failure [{request.method} {request.url}]: {request.failure}")
 
-def get_admin_jwt_token():
-    login_url = f"{API_URL}/api/v1/auth/login"
-    payload = json.dumps({"username": "admin", "password": "Admin@123"}).encode()
-    req = urllib.request.Request(login_url, data=payload, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req) as resp:
-            data = json.loads(resp.read().decode())
-            return data.get("access_token")
-    except Exception as e:
-        print(f"[Auth Error] Failed to get JWT token: {e}")
-        return None
 
 async def run_headless_verification():
     print("=" * 80)
@@ -149,7 +143,7 @@ async def run_headless_verification():
     # ==========================================================================
     print("\n[STAGE 2] Authenticating Admin & Launching Headless Chromium...")
     t0 = time.time()
-    jwt_token = get_admin_jwt_token()
+    jwt_token = get_admin_jwt_token(API_URL)
     if not jwt_token:
         print("   [STAGE 2 FAIL] Could not acquire JWT token from FastAPI.")
         return results

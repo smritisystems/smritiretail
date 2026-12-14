@@ -25,6 +25,11 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 import jsonschema
 
+_SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.address_utils import clean_addr
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -72,10 +77,6 @@ STORE_CITY_OVERRIDE = {
     'TY06': ('Varanasi', 221005),
 }
 
-def clean_addr(text, max_len=120):
-    t = re.sub(r'[\r\n\t]+', ' ', str(text or '')).strip()
-    t = re.sub(r'[^a-zA-Z0-9\s@#\-/&.,]', '', t).strip()
-    return t[:max_len]
 
 async def build_and_export_green_eway():
     print("=" * 90)

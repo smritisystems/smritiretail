@@ -42,6 +42,12 @@ if env_file.exists():
 from app.services.invoice_pdf_service import InvoicePdfService, number_to_indian_words
 from playwright.async_api import async_playwright
 
+_SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.address_utils import clean_addr
+from lib.invoice_fixtures import InvoiceItemMock, InvoiceMock
+
 # --------------------------------------------------------------------------
 # Paths and Configuration
 # --------------------------------------------------------------------------
@@ -426,59 +432,6 @@ DISPATCH_FROM_SNAPSHOT = {
     "contact_person": "Operations Manager",
 }
 
-class InvoiceItemMock:
-    def __init__(self, line_no, code, name, qty, price, mrp, disc_pct, taxable_value, hsn_code, gst_rate, tax_amount, cgst_amount, sgst_amount, igst_amount, total_amount):
-        self.line_no = line_no
-        self.code = code
-        self.name = name
-        self.quantity = qty
-        self.price = price
-        self.mrp = mrp
-        self.disc_pct = disc_pct
-        self.taxable_value = taxable_value
-        self.hsn_code = hsn_code
-        self.gst_rate = gst_rate
-        self.tax_amount = tax_amount
-        self.cgst_amount = cgst_amount
-        self.sgst_amount = sgst_amount
-        self.igst_amount = igst_amount
-        self.total_amount = total_amount
-
-class InvoiceMock:
-    def __init__(self, id, invoice_no, date, sis_code, pos_state, po_reference, eway_bill_no, customer_name, customer_gstin, site_name, billing_address, shipping_address, taxable_value, tax_total, grand_total, is_interstate, bank_name, account_no, ifsc_code, bank_branch, items, dispatch_from_snapshot=None):
-        self.id = id
-        self.invoice_no = invoice_no
-        self.date = date
-        self.sis_code = sis_code
-        self.pos_state = pos_state
-        self.po_reference = po_reference
-        self.eway_bill_no = eway_bill_no
-        self.customer_name = customer_name
-        self.customer_gstin = customer_gstin
-        self.site_name = site_name
-        self.billing_address = billing_address
-        self.shipping_address = shipping_address
-        self.taxable_value = taxable_value
-        self.tax_total = tax_total
-        self.grand_total = grand_total
-        self.is_interstate = is_interstate
-        self.bank_name = bank_name
-        self.account_no = account_no
-        self.ifsc_code = ifsc_code
-        self.bank_branch = bank_branch
-        self.items = items
-        self.dispatch_from_snapshot = dispatch_from_snapshot
-        self.status = "COMPLETED"
-        self.reverse_charge = False
-        self.is_reverse_charge = False
-        self.irn = None
-        self.signed_qr_payload = None
-        self.e_invoice_status = "NOT_APPLICABLE"
-
-def clean_addr(text, max_len=120):
-    t = re.sub(r'[\r\n\t]+', ' ', str(text or '')).strip()
-    t = re.sub(r'[^a-zA-Z0-9\s@#\-/&.,]', '', t).strip()
-    return t[:max_len]
 
 async def run_pipeline():
     print("=" * 90)

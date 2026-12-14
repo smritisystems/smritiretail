@@ -40,6 +40,11 @@ if env_file.exists():
 from app.db.session import get_company_sessionmaker
 from app.services.invoice_pdf_service import InvoicePdfService, number_to_indian_words
 
+_SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.address_utils import clean_addr
+
 SOURCE_EXCEL = r"F:\Smriti-Clients Data\10-09-2026\RIL_Dispatch10092026.xlsx"
 FINAL_1009_DIR = r"F:\Smriti-Clients Data\10-09-2026\Final"
 FINAL_0809_DIR = r"F:\Smriti-Clients Data\08-09-2026\Final"
@@ -70,10 +75,6 @@ STORE_METADATA = {
     ),
 }
 
-def clean_addr(text, max_len=120):
-    t = re.sub(r'[\r\n\t]+', ' ', str(text or '')).strip()
-    t = re.sub(r'[^a-zA-Z0-9\s@#\-/&.,]', '', t).strip()
-    return t[:max_len]
 
 async def sync_and_export_bill_150():
     print("=" * 80)

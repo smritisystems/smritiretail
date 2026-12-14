@@ -21,6 +21,11 @@ import psycopg2
 from decimal import Decimal
 from playwright.sync_api import sync_playwright
 
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.headless_auth import get_admin_jwt_token
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
@@ -54,17 +59,6 @@ def log_response(response):
 def log_request_failed(request):
     failed_network.append(f"FAIL: {request.method} {request.url} - {request.failure}")
 
-def get_admin_jwt_token():
-    login_url = f"{API_URL}/api/v1/auth/login"
-    payload = json.dumps({"username": "admin", "password": "Admin@123"}).encode()
-    req = urllib.request.Request(login_url, data=payload, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req) as resp:
-            data = json.loads(resp.read().decode())
-            return data.get("access_token")
-    except Exception as e:
-        print(f"[AUTH ERROR] Failed to get JWT token: {e}")
-        return None
 
 def run_backend_supplier_validations_audit(token: str):
     print("\n" + "=" * 80)
@@ -498,7 +492,7 @@ def main():
     print(f"Screenshots  : {SCREENSHOT_DIR}")
     print("-" * 80)
 
-    token = get_admin_jwt_token()
+    token = get_admin_jwt_token(API_URL)
     if not token:
         print("[CRITICAL] Could not acquire JWT token. Aborting audit.")
         sys.exit(1)

@@ -30,6 +30,11 @@ import urllib.request
 import fitz  # PyMuPDF
 from playwright.async_api import async_playwright
 
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.headless_auth import get_admin_jwt_token
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
@@ -40,17 +45,6 @@ API_URL = "http://127.0.0.1:1981"
 OUTPUT_DIR = os.path.join(os.getcwd(), "docs", "walkthrough", "purchase", "evidence")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-def get_admin_jwt_token():
-    login_url = f"{API_URL}/api/v1/auth/login"
-    payload = json.dumps({"username": "admin", "password": "Admin@123"}).encode()
-    req = urllib.request.Request(login_url, data=payload, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req) as resp:
-            data = json.loads(resp.read().decode())
-            return data.get("access_token")
-    except Exception as e:
-        print(f"[Auth Error] Failed to get JWT token: {e}")
-        return None
 
 async def run_print_parity_and_distortion_audit():
     print("=" * 85)
@@ -58,7 +52,7 @@ async def run_print_parity_and_distortion_audit():
     print("Target: Print to Printer (with Preview) vs Print to PDF vs On-Screen Preview")
     print("=" * 85)
 
-    token = get_admin_jwt_token()
+    token = get_admin_jwt_token(API_URL)
     if not token:
         print("[FAIL] Could not acquire admin JWT token.")
         sys.exit(1)

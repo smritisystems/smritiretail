@@ -25,6 +25,11 @@ if hasattr(sys.stdout, "reconfigure"):
 sys.path.insert(0, r"f:\SMRITRretailNX\backend")
 from app.services.invoice_pdf_service import InvoicePdfService
 
+_SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.invoice_fixtures import InvoiceItemMock, InvoiceMock
+
 DB_URL = "postgresql://postgres:postgres@localhost:5432/smriti001"
 OUTPUT_DIRS = [
     r"F:\Smriti-Clients Data\08-09-2026\Tax_Invoice_Tattly_Threads_138_194",
@@ -40,53 +45,6 @@ UPDATE_STORES = [
 for d in OUTPUT_DIRS:
     os.makedirs(d, exist_ok=True)
 
-class InvoiceItemMock:
-    def __init__(self, line_no, code, name, qty, price, mrp, disc_pct, taxable_value, hsn_code, gst_rate, tax_amount, cgst_amount, sgst_amount, igst_amount, total_amount):
-        self.line_no = line_no
-        self.code = code
-        self.name = name
-        self.quantity = qty
-        self.price = price
-        self.mrp = mrp
-        self.disc_pct = disc_pct
-        self.taxable_value = taxable_value
-        self.hsn_code = hsn_code
-        self.gst_rate = gst_rate
-        self.tax_amount = tax_amount
-        self.cgst_amount = cgst_amount
-        self.sgst_amount = sgst_amount
-        self.igst_amount = igst_amount
-        self.total_amount = total_amount
-
-class InvoiceMock:
-    def __init__(self, id, invoice_no, date, sis_code, pos_state, po_reference, eway_bill_no, customer_name, customer_gstin, site_name, billing_address, shipping_address, taxable_value, tax_total, grand_total, is_interstate, bank_name, account_no, ifsc_code, bank_branch, items):
-        self.id = id
-        self.invoice_no = invoice_no
-        self.date = date
-        self.sis_code = sis_code
-        self.pos_state = pos_state
-        self.po_reference = po_reference
-        self.eway_bill_no = eway_bill_no
-        self.customer_name = customer_name
-        self.customer_gstin = customer_gstin
-        self.site_name = site_name
-        self.billing_address = billing_address
-        self.shipping_address = shipping_address
-        self.taxable_value = taxable_value
-        self.tax_total = tax_total
-        self.grand_total = grand_total
-        self.is_interstate = is_interstate
-        self.bank_name = bank_name
-        self.account_no = account_no
-        self.ifsc_code = ifsc_code
-        self.bank_branch = bank_branch
-        self.items = items
-        self.status = "COMPLETED"
-        self.reverse_charge = False
-        self.is_reverse_charge = False
-        self.irn = None
-        self.signed_qr_payload = None
-        self.e_invoice_status = "NOT_APPLICABLE"
 
 async def main():
     print("=" * 90)

@@ -18,6 +18,11 @@ import urllib.request
 import psycopg2
 from playwright.async_api import async_playwright
 
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from lib.headless_auth import get_admin_jwt_token
+
 BASE_URL = "http://localhost:3000"
 API_URL = "http://localhost:8000"
 DB_DSN = "postgresql://postgres:postgres@localhost:5432/smritisys"
@@ -42,17 +47,6 @@ def log_request_failed(request):
         "failure": request.failure
     })
 
-def get_admin_jwt_token():
-    login_url = f"{API_URL}/api/v1/auth/login"
-    payload = json.dumps({"username": "admin", "password": "Admin@123"}).encode()
-    req = urllib.request.Request(login_url, data=payload, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req) as resp:
-            data = json.loads(resp.read().decode())
-            return data.get("access_token")
-    except Exception as e:
-        print(f"[Auth Error] Failed to get JWT token: {e}")
-        return None
 
 async def run_hardened_certification():
     print("=" * 80)
@@ -89,7 +83,7 @@ async def run_hardened_certification():
     print(f"[Baseline DB State] Invoices: {initial_invoice_count}, StockMovements: {initial_stock_movement_count}, Suppliers: {initial_supplier_count}, POs: {initial_po_count}, Products: {initial_product_count}, Customers: {initial_customer_count}")
 
     # 2. JWT Authentication
-    jwt_token = get_admin_jwt_token()
+    jwt_token = get_admin_jwt_token(API_URL)
     if jwt_token:
         print(f"[Auth Success] Obtained JWT Bearer Token: {jwt_token[:20]}...")
 
