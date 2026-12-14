@@ -13,7 +13,7 @@
  */
 import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from "react";
 import { apiFetch, apiFetchV1 } from "./lib/apiFetch.ts";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, MotionConfig } from "motion/react";
 import {
   Product,
   POSProfile,
@@ -149,7 +149,7 @@ function normalizePsvParty(p: any): PSVParty {
 
 const AppContent: React.FC = () => {
   const toastIdRef = useRef(0);
-  const { preferences, addToRecentlyUsed, registeredWorkspaces, uxMode } = useLayoutEngine();
+  const { preferences, addToRecentlyUsed, registeredWorkspaces, uxMode, setShellUserId } = useLayoutEngine();
   useLayoutModuleRegistration();
   const { globalZoom, popOutTab } = useWorkspace();
   const { addNotification: addSystemNotification } = useNotifications();
@@ -683,6 +683,10 @@ const AppContent: React.FC = () => {
   }, [currentUser]);
 
   useEffect(() => {
+    setShellUserId(currentUser?.id ?? null);
+  }, [currentUser?.id, setShellUserId]);
+
+  useEffect(() => {
     const handlePopoutEvent = () => {
       const tabConfig = registeredWorkspaces.find((w) => w.id === activeTab);
       const title = tabConfig ? tabConfig.label : "Workspace Document";
@@ -1013,7 +1017,8 @@ const AppContent: React.FC = () => {
 
 const App: React.FC = () => {
   return (
-    <SmritiErrorBoundary>
+    <MotionConfig reducedMotion="user">
+      <SmritiErrorBoundary>
       <PrintProvider>
         <NotificationProvider>
           <DrillDownProvider>
@@ -1044,6 +1049,7 @@ const App: React.FC = () => {
         </NotificationProvider>
       </PrintProvider>
     </SmritiErrorBoundary>
+    </MotionConfig>
   );
 };
 

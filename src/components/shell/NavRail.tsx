@@ -100,7 +100,7 @@ export const NavRail: React.FC<NavRailProps> = ({
   return (
     <aside
       aria-label="Contextual navigation"
-      className={`bg-theme-surface-2 border-r border-theme-border flex flex-col justify-between transition-all duration-200 z-20 h-full select-none shrink-0 ${
+      className={`bg-theme-surface-2 border-r border-theme-border flex flex-col justify-between transition-all duration-200 motion-reduce:transition-none motion-reduce:duration-0 z-20 h-full select-none shrink-0 ${
         isExpanded ? 'w-64' : 'w-16'
       }`}
     >
@@ -317,6 +317,7 @@ export const NavRail: React.FC<NavRailProps> = ({
       <div className="p-2 border-t border-theme-divider bg-theme-surface-1 flex items-center justify-between">
         <button
           type="button"
+          onMouseDown={(e) => e.preventDefault()}
           onClick={onToggleRailState}
           aria-label={
             isMobileDrawer

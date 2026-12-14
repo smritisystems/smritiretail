@@ -12,7 +12,7 @@
  */
 
 import React, { useEffect, useState } from "react";
-import { Building2, GitBranch, Globe2, UserRound } from "lucide-react";
+import { Building2, ChevronDown, ChevronUp, GitBranch, Globe2, UserRound } from "lucide-react";
 import { APP_VERSION_LABEL } from "../../config/version.ts";
 import { apiFetchV1, hasAuthSession } from "../../lib/apiFetchV1.ts";
 
@@ -20,6 +20,9 @@ interface WorkspaceStatusBarProps {
   activeModuleTitle: string;
   userName?: string;
   userRole?: string;
+  isCompact?: boolean;
+  onCycleBottomBar?: () => void;
+  isBottomBarLocked?: boolean;
 }
 
 const readWorkspaceValue = (key: string) => {
@@ -31,6 +34,9 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
   activeModuleTitle,
   userName,
   userRole,
+  isCompact = false,
+  onCycleBottomBar,
+  isBottomBarLocked = false,
 }) => {
   const [connectionStatus, setConnectionStatus] = useState<"checking" | "connected" | "unavailable">("checking");
   const [companyName, setCompanyName] = useState("");
@@ -101,7 +107,10 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
   }, []);
 
   return (
-    <footer className="fixed inset-x-0 bottom-0 z-40 h-8 border-t border-[#c7d2e4] dark:border-slate-800 bg-[#eef3fa]/95 dark:bg-slate-900/95 px-3 text-[11px] text-[#475569] dark:text-slate-400 shadow-[0_-4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md">
+    <footer
+      data-bottombar-compact={isCompact ? "true" : "false"}
+      className={`fixed inset-x-0 bottom-0 z-40 ${isCompact ? "h-6" : "h-8"} border-t border-[#c7d2e4] dark:border-slate-800 bg-[#eef3fa]/95 dark:bg-slate-900/95 px-3 text-[11px] text-[#475569] dark:text-slate-400 shadow-[0_-4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md transition-[height] duration-150 motion-reduce:transition-none motion-reduce:duration-0`}
+    >
       <div className="mx-auto flex h-full max-w-[1800px] items-center gap-3 overflow-hidden whitespace-nowrap font-mono">
         <div className="flex min-w-0 items-center gap-1.5 text-[#172554] dark:text-slate-200" title={companyName ? `${companyName}${companyCode ? ` (${companyCode})` : ""}` : "Company context unavailable"}>
           <Building2 size={13} className="shrink-0 text-[#2563eb]" />
@@ -129,6 +138,21 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
             <span className="hidden sm:inline">{connectionStatus === "connected" ? "APP CONNECTED" : connectionStatus === "checking" ? "CHECKING APP" : "APP UNAVAILABLE"}</span>
           </span>
           <span className="hidden text-[#64748b] dark:text-slate-500 lg:inline">{APP_VERSION_LABEL}</span>
+          {onCycleBottomBar && !isBottomBarLocked && (
+            <button
+              type="button"
+              data-shell-toggle="bottomBar"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onCycleBottomBar}
+              aria-controls="workspace-bottom-bar"
+              aria-expanded={!isCompact}
+              aria-label={isCompact ? "Hide bottom bar" : "Collapse bottom bar"}
+              title={isCompact ? "Hide bottom bar" : "Collapse bottom bar"}
+              className="ml-1 rounded p-0.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            >
+              {isCompact ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+            </button>
+          )}
         </span>
       </div>
     </footer>

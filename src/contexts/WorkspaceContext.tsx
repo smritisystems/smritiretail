@@ -23,8 +23,9 @@
  * * License    : Proprietary Commercial Software
  */
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { openStandaloneExternalWindow } from "../lib/billingWindowMode.ts";
+import { useOptionalLayoutEngine } from "../layout_engine/layout_store.tsx";
 
 export interface WindowTab {
   tabId: string;
@@ -131,11 +132,14 @@ export const calculateAutoFitScale = (viewportWidth: number, viewportHeight: num
 };
 
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Restore State from LocalStorage
-  const [focusMode, setFocusModeState] = useState<boolean>(() => {
+  const layoutEngine = useOptionalLayoutEngine();
+
+  // Fallback local state only when WorkspaceProvider is rendered outside LayoutEngineProvider
+  const [focusModeState, setFocusModeState] = useState<boolean>(() => {
     const saved = localStorage.getItem("smriti_workspace_focus_mode");
     return saved === "true";
   });
+  const focusMode = layoutEngine ? layoutEngine.isFocusMode : focusModeState;
 
   const [isAutoFit, setIsAutoFitState] = useState<boolean>(() => {
     const saved = localStorage.getItem("smriti_workspace_autofit");
@@ -204,13 +208,21 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     localStorage.setItem("smriti_workspace_floating_windows", JSON.stringify(floatingWindows));
   }, [floatingWindows]);
 
-  const toggleFocusMode = () => {
+  const toggleFocusMode = useCallback(() => {
+    if (layoutEngine) {
+      layoutEngine.toggleFocusMode();
+      return;
+    }
     setFocusModeState((prev) => !prev);
-  };
+  }, [layoutEngine]);
 
-  const setFocusMode = (mode: boolean) => {
+  const setFocusMode = useCallback((mode: boolean) => {
+    if (layoutEngine) {
+      layoutEngine.setFocusMode(mode);
+      return;
+    }
     setFocusModeState(mode);
-  };
+  }, [layoutEngine]);
 
   const setAutoFit = (enabled: boolean) => {
     setIsAutoFitState(enabled);
@@ -642,7 +654,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [focusMode]);
+  }, [focusMode, toggleFocusMode]);
 
   return (
     <WorkspaceContext.Provider

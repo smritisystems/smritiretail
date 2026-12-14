@@ -20,6 +20,31 @@ import {
   ContextualMenuItem,
   TransactionState,
 } from "../components/shell/navigationResolver.ts";
+import {
+  applyFocusModeTransition,
+  buildShellLayoutStorageKey,
+  clampShellLayoutToManifest,
+  getModuleLayoutManifest,
+  getNextRegion3State,
+  getOrCreateDeviceId,
+  isRegionAllowed,
+  isShellFocusModeActive,
+  loadPersistedShellLayout,
+  type ModuleLayoutManifest,
+  type Region3State,
+  savePersistedShellLayout,
+  type ShellLayoutState,
+  type ShellRegionName,
+} from "./shellLayout.ts";
+
+export type {
+  KioskLockConfig,
+  ModuleLayoutManifest,
+  Region3State,
+  ShellLayoutState,
+  ShellRegionName,
+  StatusStripState,
+} from "./shellLayout.ts";
 
 export type DockPosition = "left" | "right" | "top" | "bottom";
 export type UXMode = "regular" | "classic";
@@ -61,6 +86,11 @@ interface LayoutStoreContextType {
   isExpressMode: boolean;
   activeDocument: ActiveDocumentContext | null;
   activeSubmenuId: string | null;
+  shellLayout: ShellLayoutState;
+  shellUserId: string;
+  shellDeviceId: string;
+  activeLayoutModuleId: string;
+  isFocusMode: boolean;
 
   setLayout: (position: DockPosition) => void;
   getLayout: () => LayoutPreferences;
@@ -88,6 +118,15 @@ interface LayoutStoreContextType {
   setActiveDocument: (doc: ActiveDocumentContext | null) => void;
   setActiveSubmenuId: (id: string | null) => void;
   getContextualSubmenu: (workspaceId?: string) => ContextualMenuItem[];
+  setShellUserId: (userId: string | null) => void;
+  setActiveLayoutModuleId: (moduleId: string) => void;
+  setModuleManifest: (moduleId: string, override: Partial<ModuleLayoutManifest>) => void;
+  getModuleManifest: (moduleId?: string) => ModuleLayoutManifest;
+  getShellLayoutForModule: (moduleId?: string) => ShellLayoutState;
+  setRegionState: (region: ShellRegionName, state: Region3State, moduleId?: string) => void;
+  cycleRegionState: (region: ShellRegionName, moduleId?: string) => void;
+  toggleFocusMode: (moduleId?: string) => void;
+  setFocusMode: (enabled: boolean, moduleId?: string) => void;
 }
 
 const getInitialUxMode = (): UXMode => {
@@ -150,11 +189,17 @@ export const useLayoutEngine = () => {
   return context;
 };
 
+export const useOptionalLayoutEngine = () => {
+  return useContext(LayoutStoreContext);
+};
+
 interface ProviderProps {
   children: React.ReactNode;
   initialActiveTab?: string;
   onTabChange?: (tab: string) => void;
   initialUxMode?: UXMode;
+  initialUserId?: string | null;
+  moduleManifestOverrides?: Record<string, Partial<ModuleLayoutManifest>>;
 }
 
 export const LayoutEngineProvider: React.FC<ProviderProps> = ({
@@ -162,6 +207,8 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
   initialActiveTab = "dashboard",
   onTabChange,
   initialUxMode,
+  initialUserId,
+  moduleManifestOverrides,
 }) => {
   const [preferences, setPreferences] = useState<LayoutPreferences>(() => {
     const mode = initialUxMode || getInitialUxMode();
@@ -170,6 +217,14 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
   const [recentlyUsed, setRecentlyUsed] = useState<string[]>(getInitialRecentlyUsed);
   const [activeDocument, setActiveDocumentState] = useState<ActiveDocumentContext | null>(null);
   const [activeSubmenuId, setActiveSubmenuId] = useState<string | null>(null);
+  const [shellUserId, setShellUserIdState] = useState<string>(() => initialUserId?.trim() || "anonymous");
+  const [shellDeviceId] = useState<string>(() => getOrCreateDeviceId());
+  const [activeLayoutModuleId, setActiveLayoutModuleIdState] = useState<string>(() => initialActiveTab || "dashboard");
+  const [manifestOverrides, setManifestOverrides] = useState<Record<string, Partial<ModuleLayoutManifest>>>(
+    () => moduleManifestOverrides ?? {},
+  );
+  const [shellLayoutsByKey, setShellLayoutsByKey] = useState<Record<string, ShellLayoutState>>({});
+  const focusSnapshotsRef = useRef<Record<string, ShellLayoutState>>({});
   const [registeredWorkspaces, setRegisteredWorkspaces] = useState<
     WorkspaceConfig[]
   >([
@@ -716,11 +771,208 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
     return preferences;
   };
 
+  useEffect(() => {
+    if (initialUserId !== undefined) {
+      setShellUserIdState(initialUserId?.trim() || "anonymous");
+    }
+  }, [initialUserId]);
+
+  useEffect(() => {
+    if (moduleManifestOverrides) {
+      setManifestOverrides(moduleManifestOverrides);
+    }
+  }, [moduleManifestOverrides]);
+
+  const setShellUserId = useCallback((userId: string | null) => {
+    setShellUserIdState(userId?.trim() || "anonymous");
+  }, []);
+
+  const setActiveLayoutModuleId = useCallback((moduleId: string) => {
+    if (moduleId) {
+      setActiveLayoutModuleIdState(moduleId);
+    }
+  }, []);
+
+  const setModuleManifest = useCallback(
+    (moduleId: string, override: Partial<ModuleLayoutManifest>) => {
+      setManifestOverrides((prev) => {
+        const existing = prev[moduleId] ?? {};
+        return {
+          ...prev,
+          [moduleId]: {
+            ...existing,
+            ...override,
+            defaults: {
+              ...(existing.defaults ?? {}),
+              ...(override.defaults ?? {}),
+            },
+          } as Partial<ModuleLayoutManifest>,
+        };
+      });
+    },
+    [],
+  );
+
+  const getModuleManifest = useCallback(
+    (moduleId: string = activeLayoutModuleId): ModuleLayoutManifest => {
+      return getModuleLayoutManifest(moduleId, manifestOverrides);
+    },
+    [activeLayoutModuleId, manifestOverrides],
+  );
+
+  const getShellLayoutForModule = useCallback(
+    (moduleId: string = activeLayoutModuleId): ShellLayoutState => {
+      const manifest = getModuleManifest(moduleId);
+      const key = buildShellLayoutStorageKey(shellUserId, shellDeviceId, moduleId);
+      const cached = shellLayoutsByKey[key];
+      if (cached) {
+        return clampShellLayoutToManifest(cached, manifest);
+      }
+      return loadPersistedShellLayout(shellUserId, shellDeviceId, moduleId, manifest);
+    },
+    [activeLayoutModuleId, getModuleManifest, shellUserId, shellDeviceId, shellLayoutsByKey],
+  );
+
+  const setRegionState = useCallback(
+    (region: ShellRegionName, nextState: Region3State, moduleId: string = activeLayoutModuleId) => {
+      const manifest = getModuleManifest(moduleId);
+      if (!isRegionAllowed(manifest, region)) {
+        return;
+      }
+      const key = buildShellLayoutStorageKey(shellUserId, shellDeviceId, moduleId);
+      setShellLayoutsByKey((prev) => {
+        const current = prev[key]
+          ? clampShellLayoutToManifest(prev[key], manifest)
+          : loadPersistedShellLayout(shellUserId, shellDeviceId, moduleId, manifest);
+        if (prev[key] && current[region] === nextState) return prev;
+        const updated = savePersistedShellLayout(
+          shellUserId,
+          shellDeviceId,
+          moduleId,
+          { ...current, [region]: nextState },
+          manifest,
+        );
+        return { ...prev, [key]: updated };
+      });
+      if (region === "sidebar") {
+        const nextCollapsed = nextState !== "expanded";
+        setPreferences((prev) => (prev.collapsed === nextCollapsed ? prev : { ...prev, collapsed: nextCollapsed }));
+      }
+    },
+    [activeLayoutModuleId, getModuleManifest, shellUserId, shellDeviceId],
+  );
+
+  const cycleRegionState = useCallback(
+    (region: ShellRegionName, moduleId: string = activeLayoutModuleId) => {
+      const manifest = getModuleManifest(moduleId);
+      if (!isRegionAllowed(manifest, region)) {
+        return;
+      }
+      const key = buildShellLayoutStorageKey(shellUserId, shellDeviceId, moduleId);
+      let nextSidebarCollapsed: boolean | null = null;
+      setShellLayoutsByKey((prev) => {
+        const current = prev[key]
+          ? clampShellLayoutToManifest(prev[key], manifest)
+          : loadPersistedShellLayout(shellUserId, shellDeviceId, moduleId, manifest);
+        const nextState = getNextRegion3State(current[region]);
+        if (region === "sidebar") {
+          nextSidebarCollapsed = nextState !== "expanded";
+        }
+        const updated = savePersistedShellLayout(
+          shellUserId,
+          shellDeviceId,
+          moduleId,
+          { ...current, [region]: nextState },
+          manifest,
+        );
+        return { ...prev, [key]: updated };
+      });
+      if (nextSidebarCollapsed !== null) {
+        const collapsedVal = nextSidebarCollapsed;
+        setPreferences((prev) => (prev.collapsed === collapsedVal ? prev : { ...prev, collapsed: collapsedVal }));
+      }
+    },
+    [activeLayoutModuleId, getModuleManifest, shellUserId, shellDeviceId],
+  );
+
+  const setFocusMode = useCallback(
+    (enabled: boolean, moduleId: string = activeLayoutModuleId) => {
+      const manifest = getModuleManifest(moduleId);
+      const key = buildShellLayoutStorageKey(shellUserId, shellDeviceId, moduleId);
+      let nextSidebarCollapsed: boolean | null = null;
+      setShellLayoutsByKey((prev) => {
+        const current = prev[key]
+          ? clampShellLayoutToManifest(prev[key], manifest)
+          : loadPersistedShellLayout(shellUserId, shellDeviceId, moduleId, manifest);
+        if (enabled && !isShellFocusModeActive(current, manifest)) {
+          focusSnapshotsRef.current[key] = current;
+        }
+        const nextLayout = applyFocusModeTransition(
+          current,
+          enabled,
+          focusSnapshotsRef.current[key],
+          manifest,
+        );
+        const updated = savePersistedShellLayout(shellUserId, shellDeviceId, moduleId, nextLayout, manifest);
+        nextSidebarCollapsed = updated.sidebar !== "expanded";
+        return { ...prev, [key]: updated };
+      });
+      if (nextSidebarCollapsed !== null) {
+        const collapsedVal = nextSidebarCollapsed;
+        setPreferences((prev) => (prev.collapsed === collapsedVal ? prev : { ...prev, collapsed: collapsedVal }));
+      }
+    },
+    [activeLayoutModuleId, getModuleManifest, shellUserId, shellDeviceId],
+  );
+
+  const toggleFocusMode = useCallback(
+    (moduleId: string = activeLayoutModuleId) => {
+      const manifest = getModuleManifest(moduleId);
+      const key = buildShellLayoutStorageKey(shellUserId, shellDeviceId, moduleId);
+      let nextSidebarCollapsed: boolean | null = null;
+      setShellLayoutsByKey((prev) => {
+        const current = prev[key]
+          ? clampShellLayoutToManifest(prev[key], manifest)
+          : loadPersistedShellLayout(shellUserId, shellDeviceId, moduleId, manifest);
+        const currentlyFocus = isShellFocusModeActive(current, manifest);
+        if (!currentlyFocus) {
+          focusSnapshotsRef.current[key] = current;
+        }
+        const nextLayout = applyFocusModeTransition(
+          current,
+          !currentlyFocus,
+          focusSnapshotsRef.current[key],
+          manifest,
+        );
+        const updated = savePersistedShellLayout(shellUserId, shellDeviceId, moduleId, nextLayout, manifest);
+        nextSidebarCollapsed = updated.sidebar !== "expanded";
+        return { ...prev, [key]: updated };
+      });
+      if (nextSidebarCollapsed !== null) {
+        const collapsedVal = nextSidebarCollapsed;
+        setPreferences((prev) => (prev.collapsed === collapsedVal ? prev : { ...prev, collapsed: collapsedVal }));
+      }
+    },
+    [activeLayoutModuleId, getModuleManifest, shellUserId, shellDeviceId],
+  );
+
   const toggleSidebar = () => {
-    savePreferences({ collapsed: !preferences.collapsed });
+    const manifest = getModuleManifest(activeLayoutModuleId);
+    if (!isRegionAllowed(manifest, "sidebar")) {
+      return;
+    }
+    const current = getShellLayoutForModule(activeLayoutModuleId);
+    const nextSidebar: Region3State = current.sidebar === "expanded" ? "collapsed" : "expanded";
+    setRegionState("sidebar", nextSidebar, activeLayoutModuleId);
+    savePreferences({ collapsed: nextSidebar !== "expanded" });
   };
 
   const setCollapsed = (state: boolean) => {
+    const manifest = getModuleManifest(activeLayoutModuleId);
+    if (!isRegionAllowed(manifest, "sidebar")) {
+      return;
+    }
+    setRegionState("sidebar", state ? "collapsed" : "expanded", activeLayoutModuleId);
     savePreferences({ collapsed: state });
   };
 
@@ -779,6 +1031,10 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
     }
   };
 
+  const currentShellLayout = getShellLayoutForModule(activeLayoutModuleId);
+  const currentShellManifest = getModuleManifest(activeLayoutModuleId);
+  const isFocusMode = isShellFocusModeActive(currentShellLayout, currentShellManifest);
+
   return (
     <LayoutStoreContext.Provider
       value={{
@@ -788,6 +1044,11 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
         resolvedNavigationIds,
         uxMode: preferences.uxMode || "regular",
         isExpressMode: Boolean(preferences.isExpressMode),
+        shellLayout: currentShellLayout,
+        shellUserId,
+        shellDeviceId,
+        activeLayoutModuleId,
+        isFocusMode,
         setLayout,
         getLayout,
         toggleSidebar,
@@ -806,11 +1067,20 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
         toggleFavorite,
         toggleGroupCollapse,
         addToRecentlyUsed,
-        activeDocument,
-        activeSubmenuId,
         setActiveDocument,
         setActiveSubmenuId,
+        activeDocument,
+        activeSubmenuId,
         getContextualSubmenu,
+        setShellUserId,
+        setActiveLayoutModuleId,
+        setModuleManifest,
+        getModuleManifest,
+        getShellLayoutForModule,
+        setRegionState,
+        cycleRegionState,
+        toggleFocusMode,
+        setFocusMode,
       }}
     >
       {children}

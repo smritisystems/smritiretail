@@ -567,4 +567,15 @@
   }
 }
 
+/* ── Reduced-Motion Accessibility for Shell Layout Transitions ───────────── */
+@media (prefers-reduced-motion: reduce) {
+  [data-shell-root] *,
+  [data-shell-region],
+  [data-shell-region] *,
+  [data-shell-reveal] {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
 

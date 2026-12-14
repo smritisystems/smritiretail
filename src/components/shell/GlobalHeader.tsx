@@ -37,6 +37,7 @@ import {
   SlidersHorizontal,
   Info,
   LogOut,
+  ChevronUp,
 } from 'lucide-react';
 import { useActiveField } from '../../context/ActiveFieldContext.tsx';
 import { useDrillDown } from '../drilldown/drilldown_store.tsx';
@@ -44,7 +45,7 @@ import { CompanySelector } from '../layout/CompanySelector.tsx';
 import { Breadcrumb } from '../../navigation/breadcrumb/index.ts';
 import { EnterpriseMenuBar, ENTERPRISE_MENU_ITEMS, type MenuItemDef } from './EnterpriseMenuBar.tsx';
 import { useTheme } from '../../contexts/ThemeContext.tsx';
-import { useLayoutEngine } from '../../layout_engine/layout_store.tsx';
+import { useLayoutEngine, type Region3State } from '../../layout_engine/layout_store.tsx';
 import { UxSwitcherModal } from './UxSwitcherModal.tsx';
 import { useOptionalNotifications } from '../../notifications/notification_store.tsx';
 import { useOptionalShortcuts } from '../../contexts/ShortcutContext.tsx';
@@ -67,6 +68,10 @@ interface GlobalHeaderProps {
   onLogout?: () => void;
   userRole?: string;
   userName?: string;
+  topBarState?: Region3State;
+  onToggleTopBar?: () => void;
+  isTopBarLocked?: boolean;
+  isFocusLocked?: boolean;
 }
 
 export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
@@ -86,6 +91,10 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   onLogout,
   userRole,
   userName,
+  topBarState = 'expanded',
+  onToggleTopBar,
+  isTopBarLocked = false,
+  isFocusLocked = false,
 }) => {
   const { category: activeCategory, fieldLabel } = useActiveField();
   const { setSearchOpen } = useDrillDown();
@@ -109,11 +118,13 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   const displayUserName = userName?.trim() || 'Account';
   const displayUserRole = userRole?.trim() || 'Signed in';
   const closeUxModal = useCallback(() => setIsUxModalOpen(false), []);
+  const isCompactTopBar = topBarState === 'collapsed';
 
   return (
     <header
+      data-topbar-state={topBarState}
       aria-hidden={isMobileViewport && isMobileNavOpen ? true : undefined}
-      className={`bg-theme-primary-active text-white h-12 px-3 flex items-center justify-between border-b border-white/15 select-none shadow-sm z-30 relative shrink-0 ${isMobileViewport && isMobileNavOpen ? 'pointer-events-none' : ''}`}
+      className={`bg-theme-primary-active text-white ${isCompactTopBar ? 'h-8' : 'h-12'} px-3 flex items-center justify-between border-b border-white/15 select-none shadow-sm z-30 relative shrink-0 transition-[height] duration-150 motion-reduce:transition-none motion-reduce:duration-0 ${isMobileViewport && isMobileNavOpen ? 'pointer-events-none' : ''}`}
     >
       {/* Brand Title */}
       <button
@@ -134,12 +145,13 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
       {showNavigationToggle && (
         <button
           type="button"
+          onMouseDown={(e) => e.preventDefault()}
           onClick={onToggleNavRail}
           title={isMobileViewport ? (isMobileNavOpen ? 'Close navigation menu' : 'Open navigation menu') : (isNavRailCollapsed ? 'Expand Navigation Rail' : 'Collapse Navigation Rail')}
           aria-label={isMobileViewport ? (isMobileNavOpen ? 'Close navigation menu' : 'Open navigation menu') : (isNavRailCollapsed ? 'Expand navigation rail' : 'Collapse navigation rail')}
           aria-controls="workspace-navigation"
           aria-expanded={isMobileViewport ? isMobileNavOpen : !isNavRailCollapsed}
-          className="p-1.5 hover:bg-white/15 rounded-md transition-colors text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+          className="p-1.5 hover:bg-white/15 rounded-md transition-colors motion-reduce:transition-none text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
         >
           {isMobileViewport ? (
             <Menu size={18} />
@@ -273,20 +285,42 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
           </span>
         </button>
 
+        {/* Top Bar Compact/Hidden Cycle Toggle */}
+        {onToggleTopBar && !isTopBarLocked && (
+          <button
+            type="button"
+            data-shell-toggle="topBar"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onToggleTopBar}
+            aria-controls="workspace-top-bar"
+            aria-expanded={topBarState === 'expanded'}
+            aria-label={topBarState === 'expanded' ? 'Collapse header bar' : topBarState === 'collapsed' ? 'Hide header bar' : 'Expand header bar'}
+            title={topBarState === 'expanded' ? 'Collapse header bar' : topBarState === 'collapsed' ? 'Hide header bar' : 'Expand header bar'}
+            className="hidden md:flex p-1.5 hover:bg-white/15 rounded-md transition-colors motion-reduce:transition-none text-white/85 hover:text-white items-center"
+          >
+            {isCompactTopBar ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+          </button>
+        )}
+
         {/* Focus Mode Toggle */}
-        <button
-          type="button"
-          onClick={onToggleFocusMode}
-          title={isFocusMode ? 'Exit Full Screen Focus Mode' : 'Enter Focus Mode (Full Screen Data Entry)'}
-          className={`hidden md:flex p-1.5 rounded-md transition-colors items-center gap-1 text-xs ${
-            isFocusMode ? 'bg-emerald-300 text-emerald-950 font-semibold' : 'hover:bg-white/15 text-white/85 hover:text-white'
-          }`}
-        >
-          {isFocusMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-          <span className="hidden lg:inline text-[11px]">
-            {isFocusMode ? 'Focus Active' : 'Focus Mode'}
-          </span>
-        </button>
+        {!isFocusLocked && (
+          <button
+            type="button"
+            data-shell-toggle="focus"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onToggleFocusMode}
+            aria-pressed={isFocusMode}
+            title={isFocusMode ? 'Exit Full Screen Focus Mode' : 'Enter Focus Mode (Full Screen Data Entry)'}
+            className={`hidden md:flex p-1.5 rounded-md transition-colors motion-reduce:transition-none items-center gap-1 text-xs ${
+              isFocusMode ? 'bg-emerald-300 text-emerald-950 font-semibold' : 'hover:bg-white/15 text-white/85 hover:text-white'
+            }`}
+          >
+            {isFocusMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            <span className="hidden lg:inline text-[11px]">
+              {isFocusMode ? 'Focus Active' : 'Focus Mode'}
+            </span>
+          </button>
+        )}
 
         {/* Keyboard Shortcuts Cheat-Sheet Trigger (? / Alt+Space) */}
         {shortcutCtx && (
