@@ -72,6 +72,7 @@ import {
   isBillingWindowTab,
   persistCachedBillingWindowMode,
 } from "./lib/billingWindowMode.ts";
+import { setShellTelemetrySnapshot } from "./layout_engine/shellTelemetry.ts";
 
 const PrintPreviewModal = lazy(() => import("./components/PrintPreviewModal.tsx").then(m => ({ default: m.PrintPreviewModal })));
 const LoginScreen = lazy(() => import("./components/LoginScreen.tsx").then(m => ({ default: m.LoginScreen })));
@@ -587,8 +588,9 @@ const AppContent: React.FC = () => {
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Directs Ctrl+P or Alt+P to custom preview modal
-      if ((e.ctrlKey && e.key === "p") || (e.altKey && e.key === "p")) {
+      if (e.defaultPrevented) return;
+      // Directs Ctrl+P to custom preview modal (Alt+P is reserved for workspace/POS shortcuts)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         setIsPrintPreviewOpen(true);
       }
@@ -685,6 +687,17 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     setShellUserId(currentUser?.id ?? null);
   }, [currentUser?.id, setShellUserId]);
+
+  useEffect(() => {
+    setShellTelemetrySnapshot({
+      shifts,
+      profiles,
+      sessionWarningOpen: isWarningOpen,
+      sessionRemainingSeconds: remainingSeconds,
+      sessionExpired: Boolean(sessionTimeoutNotice && !currentUser),
+      isAuthenticated: Boolean(currentUser),
+    });
+  }, [shifts, profiles, isWarningOpen, remainingSeconds, sessionTimeoutNotice, currentUser]);
 
   useEffect(() => {
     const handlePopoutEvent = () => {

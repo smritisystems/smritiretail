@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1214-DD3E24",
+  "entity": "shell",
+  "capability": "shell.shared_status_strip",
+  "asset_type": "component",
+  "proposed_name": "SharedStatusStrip.tsx",
+  "target_file_path": "src/components/shell/SharedStatusStrip.tsx",
+  "decision": "NEW_CAPABILITY_ALLOWED",
+  "canonical_owner": "src/components/shell/SharedStatusStrip.tsx",
+  "content_hash": "c18ac305a0584c36da249e09456e6fdd08ec00d0d0665390c3316cdf632c7842",
+  "git_commit": "e910562bf4112b8f625955329e6685fdad81dd23",
+  "issued_at": "2026-12-14T11:06:53.447237+00:00",
+  "expires_at": "2026-12-21T11:06:53.447237+00:00",
+  "status": "ISSUED"
+}

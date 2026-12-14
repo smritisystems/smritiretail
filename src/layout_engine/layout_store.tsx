@@ -35,6 +35,7 @@ import {
   savePersistedShellLayout,
   type ShellLayoutState,
   type ShellRegionName,
+  type StatusStripState,
 } from "./shellLayout.ts";
 
 export type {
@@ -125,6 +126,8 @@ interface LayoutStoreContextType {
   getShellLayoutForModule: (moduleId?: string) => ShellLayoutState;
   setRegionState: (region: ShellRegionName, state: Region3State, moduleId?: string) => void;
   cycleRegionState: (region: ShellRegionName, moduleId?: string) => void;
+  setStatusStripState: (state: StatusStripState, moduleId?: string) => void;
+  toggleStatusStripState: (moduleId?: string) => void;
   toggleFocusMode: (moduleId?: string) => void;
   setFocusMode: (enabled: boolean, moduleId?: string) => void;
 }
@@ -895,6 +898,51 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
     [activeLayoutModuleId, getModuleManifest, shellUserId, shellDeviceId],
   );
 
+  const setStatusStripState = useCallback(
+    (nextState: StatusStripState, moduleId: string = activeLayoutModuleId) => {
+      const manifest = getModuleManifest(moduleId);
+      const key = buildShellLayoutStorageKey(shellUserId, shellDeviceId, moduleId);
+      setShellLayoutsByKey((prev) => {
+        const current = prev[key]
+          ? clampShellLayoutToManifest(prev[key], manifest)
+          : loadPersistedShellLayout(shellUserId, shellDeviceId, moduleId, manifest);
+        if (prev[key] && current.statusStrip === nextState) return prev;
+        const updated = savePersistedShellLayout(
+          shellUserId,
+          shellDeviceId,
+          moduleId,
+          { ...current, statusStrip: nextState },
+          manifest,
+        );
+        return { ...prev, [key]: updated };
+      });
+    },
+    [activeLayoutModuleId, getModuleManifest, shellUserId, shellDeviceId],
+  );
+
+  const toggleStatusStripState = useCallback(
+    (moduleId: string = activeLayoutModuleId) => {
+      const manifest = getModuleManifest(moduleId);
+      const key = buildShellLayoutStorageKey(shellUserId, shellDeviceId, moduleId);
+      setShellLayoutsByKey((prev) => {
+        const current = prev[key]
+          ? clampShellLayoutToManifest(prev[key], manifest)
+          : loadPersistedShellLayout(shellUserId, shellDeviceId, moduleId, manifest);
+        const currentStrip = current.statusStrip ?? manifest.defaults.statusStrip;
+        const nextStrip: StatusStripState = currentStrip === "expanded" ? "collapsed" : "expanded";
+        const updated = savePersistedShellLayout(
+          shellUserId,
+          shellDeviceId,
+          moduleId,
+          { ...current, statusStrip: nextStrip },
+          manifest,
+        );
+        return { ...prev, [key]: updated };
+      });
+    },
+    [activeLayoutModuleId, getModuleManifest, shellUserId, shellDeviceId],
+  );
+
   const setFocusMode = useCallback(
     (enabled: boolean, moduleId: string = activeLayoutModuleId) => {
       const manifest = getModuleManifest(moduleId);
@@ -1079,6 +1127,8 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
         getShellLayoutForModule,
         setRegionState,
         cycleRegionState,
+        setStatusStripState,
+        toggleStatusStripState,
         toggleFocusMode,
         setFocusMode,
       }}

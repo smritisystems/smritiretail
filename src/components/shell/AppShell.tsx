@@ -17,6 +17,7 @@ import { GlobalHeader } from './GlobalHeader';
 import { NavRail } from './NavRail';
 import { BusinessContext, TransactionState } from './navigationResolver';
 import { WorkspaceStatusBar } from './WorkspaceStatusBar';
+import { SharedStatusStrip } from './SharedStatusStrip';
 import { BreadcrumbProvider } from '../../navigation/breadcrumb/index.ts';
 import { useLayoutEngine } from '../../layout_engine/layout_store.tsx';
 import { isRegionAllowed } from '../../layout_engine/shellLayout.ts';
@@ -280,12 +281,6 @@ export const AppShell: React.FC<AppShellProps> = ({
     applyInertState(bottomBarRegionRef.current, zeroChromeFocus || isBottomBarHidden);
   }, [zeroChromeFocus, isBottomBarHidden]);
 
-  const mainBottomPadding = zeroChromeFocus || isBottomBarHidden
-    ? 'pb-0'
-    : bottomBarState === 'collapsed'
-      ? 'pb-6'
-      : 'pb-8';
-
   return (
     <BreadcrumbProvider
       activeModuleId={activeModuleId}
@@ -376,7 +371,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         )}
 
         {/* Main Content Body — single invariant wrapper keeping rail slot + <main> fixed */}
-        <div className={`flex-1 flex min-h-0 overflow-hidden relative ${mainBottomPadding}`}>
+        <div className="flex-1 flex min-h-0 overflow-hidden relative">
           {/* Edge Reveal Trigger for hidden sidebar (outside inert wrapper) */}
           {!zeroChromeFocus && !hideNavRailForClassic && isRailHidden && sidebarAllowed && (
             <button
@@ -487,10 +482,18 @@ export const AppShell: React.FC<AppShellProps> = ({
             title="Reveal bottom bar"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setRegionState('bottomBar', 'expanded', activeModuleId)}
-            className="fixed bottom-0 left-1/2 -translate-x-1/2 z-30 h-2.5 hover:h-5 focus:h-5 px-4 bg-[#eef3fa] dark:bg-slate-900 border-x border-t border-[#c7d2e4] dark:border-slate-700 text-[#475569] dark:text-slate-300 rounded-t-md text-[10px] font-mono shadow-sm transition-all duration-150 motion-reduce:transition-none cursor-pointer"
+            className="fixed bottom-7 left-1/2 -translate-x-1/2 z-30 h-2.5 hover:h-5 focus:h-5 px-4 bg-[#eef3fa] dark:bg-slate-900 border-x border-t border-[#c7d2e4] dark:border-slate-700 text-[#475569] dark:text-slate-300 rounded-t-md text-[10px] font-mono shadow-sm transition-all duration-150 motion-reduce:transition-none cursor-pointer"
           >
             <span className="sr-only">Reveal bottom bar</span>
           </button>
+        )}
+
+        {/* Shared Non-Hideable Status Strip (always visible in interactive shell; force-expands on alerts) */}
+        {!zeroChromeFocus && (
+          <SharedStatusStrip
+            activeModuleId={activeModuleId}
+            source="shell"
+          />
         )}
       </div>
     </BreadcrumbProvider>

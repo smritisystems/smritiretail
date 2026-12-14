@@ -109,7 +109,7 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
   return (
     <footer
       data-bottombar-compact={isCompact ? "true" : "false"}
-      className={`fixed inset-x-0 bottom-0 z-40 ${isCompact ? "h-6" : "h-8"} border-t border-[#c7d2e4] dark:border-slate-800 bg-[#eef3fa]/95 dark:bg-slate-900/95 px-3 text-[11px] text-[#475569] dark:text-slate-400 shadow-[0_-4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md transition-[height] duration-150 motion-reduce:transition-none motion-reduce:duration-0`}
+      className={`relative inset-x-0 z-30 w-full ${isCompact ? "h-6" : "h-8"} border-t border-[#c7d2e4] dark:border-slate-800 bg-[#eef3fa]/95 dark:bg-slate-900/95 px-3 text-[11px] text-[#475569] dark:text-slate-400 shadow-[0_-4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md transition-[height] duration-150 motion-reduce:transition-none motion-reduce:duration-0`}
     >
       <div className="mx-auto flex h-full max-w-[1800px] items-center gap-3 overflow-hidden whitespace-nowrap font-mono">
         <div className="flex min-w-0 items-center gap-1.5 text-[#172554] dark:text-slate-200" title={companyName ? `${companyName}${companyCode ? ` (${companyCode})` : ""}` : "Company context unavailable"}>

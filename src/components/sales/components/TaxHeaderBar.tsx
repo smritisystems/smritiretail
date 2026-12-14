@@ -33,6 +33,11 @@ import {
 } from "lucide-react";
 import { ExportButton } from "../../export/ExportButton.tsx";
 import { ExportColumnDefinition } from "../../export/types.ts";
+import {
+  getShellTelemetrySnapshot,
+  resolveLiveShiftRegisterState,
+  subscribeShellTelemetry,
+} from "../../../layout_engine/shellTelemetry.ts";
 
 export interface TaxHeaderBarolbarProps {
   onNew: () => void;
@@ -65,6 +70,11 @@ export const TaxHeaderBar: React.FC<TaxHeaderBarolbarProps> = ({
     date: new Date().toLocaleDateString("en-GB"),
     time: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
   });
+  const [telemetry, setTelemetry] = useState(() => getShellTelemetrySnapshot());
+
+  useEffect(() => subscribeShellTelemetry(setTelemetry), []);
+
+  const liveShiftState = resolveLiveShiftRegisterState(telemetry.shifts, telemetry.profiles);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -173,11 +183,16 @@ export const TaxHeaderBar: React.FC<TaxHeaderBarolbarProps> = ({
             </div>
           </div>
 
-          {/* Shift Badge */}
-          <div className="flex items-center space-x-1.5 bg-emerald-950/60 border border-emerald-500/40 px-2.5 py-1 rounded-full text-emerald-400">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          {/* Shift Badge (Live Shift & Register State) */}
+          <div className={`flex items-center space-x-1.5 border px-2.5 py-1 rounded-full ${
+            liveShiftState.isShiftOpen
+              ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-400"
+              : "bg-amber-950/60 border-amber-500/40 text-amber-300"
+          }`}>
+            <span className={`w-2 h-2 rounded-full ${liveShiftState.isShiftOpen ? "bg-emerald-400 animate-pulse" : "bg-amber-400"}`}></span>
             <span className="font-medium text-[11px]">
-              Shift Active <span className="font-mono font-bold">REG-01</span>
+              {liveShiftState.isShiftOpen ? "Shift Active" : liveShiftState.shiftLabel}{" "}
+              <span className="font-mono font-bold">{liveShiftState.registerLabel}</span>
             </span>
           </div>
 

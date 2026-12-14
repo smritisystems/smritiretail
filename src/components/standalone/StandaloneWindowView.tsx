@@ -15,6 +15,7 @@ import { createPortal } from "react-dom";
 import { apiFetchV1 } from "../../lib/apiFetch.ts";
 import { clearAuthSession, getTenantCompanyContext } from "../../lib/apiFetchV1.ts";
 import { isBillingWindowTab } from "../../lib/billingWindowMode.ts";
+import { SharedStatusStrip } from "../shell/SharedStatusStrip.tsx";
 import {
   ReceiptText,
   Boxes,
@@ -1499,6 +1500,7 @@ export const StandaloneWindowView: React.FC<StandaloneWindowViewProps> = ({
         <div className="flex-1 min-h-0 overflow-hidden">
           {renderTabSafe(standaloneTab)}
         </div>
+        <SharedStatusStrip activeModuleId={standaloneTab} source="standalone" />
       </div>
     );
   }
@@ -1556,6 +1558,7 @@ export const StandaloneWindowView: React.FC<StandaloneWindowViewProps> = ({
       <div className="flex-1 overflow-auto p-2 relative">
         {renderTabSafe(standaloneTab)}
       </div>
+      <SharedStatusStrip activeModuleId={standaloneTab} source="standalone" />
     </div>
   );
 };

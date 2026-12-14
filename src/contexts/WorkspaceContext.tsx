@@ -606,12 +606,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Keyboard Shortcuts Handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // F11: Toggle Focus Mode (Prevent browser default if appropriate)
-      if (e.key === "F11") {
-        e.preventDefault();
-        toggleFocusMode();
-      }
-      
       // Ctrl + Shift + P: Pop-out active workspace
       if (e.ctrlKey && e.shiftKey && e.key.toUpperCase() === "P") {
         e.preventDefault();

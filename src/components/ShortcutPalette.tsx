@@ -120,9 +120,18 @@ export const ShortcutPalette: React.FC = () => {
         return;
       }
 
-      // Check browser defaults warning
-      if (isCtrl && ["k", "l", "t", "n", "w", "r", "p", "f", "h", "j", "d", "s", "o"].includes(key.toLowerCase())) {
-        setConflictMsg(`Ctrl + ${key.toUpperCase()} is reserved by the browser. Please use an Alt-based shortcut!`);
+      // Check browser defaults warning (permit built-in shell chords Ctrl+B and Ctrl+Shift+H)
+      const lowerKey = key.toLowerCase();
+      const isAllowedShellCtrlChord =
+        (isCtrl && !isShift && !isAlt && lowerKey === "b") ||
+        (isCtrl && isShift && !isAlt && lowerKey === "h");
+      if (
+        isCtrl &&
+        !isAllowedShellCtrlChord &&
+        (["k", "l", "t", "n", "w", "r", "p", "f", "j", "d", "s", "o"].includes(lowerKey) ||
+          (lowerKey === "h" && !isShift))
+      ) {
+        setConflictMsg(`Ctrl + ${key.toUpperCase()} is reserved by the browser. Please use an Alt-based shortcut (or Ctrl+B / Ctrl+Shift+H for shell layout)!`);
         return;
       }
 

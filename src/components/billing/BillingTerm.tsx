@@ -38,6 +38,7 @@ import {
   AutoPopulateProductResult 
 } from "../../services/autoPopulateService.ts";
 import { TypeaheadDrop, TypeaheadOption } from "../common/TypeaheadDrop.tsx";
+import { resolveLiveShiftRegisterState } from "../../layout_engine/shellTelemetry.ts";
 import { SmritiItemTypeaheadDropdown } from "../common/ItemTypeaheadDrop.tsx";
 import {
   BillingLineItem,
@@ -280,6 +281,8 @@ export function mapSalesFactorsToAdjustmentRows(factors: SmritiSalesFactor[]): A
 
 export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   products = [],
+  profiles = [],
+  shifts = [],
   currentUser,
   onRefreshData,
   onNotification,
@@ -2041,6 +2044,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         setShowF6PromoModal(true);
       } else if (e.altKey && (e.key === "p" || e.key === "P")) {
         e.preventDefault();
+        e.stopPropagation();
         setShowDefinePromosModal(true);
       } else if (e.altKey && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
@@ -5024,15 +5028,34 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             )}
           </div>
 
-          {/* Active Shift Badge */}
-          <div
-            onClick={() => onOpenShiftManager?.()}
-            className="hidden lg:flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 rounded-full text-xs font-semibold text-emerald-800 dark:text-emerald-300 cursor-pointer hover:bg-emerald-100 transition shadow-2xs"
-            title="Register &amp; Shift Status (Click to inspect)"
-          >
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>REG-01 · Shift Active</span>
-          </div>
+          {/* Active Shift Badge (Live Shift & Register State — never hardcoded) */}
+          {(() => {
+            const liveShiftRegister = resolveLiveShiftRegisterState(shifts, profiles);
+            const shiftText = liveShiftRegister.isUnavailable
+              ? `${liveShiftRegister.registerLabel} · unknown`
+              : liveShiftRegister.isShiftOpen
+                ? `${liveShiftRegister.registerLabel} · Shift Active`
+                : `${liveShiftRegister.registerLabel} · ${liveShiftRegister.shiftLabel}`;
+            return (
+              <div
+                onClick={() => onOpenShiftManager?.()}
+                data-testid="billing-shift-register-badge"
+                className={`hidden lg:flex items-center gap-1.5 border px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition shadow-2xs ${
+                  liveShiftRegister.isShiftOpen
+                    ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
+                    : "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100"
+                }`}
+                title="Register & Shift Status (Click to inspect)"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    liveShiftRegister.isShiftOpen ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+                  }`}
+                />
+                <span>{shiftText}</span>
+              </div>
+            );
+          })()}
 
           {/* User Avatar */}
           <div

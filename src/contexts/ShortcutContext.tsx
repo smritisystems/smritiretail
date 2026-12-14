@@ -24,6 +24,41 @@ export interface ShortcutKeyConfig {
   meta: boolean;
 }
 
+/**
+ * Minimal allowlist of global shell/palette chords permitted to fire even while focus
+ * is inside an input/textarea/select (for example, `#directStockNo` barcode scan field).
+ * Bare keys, function keys (F1-F12), and scanner HID digits+Enter are excluded.
+ */
+export const CHROME_INPUT_ALLOWLIST: readonly ShortcutKeyConfig[] = [
+  { key: "b", ctrl: true, alt: false, shift: false, meta: false }, // Ctrl+B (toggle sidebar)
+  { key: "h", ctrl: true, alt: false, shift: true, meta: false }, // Ctrl+Shift+H (toggle focus mode)
+  { key: "m", ctrl: false, alt: true, shift: false, meta: false }, // Alt+M (sidebar alias)
+  { key: "f", ctrl: false, alt: true, shift: false, meta: false }, // Alt+F (focus alias)
+  { key: "escape", ctrl: false, alt: true, shift: false, meta: false }, // Alt+Escape (exit focus mode)
+  { key: " ", ctrl: false, alt: true, shift: false, meta: false }, // Alt+Space (command palette)
+];
+
+function normalizeEventKey(rawKey: string): string {
+  const lower = (rawKey || "").toLowerCase();
+  if (lower === "spacebar" || lower === "space") return " ";
+  return lower;
+}
+
+export function isAllowlistedChromeChord(e: KeyboardEvent): boolean {
+  const normalizedKey = normalizeEventKey(e.key);
+  const ctrlPressed = Boolean(e.ctrlKey || e.metaKey);
+  const altPressed = Boolean(e.altKey);
+  const shiftPressed = Boolean(e.shiftKey);
+
+  return CHROME_INPUT_ALLOWLIST.some(
+    (entry) =>
+      normalizeEventKey(entry.key) === normalizedKey &&
+      entry.ctrl === ctrlPressed &&
+      entry.alt === altPressed &&
+      entry.shift === shiftPressed,
+  );
+}
+
 export interface KeyboardShortcut {
   id: string;
   name: string;
@@ -214,6 +249,17 @@ const DEFAULT_SHORTCUTS: KeyboardShortcut[] = [
     actionValue: "about-smriti"
   },
   {
+    id: "toggle_sidebar_ctrl_b",
+    name: "Toggle Navigation Sidebar (Ctrl+B)",
+    description: "Expand, collapse, or reveal the primary SMRITI navigation rail even during barcode entry",
+    defaultKey: { key: "b", ctrl: true, alt: false, shift: false, meta: false }, // Ctrl + B
+    currentKey: { key: "b", ctrl: true, alt: false, shift: false, meta: false },
+    category: "Navigation",
+    roles: ["Shop Owner", "Cashier", "Warehouse Staff", "Purchase Executive", "Sales Executive", "Store Manager", "Branch Manager", "Distributor", "Franchise Owner", "Accountant (Operational)", "Admin"],
+    actionType: "layout",
+    actionValue: "sidebar"
+  },
+  {
     id: "toggle_sidebar",
     name: "Toggle Navigation Sidebar",
     description: "Expand or collapse the primary SMRITI operations rail",
@@ -225,6 +271,17 @@ const DEFAULT_SHORTCUTS: KeyboardShortcut[] = [
     actionValue: "sidebar"
   },
   {
+    id: "toggle_focus_ctrl_shift_h",
+    name: "Toggle Focus Mode (Ctrl+Shift+H)",
+    description: "Hide or restore surrounding header, sidebar, and bottom bar without interrupting scan focus",
+    defaultKey: { key: "h", ctrl: true, alt: false, shift: true, meta: false }, // Ctrl + Shift + H
+    currentKey: { key: "h", ctrl: true, alt: false, shift: true, meta: false },
+    category: "Global",
+    roles: ["Shop Owner", "Cashier", "Warehouse Staff", "Purchase Executive", "Sales Executive", "Store Manager", "Branch Manager", "Distributor", "Franchise Owner", "Accountant (Operational)", "Admin"],
+    actionType: "layout",
+    actionValue: "focus"
+  },
+  {
     id: "toggle_focus",
     name: "Toggle Focus Mode",
     description: "Collapse all system framing elements for a full-screen focus workflow",
@@ -234,6 +291,17 @@ const DEFAULT_SHORTCUTS: KeyboardShortcut[] = [
     roles: ["Shop Owner", "Cashier", "Warehouse Staff", "Purchase Executive", "Sales Executive", "Store Manager", "Branch Manager", "Distributor", "Franchise Owner", "Accountant (Operational)", "Admin"],
     actionType: "layout",
     actionValue: "focus"
+  },
+  {
+    id: "exit_focus_alt_escape",
+    name: "Exit Focus Mode (Alt+Esc)",
+    description: "Restore shell regions when full-screen focus mode is active",
+    defaultKey: { key: "Escape", ctrl: false, alt: true, shift: false, meta: false }, // Alt + Escape
+    currentKey: { key: "Escape", ctrl: false, alt: true, shift: false, meta: false },
+    category: "Global",
+    roles: ["Shop Owner", "Cashier", "Warehouse Staff", "Purchase Executive", "Sales Executive", "Store Manager", "Branch Manager", "Distributor", "Franchise Owner", "Accountant (Operational)", "Admin"],
+    actionType: "layout",
+    actionValue: "exit_focus"
   },
   {
     id: "workspace_manager",
@@ -285,7 +353,7 @@ const ShortcutContext = createContext<ShortcutContextType | undefined>(undefined
 
 export const ShortcutProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { addToRecentlyUsed, toggleSidebar } = useLayoutEngine();
-  const { toggleFocusMode, activeWindowId, floatingWindows, closeWindow, maximizeWindow, restoreWindow, minimizeWindow } = useWorkspace();
+  const { toggleFocusMode, setFocusMode, activeWindowId, floatingWindows, closeWindow, maximizeWindow, restoreWindow, minimizeWindow } = useWorkspace();
   const { setSearchOpen } = useDrillDown();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -297,11 +365,21 @@ export const ShortcutProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return localStorage.getItem("smriti_shortcuts_active_role") || "Admin";
   });
 
+  const mergeWithDefaults = (savedList: KeyboardShortcut[]): KeyboardShortcut[] => {
+    const existingIds = new Set(savedList.map((s) => s.id));
+    const missingDefaults = DEFAULT_SHORTCUTS.filter((ds) => !existingIds.has(ds.id)).map((ds) => ({
+      ...ds,
+      defaultKey: { ...ds.defaultKey },
+      currentKey: { ...ds.currentKey },
+    }));
+    return [...savedList, ...missingDefaults];
+  };
+
   const [shortcuts, setShortcuts] = useState<KeyboardShortcut[]>(() => {
     const saved = localStorage.getItem("smriti_custom_shortcuts");
     if (saved) {
       try {
-        return JSON.parse(saved);
+        return mergeWithDefaults(JSON.parse(saved));
       } catch (e) {
         console.error("Failed to parse custom shortcuts", e);
       }
@@ -310,7 +388,7 @@ export const ShortcutProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const orgSaved = localStorage.getItem("smriti_org_shortcuts");
     if (orgSaved) {
       try {
-        return JSON.parse(orgSaved);
+        return mergeWithDefaults(JSON.parse(orgSaved));
       } catch (e) {
         console.error("Failed to parse org shortcuts", e);
       }
@@ -338,16 +416,18 @@ export const ShortcutProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Helper to format key combo to match
   const matchesKeyConfig = (e: KeyboardEvent, config: ShortcutKeyConfig): boolean => {
-    const keyMatch = e.key.toLowerCase() === config.key.toLowerCase();
-    const ctrlMatch = e.ctrlKey === config.ctrl || e.metaKey === config.ctrl; // map meta key to ctrl as standard fallback
+    const keyMatch = normalizeEventKey(e.key) === normalizeEventKey(config.key);
+    const ctrlMatch = Boolean(e.ctrlKey || e.metaKey) === config.ctrl;
     const altMatch = e.altKey === config.alt;
     const shiftMatch = e.shiftKey === config.shift;
     return keyMatch && ctrlMatch && altMatch && shiftMatch;
   };
 
   const executeAction = useCallback((shortcut: KeyboardShortcut) => {
-    // Check role restriction
-    if (!shortcut.roles.includes(activeRole)) {
+    // Check role restriction (case-insensitive)
+    const normalizedActiveRole = activeRole.trim().toLowerCase();
+    const roleAuthorized = shortcut.roles.some((r) => r.trim().toLowerCase() === normalizedActiveRole);
+    if (!roleAuthorized) {
       console.warn(`Action restricted. Current Role: ${activeRole}, Required Roles:`, shortcut.roles);
       return;
     }
@@ -369,6 +449,8 @@ export const ShortcutProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           toggleSidebar();
         } else if (shortcut.actionValue === "focus") {
           toggleFocusMode();
+        } else if (shortcut.actionValue === "exit_focus") {
+          setFocusMode(false);
         }
         break;
       case "workspace":
@@ -391,19 +473,23 @@ export const ShortcutProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       default:
         break;
     }
-  }, [activeRole, activeWindowId, floatingWindows, closeWindow, maximizeWindow, restoreWindow, minimizeWindow, toggleSidebar, toggleFocusMode, addToRecentlyUsed, setSearchOpen]);
+  }, [activeRole, activeWindowId, floatingWindows, closeWindow, maximizeWindow, restoreWindow, minimizeWindow, toggleSidebar, toggleFocusMode, setFocusMode, addToRecentlyUsed, setSearchOpen]);
 
-  // Central Event Listener
+  // Central Event Listener (capture phase so allowlisted shell chords beat input propagation without losing focus)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Never intercept when user is typing in form inputs, textareas, selects, or content-editable areas
-      const target = e.target as HTMLElement;
-      if (
+      const target = e.target as HTMLElement | null;
+      const isEditableTarget =
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
-        target?.isContentEditable
-      ) {
+        Boolean(target?.isContentEditable);
+
+      const allowlistedInInput = isAllowlistedChromeChord(e);
+
+      // Intercept allowlisted shell/chrome chords even when focus sits in a scan/form input,
+      // while blocking bare keys, function keys (F1-F12), and barcode scanner HID digits+Enter.
+      if (isEditableTarget && !allowlistedInInput) {
         return;
       }
 
@@ -424,9 +510,9 @@ export const ShortcutProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     };
 
-    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [shortcuts, executeAction]);
 

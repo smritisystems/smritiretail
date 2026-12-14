@@ -45,6 +45,7 @@ export class ProPosOfflineSyncEngine {
   private static memoryQueue: Map<string, OfflineSaleRecord> = new Map();
   private static autoSyncTimer: any = null;
   private static STORAGE_KEY = "smriti_propos_offline_queue_v1";
+  private static listeners: Set<(stats: SyncQueueStats) => void> = new Set();
 
   private static sanitizePayloadForOfflineStorage(payload: any): any {
     if (!payload || typeof payload !== "object") return payload;
@@ -173,6 +174,7 @@ export class ProPosOfflineSyncEngine {
    */
   public static recoverFromStorage(): { recoveredCount: number; corruptedCount: number; totalQueueSize: number } {
     const { loadedCount, corruptedCount } = this.loadStorage();
+    this.notifyListeners();
     return {
       recoveredCount: loadedCount,
       corruptedCount,
@@ -235,7 +237,52 @@ export class ProPosOfflineSyncEngine {
       throw storageErr;
     }
 
+    this.notifyListeners();
     return record;
+  }
+
+  private static computeStats(items: OfflineSaleRecord[]): SyncQueueStats {
+    let queued = 0, synced = 0, needs_review = 0, rejected = 0;
+
+    for (const itm of items) {
+      if (itm.status === "QUEUED" || itm.status === "SYNCING") queued++;
+      else if (itm.status === "SYNCED") synced++;
+      else if (itm.status === "NEEDS_REVIEW") needs_review++;
+      else if (itm.status === "REJECTED" || itm.status === "FAILED") rejected++;
+    }
+
+    return {
+      queued,
+      synced,
+      needs_review,
+      rejected,
+      total: items.length,
+    };
+  }
+
+  public static getStatsSync(): SyncQueueStats {
+    this.loadStorage();
+    return this.computeStats(Array.from(this.memoryQueue.values()));
+  }
+
+  private static notifyListeners(): void {
+    if (this.listeners.size === 0) return;
+    const stats = this.computeStats(Array.from(this.memoryQueue.values()));
+    for (const listener of this.listeners) {
+      try {
+        listener(stats);
+      } catch {
+        // Ignore subscriber failures so queue persistence stays deterministic.
+      }
+    }
+  }
+
+  public static subscribe(listener: (stats: SyncQueueStats) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.getStatsSync());
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   /**
@@ -253,22 +300,7 @@ export class ProPosOfflineSyncEngine {
    */
   public static async getStats(): Promise<SyncQueueStats> {
     const items = await this.getQueue();
-    let queued = 0, synced = 0, needs_review = 0, rejected = 0;
-
-    for (const itm of items) {
-      if (itm.status === "QUEUED" || itm.status === "SYNCING") queued++;
-      else if (itm.status === "SYNCED") synced++;
-      else if (itm.status === "NEEDS_REVIEW") needs_review++;
-      else if (itm.status === "REJECTED" || itm.status === "FAILED") rejected++;
-    }
-
-    return {
-      queued,
-      synced,
-      needs_review,
-      rejected,
-      total: items.length,
-    };
+    return this.computeStats(items);
   }
 
   /**
@@ -365,6 +397,7 @@ export class ProPosOfflineSyncEngine {
       } catch (storeErr) {
         console.warn("[ProPosOfflineSyncEngine] Failed to persist sync batch status to disk:", storeErr);
       }
+      this.notifyListeners();
 
       return {
         success: true,
@@ -383,6 +416,7 @@ export class ProPosOfflineSyncEngine {
       } catch (storeErr) {
         console.warn("[ProPosOfflineSyncEngine] Failed to persist failed sync batch status to disk:", storeErr);
       }
+      this.notifyListeners();
       return {
         success: false,
         batch_id: batchId,
@@ -431,5 +465,6 @@ export class ProPosOfflineSyncEngine {
         localStorage.removeItem(this.STORAGE_KEY);
       } catch {}
     }
+    this.notifyListeners();
   }
 }

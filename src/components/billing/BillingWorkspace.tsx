@@ -16,6 +16,7 @@
 import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { Product, POSProfile, Shift, Customer } from "../../types.ts";
 import { BillingTerm } from "./BillingTerm.tsx";
+import { resolveLiveShiftRegisterState } from "../../layout_engine/shellTelemetry.ts";
 
 const SmritiProPosEodReport = React.lazy(() =>
   import("./propos/ProPosEodReportVie.tsx").then((m) => ({ default: m.SmritiProPosEodReport }))
@@ -133,10 +134,15 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
     const resolvedView = normalizeBillingAuxiliaryView(initialView);
     setAuxView(resolvedView);
   }, [initialView]);
-  // Active shift determination
+  // Active shift determination (live from shifts + profiles, never hardcoded)
   const activeShift = shifts.find((s) => s.status?.toUpperCase() === "OPEN") || shifts[0] || null;
-  const registerLabel = activeShift?.profileId || "REG-01";
-  const shiftStatus = activeShift?.status?.toUpperCase() === "OPEN" ? "Shift Active" : "Shift Ready";
+  const liveShiftState = resolveLiveShiftRegisterState(shifts, profiles);
+  const registerLabel = liveShiftState.registerLabel;
+  const shiftStatus = liveShiftState.isUnavailable
+    ? "unknown"
+    : liveShiftState.isShiftOpen
+      ? "Shift Active"
+      : liveShiftState.shiftLabel;
   const [toast, setToast] = useState<{ title: string; message: string; type: "success" | "error" | "info" | "warning" } | null>(null);
   const [showGiftCardModal, setShowGiftCardModal] = useState<boolean>(false);
   const [showGiftVoucherModal, setShowGiftVoucherModal] = useState<boolean>(false);
