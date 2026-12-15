@@ -12,6 +12,7 @@
  * Classification: Internal
  */
 
+import { useEffect, useState } from "react";
 import { apiFetchV1 } from "../lib/apiFetchV1";
 
 export interface OfflineSaleRecord {
@@ -24,6 +25,7 @@ export interface OfflineSaleRecord {
   retry_count: number;
   created_at: string;
   last_synced_at?: string;
+  last_error_at?: string;
   error_message?: string;
 }
 
@@ -32,7 +34,10 @@ export interface SyncQueueStats {
   synced: number;
   needs_review: number;
   rejected: number;
+  failed: number;
   total: number;
+  lastErrorTimestamp: string | null;
+  lastErrorMessage: string | null;
 }
 
 export class ProPosOfflineSyncEngine {
@@ -46,6 +51,8 @@ export class ProPosOfflineSyncEngine {
   private static autoSyncTimer: any = null;
   private static STORAGE_KEY = "smriti_propos_offline_queue_v1";
   private static listeners: Set<(stats: SyncQueueStats) => void> = new Set();
+  private static lastErrorTimestamp: string | null = null;
+  private static lastErrorMessage: string | null = null;
 
   private static sanitizePayloadForOfflineStorage(payload: any): any {
     if (!payload || typeof payload !== "object") return payload;
@@ -119,6 +126,8 @@ export class ProPosOfflineSyncEngine {
             localStorage.setItem(quarantineKey, raw);
             localStorage.removeItem(this.STORAGE_KEY);
           } catch {}
+          this.lastErrorTimestamp = new Date().toISOString();
+          this.lastErrorMessage = `Corrupted offline queue quarantined to ${quarantineKey}`;
           console.error(`[ProPosOfflineSyncEngine] Corrupted offline queue string quarantined to ${quarantineKey}`);
           return { loadedCount: 0, corruptedCount };
         }
@@ -130,6 +139,9 @@ export class ProPosOfflineSyncEngine {
               if (item.payload) {
                 item.payload = this.sanitizePayloadForOfflineStorage(item.payload);
               }
+              if (item.status === "SYNCING") {
+                item.status = "QUEUED";
+              }
               if (!this.memoryQueue.has(item.client_tx_uuid)) {
                 this.memoryQueue.set(item.client_tx_uuid, item);
                 loadedCount++;
@@ -138,6 +150,15 @@ export class ProPosOfflineSyncEngine {
               corruptedCount++;
             }
           }
+        } else {
+          corruptedCount++;
+          const quarantineKey = `smriti_propos_offline_corrupted_${Date.now()}`;
+          try {
+            localStorage.setItem(quarantineKey, raw);
+            localStorage.removeItem(this.STORAGE_KEY);
+          } catch {}
+          this.lastErrorTimestamp = new Date().toISOString();
+          this.lastErrorMessage = `Malformed offline queue payload quarantined to ${quarantineKey}`;
         }
       }
     } catch (e) {
@@ -242,21 +263,47 @@ export class ProPosOfflineSyncEngine {
   }
 
   private static computeStats(items: OfflineSaleRecord[]): SyncQueueStats {
-    let queued = 0, synced = 0, needs_review = 0, rejected = 0;
+    let queued = 0;
+    let synced = 0;
+    let needs_review = 0;
+    let rejected = 0;
+    let failed = 0;
+    let latestItemErrorAt: string | null = null;
+    let latestItemErrorMsg: string | null = null;
 
     for (const itm of items) {
       if (itm.status === "QUEUED" || itm.status === "SYNCING") queued++;
       else if (itm.status === "SYNCED") synced++;
       else if (itm.status === "NEEDS_REVIEW") needs_review++;
-      else if (itm.status === "REJECTED" || itm.status === "FAILED") rejected++;
+      else if (itm.status === "REJECTED") rejected++;
+      else if (itm.status === "FAILED") failed++;
+
+      if (
+        (itm.status === "NEEDS_REVIEW" || itm.status === "REJECTED" || itm.status === "FAILED") &&
+        itm.last_error_at &&
+        (!latestItemErrorAt || itm.last_error_at > latestItemErrorAt)
+      ) {
+        latestItemErrorAt = itm.last_error_at;
+        latestItemErrorMsg = itm.error_message || null;
+      }
     }
+
+    const lastErrorTimestamp =
+      this.lastErrorTimestamp && (!latestItemErrorAt || this.lastErrorTimestamp >= latestItemErrorAt)
+        ? this.lastErrorTimestamp
+        : latestItemErrorAt;
+    const lastErrorMessage =
+      lastErrorTimestamp === this.lastErrorTimestamp ? this.lastErrorMessage : latestItemErrorMsg;
 
     return {
       queued,
       synced,
       needs_review,
       rejected,
+      failed,
       total: items.length,
+      lastErrorTimestamp: lastErrorTimestamp || null,
+      lastErrorMessage: lastErrorMessage || null,
     };
   }
 
@@ -373,23 +420,36 @@ export class ProPosOfflineSyncEngine {
         }
       }
 
+      const nowIso = new Date().toISOString();
       for (const itm of pending) {
         const opResult = resultMap.get(itm.client_tx_uuid);
         if (opResult) {
           if (opResult.status === "ACCEPTED" || opResult.status === "ACCEPTED_WARN" || opResult.status === "DEDUPLICATED") {
             itm.status = "SYNCED";
-            itm.last_synced_at = new Date().toISOString();
+            itm.last_synced_at = nowIso;
+            delete itm.error_message;
+            delete itm.last_error_at;
           } else if (opResult.status === "NEEDS_REVIEW") {
+            const msg = opResult.message || "Flagged for Store Manager review.";
             itm.status = "NEEDS_REVIEW";
-            itm.error_message = opResult.message || "Flagged for Store Manager review.";
+            itm.error_message = msg;
+            itm.last_error_at = nowIso;
+            this.lastErrorTimestamp = nowIso;
+            this.lastErrorMessage = msg;
           } else {
+            const msg = opResult.message || "Rejected by conflict engine.";
             itm.status = "REJECTED";
-            itm.error_message = opResult.message || "Rejected by conflict engine.";
+            itm.error_message = msg;
+            itm.last_error_at = nowIso;
+            this.lastErrorTimestamp = nowIso;
+            this.lastErrorMessage = msg;
           }
         } else {
           // If server accepted entire batch generally
           itm.status = "SYNCED";
-          itm.last_synced_at = new Date().toISOString();
+          itm.last_synced_at = nowIso;
+          delete itm.error_message;
+          delete itm.last_error_at;
         }
       }
       try {
@@ -407,9 +467,14 @@ export class ProPosOfflineSyncEngine {
         failed_count: response?.failed_count || 0,
       };
     } catch (err: any) {
+      const errNowIso = new Date().toISOString();
+      const errMsg = err?.message || "Network offline or backend timeout.";
+      this.lastErrorTimestamp = errNowIso;
+      this.lastErrorMessage = errMsg;
       for (const itm of pending) {
         itm.status = "FAILED";
-        itm.error_message = err?.message || "Network offline or backend timeout.";
+        itm.error_message = errMsg;
+        itm.last_error_at = errNowIso;
       }
       try {
         this.persistStorage();
@@ -460,6 +525,8 @@ export class ProPosOfflineSyncEngine {
    */
   public static clearQueue(): void {
     this.memoryQueue.clear();
+    this.lastErrorTimestamp = null;
+    this.lastErrorMessage = null;
     if (typeof localStorage !== "undefined") {
       try {
         localStorage.removeItem(this.STORAGE_KEY);
@@ -467,4 +534,20 @@ export class ProPosOfflineSyncEngine {
     }
     this.notifyListeners();
   }
+}
+
+/**
+ * Reactive read-only hook subscribing shell/billing indicators to ProPOS offline queue state.
+ * Surfaces queued, needs_review, rejected, FAILED counts, and last error timestamp without mutating storage.
+ */
+export function useOfflineSyncStatus(): SyncQueueStats {
+  const [status, setStatus] = useState<SyncQueueStats>(() =>
+    ProPosOfflineSyncEngine.getStatsSync(),
+  );
+
+  useEffect(() => {
+    return ProPosOfflineSyncEngine.subscribe(setStatus);
+  }, []);
+
+  return status;
 }

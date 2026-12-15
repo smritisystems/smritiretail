@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Project      : SMRITI Retail OS
  * Author       : Jawahar Ramkripal Mallah
@@ -13,7 +14,9 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { ProPosOfflineSyncEngine } from "../sync/ProPosOfflineSyncEngine";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { ProPosOfflineSyncEngine, useOfflineSyncStatus, type SyncQueueStats } from "../sync/ProPosOfflineSyncEngine";
 import * as apiFetchModule from "../lib/apiFetchV1";
 
 // Lightweight localStorage stub — satisfies ProPosOfflineSyncEngine.persistStorage()
@@ -142,5 +145,155 @@ describe("ProPOS Offline-First Sync Engine & Edge Resiliency", () => {
     expect(queue[0].status).toBe("FAILED");
     expect(queue[0].retry_count).toBe(1);
     expect(queue[0].error_message).toContain("Offline network failure");
+
+    const stats = await ProPosOfflineSyncEngine.getStats();
+    expect(stats.failed).toBe(1);
+    expect(stats.rejected).toBe(0);
+    expect(stats.lastErrorTimestamp).toBeTruthy();
+    expect(stats.lastErrorMessage).toContain("Offline network failure");
+  });
+
+  it("STEP 6: should quarantine corrupted JSON and malformed non-array storage payloads", () => {
+    const storageKey = "smriti_propos_offline_queue_v1";
+    localStorage.setItem(storageKey, "{corrupted-json");
+
+    const corruptResult = ProPosOfflineSyncEngine.recoverFromStorage();
+    expect(corruptResult.recoveredCount).toBe(0);
+    expect(corruptResult.corruptedCount).toBe(1);
+    expect(localStorage.getItem(storageKey)).toBeNull();
+    const quarantinedKeys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter(
+      (k) => k?.startsWith("smriti_propos_offline_corrupted_"),
+    );
+    expect(quarantinedKeys.length).toBe(1);
+
+    const statsAfterCorrupt = ProPosOfflineSyncEngine.getStatsSync();
+    expect(statsAfterCorrupt.lastErrorTimestamp).toBeTruthy();
+    expect(statsAfterCorrupt.lastErrorMessage).toContain("Corrupted offline queue quarantined");
+
+    ProPosOfflineSyncEngine.clearQueue();
+    localStorage.setItem(storageKey, JSON.stringify({ unexpected: "object" }));
+    const nonArrayResult = ProPosOfflineSyncEngine.recoverFromStorage();
+    expect(nonArrayResult.recoveredCount).toBe(0);
+    expect(nonArrayResult.corruptedCount).toBe(1);
+    expect(ProPosOfflineSyncEngine.getStatsSync().lastErrorMessage).toContain("Malformed offline queue");
+  });
+
+  it("STEP 7: should recover stuck SYNCING records to QUEUED, skip corrupt entries, and stop retrying after 5 failures", async () => {
+    const storageKey = "smriti_propos_offline_queue_v1";
+    const stored = [
+      {
+        client_tx_uuid: "tx-interrupted",
+        terminal_id: "POS-01",
+        txn_type: "SALES_INVOICE",
+        document_number: "INV-INT-1",
+        payload: { invoice_no: "INV-INT-1" },
+        status: "SYNCING",
+        retry_count: 1,
+        created_at: new Date().toISOString(),
+      },
+      {
+        client_tx_uuid: "tx-exhausted",
+        terminal_id: "POS-01",
+        txn_type: "SALES_INVOICE",
+        document_number: "INV-EXH-1",
+        payload: { invoice_no: "INV-EXH-1" },
+        status: "FAILED",
+        retry_count: 5,
+        created_at: new Date().toISOString(),
+        last_error_at: "2026-12-14T10:00:00.000Z",
+        error_message: "Max retries reached",
+      },
+      { broken: true },
+    ];
+    localStorage.setItem(storageKey, JSON.stringify(stored));
+
+    const recovery = ProPosOfflineSyncEngine.recoverFromStorage();
+    expect(recovery.recoveredCount).toBe(2);
+    expect(recovery.corruptedCount).toBe(1);
+
+    const recoveredQueue = await ProPosOfflineSyncEngine.getQueue();
+    expect(recoveredQueue.find((r) => r.client_tx_uuid === "tx-interrupted")?.status).toBe("QUEUED");
+    expect(recoveredQueue.find((r) => r.client_tx_uuid === "tx-exhausted")?.status).toBe("FAILED");
+
+    const fetchSpy = vi.spyOn(apiFetchModule, "apiFetchV1").mockResolvedValue({
+      results: [{ client_tx_uuid: "tx-interrupted", status: "ACCEPTED" }],
+    });
+
+    await ProPosOfflineSyncEngine.flushSyncBatch();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const body = JSON.parse((fetchSpy.mock.calls[0][1] as any).body);
+    expect(body.transactions.map((t: any) => t.client_tx_uuid)).toEqual(["tx-interrupted"]);
+
+    const postStats = ProPosOfflineSyncEngine.getStatsSync();
+    expect(postStats.synced).toBe(1);
+    expect(postStats.failed).toBe(1);
+    expect(postStats.lastErrorTimestamp).toBe("2026-12-14T10:00:00.000Z");
+  });
+
+  it("STEP 8: useOfflineSyncStatus hook reactively surfaces queued, needs_review, rejected, failed, and lastErrorTimestamp", async () => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    let latestStatus!: SyncQueueStats;
+    const StatusProbe: React.FC = () => {
+      latestStatus = useOfflineSyncStatus();
+      return React.createElement(
+        "div",
+        { "data-testid": "sync-hook-probe" },
+        `q=${latestStatus.queued},r=${latestStatus.needs_review},rej=${latestStatus.rejected},f=${latestStatus.failed},err=${latestStatus.lastErrorTimestamp ?? "none"}`,
+      );
+    };
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(StatusProbe));
+      });
+      expect(latestStatus.queued).toBe(0);
+      expect(latestStatus.failed).toBe(0);
+      expect(latestStatus.lastErrorTimestamp).toBeNull();
+
+      await act(async () => {
+        await ProPosOfflineSyncEngine.queueOfflineSale({ client_tx_uuid: "tx-h1" }, "POS-01", "INV-H1");
+        await ProPosOfflineSyncEngine.queueOfflineSale({ client_tx_uuid: "tx-h2" }, "POS-01", "INV-H2");
+        await ProPosOfflineSyncEngine.queueOfflineSale({ client_tx_uuid: "tx-h3" }, "POS-01", "INV-H3");
+      });
+      expect(latestStatus.queued).toBe(3);
+
+      vi.spyOn(apiFetchModule, "apiFetchV1").mockResolvedValueOnce({
+        results: [
+          { client_tx_uuid: "tx-h1", status: "NEEDS_REVIEW", message: "Stock drift" },
+          { client_tx_uuid: "tx-h2", status: "REJECTED", message: "Duplicate bill" },
+          { client_tx_uuid: "tx-h3", status: "ACCEPTED" },
+        ],
+      });
+      await act(async () => {
+        await ProPosOfflineSyncEngine.flushSyncBatch();
+      });
+
+      expect(latestStatus.queued).toBe(0);
+      expect(latestStatus.synced).toBe(1);
+      expect(latestStatus.needs_review).toBe(1);
+      expect(latestStatus.rejected).toBe(1);
+      expect(latestStatus.failed).toBe(0);
+      expect(latestStatus.lastErrorTimestamp).toBeTruthy();
+
+      // Subsequent network error increments failed count without clobbering existing review/rejected counts
+      vi.spyOn(apiFetchModule, "apiFetchV1").mockRejectedValueOnce(new Error("Gateway timeout"));
+      await act(async () => {
+        await ProPosOfflineSyncEngine.queueOfflineSale({ client_tx_uuid: "tx-h4" }, "POS-01", "INV-H4");
+        await ProPosOfflineSyncEngine.flushSyncBatch();
+      });
+      expect(latestStatus.failed).toBe(1);
+      expect(latestStatus.rejected).toBe(1);
+      expect(latestStatus.needs_review).toBe(1);
+      expect(latestStatus.lastErrorMessage).toContain("Gateway timeout");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
   });
 });

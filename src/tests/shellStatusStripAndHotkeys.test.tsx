@@ -310,7 +310,10 @@ describe("Phase 1 Session 3c: SharedStatusStrip, Live Telemetry & Input-Safe Hot
     expect(strip?.getAttribute("data-strip-state")).toBe("expanded");
     expect(strip?.getAttribute("data-critical-lock")).toBe("true");
     expect(toggleBtn?.disabled).toBe(true);
-    expect(container.querySelector('[data-testid="status-strip-sync-queue"]')?.textContent).toContain("stalled");
+    const syncQueueBadge = container.querySelector('[data-testid="status-strip-sync-queue"]');
+    expect(syncQueueBadge?.textContent).toContain("stalled");
+    expect(syncQueueBadge?.getAttribute("data-last-error-at")).toBeTruthy();
+    expect(container.querySelector('[data-testid="status-strip-alerts"]')?.textContent).toContain("Last error");
     expect(container.querySelector('[data-testid="status-strip-retry-sync"]')).not.toBeNull();
 
     // Clearing stalled items unlocks strip again

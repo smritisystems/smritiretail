@@ -16,7 +16,10 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronUp, RefreshCw, ShieldAlert, Wifi, WifiOff } from "lucide-react";
 import type { POSProfile, Shift } from "../../types.js";
-import { ProPosOfflineSyncEngine, type SyncQueueStats } from "../../sync/ProPosOfflineSyncEngine.ts";
+import {
+  ProPosOfflineSyncEngine,
+  useOfflineSyncStatus,
+} from "../../sync/ProPosOfflineSyncEngine.ts";
 import { useOptionalLayoutEngine, type StatusStripState } from "../../layout_engine/layout_store.tsx";
 import { BILLING_LAYOUT_MODULE_IDS } from "../../layout_engine/shellLayout.ts";
 import {
@@ -58,9 +61,7 @@ export const SharedStatusStrip: React.FC<SharedStatusStripProps> = ({
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? navigator.onLine : true,
   );
-  const [syncStats, setSyncStats] = useState<SyncQueueStats>(() =>
-    ProPosOfflineSyncEngine.getStatsSync(),
-  );
+  const syncStats = useOfflineSyncStatus();
   const [telemetry, setTelemetry] = useState<ShellTelemetrySnapshot>(() =>
     getShellTelemetrySnapshot(),
   );
@@ -73,10 +74,6 @@ export const SharedStatusStrip: React.FC<SharedStatusStripProps> = ({
       if (snapshot.isAuthenticated) {
         setChannelSessionExpired(false);
       }
-    });
-
-    const unsubscribeSync = ProPosOfflineSyncEngine.subscribe((stats) => {
-      setSyncStats(stats);
     });
 
     const handleOnline = () => setBrowserOnline(true);
@@ -104,7 +101,6 @@ export const SharedStatusStrip: React.FC<SharedStatusStripProps> = ({
 
     return () => {
       unsubscribeTelemetry();
-      unsubscribeSync();
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("smriti_auth_session_cleared", handleSessionCleared);
@@ -127,7 +123,7 @@ export const SharedStatusStrip: React.FC<SharedStatusStripProps> = ({
     (sessionExpiredProp !== undefined ? sessionExpiredProp : telemetry.sessionExpired) ||
     channelSessionExpired;
 
-  const stalledSyncCount = syncStats.needs_review + syncStats.rejected;
+  const stalledSyncCount = syncStats.needs_review + syncStats.rejected + syncStats.failed;
   const stalledSyncQueue = stalledSyncCount > 0;
   const offline = !effectiveOnline;
   const criticalLock =
@@ -176,7 +172,12 @@ export const SharedStatusStrip: React.FC<SharedStatusStripProps> = ({
   const alerts: string[] = [];
   if (offline) alerts.push(`Offline — queued: ${syncStats.queued}`);
   if (stalledSyncQueue) {
-    alerts.push(`Sync stalled (${syncStats.needs_review} review, ${syncStats.rejected} failed)`);
+    const errTimestampLabel = syncStats.lastErrorTimestamp
+      ? ` · Last error ${syncStats.lastErrorTimestamp}`
+      : "";
+    alerts.push(
+      `Sync stalled (${syncStats.needs_review} review, ${syncStats.rejected} rejected, ${syncStats.failed} failed${errTimestampLabel})`,
+    );
   }
   if (sessionExpired) alerts.push("Session expired — re-authentication required");
   else if (sessionExpiringSoon) alerts.push(`Session expiring in ${remainingSeconds}s`);
@@ -213,6 +214,12 @@ export const SharedStatusStrip: React.FC<SharedStatusStripProps> = ({
 
           <span
             data-testid="status-strip-sync-queue"
+            data-last-error-at={syncStats.lastErrorTimestamp || ""}
+            title={
+              syncStats.lastErrorTimestamp
+                ? `Last sync error at ${syncStats.lastErrorTimestamp}${syncStats.lastErrorMessage ? `: ${syncStats.lastErrorMessage}` : ""}`
+                : undefined
+            }
             className={stalledSyncQueue ? "font-semibold text-amber-800 dark:text-amber-300" : ""}
           >
             Sync Q: {syncStats.queued} pending
