@@ -36,6 +36,28 @@ import QRCode from "qrcode";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import { usePrintEngine } from "../print_engine/print_store.tsx";
+import {
+  PAPER_DIMENSIONS,
+  SIGNATURE_AUTHORITIES,
+  SEAL_THEMES,
+  WATERMARK_PRESETS,
+  VALID_PAPER_SIZES,
+  getInitialTemplateId,
+  getDefaultPaperSizeForTemplate,
+  generateDocHash,
+  recalculatePrintTotals,
+  getPrintMarginStyle,
+  computeFitToWidthScale,
+  decodeShareDocData,
+  buildShareablePrintUrl,
+  hasConfiguredBankAccount,
+  buildCertifiedPdfFilename,
+  type PrintPaperSize,
+  type PrintOrientation,
+  type PrintMarginPreset,
+  type VerificationAuthorityId,
+  type SealThemeId,
+} from "../print_engine/printPreviewHelpers.ts";
 import { SmritiScrollArea } from "./SmritiScrollArea.tsx";
 import { getAvailableBankAccounts, DEFAULT_SBI_BANK_ACCOUNT } from "../services/bankStore.ts";
 import { APP_VERSION } from "../config/version.ts";
@@ -133,51 +155,6 @@ interface PrintPreviewModalProps {
   activeTabId?: string;
   data?: any;
 }
-
-interface PaperDimension {
-  width: string;
-  height?: string;
-  minHeight?: string;
-  label: string;
-}
-
-const PAPER_DIMENSIONS: Record<string, (orientation: "portrait" | "landscape") => PaperDimension> = {
-  A4: (ori) => ({
-    width: ori === "portrait" ? "210mm" : "297mm",
-    minHeight: ori === "portrait" ? "297mm" : "210mm",
-    label: "A4 Sheet (210 x 297 mm)"
-  }),
-  A5: (ori) => ({
-    width: ori === "portrait" ? "148mm" : "210mm",
-    minHeight: ori === "portrait" ? "210mm" : "148mm",
-    label: "A5 Half-Sheet (148 x 210 mm)"
-  }),
-  Letter: (ori) => ({
-    width: ori === "portrait" ? "8.5in" : "11in",
-    minHeight: ori === "portrait" ? "11in" : "8.5in",
-    label: "US Letter (8.5 x 11 in)"
-  }),
-  Legal: (ori) => ({
-    width: ori === "portrait" ? "8.5in" : "14in",
-    minHeight: ori === "portrait" ? "14in" : "8.5in",
-    label: "US Legal (8.5 x 14 in)"
-  }),
-  Thermal80: () => ({
-    width: "80mm",
-    minHeight: "140mm",
-    label: "POS Roll (80mm)"
-  }),
-  Thermal58: () => ({
-    width: "58mm",
-    minHeight: "110mm",
-    label: "Mobile Roll (58mm)"
-  }),
-  Label: () => ({
-    width: "50mm",
-    height: "25mm",
-    label: "Barcode Label (50 x 25 mm)"
-  })
-};
 
 const TEMPLATE_METADATA: Record<string, {
   description: string;
@@ -304,107 +281,7 @@ const TEMPLATE_METADATA: Record<string, {
   }
 };
 
-// Deterministic hash function for digital signature certification
-const generateDocHash = (data: any, templateId: string) => {
-  const payload = `${templateId}-${data?.invoiceNo || data?.receiptNo || data?.grnNo || "DOC"}-${data?.total || 0}-${JSON.stringify(data?.items || [])}`;
-  let hash1 = 5381;
-  let hash2 = 137;
-  for (let i = 0; i < payload.length; i++) {
-    hash1 = ((hash1 << 5) + hash1) + payload.charCodeAt(i);
-    hash2 = ((hash2 << 5) + hash2) ^ payload.charCodeAt(i);
-  }
-  const part1 = Math.abs(hash1).toString(16).padStart(8, '0');
-  const part2 = Math.abs(hash2).toString(16).padStart(8, '0');
-  return `SHA256: [${(part1 + part2).toUpperCase().match(/.{1,4}/g)?.join(":")}]`;
-};
-
-const SIGNATURE_AUTHORITIES = {
-  smriti: {
-    name: "SMRITI OS Cryptographic Authority v2.1",
-    keyId: "ECDSA_P256_SMRITI_ROOT_CA01",
-    policy: "SMRITI-TRUST-POLICY-2026",
-    stamp: "SMRITI CERTIFIED"
-  },
-  aitdl: {
-    name: "AITDL Net Security Security Layer",
-    keyId: "RSA_4096_AITDL_SECURE_SERVER_04",
-    policy: "AITDL-NET-VERIFY-2.0",
-    stamp: "AITDL SECURE"
-  },
-  admin: {
-    name: "Local Administrator (Jawahar M.)",
-    keyId: "HMAC_SHA256_LOCAL_ADMIN_BYPASS",
-    policy: "LOCAL-TRUST-SELF-SIGNED",
-    stamp: "LOCAL SIGNED"
-  }
-};
-
-const SEAL_THEMES = {
-  emerald: {
-    bg: "bg-emerald-500/5",
-    border: "border-emerald-500/25",
-    text: "text-emerald-700",
-    iconBg: "bg-emerald-500/10",
-    iconBorder: "border-emerald-500/20",
-    iconColor: "text-emerald-600",
-    badge: "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
-  },
-  indigo: {
-    bg: "bg-indigo-500/5",
-    border: "border-indigo-500/25",
-    text: "text-indigo-700",
-    iconBg: "bg-indigo-500/10",
-    iconBorder: "border-indigo-500/20",
-    iconColor: "text-indigo-600",
-    badge: "bg-indigo-500/10 border-indigo-500/20 text-indigo-400"
-  },
-  amber: {
-    bg: "bg-amber-500/5",
-    border: "border-amber-500/25",
-    text: "text-amber-700",
-    iconBg: "bg-amber-500/10",
-    iconBorder: "border-amber-500/20",
-    iconColor: "text-amber-600",
-    badge: "bg-amber-500/10 border-amber-500/20 text-amber-400"
-  },
-  rose: {
-    bg: "bg-rose-500/5",
-    border: "border-rose-500/25",
-    text: "text-rose-700",
-    iconBg: "bg-rose-500/10",
-    iconBorder: "border-rose-500/20",
-    iconColor: "text-rose-600",
-    badge: "bg-rose-500/10 border-rose-500/20 text-rose-400"
-  }
-};
-
-const WATERMARK_PRESETS = [
-  {
-    id: "draft",
-    name: "DRAFT Stamp",
-    url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='150' viewBox='0 0 400 150'><text x='50%' y='50%' font-family='monospace, sans-serif' font-weight='900' font-size='80' fill='%23ef4444' opacity='0.75' text-anchor='middle' dominant-baseline='middle'>DRAFT</text></svg>"
-  },
-  {
-    id: "paid",
-    name: "PAID Badge",
-    url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='150' viewBox='0 0 400 150'><rect x='20' y='20' width='360' height='110' rx='12' fill='none' stroke='%2310b981' stroke-width='10' stroke-dasharray='18,8' opacity='0.8'/><text x='50%' y='50%' font-family='sans-serif' font-weight='900' font-size='68' fill='%2310b981' opacity='0.8' text-anchor='middle' dominant-baseline='middle'>PAID</text></svg>"
-  },
-  {
-    id: "confidential",
-    name: "CONFIDENTIAL",
-    url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='150' viewBox='0 0 400 150'><text x='50%' y='50%' font-family='sans-serif' font-weight='900' font-size='52' fill='%23475569' opacity='0.75' text-anchor='middle' dominant-baseline='middle'>CONFIDENTIAL</text></svg>"
-  },
-  {
-    id: "original",
-    name: "ORIGINAL Seal",
-    url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='150' viewBox='0 0 400 150'><rect x='20' y='20' width='360' height='110' rx='12' fill='none' stroke='%23d97706' stroke-width='8' opacity='0.8'/><text x='50%' y='50%' font-family='sans-serif' font-weight='900' font-size='56' fill='%23d97706' opacity='0.8' text-anchor='middle' dominant-baseline='middle'>ORIGINAL</text></svg>"
-  },
-  {
-    id: "smriti",
-    name: "SMRITI OS Logo",
-    url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 200 200'><path d='M100,15 L175,150 L25,150 Z' fill='none' stroke='%233b82f6' stroke-width='12' stroke-linejoin='round' opacity='0.8'/><circle cx='100' cy='95' r='24' fill='%233b82f6' opacity='0.8'/></svg>"
-  }
-];
+// Pure hash, seal, watermark, paper, margin, and subtotal helpers live in src/print_engine/printPreviewHelpers.ts
 
 export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, onClose, activeTabId = "pos", data }) => {
   const { 
@@ -416,14 +293,6 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
     updatePrinterStatus
   } = usePrintEngine();
   
-  // Tab-to-default-template mapping
-  const getInitialTemplateId = (tabId: string) => {
-    if (tabId === "pos") return "thermal-80";
-    if (tabId === "purchase") return "grn-a4";
-    if (tabId === "barcode") return "label-50x25";
-    return "standard-a4";
-  };
-
   const initialTemplateId = getInitialTemplateId(activeTabId);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(initialTemplateId);
   const [documentData, setDocumentData] = useState<any>(null);
@@ -435,10 +304,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
   const [templateCategory, setTemplateCategory] = useState<"all" | "billing" | "inventory" | "pos" | "barcode">("all");
 
   // Advanced Layout Settings Panel States
-  const [paperSize, setPaperSize] = useState<"A4" | "A5" | "Letter" | "Legal" | "Thermal80" | "Thermal58" | "Label">("A4");
-  const [orientation, setOrientation] = useState<"portrait" | "landscape">("portrait");
+  const [paperSize, setPaperSize] = useState<PrintPaperSize>("A4");
+  const [orientation, setOrientation] = useState<PrintOrientation>("portrait");
   const [pageSizeScale, setPageSizeScale] = useState<number>(100); // percentage (70 to 140)
-  const [marginPreset, setMarginPreset] = useState<"normal" | "compact" | "wide" | "none" | "custom">("normal");
+  const [marginPreset, setMarginPreset] = useState<PrintMarginPreset>("normal");
 
   // Custom detailed margin slider values (in px)
   const [marginTop, setMarginTop] = useState<number>(24);
@@ -459,8 +328,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
   // Digital Cryptographic Signature states
   const [isDigitallySigned, setIsDigitallySigned] = useState<boolean>(true);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
-  const [verificationAuthority, setVerificationAuthority] = useState<"smriti" | "aitdl" | "admin">("smriti");
-  const [sealTheme, setSealTheme] = useState<"emerald" | "indigo" | "amber" | "rose">("emerald");
+  const [verificationAuthority, setVerificationAuthority] = useState<VerificationAuthorityId>("smriti");
+  const [sealTheme, setSealTheme] = useState<SealThemeId>("emerald");
 
   // React Ref targeting the exact unscaled physical document element for pixel-perfect PDF export
   const printPreviewRef = useRef<HTMLDivElement>(null);
@@ -572,16 +441,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
 
   const handleFitToWidth = () => {
     if (!canvasContainerRef.current) return;
-    const containerWidth = canvasContainerRef.current.clientWidth - 80;
-    let baseDocWidthPx = 794;
-    if (paperSize === "Thermal80") baseDocWidthPx = 302;
-    else if (paperSize === "Thermal58") baseDocWidthPx = 220;
-    else if (paperSize === "Label") baseDocWidthPx = 200;
-    else if (paperSize === "A5") baseDocWidthPx = orientation === "portrait" ? 559 : 794;
-    else if (orientation === "landscape") baseDocWidthPx = 1123;
-
-    const calcScale = Math.min(180, Math.max(35, Math.round((containerWidth / baseDocWidthPx) * 100)));
-    setPageSizeScale(calcScale);
+    setPageSizeScale(computeFitToWidthScale(canvasContainerRef.current.clientWidth, paperSize, orientation));
   };
 
   const handleFitToPage = () => {
@@ -623,30 +483,18 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
       // Override document data from share payload if present
       const sharedDocData = params.get("docData");
       if (sharedDocData) {
-        try {
-          const decoded = decodeURIComponent(escape(atob(sharedDocData)));
-          initData = JSON.parse(decoded);
-        } catch (e) {
-          console.error("Failed to decode shared document data:", e);
+        const decodedData = decodeShareDocData(sharedDocData);
+        if (decodedData) {
+          initData = decodedData;
+        } else {
+          console.error("Failed to decode shared document data.");
         }
       }
 
       // Attach default SBI bank details to invoice data if not specified
       if (!initData.bankDetails) {
         const defaultBank = availableBanks.find(b => b.id === selectedBankId) || DEFAULT_SBI_BANK_ACCOUNT;
-        const hasConfiguredBank = [
-          defaultBank.bankName,
-          defaultBank.accountName,
-          defaultBank.accountNo,
-          defaultBank.accountNumber,
-          defaultBank.ifsc,
-          defaultBank.ifscCode,
-          defaultBank.branch,
-          defaultBank.branchName,
-          defaultBank.upi,
-          defaultBank.upiId,
-        ].some(value => String(value || "").trim());
-        if (hasConfiguredBank) initData.bankDetails = defaultBank;
+        if (hasConfiguredBankAccount(defaultBank)) initData.bankDetails = defaultBank;
       }
 
       setDocumentData(initData);
@@ -660,20 +508,14 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
       setSelectedTemplateId(initTemplate);
       
       // Sync paper formats & layout configurations
-      const sharedPaperSize = params.get("paperSize");
+      const sharedPaperSize = params.get("paperSize") as PrintPaperSize | null;
       const sharedOrientation = params.get("orientation");
       const sharedGrayscale = params.get("grayscale");
       
-      if (sharedPaperSize && ["A4", "A5", "Letter", "Legal", "Thermal80", "Thermal58", "Label"].includes(sharedPaperSize)) {
-        setPaperSize(sharedPaperSize as any);
+      if (sharedPaperSize && VALID_PAPER_SIZES.includes(sharedPaperSize)) {
+        setPaperSize(sharedPaperSize);
       } else {
-        if (initTemplate === "thermal-80") {
-          setPaperSize("Thermal80");
-        } else if (initTemplate === "label-50x25") {
-          setPaperSize("Label");
-        } else {
-          setPaperSize("A4");
-        }
+        setPaperSize(getDefaultPaperSizeForTemplate(initTemplate));
       }
       
       if (sharedOrientation === "portrait" || sharedOrientation === "landscape") {
@@ -739,30 +581,22 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
   useEffect(() => {
     if (!documentData) return;
     try {
-      const baseUrl = window.location.origin + window.location.pathname;
-      const serializedData = btoa(unescape(encodeURIComponent(JSON.stringify(documentData))));
-      
-      const params = new URLSearchParams();
-      params.set("print", "true");
-      params.set("tab", activeTabId);
-      params.set("template", selectedTemplateId);
-      params.set("paperSize", paperSize);
-      params.set("orientation", orientation);
-      params.set("grayscale", grayscaleMode ? "true" : "false");
-      params.set("docData", serializedData);
-
-      // sync watermark config to URL query params
-      params.set("wm_enabled", isWatermarkEnabled ? "true" : "false");
-      params.set("wm_preset", watermarkPresetId);
-      params.set("wm_opacity", watermarkOpacity.toString());
-      params.set("wm_size", watermarkSize.toString());
-      params.set("wm_rotation", watermarkRotation.toString());
-      params.set("wm_layout", watermarkLayout);
-      if (watermarkPresetId === "custom" && watermarkUrl.length < 500) {
-        params.set("wm_custom_url", watermarkUrl);
-      }
-      
-      const fullUrl = `${baseUrl}?${params.toString()}`;
+      const fullUrl = buildShareablePrintUrl({
+        baseUrl: window.location.origin + window.location.pathname,
+        activeTabId,
+        selectedTemplateId,
+        paperSize,
+        orientation,
+        grayscaleMode,
+        documentData,
+        isWatermarkEnabled,
+        watermarkPresetId,
+        watermarkOpacity,
+        watermarkSize,
+        watermarkRotation,
+        watermarkLayout,
+        watermarkUrl,
+      });
       setShareableUrl(fullUrl);
     } catch (e) {
       console.error("Failed to generate sharing URL:", e);
@@ -797,13 +631,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
 
   // Synchronize paper formats if template changes
   useEffect(() => {
-    if (selectedTemplateId === "thermal-80") {
-      setPaperSize("Thermal80");
-    } else if (selectedTemplateId === "label-50x25") {
-      setPaperSize("Label");
-    } else if (selectedTemplateId === "grn-a4" || selectedTemplateId === "standard-a4") {
-      setPaperSize("A4");
-    }
+    setPaperSize(getDefaultPaperSizeForTemplate(selectedTemplateId));
   }, [selectedTemplateId]);
 
   if (!isOpen || !documentData) return null;
@@ -812,20 +640,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
   const TemplateComponent = activeTemplate?.component;
 
   // Recalculates document totals based on current items list
-  const recalculateTotals = (items: any[]) => {
-    const subtotal = items.reduce((sum, item) => sum + (item.qty * item.rate), 0);
-    const taxRate = 0.18; // standard 18% GST default
-    const tax = Math.round(subtotal * taxRate * 100) / 100;
-    const total = Math.round((subtotal + tax) * 100) / 100;
-
-    return {
-      subtotal,
-      tax,
-      total,
-      paid: total,
-      change: 0
-    };
-  };
+  const recalculateTotals = (items: any[]) => recalculatePrintTotals(items);
 
   // Handles updates to direct root fields (like company name, document numbers, client name)
   const handleRootFieldChange = (field: string, value: any) => {
@@ -985,8 +800,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
       });
       
       // Save and export file with unique identifier and timestamp
-      const fileTimestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      doc.save(`Certified-${activeTemplate?.id || "document"}-${fileTimestamp}.pdf`);
+      doc.save(buildCertifiedPdfFilename(activeTemplate?.id));
     } catch (err) {
       console.error("High-fidelity PDF Export failed:", err);
     } finally {
@@ -995,32 +809,13 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
   };
 
   // Returns exact style configuration for the margins based on user preferences
-  const getMarginStyle = () => {
-    const isSheet = ["A4", "A5", "Letter", "Legal"].includes(paperSize);
-    if (!isSheet) {
-      // Receipt or barcode margins are typically compact or handled separately
-      return { paddingTop: "12px", paddingBottom: "12px", paddingLeft: "8px", paddingRight: "8px" };
-    }
-    if (marginPreset === "none") {
-      return { paddingTop: "0px", paddingBottom: "0px", paddingLeft: "0px", paddingRight: "0px" };
-    }
-    if (marginPreset === "compact") {
-      return { paddingTop: "12px", paddingBottom: "12px", paddingLeft: "12px", paddingRight: "12px" };
-    }
-    if (marginPreset === "normal") {
-      return { paddingTop: "24px", paddingBottom: "24px", paddingLeft: "24px", paddingRight: "24px" };
-    }
-    if (marginPreset === "wide") {
-      return { paddingTop: "40px", paddingBottom: "40px", paddingLeft: "40px", paddingRight: "40px" };
-    }
-    // Custom margin parameters
-    return {
-      paddingTop: `${marginTop}px`,
-      paddingBottom: `${marginBottom}px`,
-      paddingLeft: `${marginLeft}px`,
-      paddingRight: `${marginRight}px`
-    };
-  };
+  const getMarginStyle = () =>
+    getPrintMarginStyle(paperSize, marginPreset, {
+      top: marginTop,
+      bottom: marginBottom,
+      left: marginLeft,
+      right: marginRight,
+    });
 
   return (
     <div 
