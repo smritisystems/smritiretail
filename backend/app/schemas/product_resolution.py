@@ -49,6 +49,9 @@ class ProductResolutionResult(BaseModel):
     category: Optional[str] = None
     category_code: Optional[str] = None
     uom: str = "NOS"
+    article_no: Optional[str] = None
+    color: Optional[str] = None
+    size: Optional[str] = None
     hsn_code: Optional[str] = None
     tax_rate: Optional[Decimal] = None
     mrp: Decimal = Decimal("0.00")

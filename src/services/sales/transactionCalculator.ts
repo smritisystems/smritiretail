@@ -10,17 +10,32 @@ export function calculateLineTotal(item: SalesLineItem): SalesLineItem {
       ? (value * Number(item.discPercent)) / 100
       : Number(item.discAmt || 0);
 
-  const taxAmt =
-    item.taxPercent != null && item.taxPercent !== 0
-      ? ((value - discAmt) * Number(item.taxPercent)) / 100
-      : Number(item.taxAmount || 0);
+  const netAfterDisc = Math.max(0, value - discAmt);
+  const taxRate = Number(item.taxPercent || 0);
+  const isInclusive = Boolean(item.isTaxInclusive);
+
+  let taxAmt: number;
+  let total: number;
+  if (isInclusive) {
+    taxAmt =
+      taxRate > 0
+        ? Math.round((netAfterDisc - netAfterDisc / (1 + taxRate / 100)) * 100) / 100
+        : 0;
+    total = Math.round(netAfterDisc * 100) / 100;
+  } else {
+    taxAmt =
+      item.taxPercent != null && item.taxPercent !== 0
+        ? (netAfterDisc * taxRate) / 100
+        : Number(item.taxAmount || 0);
+    total = netAfterDisc + taxAmt;
+  }
 
   return {
     ...item,
     value,
     discAmt,
     taxAmount: taxAmt,
-    total: value - discAmt + taxAmt,
+    total,
   };
 }
 

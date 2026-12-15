@@ -413,6 +413,9 @@ class ProductResolutionService:
                         category=canonical_row.get("category"),
                         category_code=canonical_row.get("category_code"),
                         uom=canonical_row.get("primary_uom") or "NOS",
+                        article_no=canonical_row.get("article_no"),
+                        color=canonical_row.get("color"),
+                        size=canonical_row.get("size"),
                         hsn_code=canonical_row.get("hsn_code") or "640411",
                         tax_rate=Decimal(str(canonical_row["tax_rate"])) if canonical_row.get("tax_rate") is not None else None,
                         mrp=Decimal(str(canonical_row.get("mrp") or "0.00")),
@@ -454,6 +457,9 @@ class ProductResolutionService:
                         category=legacy_row.get("category"),
                         category_code=legacy_row.get("category_code"),
                         uom="PAIR" if (legacy_row.get("category") or "").lower() in ["footwear", "socks"] else "NOS",
+                        article_no=legacy_row.get("style_code") or legacy_row.get("code") or legacy_row.get("sku"),
+                        color=legacy_row.get("color"),
+                        size=legacy_row.get("size"),
                         hsn_code=legacy_row.get("hsn_code") or "640411",
                         tax_rate=Decimal(str(legacy_row["gst_percentage"])) if legacy_row.get("gst_percentage") is not None else None,
                         mrp=Decimal(str(legacy_row.get("mrp") or "0.00")),
@@ -521,21 +527,25 @@ class ProductResolutionService:
                     COALESCE(v.hsn_code, i.hsn_code) as hsn_code,
                     COALESCE(v.tax_rate, i.tax_rate) as tax_rate,
                     ib.barcode,
-                    COALESCE(ip.selling_price, v.selling_price, i.selling_price, 0.00) as selling_price,
-                    COALESCE(ip.mrp, v.mrp, i.mrp, 0.00) as mrp,
-                    COALESCE(ip.wholesale_price, 0.00) as wholesale_price,
+                    COALESCE(NULLIF(i.style_code, ''), NULLIF(p.style_code, ''), i.item_code) as article_no,
+                    COALESCE(NULLIF(v.color, ''), NULLIF(v.attributes_json->>'color', ''), NULLIF(i.color, ''), NULLIF(p.color, '')) as color,
+                    COALESCE(NULLIF(v.size, ''), NULLIF(v.attributes_json->>'size', ''), NULLIF(i.size, ''), NULLIF(p.size, '')) as size,
+                    COALESCE(NULLIF(ip.selling_price, 0), NULLIF(iss.selling_price, 0), NULLIF(v.selling_price, 0), NULLIF(i.selling_price, 0), NULLIF(p.price, 0), NULLIF(ip.mrp, 0), NULLIF(iss.mrp, 0), NULLIF(v.mrp, 0), NULLIF(i.mrp, 0), NULLIF(p.mrp, 0), 0.00) as selling_price,
+                    COALESCE(NULLIF(ip.mrp, 0), NULLIF(iss.mrp, 0), NULLIF(v.mrp, 0), NULLIF(i.mrp, 0), NULLIF(p.mrp, 0), NULLIF(p.price, 0), 0.00) as mrp,
+                    COALESCE(NULLIF(ip.wholesale_price, 0), NULLIF(iss.wholesale_price, 0), 0.00) as wholesale_price,
                     pbe.selling_price as price_book_price,
-                    COALESCE(ip.cost_price, v.cost_price, i.cost_price, 0.00) as cost_price,
+                    COALESCE(NULLIF(ip.cost_price, 0), NULLIF(v.cost_price, 0), NULLIF(i.cost_price, 0), NULLIF(p.cost_price, 0), 0.00) as cost_price,
                     COALESCE(lim.legacy_id, p.id) as legacy_product_id,
                     lim.disposition
                 FROM item_barcodes ib
                 JOIN item_variants v ON ib.variant_id = v.id
                 JOIN items i ON v.item_id = i.id
                 LEFT JOIN item_prices ip ON ip.item_variant_id = v.id AND ip.company_id = :cid
+                LEFT JOIN item_sales_settings iss ON iss.item_variant_id = v.id AND iss.company_id = :cid
                 LEFT JOIN legacy_id_mappings lim 
                   ON lim.canonical_id = v.id AND lim.legacy_table = 'products'
                 LEFT JOIN products p
-                  ON (p.item_variant_id = v.id OR p.sku = v.variant_sku OR p.code = v.variant_sku)
+                  ON (p.item_variant_id = v.id OR p.sku = v.variant_sku OR p.code = v.variant_sku OR p.barcode = ib.barcode)
                      AND p.company_id = :cid AND p.is_deleted = false
                 LEFT JOIN price_book_entries pbe 
                   ON pbe.variant_id = v.id AND pbe.is_deleted = false
@@ -570,16 +580,20 @@ class ProductResolutionService:
                     COALESCE(v.hsn_code, i.hsn_code) as hsn_code,
                     COALESCE(v.tax_rate, i.tax_rate) as tax_rate,
                     ib.barcode,
-                    COALESCE(ip.selling_price, v.selling_price, i.selling_price, 0.00) as selling_price,
-                    COALESCE(ip.mrp, v.mrp, i.mrp, 0.00) as mrp,
-                    COALESCE(ip.wholesale_price, 0.00) as wholesale_price,
+                    COALESCE(NULLIF(i.style_code, ''), NULLIF(p.style_code, ''), i.item_code) as article_no,
+                    COALESCE(NULLIF(v.color, ''), NULLIF(v.attributes_json->>'color', ''), NULLIF(i.color, ''), NULLIF(p.color, '')) as color,
+                    COALESCE(NULLIF(v.size, ''), NULLIF(v.attributes_json->>'size', ''), NULLIF(i.size, ''), NULLIF(p.size, '')) as size,
+                    COALESCE(NULLIF(ip.selling_price, 0), NULLIF(iss.selling_price, 0), NULLIF(v.selling_price, 0), NULLIF(i.selling_price, 0), NULLIF(p.price, 0), NULLIF(ip.mrp, 0), NULLIF(iss.mrp, 0), NULLIF(v.mrp, 0), NULLIF(i.mrp, 0), NULLIF(p.mrp, 0), 0.00) as selling_price,
+                    COALESCE(NULLIF(ip.mrp, 0), NULLIF(iss.mrp, 0), NULLIF(v.mrp, 0), NULLIF(i.mrp, 0), NULLIF(p.mrp, 0), NULLIF(p.price, 0), 0.00) as mrp,
+                    COALESCE(NULLIF(ip.wholesale_price, 0), NULLIF(iss.wholesale_price, 0), 0.00) as wholesale_price,
                     pbe.selling_price as price_book_price,
-                    COALESCE(ip.cost_price, v.cost_price, i.cost_price, 0.00) as cost_price,
+                    COALESCE(NULLIF(ip.cost_price, 0), NULLIF(v.cost_price, 0), NULLIF(i.cost_price, 0), NULLIF(p.cost_price, 0), 0.00) as cost_price,
                     COALESCE(lim.legacy_id, p.id) as legacy_product_id,
                     lim.disposition
                 FROM item_variants v
                 JOIN items i ON v.item_id = i.id
                 LEFT JOIN item_prices ip ON ip.item_variant_id = v.id AND ip.company_id = :cid
+                LEFT JOIN item_sales_settings iss ON iss.item_variant_id = v.id AND iss.company_id = :cid
                 LEFT JOIN item_barcodes ib ON ib.variant_id = v.id AND ib.is_primary = true AND ib.is_deleted = false
                 LEFT JOIN legacy_id_mappings lim 
                   ON (lim.canonical_id = v.id OR lim.canonical_id = i.id) AND lim.legacy_table = 'products'
@@ -619,16 +633,20 @@ class ProductResolutionService:
                     COALESCE(v.hsn_code, i.hsn_code) as hsn_code,
                     COALESCE(v.tax_rate, i.tax_rate) as tax_rate,
                     ib.barcode,
-                    COALESCE(ip.selling_price, v.selling_price, i.selling_price, 0.00) as selling_price,
-                    COALESCE(ip.mrp, v.mrp, i.mrp, 0.00) as mrp,
-                    COALESCE(ip.wholesale_price, 0.00) as wholesale_price,
+                    COALESCE(NULLIF(i.style_code, ''), NULLIF(p.style_code, ''), i.item_code) as article_no,
+                    COALESCE(NULLIF(v.color, ''), NULLIF(v.attributes_json->>'color', ''), NULLIF(i.color, ''), NULLIF(p.color, '')) as color,
+                    COALESCE(NULLIF(v.size, ''), NULLIF(v.attributes_json->>'size', ''), NULLIF(i.size, ''), NULLIF(p.size, '')) as size,
+                    COALESCE(NULLIF(ip.selling_price, 0), NULLIF(iss.selling_price, 0), NULLIF(v.selling_price, 0), NULLIF(i.selling_price, 0), NULLIF(p.price, 0), NULLIF(ip.mrp, 0), NULLIF(iss.mrp, 0), NULLIF(v.mrp, 0), NULLIF(i.mrp, 0), NULLIF(p.mrp, 0), 0.00) as selling_price,
+                    COALESCE(NULLIF(ip.mrp, 0), NULLIF(iss.mrp, 0), NULLIF(v.mrp, 0), NULLIF(i.mrp, 0), NULLIF(p.mrp, 0), NULLIF(p.price, 0), 0.00) as mrp,
+                    COALESCE(NULLIF(ip.wholesale_price, 0), NULLIF(iss.wholesale_price, 0), 0.00) as wholesale_price,
                     pbe.selling_price as price_book_price,
-                    COALESCE(ip.cost_price, v.cost_price, i.cost_price, 0.00) as cost_price,
+                    COALESCE(NULLIF(ip.cost_price, 0), NULLIF(v.cost_price, 0), NULLIF(i.cost_price, 0), NULLIF(p.cost_price, 0), 0.00) as cost_price,
                     COALESCE(lim.legacy_id, p.id) as legacy_product_id,
                     lim.disposition
                 FROM item_variants v
                 JOIN items i ON v.item_id = i.id
                 LEFT JOIN item_prices ip ON ip.item_variant_id = v.id AND ip.company_id = :cid
+                LEFT JOIN item_sales_settings iss ON iss.item_variant_id = v.id AND iss.company_id = :cid
                 LEFT JOIN item_barcodes ib ON ib.variant_id = v.id AND ib.is_primary = true AND ib.is_deleted = false
                 LEFT JOIN legacy_id_mappings lim 
                   ON lim.canonical_id = v.id AND lim.legacy_table = 'products'
@@ -668,16 +686,20 @@ class ProductResolutionService:
                     COALESCE(v.hsn_code, i.hsn_code) as hsn_code,
                     COALESCE(v.tax_rate, i.tax_rate) as tax_rate,
                     ib.barcode,
-                    COALESCE(ip.selling_price, v.selling_price, i.selling_price, 0.00) as selling_price,
-                    COALESCE(ip.mrp, v.mrp, i.mrp, 0.00) as mrp,
-                    COALESCE(ip.wholesale_price, 0.00) as wholesale_price,
+                    COALESCE(NULLIF(i.style_code, ''), i.item_code) as article_no,
+                    COALESCE(NULLIF(v.color, ''), NULLIF(v.attributes_json->>'color', ''), NULLIF(i.color, '')) as color,
+                    COALESCE(NULLIF(v.size, ''), NULLIF(v.attributes_json->>'size', ''), NULLIF(i.size, '')) as size,
+                    COALESCE(NULLIF(ip.selling_price, 0), NULLIF(iss.selling_price, 0), NULLIF(v.selling_price, 0), NULLIF(i.selling_price, 0), NULLIF(ip.mrp, 0), NULLIF(iss.mrp, 0), NULLIF(v.mrp, 0), NULLIF(i.mrp, 0), 0.00) as selling_price,
+                    COALESCE(NULLIF(ip.mrp, 0), NULLIF(iss.mrp, 0), NULLIF(v.mrp, 0), NULLIF(i.mrp, 0), 0.00) as mrp,
+                    COALESCE(NULLIF(ip.wholesale_price, 0), NULLIF(iss.wholesale_price, 0), 0.00) as wholesale_price,
                     NULL::numeric as price_book_price,
-                    COALESCE(ip.cost_price, v.cost_price, i.cost_price, 0.00) as cost_price,
+                    COALESCE(NULLIF(ip.cost_price, 0), NULLIF(v.cost_price, 0), NULLIF(i.cost_price, 0), 0.00) as cost_price,
                     lim.legacy_id as legacy_product_id,
                     lim.disposition
                 FROM items i
                 LEFT JOIN item_variants v ON v.item_id = i.id AND v.is_deleted = false
                 LEFT JOIN item_prices ip ON ip.item_variant_id = v.id AND ip.company_id = :cid
+                LEFT JOIN item_sales_settings iss ON iss.item_variant_id = v.id AND iss.company_id = :cid
                 LEFT JOIN item_barcodes ib ON ib.variant_id = v.id AND ib.is_primary = true AND ib.is_deleted = false
                 LEFT JOIN legacy_id_mappings lim 
                   ON (lim.canonical_id = v.id OR lim.canonical_id = i.id) AND lim.legacy_table = 'products'
@@ -710,13 +732,15 @@ class ProductResolutionService:
                 p.sku,
                 p.name,
                 p.style_code,
+                p.color,
+                p.size,
                 p.brand,
                 p.category,
                 p.category_code,
                 p.barcode,
                 p.secondary_barcodes,
-                p.price,
-                p.mrp,
+                COALESCE(NULLIF(p.price, 0), NULLIF(p.mrp, 0), 0.00) as price,
+                COALESCE(NULLIF(p.mrp, 0), NULLIF(p.price, 0), 0.00) as mrp,
                 p.cost_price,
                 p.hsn_code,
                 p.gst_percentage,

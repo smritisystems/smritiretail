@@ -25,7 +25,7 @@
  *   7. Focus restoration is handled by F2Dispatcher.closeLookup()
  */
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { hasAuthSession } from "../../lib/apiFetchV1.ts";
 import {
   Search,
@@ -311,54 +311,62 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
   // ── Raw dataset ────────────────────────────────────────────────────────────
   const rawDataset = useMemo(() => entityData[activeTab] ?? [], [entityData, activeTab]);
 
-  // ── Filtered records ───────────────────────────────────────────────────────
-  const filteredRecords = useMemo(() => {
-    let list = [...rawDataset];
-
+  const rowMatchesBrowseFilters = useCallback((row: Record<string, unknown>): boolean => {
     if (anyColumnFilter.trim()) {
       const q = anyColumnFilter.toLowerCase().trim();
-      list = list.filter(row =>
-        Object.values(row).some(v => v != null && String(v).toLowerCase().includes(q))
-      );
-    }
-
-    currentColumns.forEach(col => {
-      const filter = columnFilters[col.key];
-      if (filter?.value.trim()) {
-        const val = filter.value.toLowerCase().trim();
-        list = list.filter(row => {
-          const rawVal = row[col.key];
-          if (rawVal == null) return false;
-          const sVal = String(rawVal).toLowerCase();
-          switch (filter.condition) {
-            case "Equal":       return sVal === val;
-            case "Starts With": return sVal.startsWith(val);
-            case "Greater Than":return parseFloat(sVal) > parseFloat(val);
-            case "Less Than":   return parseFloat(sVal) < parseFloat(val);
-            default:            return sVal.includes(val);
-          }
-        });
+      if (!Object.values(row).some(v => v != null && String(v).toLowerCase().includes(q))) {
+        return false;
       }
-    });
-
+    }
+    for (const col of currentColumns) {
+      const filter = columnFilters[col.key];
+      if (!filter?.value.trim()) continue;
+      const rawVal = row[col.key];
+      if (rawVal == null) return false;
+      const val = filter.value.toLowerCase().trim();
+      const sVal = String(rawVal).toLowerCase();
+      switch (filter.condition) {
+        case "Equal":
+          if (sVal !== val) return false;
+          break;
+        case "Starts With":
+          if (!sVal.startsWith(val)) return false;
+          break;
+        case "Greater Than":
+          if (!(parseFloat(sVal) > parseFloat(val))) return false;
+          break;
+        case "Less Than":
+          if (!(parseFloat(sVal) < parseFloat(val))) return false;
+          break;
+        default:
+          if (!sVal.includes(val)) return false;
+      }
+    }
     if (bottomSearchVal.trim()) {
       const q = bottomSearchVal.toLowerCase().trim();
       if (bottomSearchCol === "all") {
-        list = list.filter(row =>
-          Object.values(row).some(v => v && String(v).toLowerCase().includes(q))
-        );
+        if (!Object.values(row).some(v => v && String(v).toLowerCase().includes(q))) return false;
       } else {
-        list = list.filter(row => {
-          const v = row[bottomSearchCol];
-          return v && String(v).toLowerCase().includes(q);
-        });
+        const v = row[bottomSearchCol];
+        if (!v || !String(v).toLowerCase().includes(q)) return false;
       }
     }
+    return true;
+  }, [anyColumnFilter, columnFilters, currentColumns, bottomSearchVal, bottomSearchCol]);
 
-    return list;
-  }, [rawDataset, anyColumnFilter, columnFilters, currentColumns, bottomSearchVal, bottomSearchCol]);
+  // ── Filtered records ───────────────────────────────────────────────────────
+  const filteredRecords = useMemo(() => {
+    return rawDataset.filter(rowMatchesBrowseFilters);
+  }, [rawDataset, rowMatchesBrowseFilters]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize));
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+      setSelectedRowIndex(0);
+    }
+  }, [page, totalPages]);
+
   const paginatedRecords = useMemo(() => {
     const start = (page - 1) * pageSize;
     return filteredRecords.slice(start, start + pageSize);
@@ -369,10 +377,10 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
     [paginatedRecords, selectedRowIndex]
   );
 
-  const loadNextRemotePage = async () => {
-    if (activeTab !== "variant" || !hasRemoteNext || loading) return false;
+  const loadNextRemotePage = async (): Promise<number> => {
+    if (activeTab !== "variant" || !hasRemoteNext || loading) return 0;
     const entry = resolveLookupEntry(activeTab);
-    if (!entry) return false;
+    if (!entry) return 0;
 
     setLoading(true);
     try {
@@ -393,12 +401,13 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
         ...previous,
         [activeTab]: [...(previous[activeTab] ?? []), ...nextRows],
       }));
+      const appendedMatching = nextRows.filter(rowMatchesBrowseFilters).length;
       setRemotePage(Number(responseObject?.page ?? remotePage + 1));
       setHasRemoteNext(Boolean(responseObject?.has_next));
-      return nextRows.length > 0;
+      return appendedMatching;
     } catch (error) {
       console.warn(`[UniversalBrowseEngine] remote page fetch failed for ${activeTab}:`, error);
-      return false;
+      return 0;
     } finally {
       setLoading(false);
     }
@@ -410,10 +419,14 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
       setSelectedRowIndex(0);
       return;
     }
-    const loaded = await loadNextRemotePage();
-    if (loaded) {
-      setPage(currentPage => currentPage + 1);
-      setSelectedRowIndex(0);
+    const prevFilteredCount = filteredRecords.length;
+    const addedMatchingCount = await loadNextRemotePage();
+    if (addedMatchingCount > 0) {
+      const nextTotalPages = Math.max(1, Math.ceil((prevFilteredCount + addedMatchingCount) / pageSize));
+      if (nextTotalPages > totalPages) {
+        setPage(currentPage => currentPage + 1);
+        setSelectedRowIndex(0);
+      }
     }
   };
 

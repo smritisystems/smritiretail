@@ -1879,6 +1879,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           stockNo:         stockVal,
           barcode:         barcodeVal,
           itemDescription: descVal,
+          article:         (result.record?.article_no as string) || (result.record?.style_code as string) || (result.record?.article as string) || (result.record?.item_code as string) || undefined,
+          color:           (result.record?.color as string) || (result.record?.colour as string) || undefined,
+          size:            (result.record?.size as string) || undefined,
           rate:            rateVal,
           discountSelection: "AUTO",
           discCode:        bestPromo.promo ? bestPromo.promoCode : (prev.discCode || "ILD"),
@@ -2928,10 +2931,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             product_name: uniRes.item_name,
             sku: uniRes.variant_sku || uniRes.item_code,
             barcode: uniRes.barcode || rawCode,
-            article_no: uniRes.article_no || uniRes.articleNo || uniRes.style_code || uniRes.styleCode,
-            article: uniRes.article || uniRes.style,
-            color: uniRes.color || uniRes.colour || uniRes.variant_color || uniRes.variantColor || uniRes.variant?.color,
-            size: uniRes.size || uniRes.variant_size || uniRes.variantSize || uniRes.variant?.size,
+            article_no: uniRes.article_no || uniRes.articleNo || uniRes.customer_article || uniRes.style_code || uniRes.styleCode || uniRes.item_code,
+            article: uniRes.article || uniRes.style || uniRes.customer_article || uniRes.item_code,
+            color: uniRes.color || uniRes.colour || uniRes.variant_color || uniRes.variantColor || uniRes.variant?.color || uniRes.attributes_json?.color,
+            size: uniRes.size || uniRes.variant_size || uniRes.variantSize || uniRes.variant?.size || uniRes.attributes_json?.size,
             selling_price: uniRes.selling_price,
             mrp: uniRes.mrp,
             cost_price: uniRes.cost_price,
@@ -3143,6 +3146,14 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       lineDiscAmt = Math.round(((rate * qty * lineDiscPercent) / 100) * 100) / 100;
     }
 
+    const lineIsTaxInclusive =
+      matched.isTaxInclusive
+      ?? matched.is_tax_inclusive
+      ?? headerState.customer?.isTaxInclusive
+      ?? headerState.customer?.is_tax_inclusive
+      ?? headerState.customer?.taxInclusive
+      ?? ((headerState.salesChannel || "").toUpperCase() === "POS_RETAIL");
+
     const lineItem: SalesLineItem = {
       id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       productId: matched.product_id,
@@ -3155,6 +3166,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       discPercent: lineDiscPercent,
       discAmt: lineDiscAmt,
       taxPercent: Number(matched.tax_rate ?? 18),
+      isTaxInclusive: lineIsTaxInclusive,
       taxAmount: 0,
       total: 0,
     };
@@ -3260,7 +3272,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         value: existing.rate * updatedQty,
         discPercent: updatedDiscPct,
         discCode: updatedDiscCode,
-        taxPercent: existing.gstPercentage || 18,
+        taxPercent: existing.gstPercentage ?? 18,
+        isTaxInclusive: existing.isTaxInclusive ?? lineIsTaxInclusive,
       });
 
       setItems(prev => prev.map((it, idx) => {
@@ -3301,7 +3314,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         hsnCode: matched.hsn_code,
         gstPercentage: Number(computedLine.taxPercent ?? matched.tax_rate ?? 18),
         taxAmount: Number(computedLine.taxAmount ?? 0),
-        isTaxInclusive: matched.isTaxInclusive ?? matched.is_tax_inclusive,
+        isTaxInclusive: lineIsTaxInclusive,
         mrp: Number(matched.mrp),
         brand: matched.brand,
         article: matched.article_no || matched.articleNo || matched.style_code || matched.styleCode || matched.article || matched.style || entry.article,
@@ -3482,6 +3495,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     if (editingLineId === id) {
       setEditingLineId(null);
     }
+    setTimeout(() => {
+      directStockNoRef.current?.focus();
+    }, 0);
   };
 
   // Enterprise Retail: Double-click row to edit in Direct Entry Grid (Shoper 9 contract)
@@ -3820,24 +3836,29 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       shippingGstin: headerState.deliveryGstin || "",
       billingAddress: headerState.billingAddress || (headerState.customer as any)?.address || "",
       shippingAddress: headerState.shippingAddress || (headerState.customer as any)?.address || headerState.billingAddress || "",
-      items: items.map((it, idx) => ({
-        code: it.stockNo,
-        name: it.itemDescription,
-        description: it.itemDescription,
-        quantity: it.qty,
-        rate: it.rate,
-        mrp: it.mrp,
-        discount: postingLines[idx]?.discountAmount ?? 0,
-        tax: it.taxAmount || 0,
-        amount: it.total,
-        hsn: it.hsnCode || "",
-        hsnCode: it.hsnCode || "",
-        gstRate: it.gstPercentage,
-        disc_pct: it.discPercent,
-      })),
+      items: items.map((it, idx) => {
+        const previewLine = previewIsCurrent ? billingPreview?.result?.lines?.[idx] : undefined;
+        return {
+          code: it.stockNo,
+          name: it.itemDescription,
+          description: it.itemDescription,
+          quantity: it.qty,
+          rate: it.rate,
+          mrp: it.mrp,
+          discount: previewLine?.discount_amount ?? postingLines[idx]?.discountAmount ?? 0,
+          taxableValue: previewLine?.taxable_value,
+          tax: previewLine?.tax_amount ?? it.taxAmount ?? 0,
+          amount: previewLine?.total_amount ?? it.total,
+          hsn: it.hsnCode || "",
+          hsnCode: it.hsnCode || "",
+          gstRate: it.gstPercentage,
+          disc_pct: previewLine?.disc_pct ?? it.discPercent,
+        };
+      }),
       subtotal: summaryTotals.salesValue,
       discount: summaryTotals.itemDiscount + summaryTotals.billDiscount,
       tax: summaryTotals.totalTax,
+      roundOff: summaryTotals.roundOff,
       total: summaryTotals.netAmount,
       totalTendered: 0,
       changeDue: 0,
@@ -6116,7 +6137,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
               {/* Inputs aligned with table columns */}
               <div className="flex-1 min-w-0 flex gap-1 md:gap-1.5 items-center flex-wrap md:flex-nowrap">
                 {/* Stock / Barcode Search */}
-                <div className="w-[min(100%,180px)] md:w-[96px] xl:w-[115px] relative shrink-0">
+                <div className="w-[min(100%,180px)] md:w-[136px] xl:w-[168px] relative shrink-0">
                   <input
                     ref={directStockNoRef}
                     type="text"
@@ -6133,8 +6154,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                     onKeyDown={e => handleItemInputKeyDown(e, "stockNo")}
                     placeholder={
                       billingTransactionPolicy?.configuration?.default_scan_mode === "AUTO_ADD"
-                        ? "Scan exact barcode / product code (auto-add)"
-                        : "Item name, barcode, or product code"
+                        ? "Scan barcode / SKU..."
+                        : "Scan barcode or SKU..."
                     }
                     title={
                       billingTransactionPolicy?.configuration?.default_scan_mode === "AUTO_ADD"
@@ -6272,7 +6293,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   data-testid="item-salesperson-select"
                   value={directEntry.staff}
                   onChange={event => setDirectEntry(prev => ({ ...prev, staff: event.target.value }))}
-                  className="w-[130px] md:w-[88px] xl:w-[110px] border border-slate-300 dark:border-slate-700 h-8 rounded-lg px-1 text-[10px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
+                  className="w-[130px] md:w-[104px] xl:w-[122px] border border-slate-300 dark:border-slate-700 h-8 rounded-lg px-1 text-[10px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
                 >
                   <option value="">Unassigned</option>
                   {salesStaffOptions.map(option => (
@@ -6492,6 +6513,11 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                         ref={manualBillDiscountInputRef}
                         type="number"
                         min="0"
+                        max={manualBillDiscountMode === "PERCENT"
+                          ? 100
+                          : (summaryTotals.salesValue > 0
+                            ? Math.max(0, Math.round((summaryTotals.salesValue - summaryTotals.itemDiscount) * 100) / 100)
+                            : undefined)}
                         step={manualBillDiscountMode === "PERCENT" ? "0.1" : "1"}
                         disabled={!!sourceBillingSelection}
                         value={manualBillDiscountVal}
@@ -6565,7 +6591,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                 <div className="flex items-center justify-between py-1">
                   <span className="text-slate-500 font-medium text-[11px]">Round Off</span>
                   <span className="font-mono text-slate-500 text-[11px]">
-                    ₹{(summaryTotals.netAmount - (summaryTotals.salesValue - summaryTotals.itemDiscount - summaryTotals.billDiscount + summaryTotals.totalTax + summaryTotals.totalAddons - summaryTotals.totalDeductions)).toFixed(2)}
+                    {summaryTotals.roundOff < 0
+                      ? `-₹${Math.abs(summaryTotals.roundOff).toFixed(2)}`
+                      : `₹${summaryTotals.roundOff.toFixed(2)}`}
                   </span>
                 </div>
               </div>
@@ -7224,6 +7252,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
               discount: it.discount || 0,
               tax: it.tax || 0,
               taxAmount: it.tax || 0,
+              taxableValue: (it as any).taxableValue,
               amount: it.amount,
               lineTotal: it.amount,
             })),
@@ -7231,6 +7260,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             discount: lastCompletedInvoice.discount,
             tax: lastCompletedInvoice.tax,
             taxTotal: lastCompletedInvoice.tax,
+            roundOff: (lastCompletedInvoice as any).roundOff,
             total: lastCompletedInvoice.total,
             grandTotal: lastCompletedInvoice.total,
             paid: lastCompletedInvoice.totalTendered,
@@ -7248,7 +7278,12 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             isInterstate: lastCompletedInvoice.isInterstate,
             sisCode: headerState.billingStoreCode || headerState.deliveryStoreCode || "",
           }}
-          onClose={() => setShowPrintModal(false)}
+          onClose={() => {
+            setShowPrintModal(false);
+            setTimeout(() => {
+              directStockNoRef.current?.focus();
+            }, 0);
+          }}
         />
       )}
 

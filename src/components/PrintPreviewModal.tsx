@@ -2006,7 +2006,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
           {/* Right Panel: Immersive physical canvas preview */}
           <div 
             ref={canvasContainerRef}
-            className="flex-1 bg-theme-surface-3 overflow-auto relative p-6 md:p-12 flex justify-center items-start min-h-0"
+            className="flex-1 bg-theme-surface-3 overflow-auto relative p-6 md:p-10 flex flex-col items-center min-h-0"
           >
             {/* Background drafting radial-dots pattern */}
             <div className="absolute inset-0 pointer-events-none" style={{ 
@@ -2086,7 +2086,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
             </div>
 
             {/* Scaled & Rotated layout wrapper */}
-            <div className="relative flex justify-center py-6 select-text">
+            <div className="relative flex justify-center min-w-fit mx-auto py-6 select-text">
               <div 
                 className="shadow-2xl ring-1 ring-black/10 bg-white transition-all duration-300 transform origin-top select-text"
                 style={{

@@ -110,6 +110,9 @@ export interface InvoiceData {
   ewayBillNo?: string;
   notes?: string;
   subtotal?: number;
+  discount?: number;
+  roundOff?: number;
+  round_off?: number;
   taxTotal?: number;
   tax_total?: number;
   cgstAmount?: number;
@@ -382,6 +385,9 @@ export const StandardInvoiceA4: React.FC<{ data?: InvoiceData }> = ({ data = {} 
   let totalCgst = 0;
   let totalSgst = 0;
   let totalGrand = 0;
+  let totalLineDiscounts = 0;
+
+  const isInterstateFlag = data.isInterstate === true || data.is_interstate === true;
 
   const processedItems: ProcessedItem[] = rawItems.map((item, idx) => {
     const qty = Number(item.qty ?? item.quantity ?? 0);
@@ -392,17 +398,38 @@ export const StandardInvoiceA4: React.FC<{ data?: InvoiceData }> = ({ data = {} 
       ? null
       : Number(rawGstRate);
     const taxRate = gstRate ?? 0;
-    
-    const grossLineValue = qty * rateInclGst;
-    const taxableVal = Math.round((grossLineValue / (1 + taxRate / 100)) * 100) / 100;
-    const lineGst = Math.round((grossLineValue - taxableVal) * 100) / 100;
 
+    const rawLineGross = qty * rateInclGst;
+    const itemTaxableOverride = (item as any).taxableValue ?? (item as any).taxable_value;
+    const itemTaxOverride = item.taxAmount ?? item.tax_amount ?? (item as any).tax;
+    const itemNetAmountOverride = item.lineTotal ?? item.line_total ?? item.totalAmount ?? item.total_amount ?? (item as any).amount;
+    const itemDiscountAmt = Number(item.discount ?? item.disc ?? 0);
+
+    let grossLineValue: number;
+    let taxableVal: number;
+    let lineGst: number;
+
+    if (itemTaxableOverride != null && itemTaxOverride != null && itemNetAmountOverride != null) {
+      grossLineValue = Number(itemNetAmountOverride);
+      taxableVal = Number(itemTaxableOverride);
+      lineGst = Number(itemTaxOverride);
+    } else if (itemDiscountAmt > 0 && itemDiscountAmt <= rawLineGross) {
+      grossLineValue = Math.max(0, Math.round((rawLineGross - itemDiscountAmt) * 100) / 100);
+      taxableVal = Math.round((grossLineValue / (1 + taxRate / 100)) * 100) / 100;
+      lineGst = Math.round((grossLineValue - taxableVal) * 100) / 100;
+    } else {
+      grossLineValue = rawLineGross;
+      taxableVal = Math.round((grossLineValue / (1 + taxRate / 100)) * 100) / 100;
+      lineGst = Math.round((grossLineValue - taxableVal) * 100) / 100;
+    }
+
+    totalLineDiscounts += itemDiscountAmt > 0 ? itemDiscountAmt : 0;
     totalPairs += qty;
     totalTaxableVal += taxableVal;
     totalGrand += grossLineValue;
 
     const itemIgst = Number(item.igstAmount ?? item.igst_amount ?? 0);
-    if (itemIgst > 0 || data.isInterstate === true || data.is_interstate === true) {
+    if (itemIgst > 0 || isInterstateFlag) {
       totalIgst += lineGst;
     } else {
       totalCgst += Math.round((lineGst / 2) * 100) / 100;
@@ -413,14 +440,15 @@ export const StandardInvoiceA4: React.FC<{ data?: InvoiceData }> = ({ data = {} 
       ? Number(item.mrp)
       : null;
 
-    // disc = discount PERCENT (not amount) — computed from MRP vs rate
-    // If disc_pct or discPct is passed directly (from API), use it
+    // disc = discount PERCENT (not amount) — computed from MRP vs rate or discounted net
     const rawDiscPct = (item as any).disc_pct ?? (item as any).discPct;
-    const disc = (rawDiscPct !== undefined && rawDiscPct !== null && Number(rawDiscPct) >= 0)
+    const disc = (rawDiscPct !== undefined && rawDiscPct !== null && Number(rawDiscPct) > 0)
       ? Number(rawDiscPct)
-      : (mrp !== null && mrp > rateInclGst
-        ? Math.round(((mrp - rateInclGst) / mrp) * 10000) / 100
-        : null);
+      : (itemDiscountAmt > 0 && rawLineGross > 0
+        ? Math.round((itemDiscountAmt / rawLineGross) * 10000) / 100
+        : (mrp !== null && mrp > rateInclGst
+          ? Math.round(((mrp - rateInclGst) / mrp) * 10000) / 100
+          : (rawDiscPct !== undefined && rawDiscPct !== null && Number(rawDiscPct) === 0 ? 0 : null)));
 
     return {
       sno: idx + 1,
@@ -445,6 +473,21 @@ export const StandardInvoiceA4: React.FC<{ data?: InvoiceData }> = ({ data = {} 
     return summary;
   }, new Map<string, { hsn: string; taxable: number; tax: number }>()).values());
   const isInterstate = data.isInterstate ?? data.is_interstate ?? totalIgst > 0;
+  const headerDiscountAmt = Number(data.discount ?? 0);
+  const rawGrossBeforeHeaderDisc = processedItems.reduce((sum, pi) => sum + pi.qty * pi.rateInclGst, 0);
+  const unappliedHeaderDiscount =
+    headerDiscountAmt > 0 && Math.abs(totalGrand - rawGrossBeforeHeaderDisc) < 0.01 && totalLineDiscounts === 0
+      ? headerDiscountAmt
+      : 0;
+
+  if (unappliedHeaderDiscount > 0 && rawGrossBeforeHeaderDisc > 0) {
+    const netFactor = Math.max(0, (rawGrossBeforeHeaderDisc - unappliedHeaderDiscount) / rawGrossBeforeHeaderDisc);
+    totalTaxableVal = Math.round(totalTaxableVal * netFactor * 100) / 100;
+    totalIgst = Math.round(totalIgst * netFactor * 100) / 100;
+    totalCgst = Math.round(totalCgst * netFactor * 100) / 100;
+    totalSgst = Math.round(totalSgst * netFactor * 100) / 100;
+  }
+
   const totalTax = isInterstate ? totalIgst : (totalCgst + totalSgst);
   const igstRate = totalTaxableVal > 0 ? (totalIgst / totalTaxableVal) * 100 : 0;
   const cgstRate = totalTaxableVal > 0 ? (totalCgst / totalTaxableVal) * 100 : 0;
@@ -458,8 +501,17 @@ export const StandardInvoiceA4: React.FC<{ data?: InvoiceData }> = ({ data = {} 
   }
 
   const unroundedGrand = totalTaxableVal + totalTax;
-  const roundedGrand = Math.round(unroundedGrand);
-  const roundOffVal = roundedGrand - unroundedGrand;
+  const explicitTargetTotal = Number(data.grandTotal ?? data.grand_total ?? (data as any).total);
+  const roundedGrand =
+    Number.isFinite(explicitTargetTotal) && explicitTargetTotal > 0 && Math.abs(explicitTargetTotal - unroundedGrand) <= 1.0
+      ? explicitTargetTotal
+      : Math.round(unroundedGrand);
+  const roundOffVal =
+    data.roundOff != null && Number.isFinite(Number(data.roundOff))
+      ? Number(data.roundOff)
+      : data.round_off != null && Number.isFinite(Number(data.round_off))
+        ? Number(data.round_off)
+        : roundedGrand - unroundedGrand;
   const displayRoundOff = (roundOffVal >= 0 ? "+" : "") + roundOffVal.toFixed(2);
 
   // Execute Pure Dynamic Height Pagination
@@ -780,6 +832,12 @@ export const StandardInvoiceA4: React.FC<{ data?: InvoiceData }> = ({ data = {} 
                             <td className="py-0.5 text-slate-600 font-medium">TOTAL PAIRS:</td>
                             <td className="py-0.5 font-bold font-mono text-slate-900">{totalPairs}</td>
                           </tr>
+                          {headerDiscountAmt > 0 && (
+                            <tr>
+                              <td className="py-0.5 text-emerald-700 font-medium">DISCOUNT:</td>
+                              <td className="py-0.5 font-bold font-mono text-emerald-700">-{currencySymbol}{headerDiscountAmt.toFixed(2)}</td>
+                            </tr>
+                          )}
                           <tr>
                             <td className="py-0.5 text-slate-600 font-medium">TAXABLE VALUE:</td>
                             <td className="py-0.5 font-bold font-mono text-slate-900">{currencySymbol}{totalTaxableVal.toFixed(2)}</td>
