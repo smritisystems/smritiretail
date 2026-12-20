@@ -31,7 +31,7 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import TenantContext
+from app.core.tenant_context import TenantContext
 from app.models.auth import User
 from app.models.purchase import PurchaseOrder, PurchaseOrderItem
 from app.models.approval import ApprovalRequest
@@ -39,10 +39,9 @@ from app.schemas.approval import (
     ApprovalEnforcementCheckRequest,
     ApprovalRequestCreateRequest,
 )
-from app.services.approval_engine import ApprovalEngine
 from app.models.workflow import WorkflowEvent
 from ..contracts import BaseDocumentLifecycleHandler
-from ..registry import register_lifecycle_handler
+from ..registry import LifecycleRegistry, register_lifecycle_handler
 from ..exceptions import (
     DocumentNotFoundException,
     HandlerValidationException,
@@ -149,7 +148,10 @@ class PurchaseOrderLifecycleHandler(BaseDocumentLifecycleHandler):
                 raise HandlerValidationException("Cannot submit a purchase order with zero line items.")
 
             caller_role = getattr(user.role, "value", None) or str(getattr(user, "role", "MANAGER")).upper()
-            enforcement = await ApprovalEngine.check_transaction_enforcement(
+            approval_engine = LifecycleRegistry.resolve_service(
+                "approval_engine", "app.services.approval_engine", "ApprovalEngine"
+            )
+            enforcement = await approval_engine.check_transaction_enforcement(
                 session=db,
                 company_id=tenant_ctx.company_id,
                 req=ApprovalEnforcementCheckRequest(
@@ -165,7 +167,7 @@ class PurchaseOrderLifecycleHandler(BaseDocumentLifecycleHandler):
                     or getattr(user, "name", None)
                     or str(getattr(user, "id", ""))
                 )
-                await ApprovalEngine.submit_approval_request(
+                await approval_engine.submit_approval_request(
                     session=db,
                     company_id=tenant_ctx.company_id,
                     req=ApprovalRequestCreateRequest(
@@ -183,7 +185,10 @@ class PurchaseOrderLifecycleHandler(BaseDocumentLifecycleHandler):
                     f"Only SUBMITTED purchase orders can be confirmed. Current status: {curr_state}."
                 )
             caller_role = getattr(user.role, "value", None) or str(getattr(user, "role", "MANAGER")).upper()
-            enforcement = await ApprovalEngine.check_transaction_enforcement(
+            approval_engine = LifecycleRegistry.resolve_service(
+                "approval_engine", "app.services.approval_engine", "ApprovalEngine"
+            )
+            enforcement = await approval_engine.check_transaction_enforcement(
                 session=db,
                 company_id=tenant_ctx.company_id,
                 req=ApprovalEnforcementCheckRequest(

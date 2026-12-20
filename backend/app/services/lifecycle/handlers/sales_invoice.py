@@ -31,14 +31,12 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import TenantContext
+from app.core.tenant_context import TenantContext
 from app.models.auth import User
 from app.models.sales import SalesInvoice, SalesInvoiceItem, SalesOrder, SalesOrderItem
 from app.models.workflow import WorkflowEvent
-from app.services.sales_stock_authority import SalesStockAuthority
-from app.services.unified_ledger import UnifiedAccountingLedgerService
 from ..contracts import BaseDocumentLifecycleHandler
-from ..registry import register_lifecycle_handler
+from ..registry import LifecycleRegistry, register_lifecycle_handler
 from ..exceptions import (
     DocumentNotFoundException,
     HandlerValidationException,
@@ -248,7 +246,12 @@ class SalesInvoiceLifecycleHandler(BaseDocumentLifecycleHandler):
                 }
                 for it in inv_items
             ]
-            await SalesStockAuthority.record_outward_sale(
+            sales_stock_authority = LifecycleRegistry.resolve_service(
+                "sales_stock_authority",
+                "app.services.sales_stock_authority",
+                "SalesStockAuthority",
+            )
+            await sales_stock_authority.record_outward_sale(
                 session=db,
                 tenant_ctx=tenant_ctx,
                 invoice_id=doc.id,
@@ -259,7 +262,12 @@ class SalesInvoiceLifecycleHandler(BaseDocumentLifecycleHandler):
             )
 
             # 2. Financial GL Posting via UnifiedAccountingLedgerService (Atomic, Fail-Fast)
-            await UnifiedAccountingLedgerService.post_sales_invoice_to_gl(
+            unified_ledger = LifecycleRegistry.resolve_service(
+                "unified_ledger",
+                "app.services.unified_ledger",
+                "UnifiedAccountingLedgerService",
+            )
+            await unified_ledger.post_sales_invoice_to_gl(
                 session=db,
                 company_id=tenant_ctx.company_id,
                 invoice_id=doc.id,
@@ -270,7 +278,17 @@ class SalesInvoiceLifecycleHandler(BaseDocumentLifecycleHandler):
             doc.cancellation_reason = payload.get("reason") or "Invoice cancelled"
             # If the invoice was already posted, reverse stock and GL entries
             if from_status in ("POSTED", "PAID"):
-                await SalesStockAuthority.record_sales_cancellation_reversal(
+                sales_stock_authority = LifecycleRegistry.resolve_service(
+                    "sales_stock_authority",
+                    "app.services.sales_stock_authority",
+                    "SalesStockAuthority",
+                )
+                unified_ledger = LifecycleRegistry.resolve_service(
+                    "unified_ledger",
+                    "app.services.unified_ledger",
+                    "UnifiedAccountingLedgerService",
+                )
+                await sales_stock_authority.record_sales_cancellation_reversal(
                     session=db,
                     tenant_ctx=tenant_ctx,
                     invoice_id=doc.id,
@@ -278,7 +296,7 @@ class SalesInvoiceLifecycleHandler(BaseDocumentLifecycleHandler):
                     reason=payload.get("reason") or "Invoice cancellation",
                     user_id=getattr(user, "username", None) or str(user.id),
                 )
-                await UnifiedAccountingLedgerService.post_sales_cancellation_to_gl(
+                await unified_ledger.post_sales_cancellation_to_gl(
                     session=db,
                     company_id=tenant_ctx.company_id,
                     invoice_id=doc.id,

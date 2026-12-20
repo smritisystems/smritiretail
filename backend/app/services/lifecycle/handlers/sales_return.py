@@ -34,14 +34,12 @@ from sqlalchemy import select, and_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import TenantContext
+from app.core.tenant_context import TenantContext
 from app.models.auth import User
 from app.models.sales import SalesReturn, SalesReturnItem, SalesInvoice, SalesInvoiceItem
 from app.models.workflow import WorkflowEvent
-from app.services.sales_stock_authority import SalesStockAuthority
-from app.services.unified_ledger import UnifiedAccountingLedgerService
 from ..contracts import BaseDocumentLifecycleHandler
-from ..registry import register_lifecycle_handler
+from ..registry import LifecycleRegistry, register_lifecycle_handler
 from ..exceptions import (
     DocumentNotFoundException,
     HandlerValidationException,
@@ -326,7 +324,12 @@ class SalesReturnLifecycleHandler(BaseDocumentLifecycleHandler):
                 except Exception:
                     wh_id = None
 
-            await SalesStockAuthority.record_return_inward(
+            sales_stock_authority = LifecycleRegistry.resolve_service(
+                "sales_stock_authority",
+                "app.services.sales_stock_authority",
+                "SalesStockAuthority",
+            )
+            await sales_stock_authority.record_return_inward(
                 session=db,
                 tenant_ctx=tenant_ctx,
                 return_id=doc.id,
@@ -338,7 +341,12 @@ class SalesReturnLifecycleHandler(BaseDocumentLifecycleHandler):
             )
 
             # 2. Financial Credit Note & COGS Reversal via UnifiedAccountingLedgerService (Synchronous, Fail-Fast)
-            await UnifiedAccountingLedgerService.post_sales_return_to_gl(
+            unified_ledger = LifecycleRegistry.resolve_service(
+                "unified_ledger",
+                "app.services.unified_ledger",
+                "UnifiedAccountingLedgerService",
+            )
+            await unified_ledger.post_sales_return_to_gl(
                 session=db,
                 company_id=tenant_ctx.company_id,
                 return_id=doc.id,

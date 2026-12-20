@@ -32,16 +32,14 @@ from sqlalchemy import select, and_, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import TenantContext
+from app.core.tenant_context import TenantContext
 from app.models.auth import User
 from app.models.purchase import PurchaseReceipt, PurchaseReceiptItem, PurchaseOrder, PurchaseOrderItem
 from app.models.goods_receipt import GoodsReceiptNote, GoodsReceiptLine
 from app.models.inventory import StockMovement, ProductBatchStock
 from app.models.workflow import WorkflowEvent
-from app.services.stock_synchronizer import StockSynchronizer
-from app.services.stock_ledger import StockLedger, MovementRequest, InternalCost
 from ..contracts import BaseDocumentLifecycleHandler
-from ..registry import register_lifecycle_handler
+from ..registry import LifecycleRegistry, register_lifecycle_handler
 from ..exceptions import (
     DocumentNotFoundException,
     HandlerValidationException,
@@ -223,6 +221,9 @@ class GoodsReceiptLifecycleHandler(BaseDocumentLifecycleHandler):
 
             # Stock reversal if the goods receipt was previously received/completed
             if prev_status in ("RECEIVED", "COMPLETED"):
+                StockLedger = LifecycleRegistry.resolve_service("stock_ledger", "app.services.stock_ledger", "StockLedger")
+                MovementRequest = LifecycleRegistry.resolve_service("movement_request", "app.services.stock_ledger", "MovementRequest")
+                InternalCost = LifecycleRegistry.resolve_service("internal_cost", "app.services.stock_ledger", "InternalCost")
                 items = getattr(doc, "items", getattr(doc, "lines", []))
                 reversal_requests = []
                 for it_idx, it in enumerate(items):
@@ -299,6 +300,9 @@ class GoodsReceiptLifecycleHandler(BaseDocumentLifecycleHandler):
                 doc.posted_by = getattr(user, "username", str(user.id))
 
             # 1. Authoritative inward stock movement creation via StockLedger single door
+            StockLedger = LifecycleRegistry.resolve_service("stock_ledger", "app.services.stock_ledger", "StockLedger")
+            MovementRequest = LifecycleRegistry.resolve_service("movement_request", "app.services.stock_ledger", "MovementRequest")
+            InternalCost = LifecycleRegistry.resolve_service("internal_cost", "app.services.stock_ledger", "InternalCost")
             items = getattr(doc, "items", getattr(doc, "lines", []))
             inward_requests = []
             for it_idx, it in enumerate(items):

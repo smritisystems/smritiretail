@@ -24,7 +24,8 @@ Founders
 Classification: Internal
 """
 
-from typing import Dict, Type, List, Optional
+from importlib import import_module
+from typing import Any, Dict, List, Optional, Type
 from .contracts import BaseDocumentLifecycleHandler
 from .exceptions import LifecycleException
 
@@ -36,6 +37,22 @@ class LifecycleRegistry:
     """
 
     _handlers: Dict[str, BaseDocumentLifecycleHandler] = {}
+    _services: Dict[str, Any] = {}
+
+    @classmethod
+    def register_service(cls, key: str, service_impl: Any) -> None:
+        """Register or override a domain service collaborator used by lifecycle handlers."""
+        cls._services[key] = service_impl
+
+    @classmethod
+    def resolve_service(cls, key: str, module_path: str, symbol_name: str) -> Any:
+        """Resolve a domain service collaborator from registry or lazy-import default binding."""
+        if key in cls._services:
+            return cls._services[key]
+        mod = import_module(module_path)
+        impl = getattr(mod, symbol_name)
+        cls._services[key] = impl
+        return impl
 
     @classmethod
     def _normalize_key(cls, doc_type: str) -> str:

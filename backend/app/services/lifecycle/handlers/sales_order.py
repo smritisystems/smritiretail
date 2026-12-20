@@ -31,7 +31,7 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import TenantContext
+from app.core.tenant_context import TenantContext
 from app.models.auth import User
 from app.models.sales import SalesOrder, SalesOrderItem, SalesOrderReservation
 from app.models.workflow import WorkflowEvent

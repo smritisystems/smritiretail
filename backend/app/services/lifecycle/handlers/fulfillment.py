@@ -31,14 +31,13 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import TenantContext
+from app.core.tenant_context import TenantContext
 from app.models.auth import User
 from app.models.fulfillment import PackingSlip, PackingSlipItem, Dispatch, DispatchItem
 from app.models.sales import SalesInvoice
 from app.models.workflow import WorkflowEvent
-from app.services.sales_stock_authority import SalesStockAuthority
 from ..contracts import BaseDocumentLifecycleHandler
-from ..registry import register_lifecycle_handler
+from ..registry import LifecycleRegistry, register_lifecycle_handler
 from ..exceptions import (
     DocumentNotFoundException,
     HandlerValidationException,
@@ -283,7 +282,12 @@ class DispatchLifecycleHandler(BaseDocumentLifecycleHandler):
                 {"product_id": it.product_id, "quantity": it.quantity}
                 for it in disp_items
             ]
-            await SalesStockAuthority.record_dispatch_outward(
+            sales_stock_authority = LifecycleRegistry.resolve_service(
+                "sales_stock_authority",
+                "app.services.sales_stock_authority",
+                "SalesStockAuthority",
+            )
+            await sales_stock_authority.record_dispatch_outward(
                 session=db,
                 tenant_ctx=tenant_ctx,
                 dispatch_id=doc.id,

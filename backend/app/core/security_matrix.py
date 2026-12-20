@@ -20,7 +20,7 @@ from sqlalchemy.future import select
 from ..models.auth import User, UserRole
 from ..models.role import Role
 from ..models.security import SmritiPermission
-from ..api.deps import TenantContext
+from .tenant_context import TenantContext
 
 # Canonical 36-Menu Contract Mapping
 CANONICAL_36_MENU_MATRIX: Dict[str, Dict[str, Any]] = {

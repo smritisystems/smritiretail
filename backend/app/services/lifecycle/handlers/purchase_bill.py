@@ -31,7 +31,7 @@ from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import TenantContext
+from app.core.tenant_context import TenantContext
 from app.models.auth import User
 from app.models.purchase import (
     PurchaseBill,
@@ -43,9 +43,8 @@ from app.models.purchase import (
     PurchaseOrderItem,
 )
 from app.models.workflow import WorkflowEvent
-from app.services.unified_ledger import UnifiedAccountingLedgerService
 from ..contracts import BaseDocumentLifecycleHandler
-from ..registry import register_lifecycle_handler
+from ..registry import LifecycleRegistry, register_lifecycle_handler
 from ..exceptions import (
     DocumentNotFoundException,
     HandlerValidationException,
@@ -284,7 +283,12 @@ class PurchaseBillLifecycleHandler(BaseDocumentLifecycleHandler):
 
         if action == "POST" or next_state == "POSTED":
             # Financial GL Posting via UnifiedAccountingLedgerService (Atomic, Fail-Fast)
-            await UnifiedAccountingLedgerService.post_purchase_bill_to_gl(
+            unified_ledger = LifecycleRegistry.resolve_service(
+                "unified_ledger",
+                "app.services.unified_ledger",
+                "UnifiedAccountingLedgerService",
+            )
+            await unified_ledger.post_purchase_bill_to_gl(
                 session=db,
                 company_id=tenant_ctx.company_id,
                 bill_id=doc.id,
@@ -300,7 +304,12 @@ class PurchaseBillLifecycleHandler(BaseDocumentLifecycleHandler):
 
             # If the bill was already posted to GL, generate compensating reversal voucher
             if from_status in ("POSTED", "PAID"):
-                await UnifiedAccountingLedgerService.reverse_purchase_bill_gl(
+                unified_ledger = LifecycleRegistry.resolve_service(
+                    "unified_ledger",
+                    "app.services.unified_ledger",
+                    "UnifiedAccountingLedgerService",
+                )
+                await unified_ledger.reverse_purchase_bill_gl(
                     session=db,
                     company_id=tenant_ctx.company_id,
                     bill_id=doc.id,

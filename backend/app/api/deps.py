@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm.attributes import set_committed_value
 from ..core.config import settings
+from ..core.tenant_context import TenantContext
 
 from ..db.session import (
     get_db as _get_db,
@@ -51,18 +52,6 @@ get_db = _get_db  # re-exported for router convenience
 
 # OAuth2 Bearer scheme — token URL points at the login endpoint
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
-
-
-@dataclass(frozen=True)
-class TenantContext:
-    company_id: str
-    branch_id: str
-    role: Optional[Union[UserRole, str]] = None
-    user_id: Optional[str] = None
-
-    @property
-    def tenant_id(self) -> str:
-        return self.company_id
 
 
 # ---------------------------------------------------------------------------
