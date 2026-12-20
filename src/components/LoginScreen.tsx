@@ -16,6 +16,7 @@ import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Info, X, Globe, ChevronDown } from "lucide-react";
 import {
+  apiFetchV1,
   clearLegacyAuthTokens,
   persistTenantContext,
   normalizeBranchId,
@@ -90,13 +91,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch("/api/v1/auth/login", {
+      const data = await apiFetchV1<any>("/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Auth-Transport": "cookie" },
-        body: JSON.stringify({ username, password }),
+        body: { username, password },
+        skipAuthRefresh: true,
       });
-      const data = await res.json();
-      if (res.ok && data.user) {
+      if (data && data.user) {
         clearLegacyAuthTokens();
         localStorage.removeItem("smriti_company_id");
         localStorage.removeItem("smriti_company_code");
@@ -128,15 +128,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         });
       } else {
         const errMsg =
-          typeof data.detail === "string"
+          typeof data?.detail === "string"
             ? data.detail
-            : Array.isArray(data.detail)
+            : Array.isArray(data?.detail)
             ? data.detail[0]?.msg ?? "Authentication failed."
-            : data.error || "Authentication failed.";
+            : data?.error || "Authentication failed.";
         setError(errMsg);
       }
-    } catch {
-      setError("Failed to connect to authentication server.");
+    } catch (err: any) {
+      const body = err?.body;
+      const errMsg =
+        typeof body?.detail === "string"
+          ? body.detail
+          : Array.isArray(body?.detail)
+          ? body.detail[0]?.msg ?? "Authentication failed."
+          : body?.error || (err instanceof Error && err.message) || "Failed to connect to authentication server.";
+      setError(errMsg);
     } finally {
       setLoading(false);
     }

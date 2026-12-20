@@ -283,6 +283,7 @@ function _buildHeaders(companyCode: string, companyId: string, options: RequestI
 export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   body?: BodyInit | Record<string, unknown> | null;
   params?: Record<string, unknown> | URLSearchParams;
+  skipAuthRefresh?: boolean;
 }
 
 function applyQueryParams(url: string, params?: Record<string, unknown> | URLSearchParams): string {
@@ -376,7 +377,12 @@ export async function apiFetchV1<T = any>(endpoint: string, options: ApiRequestO
   // ── Silent Token Refresh on 401 ──────────────────────────────────────────────
   // One-shot: attempt to silently refresh the access token, then retry the request.
   // If refresh fails too, clear auth storage so the app cleanly routes to login.
-  if (response.status === 401 && hasAuthSession()) {
+  const shouldSkipAuthRefresh =
+    Boolean(options.skipAuthRefresh) ||
+    cleanEndpoint.startsWith("/auth/login") ||
+    cleanEndpoint.startsWith("/auth/refresh");
+
+  if (response.status === 401 && hasAuthSession() && !shouldSkipAuthRefresh) {
     const refreshed = await _attemptSilentRefresh();
     if (refreshed) {
       // The refreshed HttpOnly cookie is sent automatically on retry.

@@ -53,24 +53,24 @@ import { ShortcutProvider } from "./contexts/ShortcutContext.tsx";
 import { ShortcutPalette } from "./components/ShortcutPalette.tsx";
 import { SmritiErrorBoundary } from "./components/ErrorBoundary.tsx";
 import {
-  clearTenantContext,
   clearAuthSession,
   hasAuthSession,
-  normalizeBranchId,
-  normalizeCompanyId,
-  persistTenantContext,
   setAuthSessionPresent,
 } from "./lib/apiFetchV1.ts";
 import { AppShell } from "./components/shell/AppShell.tsx";
 import { TabRenderer, mapModuleId, TabLoadingFallback } from "./components/shell/TabRenderer.tsx";
 import { useInactivityTimeout } from "./hooks/useInactivityTimeout.ts";
+import {
+  bootstrapSystemState,
+  checkAndSyncAuthSession,
+  normalizePsvParty,
+  useSessionSync,
+} from "./hooks/useAppSessionBootstrap.ts";
 import { InactivityWarningModal } from "./components/auth/InactivityWarningModal.tsx";
-import { clearCustomerSessionCache } from "./services/customerStore.ts";
 import {
   getBillingSingletonWindowName,
   getResolvedBillingWindowMode,
   isBillingWindowTab,
-  persistCachedBillingWindowMode,
 } from "./lib/billingWindowMode.ts";
 import { setShellTelemetrySnapshot } from "./layout_engine/shellTelemetry.ts";
 
@@ -107,47 +107,6 @@ function tabNeedsProductCatalog(tabId: string, uxMode: string): boolean {
   return PRODUCT_CATALOG_TABS.has(tabId) || (tabId === "dashboard" && uxMode === "classic");
 }
 
-function normalizePsvParty(p: any): PSVParty {
-  return {
-    id: p.id,
-    companyId: p.company_id || p.companyId,
-    hostCustomerId: p.host_customer_id || p.hostCustomerId,
-    deliveryLocationId: p.delivery_location_id || p.deliveryLocationId,
-    storeCode: p.store_code || p.storeCode,
-    storeNameSnapshot: p.store_name_snapshot || p.storeNameSnapshot,
-    city: p.city ?? null,
-    state: p.state ?? null,
-    stockModel: p.stock_model || p.stockModel || "OUTRIGHT_SALE",
-    name: p.name,
-    location: p.location,
-    stockCount: Number(p.stock_count ?? p.stockCount ?? 0),
-    sellThrough: Number(p.sell_through ?? p.sellThrough ?? 0),
-    weeksOfCover: Number(p.weeks_of_cover ?? p.weeksOfCover ?? 0),
-    capitalLocked: Number(p.capital_locked ?? p.capitalLocked ?? 0),
-    status: p.status || "Healthy",
-    history: Array.isArray(p.history) ? p.history : [],
-    skuTracking: (p.sku_tracking || p.skuTracking || []).map((s: any) => ({
-      id: s.id,
-      productId: s.product_id || s.productId || s.sku || "",
-      sku: s.sku,
-      productName: s.product_name || s.productName || s.sku,
-      invoicedQty: Number(s.invoiced_qty ?? s.invoicedQty ?? 0),
-      confirmedSoldQty: Number(s.confirmed_sold_qty ?? s.confirmedSoldQty ?? 0),
-      returnedQty: Number(s.returned_qty ?? s.returnedQty ?? 0),
-      currentBalance: s.current_balance == null ? undefined : Number(s.current_balance),
-      billedQty: s.billed_qty == null ? undefined : Number(s.billed_qty),
-      receivedQty: s.received_qty == null ? undefined : Number(s.received_qty),
-      soldQty: s.sold_qty == null ? undefined : Number(s.sold_qty),
-      returnedStockQty: s.returned_qty == null ? undefined : Number(s.returned_qty),
-      transferredQty: s.transferred_qty == null ? undefined : Number(s.transferred_qty),
-      styleCode: s.style_code ?? s.styleCode ?? s.product?.style_code ?? null,
-      color: s.color ?? s.product?.color ?? null,
-      size: s.size ?? s.product?.size ?? null,
-      category: s.category ?? s.product?.category ?? null,
-    })),
-  };
-}
-
 const AppContent: React.FC = () => {
   const toastIdRef = useRef(0);
   const { preferences, addToRecentlyUsed, registeredWorkspaces, uxMode, setShellUserId } = useLayoutEngine();
@@ -173,78 +132,12 @@ const AppContent: React.FC = () => {
   );
   const { popOutExternalWindow } = useWorkspace();
 
-  const checkAuth = async () => {
-    try {
-      // Migrated: GET /api/auth/me (Express session) → GET /api/v1/auth/me (FastAPI JWT)
-      const data = await apiFetchV1("/auth/me");
-      if (data) {
-        setAuthSessionPresent(true);
-        const hasAuthoritativeTenantContext = Boolean(data.company_id && data.branch_id);
-        const normalizedCompanyId = data.company_id ? normalizeCompanyId(data.company_id) : undefined;
-        const normalizedBranchId = data.branch_id ? normalizeBranchId(data.branch_id) : undefined;
-
-        if (hasAuthoritativeTenantContext) {
-          persistTenantContext({
-            companyId: data.company_id,
-            companyCode: data.company_code ?? null,
-            branchId: data.branch_id,
-            branchCode: data.branch_code ?? null,
-            companyName: data.company_name ?? null,
-            branchName: data.branch_name ?? null,
-          });
-
-          // Proactively synchronize authoritative corporate profile into tenant context cache
-          try {
-            const comp = await apiFetchV1<any>("/company/profile");
-            if (comp) {
-              const fullAddress = [
-                comp.address_line1,
-                comp.address_line2,
-                comp.city,
-                comp.state,
-                comp.pincode,
-              ].filter(Boolean).join(", ");
-
-              persistTenantContext({
-                companyId: comp.id || data.company_id,
-                companyCode: comp.company_code || data.company_code || null,
-                companyName: comp.trade_name || comp.legal_name || comp.name || null,
-                companyGstin: comp.gst_number || null,
-                companyAddress: fullAddress || null,
-                companyPhone: comp.phone || null,
-                companyEmail: comp.accounts_email || comp.email || comp.dispatch_email || null,
-                companyLogoUrl: comp.logo_url || comp.print_logo_url || null,
-              });
-            }
-          } catch {
-            // Non-blocking background sync fallback
-          }
-        } else {
-          clearTenantContext();
-        }
-
-        setCurrentUser({
-          id: data.id,
-          role: data.role ?? "",
-          name: data.display_name || data.full_name || data.username || "",
-          companyId: normalizedCompanyId,
-          branchId: normalizedBranchId,
-          passwordResetRequired: data.password_reset_required ?? false,
-        });
-        setCompanyContextResolved(hasAuthoritativeTenantContext);
-      } else {
-        setCurrentUser(null);
-        setCompanyContextResolved(false);
-      }
-    } catch {
-      // apiFetchV1 throws on non-2xx (e.g. expired session) — clear local state and treat as unauthenticated.
-      clearAuthSession("auth_check_failed");
-      setCurrentUser(null);
-      setCompanyContextResolved(false);
-    } finally {
-      setCheckingAuth(false);
-    }
-  };
+  const checkAuth = () =>
+    checkAndSyncAuthSession({
+      setCurrentUser,
+      setCompanyContextResolved,
+      setCheckingAuth,
+    });
 
   useEffect(() => {
     checkAuth();
@@ -258,85 +151,16 @@ const AppContent: React.FC = () => {
 
   const [sessionTimeoutNotice, setSessionTimeoutNotice] = useState<string | null>(null);
 
-  const broadcastSessionSync = useCallback((payload: { type: "LOGOUT" | "COMPANY_SWITCH"; reason?: string; companyId?: string }) => {
-    if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
-    try {
-      const ch = new BroadcastChannel("smriti_session_sync");
-      ch.postMessage(payload);
-      ch.close();
-    } catch {
-      // Ignore BroadcastChannel errors
-    }
-  }, []);
-
-  const handleLogout = useCallback((reason = "manual_logout") => {
-    void apiFetchV1("/auth/logout", { method: "POST" }).catch(() => undefined);
-    clearAuthSession(reason);
-    broadcastSessionSync({ type: "LOGOUT", reason });
-    setCurrentUser(null);
-    setCompanyContextResolved(false);
-  }, [broadcastSessionSync]);
-
-  const handleAutoLogout = useCallback((notice = "Your session expired due to 15 minutes of inactivity. Please log in again.") => {
-    void apiFetchV1("/auth/logout", { method: "POST" }).catch(() => undefined);
-    clearAuthSession("inactivity_timeout");
-    broadcastSessionSync({ type: "LOGOUT", reason: "inactivity_timeout" });
-    setCurrentUser(null);
-    setCompanyContextResolved(false);
-    setSessionTimeoutNotice(notice);
-  }, [broadcastSessionSync]);
-
-  useEffect(() => {
-    const handleSessionCleared = (e: Event) => {
-      clearCustomerSessionCache();
-      const customEvent = e as CustomEvent<{ reason?: string }>;
-      const reason = customEvent.detail?.reason;
-      if (reason === "inactivity_timeout") {
-        setSessionTimeoutNotice("Your session expired due to 15 minutes of inactivity. Please log in again.");
-      } else if (reason === "token_expired") {
-        setSessionTimeoutNotice("Your session has expired. Please log in again.");
-      }
-      setCurrentUser(null);
-      setCompanyContextResolved(false);
-    };
-
-    const handleStorageSync = (e: StorageEvent) => {
-      if (e.key === "smriti_company_id" && e.newValue && standaloneWindowActive) {
-        window.location.reload();
-      }
-      if (e.key === "smriti_auth_session" && !e.newValue) {
-        setCurrentUser(null);
-        setCompanyContextResolved(false);
-      }
-    };
-
-    let channel: BroadcastChannel | null = null;
-    if (typeof BroadcastChannel !== "undefined") {
-      try {
-        channel = new BroadcastChannel("smriti_session_sync");
-        channel.onmessage = (event) => {
-          const msg = event.data as { type?: string; reason?: string };
-          if (msg?.type === "LOGOUT") {
-            clearCustomerSessionCache();
-            setCurrentUser(null);
-            setCompanyContextResolved(false);
-          } else if (msg?.type === "COMPANY_SWITCH" && standaloneWindowActive) {
-            window.location.reload();
-          }
-        };
-      } catch {
-        channel = null;
-      }
-    }
-
-    window.addEventListener("smriti_auth_session_cleared", handleSessionCleared);
-    window.addEventListener("storage", handleStorageSync);
-    return () => {
-      window.removeEventListener("smriti_auth_session_cleared", handleSessionCleared);
-      window.removeEventListener("storage", handleStorageSync);
-      if (channel) channel.close();
-    };
-  }, [standaloneWindowActive]);
+  const {
+    broadcastSessionSync,
+    handleLogout,
+    handleAutoLogout,
+  } = useSessionSync({
+    standaloneWindowActive,
+    setCurrentUser,
+    setCompanyContextResolved,
+    setSessionTimeoutNotice,
+  });
 
   const {
     isWarningOpen,
@@ -638,45 +462,16 @@ const AppContent: React.FC = () => {
   }, []);
 
   // Fetch initial system state
-  const fetchSystemState = async () => {
-    try {
-      // Migrated: /pos/registers/ → /pos/profiles/ (returns camelCase POSProfileResponse)
-      // Migrated: /pos/shifts/ (FastAPI list endpoint — v3.22.0, replaces broken Express stub)
-      const [profData, shiftsData, billingProfileData] = await Promise.all([
-        apiFetchV1("/pos/profiles/"),
-        apiFetchV1("/pos/shifts/").catch(() => []),  // graceful fallback if no shifts yet
-        apiFetchV1<any>("/billing/profile").catch(() => null),
-      ]);
-
-      if (billingProfileData?.effective_configuration?.billing_window_mode) {
-        persistCachedBillingWindowMode(billingProfileData.effective_configuration.billing_window_mode);
-      }
-
-      if (Array.isArray(profData)) setProfiles(profData);
-      if (Array.isArray(shiftsData)) setShifts(shiftsData);
-
-      // Legacy Express placeholder routes are currently not implemented on the backend.
-      // Avoid calling them here so the page does not produce auth/501 errors during startup.
-      setFields([]);
-      setFormulas([]);
-      setPsvParties([]);
-
-      if (tabNeedsProductCatalog(resolvedStandaloneTab || activeTab, uxMode)) {
-        await fetchProducts();
-      }
-
-      try {
-        const psvData = await apiFetchV1("/psv/parties");
-        if (Array.isArray(psvData)) {
-          setPsvParties(psvData.map(normalizePsvParty));
-        }
-      } catch (err) {
-        console.error("Failed to load PSV parties from FastAPI:", err);
-      }
-    } catch (error) {
-      console.error("Critical error syncing system data:", error);
-    }
-  };
+  const fetchSystemState = () =>
+    bootstrapSystemState({
+      shouldFetchProducts: tabNeedsProductCatalog(resolvedStandaloneTab || activeTab, uxMode),
+      fetchProducts,
+      setProfiles,
+      setShifts,
+      setFields,
+      setFormulas,
+      setPsvParties,
+    });
 
   useEffect(() => {
     if (currentUser) {
