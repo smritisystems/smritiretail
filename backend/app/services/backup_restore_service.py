@@ -26,6 +26,17 @@ from sqlalchemy import text, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
+from ..core.backup_catalog import (
+    BACKUP_PACKAGES_DIR as BACKUP_DIR,
+    SETTINGS_FILE,
+    format_backup_time,
+    format_bytes_pretty,
+    list_backup_history,
+    load_backup_settings,
+    prune_expired_backup_packages,
+    save_backup_settings,
+)
+from ..core.backup_engine import MasterBackupEngine
 from ..db.session import (
     get_company_sessionmaker,
     resolve_company_database_name,
@@ -41,39 +52,6 @@ from ..schemas.backup import (
     PruneBackupsResponse,
     PreflightCheckResponse,
 )
-
-# Standard directory where verified backup packages are stored
-BACKUP_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    "backups",
-    "packages",
-)
-os.makedirs(BACKUP_DIR, exist_ok=True)
-
-# Path to persistent settings JSON
-SETTINGS_FILE = os.path.join(BACKUP_DIR, "smriti_backup_settings.json")
-
-
-def format_bytes_pretty(size_bytes: int) -> str:
-    if size_bytes < 1024:
-        return f"{size_bytes} B"
-    elif size_bytes < 1024 * 1024:
-        return f"{size_bytes / 1024:.1f} KB"
-    elif size_bytes < 1024 * 1024 * 1024:
-        return f"{size_bytes / (1024 * 1024):.0f} MB"
-    else:
-        return f"{size_bytes / (1024 * 1024 * 1024):.2f} GB"
-
-
-def format_backup_time(dt: datetime) -> str:
-    now = datetime.now(timezone.utc)
-    if dt.date() == now.date():
-        return f"Today, {dt.strftime('%I:%M %p').lstrip('0')}"
-    elif (now.date() - dt.date()).days == 1:
-        return f"Yesterday, {dt.strftime('%I:%M %p').lstrip('0')}"
-    else:
-        return dt.strftime("%d %b %Y, %I:%M %p").lstrip("0")
-
 
 # In-memory registry of running jobs
 _ACTIVE_BACKUP_JOBS: Dict[str, BackupJobProgress] = {}
@@ -99,29 +77,10 @@ class BackupRestoreService:
     # 1. SETTINGS MANAGEMENT
     # ─────────────────────────────────────────────────────────────────────────
     async def get_settings(self) -> BackupSettingsConfig:
-        if os.path.exists(SETTINGS_FILE):
-            try:
-                with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    return BackupSettingsConfig(**data)
-            except Exception:
-                pass
-        # Default settings matching retail business owner requirements
-        return BackupSettingsConfig(
-            automatic_backup_enabled=True,
-            backup_frequency="daily",
-            storage_location="local",
-            retention_period="3_months",
-            gdrive_connected=False,
-            onedrive_connected=False,
-            last_updated_at=datetime.now(timezone.utc).isoformat(),
-        )
+        return load_backup_settings(settings_file=SETTINGS_FILE)
 
     async def update_settings(self, new_cfg: BackupSettingsConfig) -> BackupSettingsConfig:
-        new_cfg.last_updated_at = datetime.now(timezone.utc).isoformat()
-        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-            json.dump(new_cfg.model_dump(), f, indent=2)
-        return new_cfg
+        return save_backup_settings(new_cfg, settings_file=SETTINGS_FILE)
 
     # ─────────────────────────────────────────────────────────────────────────
     # 2. STATUS & RECOVERY POINTS LIST
@@ -167,87 +126,12 @@ class BackupRestoreService:
 
     async def get_history(self) -> List[BackupItemInfo]:
         """Reads all verified backup packages from the backup directory with completeness auditing."""
-        items: List[BackupItemInfo] = []
-        if not os.path.exists(BACKUP_DIR):
-            return items
-
-        for fname in os.listdir(BACKUP_DIR):
-            if fname.endswith(".manifest.json"):
-                manifest_path = os.path.join(BACKUP_DIR, fname)
-                try:
-                    with open(manifest_path, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                        if data.get("backup_type") == "LOGICAL_EXPORT" or data.get("filename", "").endswith(".json.gz"):
-                            data["backup_category"] = "PARTIAL"
-                            data["backup_type"] = "LOGICAL_EXPORT"
-                            data["is_complete_business_backup"] = False
-                            data["is_restorable"] = False
-                            data["completeness_status"] = "Partial"
-                            data["verification_status"] = "Partial"
-                            data["has_schema"] = False
-                            data["has_indexes"] = False
-                            data["has_sequences"] = False
-                            data["has_globals"] = False
-                        # Verify the actual payload file exists on disk
-                        payload_path = os.path.join(BACKUP_DIR, data.get("filename", ""))
-                        if os.path.exists(payload_path):
-                            if data.get("has_globals"):
-                                globals_filename = data.get("globals_filename")
-                                globals_hash = data.get("globals_sha256_hash")
-                                globals_path = os.path.join(BACKUP_DIR, globals_filename or "")
-                                try:
-                                    with open(globals_path, "rb") as globals_file:
-                                        globals_valid = (
-                                            bool(globals_hash)
-                                            and hashlib.sha256(globals_file.read()).hexdigest() == globals_hash
-                                        )
-                                except OSError:
-                                    globals_valid = False
-                                if not globals_valid:
-                                    data["backup_category"] = "FAILED"
-                                    data["is_complete_business_backup"] = False
-                                    data["is_restorable"] = False
-                                    data["completeness_status"] = "Failed"
-                                    data["verification_status"] = "Failed"
-                                    data["file_integrity_status"] = "Failed"
-                            # Retrofit audit for legacy manifests
-                            if "backup_category" not in data:
-                                entities = data.get("entities_count", {})
-                                zero_entities = [k for k, v in entities.items() if v == 0]
-                                nonzero_entities = [f"{k.replace('_', ' ').title()} ({v:,})" for k, v in entities.items() if v > 0]
-                                is_dump = data.get("filename", "").endswith(".dump")
-                                if not is_dump and zero_entities:
-                                    data["backup_category"] = "PARTIAL"
-                                    data["backup_type"] = "LOGICAL_EXPORT"
-                                    data["is_complete_business_backup"] = False
-                                    data["is_restorable"] = False
-                                    data["completeness_status"] = "Partial"
-                                    data["verification_status"] = "Partial"
-                                    data["omitted_tables"] = zero_entities
-                                    data["data_included"] = ", ".join(nonzero_entities) if nonzero_entities else "No entities extracted"
-                                    data["has_schema"] = False
-                                    data["has_indexes"] = False
-                                    data["has_sequences"] = False
-                                else:
-                                    data["backup_category"] = "FULL"
-                                    data["backup_type"] = "FULL_DATABASE_BACKUP" if is_dump else "LOGICAL_EXPORT"
-                                    data["is_complete_business_backup"] = True
-                                    data["is_restorable"] = True
-                                    data["completeness_status"] = "Complete"
-                                    data["omitted_tables"] = []
-                            items.append(BackupItemInfo(**data))
-                except Exception:
-                    continue
-
-        # Sort newest first
-        items.sort(key=lambda x: x.created_at, reverse=True)
-        return items
+        return list_backup_history(backup_dir=BACKUP_DIR)
 
     # ─────────────────────────────────────────────────────────────────────────
     # 3. BACKUP CREATION & JOB MANAGEMENT
     # ─────────────────────────────────────────────────────────────────────────
     def get_preflight_check(self) -> PreflightCheckResponse:
-        from ..core.backup_engine import MasterBackupEngine
         return MasterBackupEngine.get_preflight_check()
 
     async def start_backup_job(
@@ -256,7 +140,6 @@ class BackupRestoreService:
         initiating_user: str = "System Administrator",
         backup_mode: str = "full",
     ) -> BackupJobProgress:
-        from ..core.backup_engine import MasterBackupEngine
         engine = MasterBackupEngine(self.db, self.company_id)
         return await engine.start_job(
             storage_location=storage_location,
@@ -265,15 +148,12 @@ class BackupRestoreService:
         )
 
     async def get_job_progress(self, job_id: str) -> Optional[BackupJobProgress]:
-        from ..core.backup_engine import MasterBackupEngine
         return MasterBackupEngine.get_job(job_id)
 
     async def get_active_job(self) -> Optional[BackupJobProgress]:
-        from ..core.backup_engine import MasterBackupEngine
         return MasterBackupEngine.get_active_running_job()
 
     async def cancel_job(self, job_id: str) -> bool:
-        from ..core.backup_engine import MasterBackupEngine
         job = MasterBackupEngine.get_job(job_id)
         if job and job.status in ["RUNNING", "QUEUED", "VERIFYING", "in_progress"]:
             job.status = "CANCELLED"
@@ -290,83 +170,10 @@ class BackupRestoreService:
         CRITICAL INVARIANT: The latest verified recovery point is NEVER deleted,
         ensuring at least one restorable snapshot is always preserved.
         """
-        settings_cfg = await self.get_settings()
-        retention = retention_override or settings_cfg.retention_period
-
-        RETENTION_DAYS_MAP = {
-            "1_month": 30,
-            "30_days": 30,
-            "3_months": 90,
-            "90_days": 90,
-            "6_months": 180,
-            "180_days": 180,
-            "1_year": 365,
-            "365_days": 365,
-        }
-
-        max_days = RETENTION_DAYS_MAP.get(retention)
-        history = await self.get_history()
-
-        if not history:
-            return PruneBackupsResponse(
-                pruned_count=0,
-                freed_bytes=0,
-                freed_bytes_pretty="0 B",
-                pruned_backup_ids=[],
-                preserved_backup_id=None,
-                message="No backups exist to prune.",
-            )
-
-        # The newest verified backup is unconditionally preserved
-        preserved_latest = history[0]
-        candidates = history[1:]
-
-        if max_days is None:
-            # Retention is "keep_all" or unrecognized -> keep everything
-            return PruneBackupsResponse(
-                pruned_count=0,
-                freed_bytes=0,
-                freed_bytes_pretty="0 B",
-                pruned_backup_ids=[],
-                preserved_backup_id=preserved_latest.backup_id,
-                message=f"Retention policy '{retention}' preserves all backups.",
-            )
-
-        now_utc = datetime.now(timezone.utc)
-        pruned_ids: List[str] = []
-        freed_bytes = 0
-
-        for item in candidates:
-            try:
-                item_dt = datetime.fromisoformat(item.created_at.replace("Z", "+00:00"))
-                age_days = (now_utc - item_dt).total_seconds() / 86400.0
-                if age_days > max_days:
-                    # Remove payload
-                    payload_path = os.path.join(BACKUP_DIR, item.filename)
-                    if os.path.exists(payload_path):
-                        os.remove(payload_path)
-                    if item.has_globals and item.globals_filename:
-                        globals_path = os.path.join(BACKUP_DIR, item.globals_filename)
-                        if os.path.exists(globals_path):
-                            os.remove(globals_path)
-                    # Remove manifest
-                    manifest_path = os.path.join(BACKUP_DIR, f"{item.filename}.manifest.json")
-                    if os.path.exists(manifest_path):
-                        os.remove(manifest_path)
-
-                    pruned_ids.append(item.backup_id)
-                    freed_bytes += item.backup_size_bytes
-            except Exception:
-                continue
-
-        freed_pretty = format_bytes_pretty(freed_bytes)
-        return PruneBackupsResponse(
-            pruned_count=len(pruned_ids),
-            freed_bytes=freed_bytes,
-            freed_bytes_pretty=freed_pretty,
-            pruned_backup_ids=pruned_ids,
-            preserved_backup_id=preserved_latest.backup_id,
-            message=f"Pruned {len(pruned_ids)} backup(s) older than {max_days} days. Freed {freed_pretty}.",
+        return prune_expired_backup_packages(
+            retention_override=retention_override,
+            backup_dir=BACKUP_DIR,
+            settings_file=SETTINGS_FILE,
         )
     async def _resolve_target_db_name(self) -> str:
         """Resolves the company-specific transactional database name."""

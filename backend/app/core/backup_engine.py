@@ -32,6 +32,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
 from ..core.logging import logger
+from .backup_catalog import (
+    BACKUP_ROOT_DIR,
+    BACKUP_PACKAGES_DIR,
+    BACKUP_JOBS_DIR,
+    BACKUP_LOGS_DIR,
+    SETTINGS_FILE,
+    format_bytes_pretty,
+    format_backup_time,
+    prune_expired_backup_packages,
+)
 from ..db.session import (
     get_company_sessionmaker,
     resolve_company_database_name,
@@ -45,41 +55,6 @@ from ..schemas.backup import (
     PruneBackupsResponse,
     BackupSettingsConfig,
 )
-
-# Standard directory layout under backend/backups
-BACKUP_ROOT_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    "backups",
-)
-BACKUP_PACKAGES_DIR = os.path.join(BACKUP_ROOT_DIR, "packages")
-BACKUP_JOBS_DIR = os.path.join(BACKUP_ROOT_DIR, "jobs")
-BACKUP_LOGS_DIR = os.path.join(BACKUP_ROOT_DIR, "logs")
-SETTINGS_FILE = os.path.join(BACKUP_PACKAGES_DIR, "smriti_backup_settings.json")
-
-for d in (BACKUP_ROOT_DIR, BACKUP_PACKAGES_DIR, BACKUP_JOBS_DIR, BACKUP_LOGS_DIR):
-    os.makedirs(d, exist_ok=True)
-
-
-def format_bytes_pretty(size_bytes: int) -> str:
-    if size_bytes < 1024:
-        return f"{size_bytes} B"
-    elif size_bytes < 1024 * 1024:
-        return f"{size_bytes / 1024:.1f} KB"
-    elif size_bytes < 1024 * 1024 * 1024:
-        return f"{size_bytes / (1024 * 1024):.0f} MB"
-    else:
-        return f"{size_bytes / (1024 * 1024 * 1024):.2f} GB"
-
-
-def format_backup_time(dt: datetime) -> str:
-    now = datetime.now(timezone.utc)
-    if dt.date() == now.date():
-        return f"Today, {dt.strftime('%I:%M %p').lstrip('0')}"
-    elif (now.date() - dt.date()).days == 1:
-        return f"Yesterday, {dt.strftime('%I:%M %p').lstrip('0')}"
-    else:
-        return dt.strftime("%d %b %Y, %I:%M %p").lstrip("0")
-
 
 def _normalize_backup_value(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
@@ -849,9 +824,10 @@ class MasterBackupEngine:
             job.updated_at = datetime.now(timezone.utc).isoformat()
             self.save_job(job)
 
-            from ..services.backup_restore_service import BackupRestoreService
-            svc = BackupRestoreService(None, self.company_id)
-            prune_res = await svc.prune_expired_backups()
+            prune_res = prune_expired_backup_packages(
+                backup_dir=BACKUP_PACKAGES_DIR,
+                settings_file=SETTINGS_FILE,
+            )
             if prune_res.pruned_count > 0:
                 self.append_log(job_id, "retention_cleanup", f"Pruned {prune_res.pruned_count} expired backup(s), freed {prune_res.freed_bytes_pretty}.", level="INFO")
             else:

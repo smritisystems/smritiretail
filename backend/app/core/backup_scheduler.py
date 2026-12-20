@@ -23,6 +23,7 @@ from typing import Optional, Dict, Any
 from sqlalchemy import text
 
 from .logging import logger
+from .backup_catalog import load_backup_settings
 from .backup_engine import MasterBackupEngine, BACKUP_PACKAGES_DIR, SETTINGS_FILE
 from ..schemas.backup import BackupSchedulerStatusResponse, BackupSettingsConfig
 
@@ -62,9 +63,7 @@ class BackupSchedulerDaemon:
     def _load_settings(self) -> BackupSettingsConfig:
         if os.path.exists(SETTINGS_FILE):
             try:
-                with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    return BackupSettingsConfig(**data)
+                return load_backup_settings(settings_file=SETTINGS_FILE)
             except Exception:
                 pass
         return BackupSettingsConfig()
@@ -148,7 +147,6 @@ class BackupSchedulerDaemon:
         """Evaluates schedule and triggers backup if due."""
         try:
             from ..db.session import async_session
-            from ..services.backup_restore_service import BackupRestoreService
 
             async with async_session() as lock_session:
                 lock_result = await lock_session.execute(
@@ -173,8 +171,8 @@ class BackupSchedulerDaemon:
 
                 logger.info("[BackupScheduler] Tick: Scheduled backup is due. Triggering automated backup.")
                 async with async_session() as db:
-                    svc = BackupRestoreService(db, "COMP-001")
-                    job = await svc.start_backup_job(
+                    engine = MasterBackupEngine(db, "COMP-001")
+                    job = await engine.start_job(
                         storage_location=cfg.storage_location,
                         initiating_user="Automated Scheduler Daemon",
                     )
