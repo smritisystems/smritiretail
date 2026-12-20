@@ -14,7 +14,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, X, ShieldCheck, Tag, AlertCircle, Lock } from "lucide-react";
+import { Plus, Trash2, X, ShieldCheck, Tag, AlertCircle, Lock, ArrowUpCircle } from "lucide-react";
 import { Product } from "../../../types.ts";
 import { apiFetchV1 } from "../../../lib/apiFetchV1.ts";
 
@@ -310,6 +310,56 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
     }
   };
 
+  const handlePromoteToGs1 = async (row: SkuBarcodeRow) => {
+    if (!row.id) return;
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      const updated: any = await apiFetchV1(
+        `/item-domain/item-barcodes/${encodeURIComponent(row.id)}/classification`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            classification_code: "GS1",
+            reason: "Promoted to GS1 from SKU Barcodes modal",
+            promote_to_primary: true,
+          }),
+        }
+      );
+      const promotedPrimary = Boolean(updated?.is_primary ?? true);
+      setRows((prev) =>
+        prev.map((r) => {
+          if (r.id === row.id) {
+            return {
+              ...r,
+              classificationCode: String(updated?.classification_code || "GS1").toUpperCase(),
+              barcodeType: updated?.barcode_type || r.barcodeType,
+              isPrimary: promotedPrimary,
+              allowBarcodePrint:
+                updated?.allow_barcode_print === undefined ? r.allowBarcodePrint : updated.allow_barcode_print,
+              allowNonGs1Print: Boolean(updated?.allow_non_gs1_print),
+              allowPrint: updated?.allow_print !== undefined ? Boolean(updated.allow_print) : true,
+              resolvedPrintSource: updated?.resolved_print_source || r.resolvedPrintSource || "GS1_DEFAULT",
+              canDelete: updated?.can_delete !== undefined ? Boolean(updated.can_delete) : r.canDelete,
+              deleteBlockedReason: updated?.delete_blocked_reason ?? r.deleteBlockedReason,
+            };
+          }
+          return promotedPrimary ? { ...r, isPrimary: false } : r;
+        })
+      );
+      onNotification?.(
+        "Barcode Promoted to GS1",
+        `Barcode ${row.barcode} is now classified as GS1.`,
+        "success"
+      );
+      onChanged?.();
+    } catch (err: any) {
+      setErrorMsg(err?.message || `Could not promote barcode ${row.barcode} to GS1.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4"
@@ -317,7 +367,7 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
       aria-modal="true"
       aria-label={`Manage barcodes for ${product.code}`}
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900 overflow-hidden">
+      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900 overflow-hidden">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -356,6 +406,10 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
                 const normalizedRole = (currentUserRole || "").trim().toUpperCase();
                 const hasRoleDeletePerm = !normalizedRole || BARCODE_DELETE_ROLES.has(normalizedRole);
                 const isRowDeletable = hasRoleDeletePerm && row.canDelete !== false;
+                const canPromoteToGs1 =
+                  Boolean(row.id) &&
+                  hasRoleDeletePerm &&
+                  (row.classificationCode === "UNREGISTERED" || row.classificationCode === "EAN");
                 const lockTitle = !hasRoleDeletePerm
                   ? "Only Manager or Admin roles can delete barcodes."
                   : row.deleteBlockedReason || "Locked — barcode is protected by live transactions or printed labels.";
@@ -363,23 +417,75 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
                 return (
                 <div
                   key={row.id || `${row.barcode}-${idx}`}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700"
+                  data-testid={`sku-barcode-row-${idx}`}
+                  className="flex flex-col gap-2 rounded-lg border border-slate-200 px-3 py-2.5 dark:border-slate-700"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${classificationBadgeClass(row.classificationCode)}`}
-                    >
-                      {row.classificationCode === "GS1" && <ShieldCheck size={11} />}
-                      {formatClassificationLabel(row.classificationCode)}
-                    </span>
-                    <span className="font-mono text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-                      {row.barcode}
-                    </span>
-                    {row.isPrimary && (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                        Primary
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${classificationBadgeClass(row.classificationCode)}`}
+                      >
+                        {row.classificationCode === "GS1" && <ShieldCheck size={11} />}
+                        {formatClassificationLabel(row.classificationCode)}
                       </span>
-                    )}
+                      <span className="font-mono text-xs font-semibold text-slate-800 dark:text-slate-100 break-all">
+                        {row.barcode}
+                      </span>
+                      {row.isPrimary && (
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          Primary
+                        </span>
+                      )}
+                      {row.canDelete === false && (
+                        <span
+                          title={lockTitle}
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                        >
+                          <Lock size={10} />
+                          Locked
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {canPromoteToGs1 && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handlePromoteToGs1(row)}
+                          data-testid={`promote-gs1-btn-${row.barcode}`}
+                          aria-label={`Promote ${row.barcode} to GS1`}
+                          title="Validate GS1 Mod-10 check digit and promote in place to GS1 (works even when delete is locked)"
+                          className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-40 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-900/60 cursor-pointer"
+                        >
+                          <ArrowUpCircle size={12} />
+                          Promote to GS1
+                        </button>
+                      )}
+                      {isRowDeletable ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRemoveBarcode(row, idx)}
+                          title={`Remove ${row.barcode}`}
+                          aria-label={`Remove barcode ${row.barcode}`}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:hover:bg-rose-950/40 cursor-pointer"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled
+                          title={lockTitle}
+                          aria-label={`Barcode ${row.barcode} locked`}
+                          className="rounded p-1 text-slate-300 cursor-not-allowed dark:text-slate-600"
+                        >
+                          <Lock size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pl-0.5">
                     {row.id && hasRoleDeletePerm ? (
                       <select
                         aria-label={`Print permission for ${row.barcode}`}
@@ -425,38 +531,12 @@ export const SkuBarcodesModal: React.FC<SkuBarcodesModalProps> = ({
                         {row.resolvedPrintSource}
                       </span>
                     )}
-                    {row.canDelete === false && (
-                      <span
-                        title={lockTitle}
-                        className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                      >
-                        <Lock size={10} />
-                        Locked
+                    {row.canDelete === false && row.deleteBlockedReason && (
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                        {row.deleteBlockedReason}
                       </span>
                     )}
                   </div>
-                  {isRowDeletable ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleRemoveBarcode(row, idx)}
-                      title={`Remove ${row.barcode}`}
-                      aria-label={`Remove barcode ${row.barcode}`}
-                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:hover:bg-rose-950/40 cursor-pointer"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled
-                      title={lockTitle}
-                      aria-label={`Barcode ${row.barcode} locked`}
-                      className="rounded p-1 text-slate-300 cursor-not-allowed dark:text-slate-600"
-                    >
-                      <Lock size={14} />
-                    </button>
-                  )}
                 </div>
                 );
               })

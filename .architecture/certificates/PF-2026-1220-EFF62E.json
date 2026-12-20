@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-EFF62E",
+  "entity": "item",
+  "capability": "item.catalog",
+  "asset_type": "service",
+  "proposed_name": "sku_bulk_update_svc",
+  "target_file_path": "backend/app/services/sku_bulk_update_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/itemMaster/ItemMasterWs.tsx",
+  "content_hash": "4d6f4de6d077372374c4e732e571fd983f2fca40fcf3707ff46ad487a15e9aa6",
+  "git_commit": "3ecfb33f980ad17df5233696e6bd5279fc873280",
+  "issued_at": "2026-12-20T07:42:47.614584+00:00",
+  "expires_at": "2026-12-27T07:42:47.614584+00:00",
+  "status": "ISSUED"
+}

@@ -51,6 +51,11 @@ from ...services.catalog_validation import (
     IM001ControlledFieldValidator,
 )
 from ...services.barcode_classification_svc import BarcodeClassificationService, is_synthetic_barcode
+from ...services.sku_bulk_update_svc import (
+    apply_sku_attribute_and_price_update,
+    evaluate_sku_attribute_update,
+    resolve_existing_variant_barcode_first,
+)
 
 router = APIRouter()
 
@@ -58,6 +63,7 @@ router = APIRouter()
 class ImportPreviewRequest(BaseModel):
     target: str = Field(default="ITEM_MASTER")
     rows: List[Dict[str, Any]] = Field(default_factory=list, max_length=5000)
+    existing_match_mode: Optional[str] = "SKIP"
 
 
 class ImportCommitRequest(ImportPreviewRequest):
@@ -204,6 +210,7 @@ async def preview_universal_import(
                     "valid_rows": 0,
                     "new_rows": 0,
                     "existing_match_rows": 0,
+                    "existing_update_rows": 0,
                     "existing_conflict_rows": 0,
                     "duplicate_in_file_rows": 0,
                     "invalid_rows": 0,
@@ -225,6 +232,7 @@ async def preview_universal_import(
                     "warning_rows": 0,
                     "new": 0,
                     "existing_match": 0,
+                    "existing_update": 0,
                     "existing_conflict": 0,
                     "duplicate_in_file": 0,
                     "pricing_conflicts": 0,
@@ -241,6 +249,8 @@ async def preview_universal_import(
         batch_barcodes: Dict[str, int] = {}  # barcode -> first row number
         batch_skus: Dict[str, int] = {}      # sku -> first row number
         batch_variant_gs1: Dict[str, Tuple[int, str]] = {}  # variant_key -> (first_row, gs1_upper)
+        batch_color_size_targets: Dict[Tuple[str, str, str], Tuple[int, str]] = {}
+        preview_match_mode = (getattr(request, "existing_match_mode", None) or "SKIP").upper().strip()
         seen_styles = set()
         processed_styles = set()
         summary = {
@@ -248,6 +258,7 @@ async def preview_universal_import(
             "valid_rows": 0,
             "new_rows": 0,
             "existing_match_rows": 0,
+            "existing_update_rows": 0,
             "existing_conflict_rows": 0,
             "duplicate_in_file_rows": 0,
             "invalid_rows": 0,
@@ -410,6 +421,26 @@ async def preview_universal_import(
                             "suggested_action": f"Only one active GS1 barcode can be assigned per SKU/variant. Resolve conflict with Row {prev_row}.",
                         })
 
+            # In UPDATE_METADATA_AND_PRICE mode, allow barcode/SKU-only sheets without style column
+            pre_resolved_var = None
+            pre_resolved_item = None
+            pre_resolved_bc = None
+            pre_resolved_by = None
+            if preview_match_mode == "UPDATE_METADATA_AND_PRICE":
+                (
+                    pre_resolved_var,
+                    pre_resolved_item,
+                    pre_resolved_bc,
+                    pre_resolved_by,
+                ) = await resolve_existing_variant_barcode_first(
+                    db,
+                    company_id=company_id,
+                    barcodes=preview_barcodes_to_check,
+                    sku=sku,
+                )
+                if not style and pre_resolved_item and pre_resolved_item.item_code:
+                    style = pre_resolved_item.item_code
+
             # IM-004: ARTICLE_STYLE_CODE is mandatory — never derive from SKU code.
             if not style:
                 err_msg = "ARTICLE_STYLE_CODE required — style/article column is missing or empty. Cannot derive style from SKU code."
@@ -425,7 +456,9 @@ async def preview_universal_import(
 
             # SKU rules during import:
             if not sku:
-                if barcode:
+                if pre_resolved_var and pre_resolved_var.variant_sku:
+                    sku = pre_resolved_var.variant_sku
+                elif barcode:
                     sku = barcode
                 else:
                     err_msg = "Neither SKU nor Barcode supplied. Provide SKU/Barcode before import."
@@ -454,7 +487,7 @@ async def preview_universal_import(
                         "suggested_action": f"Ensure SKU codes are unique across variants. First occurrence: Row {first_sku_row}."
                     })
 
-            if selling_val > mrp_val and mrp_val > 0:
+            if not (preview_match_mode == "UPDATE_METADATA_AND_PRICE" and pre_resolved_var) and selling_val > mrp_val and mrp_val > 0:
                 pricing_conflict = True
                 err_msg = f"SELLING_PRICE ({selling_val}) > MRP ({mrp_val})"
                 errors.append(err_msg)
@@ -468,10 +501,28 @@ async def preview_universal_import(
                 })
 
             # IM-001: Controlled Master Field Lookup Validation (batch mode)
+            # For existing matched SKUs in UPDATE_METADATA_AND_PRICE mode, omitted/blank columns keep
+            # their existing DB values so partial update sheets (e.g. Barcode + MRP + Color only)
+            # only validate fields that were actually supplied.
+            is_partial_existing_update = (
+                preview_match_mode == "UPDATE_METADATA_AND_PRICE" and pre_resolved_var is not None
+            )
             im001_res = im001_batch[index - 1] if im001_batch else {}
-            row_field_failures = im001_res.get("field_failures", [])
-            for err in im001_res.get("errors", []):
-                errors.append(err)
+            raw_field_failures = im001_res.get("field_failures", [])
+            row_field_failures = (
+                [ff for ff in raw_field_failures if ff.get("error") != "REQUIRED_FIELD_BLANK"]
+                if is_partial_existing_update
+                else raw_field_failures
+            )
+            if is_partial_existing_update:
+                for ff in row_field_failures:
+                    if ff.get("is_mandatory", True):
+                        errors.append(
+                            f"Value '{ff.get('value')}' is not registered in System Master Lookup for {ff.get('field', '').replace('_', ' ').title()}."
+                        )
+            else:
+                for err in im001_res.get("errors", []):
+                    errors.append(err)
             for ff in row_field_failures:
                 near_match = ff.get("near_match")
                 action_suggestion = f"Select approved value (closest match: '{near_match}')." if near_match else "Select approved value from System Master Lookup."
@@ -618,7 +669,8 @@ async def preview_universal_import(
                 )
                 db_item = (await db.execute(item_stmt)).scalars().first()
 
-            # 6-State Reconciliation Decision Hierarchy
+            # 6-State / 7-State Reconciliation Decision Hierarchy
+            update_diff_payload: Optional[Dict[str, Any]] = None
             if duplicate_in_file:
                 reconciliation_state = "DUPLICATE_IN_FILE"
                 row_status = "INVALID"
@@ -627,6 +679,67 @@ async def preview_universal_import(
                 reconciliation_state = "EXISTING_CONFLICT"
                 row_status = "INVALID"
                 action = "BLOCK"
+            elif preview_match_mode == "UPDATE_METADATA_AND_PRICE" and pre_resolved_var is not None:
+                if existing_var is not None and existing_var.id != pre_resolved_var.id:
+                    reconciliation_state = "EXISTING_CONFLICT"
+                    row_status = "INVALID"
+                    action = "BLOCK"
+                    err_msg = (
+                        f"Barcode '{pre_resolved_bc}' resolves to SKU '{pre_resolved_var.variant_sku}', "
+                        f"which conflicts with supplied SKU '{existing_var.variant_sku}'."
+                    )
+                    errors.append(err_msg)
+                    row_structured_errors.append({
+                        "row_number": row_num,
+                        "field": "sku",
+                        "code": "BARCODE_SKU_MISMATCH",
+                        "message": err_msg,
+                        "original_value": sku,
+                        "suggested_action": "Clear SKU column to match strictly by Barcode, or align SKU with Barcode.",
+                    })
+                else:
+                    eval_res = await evaluate_sku_attribute_update(
+                        db,
+                        company_id=company_id,
+                        row=row,
+                        row_num=row_num,
+                        variant=pre_resolved_var,
+                        item=pre_resolved_item,
+                        matched_barcode=pre_resolved_bc,
+                        matched_by=pre_resolved_by,
+                        batch_color_size_targets=batch_color_size_targets,
+                    )
+                    if eval_res["errors"]:
+                        errors.extend(eval_res["errors"])
+                        row_structured_errors.extend(eval_res["structured_errors"])
+                        if any(se.get("code") == "SELLING_PRICE_EXCEEDS_MRP" for se in eval_res["structured_errors"]):
+                            pricing_conflict = True
+                    for w in eval_res["warnings"]:
+                        row_consistency_warnings.setdefault(index - 1, []).append(w)
+                        if w not in all_consistency_warnings:
+                            all_consistency_warnings.append(w)
+
+                    if errors:
+                        has_variant_collision = any(
+                            se.get("code") == "VARIANT_COLOR_SIZE_COLLISION" for se in row_structured_errors
+                        )
+                        reconciliation_state = "EXISTING_CONFLICT" if has_variant_collision else "INVALID"
+                        row_status = "INVALID"
+                        action = "BLOCK"
+                    else:
+                        reconciliation_state = "EXISTING_UPDATE"
+                        row_status = "VALID"
+                        action = "UPDATE"
+
+                    update_diff_payload = {
+                        "variant_id": pre_resolved_var.id,
+                        "variant_sku": pre_resolved_var.variant_sku,
+                        "barcode": pre_resolved_bc,
+                        "matched_by": pre_resolved_by,
+                        "stock_qty": eval_res["snapshot"]["stock_qty"],
+                        "changes": eval_res["changes"],
+                        "before": eval_res["snapshot"],
+                    }
             elif errors:
                 reconciliation_state = "INVALID"
                 row_status = "INVALID"
@@ -722,6 +835,8 @@ async def preview_universal_import(
                 summary["new_rows"] += 1
             elif reconciliation_state == "EXISTING_MATCH":
                 summary["existing_match_rows"] += 1
+            elif reconciliation_state == "EXISTING_UPDATE":
+                summary["existing_update_rows"] += 1
             elif reconciliation_state == "EXISTING_CONFLICT":
                 summary["existing_conflict_rows"] += 1
             elif reconciliation_state == "DUPLICATE_IN_FILE":
@@ -752,6 +867,7 @@ async def preview_universal_import(
                 "warnings": row_consistency_warnings.get(index - 1, []),
                 "field_failures": row_field_failures,
                 "conflict_details": conflict_details,
+                "update_diff": update_diff_payload,
                 "color": color,
                 "size": size,
                 "vendor_code": supplier_match.code.upper() if supplier_match else (vendor_code or None),
@@ -795,6 +911,7 @@ async def preview_universal_import(
                 "warning_rows": summary["warning_rows"],
                 "new": summary["new_rows"],
                 "existing_match": summary["existing_match_rows"],
+                "existing_update": summary["existing_update_rows"],
                 "existing_conflict": summary["existing_conflict_rows"],
                 "duplicate_in_file": summary["duplicate_in_file_rows"],
                 "pricing_conflicts": summary["pricing_conflicts"],
@@ -920,6 +1037,23 @@ async def commit_universal_import(
                     sku = f"{style_code}-{color_val}-{size_val}".upper()
 
             import_strategy = (request.import_strategy or "ALL_ELIGIBLE").upper().strip()
+            match_mode = (request.existing_match_mode or "SKIP").upper().strip()
+            bc_candidates_pre = [e["barcode"] for e in classified_entries] if classified_entries else ([barcode] if barcode else [])
+            matched_existing_for_update = False
+            if match_mode == "UPDATE_METADATA_AND_PRICE":
+                pre_v, pre_i, _, _ = await resolve_existing_variant_barcode_first(
+                    db,
+                    company_id=company_id,
+                    barcodes=bc_candidates_pre,
+                    sku=sku,
+                )
+                if pre_v:
+                    matched_existing_for_update = True
+                    if not style_code:
+                        style_code = (pre_i.item_code if pre_i and pre_i.item_code else pre_v.variant_sku) or ""
+                    if not sku:
+                        sku = pre_v.variant_sku
+
             # IM-004: ARTICLE_STYLE_CODE is mandatory — never derive from SKU or barcode.
             if not style_code:
                 if import_strategy == "STRICT":
@@ -956,22 +1090,33 @@ async def commit_universal_import(
                 continue
 
             # IM-001: Run controlled master field validation in commit path
+            # For partial updates on an existing SKU, omitted/blank fields retain their DB values.
             im001_res = await IM001ControlledFieldValidator.validate_row_controlled_fields(
                 row, row.get("rowNumber", index), company_id=company_id
             )
-            if im001_res.get("errors"):
+            commit_im001_errors = im001_res.get("errors") or []
+            if matched_existing_for_update:
+                non_blank_failures = [
+                    ff for ff in (im001_res.get("field_failures") or [])
+                    if ff.get("error") != "REQUIRED_FIELD_BLANK" and ff.get("is_mandatory", True)
+                ]
+                commit_im001_errors = [
+                    f"Value '{ff.get('value')}' is not registered in System Master Lookup for {ff.get('field', '').replace('_', ' ').title()}."
+                    for ff in non_blank_failures
+                ]
+            if commit_im001_errors:
                 if import_strategy == "STRICT":
                     raise HTTPException(
                         status_code=422,
                         detail={
                             "row_number": row.get("rowNumber", index),
-                            "message": f"IM-001 Validation Error: {im001_res['errors'][0]}"
+                            "message": f"IM-001 Validation Error: {commit_im001_errors[0]}"
                         }
                     )
                 results.append({
                     "row_number": row.get("rowNumber", index),
                     "status": "FAILED_VALIDATION",
-                    "message": f"IM-001 Validation Error: {im001_res['errors'][0]}"
+                    "message": f"IM-001 Validation Error: {commit_im001_errors[0]}"
                 })
                 continue
 
@@ -1124,6 +1269,7 @@ async def commit_universal_import(
     return_items: List[SalesReturnItemCreate] = []
     created_styles_map: Dict[str, Any] = {}
     created_wh_locations: set = set()
+    commit_batch_color_size_targets: Dict[Tuple[str, str, str], Tuple[int, str]] = {}
     commit_row_warnings: Dict[int, List[str]] = {}
     commit_all_warnings: List[str] = []
     if target == "ITEM_MASTER":
@@ -1157,6 +1303,102 @@ async def commit_universal_import(
                         style_code = resolved["style_code"]
                         clean_barcode = (resolved.get("barcode") or "").strip().upper()
                         clean_sku = (resolved.get("sku") or "").strip().upper()
+                        commit_match_mode = (request.existing_match_mode or "SKIP").upper().strip()
+
+                        if commit_match_mode == "UPDATE_METADATA_AND_PRICE":
+                            candidate_bcs = (
+                                [e["barcode"] for e in (resolved.get("classified_barcodes") or []) if e.get("barcode")]
+                                or ([clean_barcode] if clean_barcode else [])
+                            )
+                            (
+                                upd_var,
+                                upd_item,
+                                upd_bc,
+                                upd_by,
+                            ) = await resolve_existing_variant_barcode_first(
+                                db,
+                                company_id=company_id,
+                                barcodes=candidate_bcs,
+                                sku=clean_sku or None,
+                            )
+                            if upd_var is not None:
+                                if clean_sku and upd_var.variant_sku.strip().upper() != clean_sku:
+                                    sku_var_check = await db.scalar(
+                                        select(ItemVariant.id).where(
+                                            ItemVariant.company_id == company_id,
+                                            ItemVariant.variant_sku == clean_sku,
+                                            ItemVariant.is_deleted.is_(False),
+                                        )
+                                    )
+                                    if sku_var_check and sku_var_check != upd_var.id:
+                                        mismatch_msg = (
+                                            f"Barcode '{upd_bc}' belongs to SKU '{upd_var.variant_sku}', "
+                                            f"which conflicts with supplied SKU '{clean_sku}'."
+                                        )
+                                        if commit_strategy == "STRICT":
+                                            raise HTTPException(
+                                                status_code=422,
+                                                detail={"row_number": row_num, "message": mismatch_msg},
+                                            )
+                                        raise _SkipRowSavepoint({
+                                            "row_number": row_num,
+                                            "status": "FAILED_VALIDATION",
+                                            "message": mismatch_msg,
+                                        })
+
+                                eval_res = await evaluate_sku_attribute_update(
+                                    db,
+                                    company_id=company_id,
+                                    row=row,
+                                    row_num=row_num,
+                                    variant=upd_var,
+                                    item=upd_item,
+                                    matched_barcode=upd_bc,
+                                    matched_by=upd_by,
+                                    batch_color_size_targets=commit_batch_color_size_targets,
+                                )
+                                if eval_res["errors"]:
+                                    if commit_strategy == "STRICT":
+                                        raise HTTPException(
+                                            status_code=422,
+                                            detail={"row_number": row_num, "message": eval_res["errors"][0]},
+                                        )
+                                    raise _SkipRowSavepoint({
+                                        "row_number": row_num,
+                                        "status": "FAILED_VALIDATION",
+                                        "message": "; ".join(eval_res["errors"]),
+                                        "structured_errors": eval_res["structured_errors"],
+                                    })
+
+                                upd_out = await apply_sku_attribute_and_price_update(
+                                    db,
+                                    company_id=company_id,
+                                    branch_id=eff_valid_branch,
+                                    variant=upd_var,
+                                    item=upd_item,
+                                    row=row,
+                                    eval_res=eval_res,
+                                    user_id=user_id,
+                                )
+                                results.append({
+                                    "row_number": row_num,
+                                    "status": "UPDATED_EXISTING_MATCH",
+                                    "item_id": upd_out["item_id"],
+                                    "variant_id": upd_out["variant_id"],
+                                    "variant_sku": upd_out["variant_sku"],
+                                    "barcode": upd_out["barcode"],
+                                    "matched_by": upd_out["matched_by"],
+                                    "changes": upd_out["changes"],
+                                    "before_state": upd_out["before_state"],
+                                    "after_state": upd_out["after_state"],
+                                    "message": (
+                                        f"Updated {len(upd_out['changes'])} field(s) across SKU, ItemPrice, ItemSalesSetting & Product"
+                                        if upd_out["changes"]
+                                        else "Matched existing SKU (no attribute or price deltas)"
+                                    ),
+                                    "warnings": commit_row_warnings.get(index - 1, []) + eval_res["warnings"],
+                                })
+                                continue
 
                         # Initialize review flag and reasons for this row
                         requires_review_reasons: List[str] = []
@@ -1993,7 +2235,8 @@ async def commit_universal_import(
         raise HTTPException(status_code=500, detail=f"Universal import rolled back: {error}") from error
     saved_count = sum(1 for r in results if r.get("status") in ("CREATED", "COMMITTED", "UPDATED_EXISTING_MATCH", "RECEIVED", "ADJUSTED", "PRINT_READY"))
     skipped_count = sum(1 for r in results if r.get("status") == "SKIPPED_EXISTING_MATCH")
-    failed_count = sum(1 for r in results if r.get("status") in ("FAILED", "ERROR"))
+    updated_count = sum(1 for r in results if r.get("status") == "UPDATED_EXISTING_MATCH")
+    failed_count = sum(1 for r in results if r.get("status") in ("FAILED", "FAILED_VALIDATION", "ERROR"))
     return {
         "success": True,
         "idempotent_replay": False,
@@ -2001,6 +2244,7 @@ async def commit_universal_import(
         "results": results,
         "saved": saved_count,
         "created": sum(1 for r in results if r.get("status") == "CREATED"),
+        "updated": updated_count,
         "skipped": skipped_count,
         "failed": failed_count,
         "warnings": commit_all_warnings if target == "ITEM_MASTER" else [],

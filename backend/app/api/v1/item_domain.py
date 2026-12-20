@@ -30,6 +30,11 @@ from ...schemas.item_master import (
     ItemVariantHardDeleteResponse,
     ItemBarcodeCreateRequest,
     ItemBarcodePrintPermissionRequest,
+    ItemBarcodeReclassifyRequest,
+    ItemBarcodeBulkReclassifyPreviewRequest,
+    ItemBarcodeBulkReclassifyPreviewResponse,
+    ItemBarcodeBulkReclassifyCommitRequest,
+    ItemBarcodeBulkReclassifyCommitResponse,
     ItemBarcodeResponse,
     ItemCategoryPrintPermissionRequest,
     ItemLookupsResponse,
@@ -622,6 +627,176 @@ async def update_item_barcode_print_permission(
         )
     except BusinessLogicError as ble:
         status_code = 404 if ble.code == "SMRITI-BARCODE-NOT-FOUND" else 409
+        raise HTTPException(status_code=status_code, detail=ble.message)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.patch(
+    "/item-domain/item-barcodes/{barcode_id}/classification",
+    response_model=ItemBarcodeResponse,
+    summary="Reclassify / Promote Item Barcode to GS1",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+@router.patch(
+    "/item-barcodes/{barcode_id}/classification",
+    response_model=ItemBarcodeResponse,
+    summary="Reclassify / Promote Item Barcode to GS1",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+async def reclassify_item_barcode(
+    barcode_id: str,
+    req: ItemBarcodeReclassifyRequest,
+    db: AsyncSession = Depends(get_company_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """One-way in-place promotion of UNREGISTERED/EAN barcode to GS1 with strict Mod-10 check digit and WORM audit."""
+    company_id = getattr(current_user, "company_id", "COMP-001")
+    try:
+        return await ItemDomainService.reclassify_barcode(
+            session=db,
+            barcode_id=barcode_id,
+            classification_code=req.classification_code,
+            company_id=company_id,
+            reason=req.reason,
+            promote_to_primary=req.promote_to_primary,
+            current_user=current_user,
+        )
+    except BusinessLogicError as ble:
+        if ble.code == "SMRITI-BARCODE-NOT-FOUND":
+            status_code = 404
+        elif ble.code in {"CONFLICT_VARIANT_HAS_GS1"}:
+            status_code = 409
+        else:
+            status_code = 400
+        raise HTTPException(status_code=status_code, detail=ble.message)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post(
+    "/item-domain/item-barcodes/bulk-reclassify/preview",
+    response_model=ItemBarcodeBulkReclassifyPreviewResponse,
+    summary="Dry-Run Preview Bulk GS1 Reclassification",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+@router.post(
+    "/item-barcodes/bulk-reclassify/preview",
+    response_model=ItemBarcodeBulkReclassifyPreviewResponse,
+    summary="Dry-Run Preview Bulk GS1 Reclassification",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+async def preview_bulk_reclassify_item_barcodes(
+    req: ItemBarcodeBulkReclassifyPreviewRequest,
+    db: AsyncSession = Depends(get_company_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Evaluates pasted barcodes against strict GTIN + Mod-10, variant GS1 conflicts, and print-permission impact."""
+    company_id = getattr(current_user, "company_id", "COMP-001")
+    try:
+        return await ItemDomainService.preview_bulk_reclassify_barcodes(
+            session=db,
+            barcodes=req.barcodes,
+            classification_code=req.classification_code,
+            company_id=company_id,
+        )
+    except BusinessLogicError as ble:
+        raise HTTPException(status_code=400, detail=ble.message)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post(
+    "/item-domain/item-barcodes/bulk-reclassify/commit",
+    response_model=ItemBarcodeBulkReclassifyCommitResponse,
+    summary="Commit Bulk GS1 Reclassification",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+@router.post(
+    "/item-barcodes/bulk-reclassify/commit",
+    response_model=ItemBarcodeBulkReclassifyCommitResponse,
+    summary="Commit Bulk GS1 Reclassification",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.STORE_MANAGER,
+                UserRole.BRANCH_ADMIN,
+            )
+        )
+    ],
+)
+async def commit_bulk_reclassify_item_barcodes(
+    req: ItemBarcodeBulkReclassifyCommitRequest,
+    db: AsyncSession = Depends(get_company_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Atomically promotes READY barcodes to GS1, demotes prior non-GS1 primaries, syncs Product.barcode, and logs WORM audit."""
+    company_id = getattr(current_user, "company_id", "COMP-001")
+    try:
+        return await ItemDomainService.commit_bulk_reclassify_barcodes(
+            session=db,
+            barcodes=req.barcodes,
+            classification_code=req.classification_code,
+            reason=req.reason,
+            company_id=company_id,
+            promote_to_primary=req.promote_to_primary,
+            current_user=current_user,
+        )
+    except BusinessLogicError as ble:
+        status_code = 409 if ble.code in {"SMRITI-BARCODE-RECLASSIFY-NONE-READY", "CONFLICT_VARIANT_HAS_GS1"} else 400
         raise HTTPException(status_code=status_code, detail=ble.message)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))

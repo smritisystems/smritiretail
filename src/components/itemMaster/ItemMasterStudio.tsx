@@ -385,6 +385,7 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
         body: {
           target: "ITEM_MASTER",
           rows,
+          existing_match_mode: existingMatchMode,
         },
       });
 
@@ -427,9 +428,9 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
     } finally {
       setIsValidating(false);
     }
-  }, [buildImportRows, onNotification, rowCorrections, skippedByUser]);
+  }, [buildImportRows, existingMatchMode, onNotification, rowCorrections, skippedByUser]);
 
-  // Auto-validate whenever raw text matrix is parsed or columns mapped
+  // Auto-validate whenever raw text matrix is parsed, columns mapped, or match mode changes
   useEffect(() => {
     if (headerDetection.dataRows.length > 0 && effectiveMapping.size > 0) {
       const timer = setTimeout(() => {
@@ -442,7 +443,7 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
       setPreviewErrors([]);
       setPreviewWarnings([]);
     }
-  }, [headerDetection.dataRows.length, effectiveMapping.size]);
+  }, [headerDetection.dataRows.length, effectiveMapping.size, existingMatchMode]);
 
   // ── 9. Interactive Cell Correction Handlers ───────────────────────────────
   const handleApplyCellCorrection = (rowNumber: number, fieldKey: string, value: string) => {
@@ -804,6 +805,8 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
       });
 
       const saved = commitResp?.saved ?? commitResp?.created ?? 0;
+      const updated = commitResp?.updated ?? 0;
+      const created = commitResp?.created ?? Math.max(0, saved - updated);
       const skipped = commitResp?.skipped ?? 0;
       const failed = commitResp?.failed ?? commitResp?.errors ?? 0;
 
@@ -814,18 +817,18 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
         const batchRecord = ImportBatchManager.recordBatch({
           batchId: commitResp?.idempotency_key || `batch-${Date.now()}`,
           savedCount: saved,
-          createdCount: commitResp?.created ?? saved,
+          createdCount: created,
           skippedCount: skipped,
           failedCount: failed,
           itemCodes,
           barcodes,
-          summary: `Import Batch (${saved} items) • ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          summary: `Import Batch (${created} created, ${updated} updated) • ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
           strategy: importStrategy,
         });
 
         onNotification?.(
           "Import Successful",
-          `Committed to PostgreSQL: ${saved} item(s) created/updated${skipped > 0 ? `, ${skipped} skipped (existing matches)` : ""}.${failed > 0 ? ` (${failed} rows skipped due to errors)` : ""}`,
+          `Committed to PostgreSQL: ${created} created, ${updated} SKU updated${skipped > 0 ? `, ${skipped} skipped (existing matches)` : ""}.${failed > 0 ? ` (${failed} rows failed validation)` : ""}`,
           "success"
         );
         await onRefreshProducts?.();
@@ -874,7 +877,20 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
         </div>
 
         {/* Global Action Buttons */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <select
+            aria-label="Existing match mode"
+            data-testid="studio-existing-match-mode"
+            value={existingMatchMode}
+            onChange={e => setExistingMatchMode(e.target.value as MatchMode)}
+            title="Choose whether existing barcodes/SKUs are skipped, updated in place (prices/color/size/metadata), or rejected"
+            className="px-2.5 py-2 border border-[#c6c6cd] dark:border-[#45464d] bg-white dark:bg-[#2d3133] text-[#191c1e] dark:text-[#eff1f3] rounded text-xs font-semibold outline-none cursor-pointer"
+          >
+            <option value="SKIP">Existing: Skip</option>
+            <option value="UPDATE_METADATA_AND_PRICE">Existing: Update Prices &amp; Attributes</option>
+            <option value="FAIL_ON_EXISTING">Existing: Fail on Match</option>
+          </select>
+
           <button
             type="button"
             onClick={onCancel}
@@ -1230,6 +1246,11 @@ Style / Article Code	Item Name	Brand	Category	Color	Size	SKU	GS1	Unregistered	EA
                     <th className="w-24 px-2 py-2 border-r border-[#c6c6cd] dark:border-[#45464d] bg-[#f2f4f6] dark:bg-[#131b2e] text-center text-[10px] font-bold text-[#515f74]">
                       Status
                     </th>
+                    {existingMatchMode === "UPDATE_METADATA_AND_PRICE" && (
+                      <th className="min-w-[240px] px-3 py-2 border-r border-[#c6c6cd] dark:border-[#45464d] bg-[#f2f4f6] dark:bg-[#131b2e] text-left text-[10px] font-bold text-[#515f74]">
+                        Preview Diff (Old → New)
+                      </th>
+                    )}
                     {detectedColumns.map((col) => {
                       const override = manualOverrides[col.sourceIndex];
                       let effectiveKey = override !== undefined ? override : (col.mappedFieldKey || "");
@@ -1322,7 +1343,11 @@ Style / Article Code	Item Name	Brand	Category	Color	Size	SKU	GS1	Unregistered	EA
                             </button>
                           ) : row.hasWarnings ? (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#fef08a] text-[#854d0e] border border-[#eab308]/40">
-                              REVIEW
+                              {report?.action === "UPDATE" ? "UPDATE • REVIEW" : "REVIEW"}
+                            </span>
+                          ) : report?.action === "UPDATE" ? (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#dbeafe] text-[#1e40af] border border-[#3b82f6]/40">
+                              UPDATE
                             </span>
                           ) : row.isCorrected ? (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#dbeafe] text-[#1e40af] border border-[#3b82f6]/30">
@@ -1334,6 +1359,54 @@ Style / Article Code	Item Name	Brand	Category	Color	Size	SKU	GS1	Unregistered	EA
                             </span>
                           )}
                         </td>
+
+                        {existingMatchMode === "UPDATE_METADATA_AND_PRICE" && (
+                          <td
+                            className="px-3 py-1.5 border-r border-[#c6c6cd] dark:border-[#45464d] align-top"
+                            data-testid={`row-diff-cell-${row.rowNumber}`}
+                          >
+                            {report?.update_diff ? (
+                              <div className="space-y-1 text-[10px]">
+                                <div className="flex flex-wrap items-center gap-1.5 text-[#515f74] dark:text-slate-300">
+                                  <span className="font-mono font-bold text-[#191c1e] dark:text-white">
+                                    {report.update_diff.variant_sku}
+                                  </span>
+                                  {report.update_diff.stock_qty > 0 && (
+                                    <span className="px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 font-semibold">
+                                      Stock: {report.update_diff.stock_qty}
+                                    </span>
+                                  )}
+                                </div>
+                                {Array.isArray(report.update_diff.changes) && report.update_diff.changes.length > 0 ? (
+                                  <div className="flex flex-wrap gap-1">
+                                    {report.update_diff.changes.map((ch: any) => (
+                                      <span
+                                        key={ch.field}
+                                        className="inline-flex items-center gap-1 rounded bg-[#eef2ff] dark:bg-indigo-950/60 border border-[#c7d2fe] dark:border-indigo-800 px-1.5 py-0.5 text-[10px]"
+                                      >
+                                        <span className="font-bold text-[#3730a3] dark:text-indigo-300">{ch.label}:</span>
+                                        <span className="line-through text-[#64748b]">{ch.old_value ?? "—"}</span>
+                                        <span>→</span>
+                                        <span className="font-bold text-[#065f46] dark:text-emerald-300">{ch.new_value ?? "—"}</span>
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="text-[#76777d] italic">No field deltas</span>
+                                )}
+                                {Array.isArray(report.warnings) && report.warnings.length > 0 && (
+                                  <div className="text-[10px] text-[#854d0e] font-medium">
+                                    {report.warnings[0]}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-[#76777d] italic">
+                                {isConflict ? "Blocked" : "New SKU / Unmatched"}
+                              </span>
+                            )}
+                          </td>
+                        )}
 
                         {/* Data Cells with Inline Edit & Revert */}
                         {detectedColumns.map((col) => {

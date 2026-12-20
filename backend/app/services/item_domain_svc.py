@@ -23,7 +23,13 @@ from sqlalchemy import select, or_, and_, text, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from .barcode_classification_svc import BarcodeClassificationService, DEFAULT_CLASSIFICATIONS
+from .barcode_classification_svc import (
+    BarcodeClassificationService,
+    DEFAULT_CLASSIFICATIONS,
+    derive_symbology_from_value,
+    is_synthetic_barcode,
+)
+from .barcode_policy import validate_gs1_gtin
 from .gst_governance import resolve_default_gst_rate, sync_variant_tax_to_linked_records
 from ..models.item_master import (
     Item,
@@ -77,6 +83,9 @@ from ..schemas.item_master import (
     ItemBarcodeCreateRequest,
     ItemBarcodeResponse,
     ItemBarcodeItem,
+    ItemBarcodeBulkReclassifyPreviewRow,
+    ItemBarcodeBulkReclassifyPreviewResponse,
+    ItemBarcodeBulkReclassifyCommitResponse,
     ItemUOMSettingSchema,
     ItemPriceSchema,
     ItemTaxProfileSchema,
@@ -1894,6 +1903,644 @@ class ItemDomainService:
             "variant_sku": variant.variant_sku,
             "allow_barcode_print": allow_barcode_print,
         }
+
+    @staticmethod
+    def _extract_actor(current_user: Any = None) -> Tuple[str, str]:
+        actor_username = (
+            current_user.get("username", "SYSTEM")
+            if isinstance(current_user, dict)
+            else getattr(current_user, "username", "SYSTEM")
+        )
+        actor_role_raw = (
+            current_user.get("role", "UNKNOWN")
+            if isinstance(current_user, dict)
+            else getattr(current_user, "role", "UNKNOWN")
+        )
+        actor_role = actor_role_raw.value if hasattr(actor_role_raw, "value") else str(actor_role_raw)
+        return actor_username, actor_role
+
+    @classmethod
+    async def _require_gs1_promotion_target(
+        cls,
+        session: AsyncSession,
+        target_classification_raw: str,
+        company_id: str,
+    ) -> Tuple[str, Optional[uuid.UUID]]:
+        try:
+            target_code, target_val_id, _ = await BarcodeClassificationService.resolve_classification(
+                session,
+                target_classification_raw,
+                company_id=company_id,
+                default_if_empty=None,
+            )
+        except ValueError as exc:
+            raise BusinessLogicError(message=str(exc), code="SMRITI-BARCODE-CLASSIFICATION-ERROR")
+
+        if target_code != "GS1":
+            raise BusinessLogicError(
+                message="Only one-way promotion from UNREGISTERED or EAN to GS1 is permitted. Downgrading classifications is blocked.",
+                code="SMRITI-BARCODE-RECLASSIFY-ONE-WAY",
+            )
+        return target_code, target_val_id
+
+    @classmethod
+    async def _apply_gs1_reclassification(
+        cls,
+        session: AsyncSession,
+        *,
+        bc: ItemBarcode,
+        gs1_val_id: Optional[uuid.UUID],
+        company_id: str,
+        promote_to_primary: bool,
+        reason: Optional[str],
+        actor_username: str,
+        actor_role: str,
+        variant_sku: Optional[str] = None,
+        mode: str = "SINGLE",
+    ) -> None:
+        prev_cls = (bc.classification_code or "").strip().upper() or "UNREGISTERED"
+        before_state = {
+            "barcode_id": bc.id,
+            "barcode": bc.barcode,
+            "classification_code": prev_cls,
+            "classification_value_id": str(bc.classification_value_id) if bc.classification_value_id else None,
+            "encoding_standard": bc.encoding_standard,
+            "barcode_type": bc.barcode_type,
+            "is_primary": bool(bc.is_primary),
+            "allow_barcode_print": bc.allow_barcode_print,
+            "source": bc.source,
+            "variant_id": bc.variant_id,
+            "status": bc.status,
+        }
+
+        bc.classification_code = "GS1"
+        bc.classification_value_id = gs1_val_id
+        bc.encoding_standard = "GS1"
+        bc.barcode_type = derive_symbology_from_value(bc.barcode, bc.barcode_type)
+
+        if promote_to_primary and bc.variant_id:
+            other_primaries = (
+                await session.execute(
+                    select(ItemBarcode).where(
+                        ItemBarcode.company_id == company_id,
+                        ItemBarcode.variant_id == bc.variant_id,
+                        ItemBarcode.is_primary.is_(True),
+                        ItemBarcode.is_deleted.is_(False),
+                        ItemBarcode.id != bc.id,
+                    )
+                )
+            ).scalars().all()
+            if other_primaries:
+                for other in other_primaries:
+                    other.is_primary = False
+                await session.flush()
+            bc.is_primary = True
+
+        resolved_sku = variant_sku
+        if bc.is_primary and bc.variant_id:
+            if resolved_sku is None:
+                v_row = await session.scalar(
+                    select(ItemVariant).where(
+                        ItemVariant.id == bc.variant_id,
+                        ItemVariant.company_id == company_id,
+                    )
+                )
+                resolved_sku = v_row.variant_sku if v_row else None
+            prod_filters = [Product.item_variant_id == bc.variant_id]
+            if resolved_sku:
+                prod_filters.append(Product.sku == resolved_sku)
+            linked_products = (
+                await session.execute(
+                    select(Product).where(
+                        Product.company_id == company_id,
+                        or_(*prod_filters),
+                        Product.is_deleted.is_(False),
+                    )
+                )
+            ).scalars().all()
+            for prod in linked_products:
+                prod.barcode = bc.barcode
+
+        await session.flush()
+
+        audit_reason = (reason or "").strip() or (
+            "Manual single barcode GS1 promotion" if mode == "SINGLE" else "Bulk GS1 barcode reclassification"
+        )
+        after_state = {
+            "barcode_id": bc.id,
+            "barcode": bc.barcode,
+            "classification_code": "GS1",
+            "classification_value_id": str(gs1_val_id) if gs1_val_id else None,
+            "encoding_standard": bc.encoding_standard,
+            "barcode_type": bc.barcode_type,
+            "is_primary": bool(bc.is_primary),
+            "allow_barcode_print": bc.allow_barcode_print,
+            "source": bc.source,
+            "variant_id": bc.variant_id,
+            "status": bc.status,
+            "reason": audit_reason,
+            "mode": mode,
+        }
+        payload_raw = json.dumps({"before": before_state, "after": after_state}, sort_keys=True)
+        session.add(
+            ComplianceImmutableAuditLog(
+                id=f"aud_{uuid.uuid4().hex[:12]}",
+                company_id=company_id,
+                event_type="ITEM_BARCODE_RECLASSIFIED",
+                entity_name="item_barcodes",
+                entity_id=bc.id,
+                actor_user_id=actor_username,
+                actor_role=actor_role,
+                before_state_json=json.dumps(before_state, sort_keys=True),
+                after_state_json=json.dumps(after_state, sort_keys=True),
+                action_summary=(
+                    f"Reclassified barcode '{bc.barcode}' from {prev_cls} to GS1 "
+                    f"({'SKU ' + resolved_sku if resolved_sku else (bc.status or 'UNASSIGNED')}) "
+                    f"[{mode}] Reason: {audit_reason}"
+                ),
+                payload_hash=hashlib.sha256(payload_raw.encode()).hexdigest(),
+                worm_locked=True,
+            )
+        )
+
+    @classmethod
+    async def reclassify_barcode(
+        cls,
+        session: AsyncSession,
+        barcode_id: str,
+        *,
+        classification_code: str,
+        company_id: str,
+        reason: Optional[str] = None,
+        promote_to_primary: bool = True,
+        current_user: Any = None,
+        commit: bool = True,
+    ) -> ItemBarcodeResponse:
+        """
+        One-way in-place promotion of an UNREGISTERED / EAN barcode to GS1.
+        Strictly enforces GTIN length (8/12/13/14) + GS1 Mod-10 check digit and
+        blocks variants that already hold a different active GS1 barcode.
+        """
+        _, gs1_val_id = await cls._require_gs1_promotion_target(
+            session, classification_code, company_id
+        )
+        bc = await session.scalar(
+            select(ItemBarcode).where(
+                ItemBarcode.id == barcode_id,
+                ItemBarcode.company_id == company_id,
+                ItemBarcode.is_deleted.is_(False),
+            )
+        )
+        if not bc:
+            raise BusinessLogicError(
+                message=f"Barcode record '{barcode_id}' not found.",
+                code="SMRITI-BARCODE-NOT-FOUND",
+            )
+
+        curr_cls = (bc.classification_code or "").strip().upper() or "UNREGISTERED"
+        if curr_cls == "GS1":
+            return (await cls.build_barcode_responses(session, [bc], company_id=company_id))[0]
+        if curr_cls not in {"UNREGISTERED", "EAN"}:
+            raise BusinessLogicError(
+                message=f"Cannot promote barcode '{bc.barcode}' with classification '{curr_cls}'. Only UNREGISTERED or EAN barcodes can be promoted to GS1.",
+                code="SMRITI-BARCODE-RECLASSIFY-ONE-WAY",
+            )
+
+        if is_synthetic_barcode(bc.barcode):
+            raise BusinessLogicError(
+                message=f"Placeholder or synthetic barcode '{bc.barcode}' cannot be promoted to GS1.",
+                code="SMRITI-BARCODE-SYNTHETIC-BLOCKED",
+            )
+
+        ok, gt_err = validate_gs1_gtin(bc.barcode)
+        if not ok:
+            raise BusinessLogicError(
+                message=gt_err or f"Barcode '{bc.barcode}' is not a valid GS1 GTIN.",
+                code="SMRITI-BARCODE-INVALID-GS1",
+            )
+
+        variant_sku: Optional[str] = None
+        if bc.variant_id:
+            v_row = await session.scalar(
+                select(ItemVariant).where(
+                    ItemVariant.id == bc.variant_id,
+                    ItemVariant.company_id == company_id,
+                )
+            )
+            variant_sku = v_row.variant_sku if v_row else None
+            conflict_gs1 = await session.scalar(
+                select(ItemBarcode).where(
+                    ItemBarcode.company_id == company_id,
+                    ItemBarcode.variant_id == bc.variant_id,
+                    func.upper(func.btrim(ItemBarcode.classification_code)) == "GS1",
+                    ItemBarcode.is_active.is_(True),
+                    ItemBarcode.is_deleted.is_(False),
+                    ItemBarcode.id != bc.id,
+                )
+            )
+            if conflict_gs1:
+                raise BusinessLogicError(
+                    message=(
+                        f"CONFLICT_VARIANT_HAS_GS1: SKU '{variant_sku or bc.variant_id}' already has active GS1 "
+                        f"barcode '{conflict_gs1.barcode}'. Retire or remove it manually before promoting '{bc.barcode}'."
+                    ),
+                    code="CONFLICT_VARIANT_HAS_GS1",
+                )
+
+        actor_username, actor_role = cls._extract_actor(current_user)
+        await cls._apply_gs1_reclassification(
+            session,
+            bc=bc,
+            gs1_val_id=gs1_val_id,
+            company_id=company_id,
+            promote_to_primary=promote_to_primary,
+            reason=reason,
+            actor_username=actor_username,
+            actor_role=actor_role,
+            variant_sku=variant_sku,
+            mode="SINGLE",
+        )
+        if commit:
+            await session.commit()
+            await session.refresh(bc)
+        return (await cls.build_barcode_responses(session, [bc], company_id=company_id))[0]
+
+    @classmethod
+    async def _evaluate_bulk_reclassify_rows(
+        cls,
+        session: AsyncSession,
+        *,
+        barcodes: List[str],
+        classification_code: str,
+        company_id: str,
+    ) -> Tuple[Optional[uuid.UUID], int, int, List[ItemBarcodeBulkReclassifyPreviewRow], Dict[str, ItemBarcode], Dict[str, Optional[str]]]:
+        _, gs1_val_id = await cls._require_gs1_promotion_target(
+            session, classification_code, company_id
+        )
+        from .grn_barcode_print_guard import (
+            resolve_category_print_permissions,
+            resolve_effective_print_permission,
+        )
+        from .po_policy_config_service import POPolicyConfigService
+
+        raw_non_empty = [str(b or "").strip() for b in barcodes if str(b or "").strip()]
+        total_submitted = len(raw_non_empty)
+        seen_keys: set[str] = set()
+        unique_values: List[str] = []
+        for val in raw_non_empty:
+            k = val.upper()
+            if k not in seen_keys:
+                seen_keys.add(k)
+                unique_values.append(val)
+        duplicate_count = total_submitted - len(unique_values)
+
+        matched_by_key: Dict[str, ItemBarcode] = {}
+        if unique_values:
+            db_rows = (
+                await session.execute(
+                    select(ItemBarcode).where(
+                        ItemBarcode.company_id == company_id,
+                        ItemBarcode.is_deleted.is_(False),
+                        func.upper(func.btrim(ItemBarcode.barcode)).in_(list(seen_keys)),
+                    )
+                )
+            ).scalars().all()
+            for r in db_rows:
+                matched_by_key[(r.barcode or "").strip().upper()] = r
+
+        variant_ids = list({r.variant_id for r in matched_by_key.values() if r.variant_id})
+        var_map: Dict[str, ItemVariant] = {}
+        style_ids: set[str] = {r.item_id for r in matched_by_key.values() if r.item_id}
+        if variant_ids:
+            for v in (
+                await session.execute(
+                    select(ItemVariant).where(
+                        ItemVariant.company_id == company_id,
+                        ItemVariant.id.in_(variant_ids),
+                    )
+                )
+            ).scalars().all():
+                var_map[v.id] = v
+                if v.item_id:
+                    style_ids.add(v.item_id)
+
+        style_map: Dict[str, Item] = {}
+        if style_ids:
+            for st in (
+                await session.execute(
+                    select(Item).where(
+                        Item.company_id == company_id,
+                        Item.id.in_(list(style_ids)),
+                    )
+                )
+            ).scalars().all():
+                style_map[st.id] = st
+
+        variant_active_gs1: Dict[str, ItemBarcode] = {}
+        stock_by_variant: Dict[str, float] = {}
+        if variant_ids:
+            for g in (
+                await session.execute(
+                    select(ItemBarcode).where(
+                        ItemBarcode.company_id == company_id,
+                        ItemBarcode.variant_id.in_(variant_ids),
+                        func.upper(func.btrim(ItemBarcode.classification_code)) == "GS1",
+                        ItemBarcode.is_active.is_(True),
+                        ItemBarcode.is_deleted.is_(False),
+                    )
+                )
+            ).scalars().all():
+                if g.variant_id and g.variant_id not in variant_active_gs1:
+                    variant_active_gs1[g.variant_id] = g
+
+            for p in (
+                await session.execute(
+                    select(Product).where(
+                        Product.company_id == company_id,
+                        Product.item_variant_id.in_(variant_ids),
+                        Product.is_deleted.is_(False),
+                    )
+                )
+            ).scalars().all():
+                if p.item_variant_id:
+                    stock_by_variant[p.item_variant_id] = stock_by_variant.get(p.item_variant_id, 0.0) + float(p.stock or 0.0)
+
+        policy = await POPolicyConfigService(
+            session, type("T", (), {"company_id": company_id, "branch_id": None})()
+        ).get_policy()
+        policy_non_gs1_default = bool(getattr(policy, "allow_non_gs1_print_default", False))
+        cat_perm_map = await resolve_category_print_permissions(
+            session,
+            company_id,
+            [st.category for st in style_map.values() if st.category],
+        )
+
+        tx_cache: Dict[str, Dict[str, Any]] = {}
+        candidate_rows: List[ItemBarcodeBulkReclassifyPreviewRow] = []
+        ready_variant_barcodes: Dict[str, List[str]] = {}
+        sku_by_key: Dict[str, Optional[str]] = {}
+
+        for val in unique_values:
+            k = val.upper()
+            bc = matched_by_key.get(k)
+            if not bc:
+                if is_synthetic_barcode(val):
+                    candidate_rows.append(
+                        ItemBarcodeBulkReclassifyPreviewRow(
+                            barcode=val,
+                            state="SYNTHETIC_BLOCKED",
+                            message="Placeholder/synthetic barcodes cannot be promoted to GS1.",
+                        )
+                    )
+                else:
+                    ok, gt_err = validate_gs1_gtin(val)
+                    candidate_rows.append(
+                        ItemBarcodeBulkReclassifyPreviewRow(
+                            barcode=val,
+                            state="NOT_FOUND" if ok else "INVALID_GS1_FORMAT",
+                            message=(
+                                "Barcode not found in registry. Use Bulk Barcode Intake for new barcodes."
+                                if ok
+                                else (gt_err or "Invalid GS1 GTIN format.")
+                            ),
+                        )
+                    )
+                continue
+
+            curr_cls = (bc.classification_code or "").strip().upper() or "UNREGISTERED"
+            var_obj = var_map.get(bc.variant_id) if bc.variant_id else None
+            st_obj = style_map.get(bc.item_id or (var_obj.item_id if var_obj else ""))
+            variant_sku = var_obj.variant_sku if var_obj else None
+            sku_by_key[k] = variant_sku
+            item_name = (st_obj.item_name if st_obj else None) or ("Unassigned Registry Barcode" if not bc.variant_id else None)
+            assign_status = "ASSIGNED" if bc.variant_id else (bc.status or "UNASSIGNED")
+            stock_qty = stock_by_variant.get(bc.variant_id, 0.0) if bc.variant_id else 0.0
+
+            can_del, _, _ = await cls._evaluate_barcode_deletion_guard(
+                session, bc, company_id, tx_status_cache=tx_cache
+            )
+            cat_perm = cat_perm_map.get(st_obj.category.strip().upper()) if (st_obj and st_obj.category) else None
+            bc_perm = getattr(bc, "allow_barcode_print", None)
+            var_perm = getattr(var_obj, "allow_barcode_print", None) if var_obj else None
+            st_perm = getattr(st_obj, "allow_barcode_print", None) if st_obj else None
+
+            cur_allow_print, _ = resolve_effective_print_permission(
+                classification_code=curr_cls,
+                barcode_perm=bc_perm,
+                variant_perm=var_perm,
+                style_perm=st_perm,
+                category_perm=cat_perm,
+                policy_non_gs1_default=policy_non_gs1_default,
+            )
+            proj_allow_print, _ = resolve_effective_print_permission(
+                classification_code="GS1",
+                barcode_perm=bc_perm,
+                variant_perm=var_perm,
+                style_perm=st_perm,
+                category_perm=cat_perm,
+                policy_non_gs1_default=policy_non_gs1_default,
+            )
+            if cur_allow_print == proj_allow_print:
+                print_effect = "UNCHANGED_YES" if cur_allow_print else "UNCHANGED_NO"
+            else:
+                print_effect = "NO_TO_YES" if proj_allow_print else "YES_TO_NO"
+
+            base_kwargs = dict(
+                barcode=bc.barcode,
+                barcode_id=bc.id,
+                variant_id=bc.variant_id,
+                variant_sku=variant_sku,
+                item_name=item_name,
+                current_classification=curr_cls,
+                assignment_status=assign_status,
+                is_primary=bool(bc.is_primary),
+                stock_qty=stock_qty,
+                can_delete=can_del,
+                current_allow_print=cur_allow_print,
+                projected_allow_print=proj_allow_print,
+                print_effect=print_effect,
+            )
+
+            if curr_cls == "GS1":
+                candidate_rows.append(
+                    ItemBarcodeBulkReclassifyPreviewRow(
+                        **base_kwargs,
+                        state="ALREADY_GS1",
+                        message="Already classified as GS1 (idempotent skip).",
+                    )
+                )
+                continue
+
+            if is_synthetic_barcode(bc.barcode):
+                candidate_rows.append(
+                    ItemBarcodeBulkReclassifyPreviewRow(
+                        **base_kwargs,
+                        state="SYNTHETIC_BLOCKED",
+                        message="Placeholder/synthetic barcode cannot be promoted to GS1.",
+                    )
+                )
+                continue
+
+            ok, gt_err = validate_gs1_gtin(bc.barcode)
+            if not ok:
+                candidate_rows.append(
+                    ItemBarcodeBulkReclassifyPreviewRow(
+                        **base_kwargs,
+                        state="INVALID_GS1_FORMAT",
+                        message=gt_err or "Invalid GS1 GTIN format or Mod-10 check digit.",
+                    )
+                )
+                continue
+
+            existing_gs1 = variant_active_gs1.get(bc.variant_id) if bc.variant_id else None
+            if existing_gs1 and existing_gs1.id != bc.id:
+                candidate_rows.append(
+                    ItemBarcodeBulkReclassifyPreviewRow(
+                        **base_kwargs,
+                        state="CONFLICT_VARIANT_HAS_GS1",
+                        message=f"Variant already owns active GS1 barcode '{existing_gs1.barcode}'. Resolve manually on SKU.",
+                        conflicting_gs1_barcode=existing_gs1.barcode,
+                    )
+                )
+                continue
+
+            if bc.variant_id:
+                ready_variant_barcodes.setdefault(bc.variant_id, []).append(bc.barcode)
+
+            candidate_rows.append(
+                ItemBarcodeBulkReclassifyPreviewRow(
+                    **base_kwargs,
+                    state="READY",
+                    message=(
+                        f"Ready to promote {curr_cls} -> GS1"
+                        + (" (Print: No -> Yes)" if print_effect == "NO_TO_YES" else "")
+                    ),
+                )
+            )
+
+        # Block intra-batch duplicate variant promotions in bulk mode so DB uniqueness cannot fail
+        final_rows: List[ItemBarcodeBulkReclassifyPreviewRow] = []
+        for row in candidate_rows:
+            if (
+                row.state == "READY"
+                and row.variant_id
+                and len(ready_variant_barcodes.get(row.variant_id, [])) > 1
+            ):
+                peers = [b for b in ready_variant_barcodes[row.variant_id] if b != row.barcode]
+                final_rows.append(
+                    row.model_copy(
+                        update={
+                            "state": "CONFLICT_VARIANT_HAS_GS1",
+                            "conflicting_gs1_barcode": peers[0] if peers else None,
+                            "message": (
+                                f"Multiple barcodes in this batch target SKU '{row.variant_sku or row.variant_id}' "
+                                f"(conflicts with '{peers[0]}'). Resolve manually on that SKU."
+                            ),
+                        }
+                    )
+                )
+            else:
+                final_rows.append(row)
+
+        return gs1_val_id, total_submitted, duplicate_count, final_rows, matched_by_key, sku_by_key
+
+    @classmethod
+    async def preview_bulk_reclassify_barcodes(
+        cls,
+        session: AsyncSession,
+        *,
+        barcodes: List[str],
+        classification_code: str,
+        company_id: str,
+    ) -> ItemBarcodeBulkReclassifyPreviewResponse:
+        _, total_submitted, duplicate_count, rows, _, _ = await cls._evaluate_bulk_reclassify_rows(
+            session,
+            barcodes=barcodes,
+            classification_code=classification_code,
+            company_id=company_id,
+        )
+        ready_count = sum(1 for r in rows if r.state == "READY")
+        already_gs1_count = sum(1 for r in rows if r.state == "ALREADY_GS1")
+        blocked_count = len(rows) - ready_count - already_gs1_count
+        return ItemBarcodeBulkReclassifyPreviewResponse(
+            total_submitted=total_submitted,
+            unique_count=len(rows),
+            duplicate_count=duplicate_count,
+            ready_count=ready_count,
+            already_gs1_count=already_gs1_count,
+            blocked_count=blocked_count,
+            rows=rows,
+        )
+
+    @classmethod
+    async def commit_bulk_reclassify_barcodes(
+        cls,
+        session: AsyncSession,
+        *,
+        barcodes: List[str],
+        classification_code: str,
+        reason: str,
+        company_id: str,
+        promote_to_primary: bool = True,
+        current_user: Any = None,
+        commit: bool = True,
+    ) -> ItemBarcodeBulkReclassifyCommitResponse:
+        clean_reason = str(reason or "").strip()
+        if len(clean_reason) < 3:
+            raise BusinessLogicError(
+                message="A descriptive governance reason (at least 3 characters) is required for bulk GS1 promotion.",
+                code="SMRITI-BARCODE-RECLASSIFY-REASON-REQUIRED",
+            )
+
+        gs1_val_id, _, _, rows, matched_by_key, sku_by_key = await cls._evaluate_bulk_reclassify_rows(
+            session,
+            barcodes=barcodes,
+            classification_code=classification_code,
+            company_id=company_id,
+        )
+        ready_rows = [r for r in rows if r.state == "READY"]
+        if not ready_rows:
+            raise BusinessLogicError(
+                message="No eligible READY barcodes found to promote to GS1.",
+                code="SMRITI-BARCODE-RECLASSIFY-NONE-READY",
+            )
+
+        actor_username, actor_role = cls._extract_actor(current_user)
+        promoted_barcodes: List[str] = []
+        for row in ready_rows:
+            bc = matched_by_key.get(row.barcode.strip().upper())
+            if not bc:
+                continue
+            await cls._apply_gs1_reclassification(
+                session,
+                bc=bc,
+                gs1_val_id=gs1_val_id,
+                company_id=company_id,
+                promote_to_primary=promote_to_primary,
+                reason=clean_reason,
+                actor_username=actor_username,
+                actor_role=actor_role,
+                variant_sku=sku_by_key.get(row.barcode.strip().upper()),
+                mode="BULK",
+            )
+            promoted_barcodes.append(bc.barcode)
+
+        if commit:
+            await session.commit()
+
+        skipped_already_gs1 = sum(1 for r in rows if r.state == "ALREADY_GS1")
+        blocked_count = sum(1 for r in rows if r.state not in {"READY", "ALREADY_GS1"})
+        result_rows = [
+            (r.model_copy(update={"message": "Promoted to GS1"}) if r.state == "READY" else r)
+            for r in rows
+        ]
+        return ItemBarcodeBulkReclassifyCommitResponse(
+            promoted_count=len(promoted_barcodes),
+            skipped_already_gs1_count=skipped_already_gs1,
+            blocked_count=blocked_count,
+            promoted_barcodes=promoted_barcodes,
+            rows=result_rows,
+        )
 
     @classmethod
     async def update_style_print_permission(

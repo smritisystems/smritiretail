@@ -13,7 +13,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Barcode, CheckCircle2, Link2, Plus, RefreshCw, Search, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowUpCircle, Barcode, CheckCircle2, Link2, Plus, RefreshCw, Search, ShieldCheck, XCircle } from "lucide-react";
 import { apiFetchV1 } from "../lib/apiFetchV1.ts";
 import { CanonicalInlineInput } from "./global/CanonicalInlineInput.tsx";
 import { GridInputEngine } from "../services/gridInput/gridInputEngine.ts";
@@ -59,6 +59,59 @@ export interface ParsedBarcodeRow {
   sku: string;
   classificationCode?: string;
   state: "READY" | "INVALID";
+}
+
+export interface BulkPromotePreviewRow {
+  barcode: string;
+  barcode_id?: string | null;
+  variant_id?: string | null;
+  variant_sku?: string | null;
+  item_name?: string | null;
+  current_classification?: string | null;
+  assignment_status?: string | null;
+  is_primary?: boolean;
+  stock_qty?: number;
+  can_delete?: boolean;
+  current_allow_print?: boolean | null;
+  projected_allow_print?: boolean | null;
+  print_effect?: string | null;
+  state:
+    | "READY"
+    | "ALREADY_GS1"
+    | "NOT_FOUND"
+    | "SYNTHETIC_BLOCKED"
+    | "INVALID_GS1_FORMAT"
+    | "CONFLICT_VARIANT_HAS_GS1"
+    | "PROMOTED";
+  message: string;
+  conflicting_gs1_barcode?: string | null;
+}
+
+export interface BulkPromotePreviewSummary {
+  total_submitted: number;
+  unique_count: number;
+  duplicate_count: number;
+  ready_count: number;
+  already_gs1_count: number;
+  blocked_count: number;
+  rows: BulkPromotePreviewRow[];
+}
+
+export function extractBarcodesForBulkPromote(text: string): string[] {
+  if (!text || !text.trim()) return [];
+  const parsed = parseBarcodeDelimitedText(text);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const row of parsed) {
+    const val = (row.barcode || "").trim();
+    if (!val) continue;
+    const key = val.toUpperCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(val);
+    }
+  }
+  return out;
 }
 
 export function parseBarcodeDelimitedText(text: string): ParsedBarcodeRow[] {
@@ -187,6 +240,10 @@ export const BarcodeManagementTab: React.FC = () => {
   const [detectionHint, setDetectionHint] = useState<DetectionHint | null>(null);
   const [csvRows, setCsvRows] = useState<CsvRow[]>([]);
   const [approvalReason, setApprovalReason] = useState("Approved GS1 registry import");
+  const [promoteInputText, setPromoteInputText] = useState("");
+  const [promoteReason, setPromoteReason] = useState("Verified vendor GS1 GTIN batch");
+  const [promoteToPrimary, setPromoteToPrimary] = useState(true);
+  const [promotePreview, setPromotePreview] = useState<BulkPromotePreviewSummary | null>(null);
   const barcodeInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadRecords = async () => {
@@ -336,6 +393,84 @@ export const BarcodeManagementTab: React.FC = () => {
       await loadRecords();
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? error.message : "Bulk barcode commit failed" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const previewBulkPromoteGs1 = async () => {
+    const barcodes = extractBarcodesForBulkPromote(promoteInputText);
+    if (!barcodes.length) {
+      setPromotePreview(null);
+      setNotice({ kind: "error", text: "Paste one or more barcodes to validate for GS1 promotion." });
+      return;
+    }
+    setBusy(true);
+    try {
+      const preview = await apiFetchV1("/item-domain/item-barcodes/bulk-reclassify/preview", {
+        method: "POST",
+        body: JSON.stringify({
+          barcodes,
+          classification_code: "GS1",
+        }),
+      });
+      setPromotePreview(preview as BulkPromotePreviewSummary);
+      setNotice({
+        kind: "success",
+        text: `GS1 check complete: ${preview?.ready_count || 0} ready, ${preview?.blocked_count || 0} blocked, ${preview?.already_gs1_count || 0} already GS1.`,
+      });
+    } catch (error) {
+      setPromotePreview(null);
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "GS1 preview validation failed" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const commitBulkPromoteGs1 = async () => {
+    const readyBarcodes = (promotePreview?.rows || [])
+      .filter((r) => r.state === "READY")
+      .map((r) => r.barcode);
+    if (!readyBarcodes.length) {
+      setNotice({ kind: "error", text: "No READY barcodes to promote. Run validation preview first." });
+      return;
+    }
+    if (promoteReason.trim().length < 3) {
+      setNotice({ kind: "error", text: "Enter a governance reason (at least 3 characters) before committing." });
+      return;
+    }
+    setBusy(true);
+    try {
+      const result: any = await apiFetchV1("/item-domain/item-barcodes/bulk-reclassify/commit", {
+        method: "POST",
+        body: JSON.stringify({
+          barcodes: readyBarcodes,
+          classification_code: "GS1",
+          reason: promoteReason.trim(),
+          promote_to_primary: promoteToPrimary,
+        }),
+      });
+      const promotedSet = new Set<string>(
+        Array.isArray(result?.promoted_barcodes) ? result.promoted_barcodes : readyBarcodes
+      );
+      setPromotePreview((prev) =>
+        prev
+          ? {
+              ...prev,
+              ready_count: 0,
+              rows: prev.rows.map((r) =>
+                promotedSet.has(r.barcode) ? { ...r, state: "PROMOTED", message: "Promoted to GS1" } : r
+              ),
+            }
+          : null
+      );
+      setNotice({
+        kind: "success",
+        text: `${result?.promoted_count ?? readyBarcodes.length} barcode(s) promoted to GS1 with WORM audit.`,
+      });
+      await loadRecords();
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Bulk GS1 promotion failed" });
     } finally {
       setBusy(false);
     }
@@ -570,6 +705,120 @@ export const BarcodeManagementTab: React.FC = () => {
               className="w-full bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white rounded-lg py-2 text-sm font-semibold"
             >
               Import ready rows
+            </button>
+          </section>
+          <section className="border border-emerald-500/30 rounded-xl bg-theme-surface-1 p-4 space-y-3" data-testid="bulk-promote-gs1-panel">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <ArrowUpCircle size={16} className="text-emerald-400" /> Bulk Promote to GS1
+              </div>
+              <span className="text-[10px] bg-emerald-500/10 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/30">
+                Strict Mod-10
+              </span>
+            </div>
+            <p className="text-[11px] text-theme-muted">
+              Promote existing <span className="font-mono">UNREGISTERED</span> or <span className="font-mono">EAN</span> barcodes to <span className="font-mono">GS1</span> in place (works even when stock/GRN locks delete). Variant GS1 conflicts are blocked for manual SKU resolution.
+            </p>
+            <textarea
+              aria-label="Barcodes to promote to GS1"
+              data-field-key="bulk_promote_barcodes"
+              rows={4}
+              value={promoteInputText}
+              onChange={(e) => {
+                setPromoteInputText(e.target.value);
+                setPromotePreview(null);
+              }}
+              placeholder={"Paste barcodes (one per line or Excel column):\n8904551008800\n8904551008794"}
+              className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg px-3 py-2 text-xs font-mono"
+            />
+            <input
+              type="text"
+              aria-label="GS1 promotion audit reason"
+              data-field-key="bulk_promote_reason"
+              value={promoteReason}
+              onChange={(e) => setPromoteReason(e.target.value)}
+              placeholder="Mandatory governance reason (min 3 chars)"
+              className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg px-3 py-2 text-xs"
+            />
+            <label className="flex items-center gap-2 text-[11px] text-theme-muted cursor-pointer">
+              <input
+                type="checkbox"
+                checked={promoteToPrimary}
+                onChange={(e) => setPromoteToPrimary(e.target.checked)}
+                className="rounded border-theme-divider"
+              />
+              Set promoted GS1 barcode as Primary on assigned SKU
+            </label>
+            <button
+              type="button"
+              disabled={busy || !promoteInputText.trim()}
+              onClick={() => void previewBulkPromoteGs1()}
+              data-testid="bulk-promote-preview-btn"
+              className="w-full border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-50 text-emerald-300 rounded-lg py-2 text-xs font-semibold"
+            >
+              Validate & Preview GS1
+            </button>
+            {promotePreview && (
+              <div className="space-y-2" data-testid="bulk-promote-preview-results">
+                <div className="flex flex-wrap gap-1.5 text-[10px]">
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    Ready: {promotePreview.ready_count}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-500/15 text-slate-300 border border-slate-500/30">
+                    Already GS1: {promotePreview.already_gs1_count}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                    Blocked: {promotePreview.blocked_count}
+                  </span>
+                  {promotePreview.duplicate_count > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                      Dupes skipped: {promotePreview.duplicate_count}
+                    </span>
+                  )}
+                </div>
+                <div className="border border-theme-divider rounded-lg max-h-48 overflow-auto text-[11px] divide-y divide-theme-divider">
+                  {promotePreview.rows.map((r) => (
+                    <div key={r.barcode} className="px-2.5 py-1.5 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold">{r.barcode}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                            r.state === "READY"
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : r.state === "PROMOTED"
+                              ? "bg-sky-500/20 text-sky-300"
+                              : r.state === "ALREADY_GS1"
+                              ? "bg-slate-500/20 text-slate-300"
+                              : "bg-rose-500/20 text-rose-300"
+                          }`}
+                        >
+                          {r.state}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-theme-muted">
+                        <span>
+                          {r.variant_sku || r.assignment_status || "-"}
+                          {r.can_delete === false ? " • Delete-Locked" : ""}
+                          {typeof r.stock_qty === "number" && r.stock_qty > 0 ? ` • Stock ${r.stock_qty}` : ""}
+                        </span>
+                        {r.print_effect === "NO_TO_YES" && (
+                          <span className="text-amber-300 font-medium">Print: No -&gt; Yes</span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-theme-muted">{r.message}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={busy || !(promotePreview && promotePreview.ready_count > 0) || promoteReason.trim().length < 3}
+              onClick={() => void commitBulkPromoteGs1()}
+              data-testid="bulk-promote-commit-btn"
+              className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg py-2 text-sm font-semibold"
+            >
+              Promote Ready Rows to GS1
             </button>
           </section>
           <section className="border border-theme-divider rounded-xl bg-theme-surface-1 p-4 space-y-3">

@@ -719,6 +719,84 @@ class ItemBarcodePrintPermissionRequest(BaseModel):
     )
 
 
+class ItemBarcodeReclassifyRequest(BaseModel):
+    classification_code: str = Field(
+        ...,
+        min_length=1,
+        description="Target barcode classification (strict one-way promotion to GS1).",
+    )
+    reason: Optional[str] = Field(
+        default=None,
+        max_length=500,
+        description="Optional audit reason for reclassification.",
+    )
+    promote_to_primary: bool = Field(
+        default=True,
+        description="When promoting to GS1 on an assigned variant, automatically promote it to primary.",
+    )
+
+
+class ItemBarcodeBulkReclassifyPreviewRequest(BaseModel):
+    barcodes: List[str] = Field(
+        default_factory=list,
+        description="Barcode strings pasted from Excel/CSV for bulk GS1 reclassification validation.",
+    )
+    classification_code: str = Field(
+        default="GS1",
+        min_length=1,
+        description="Target classification (strict one-way promotion to GS1).",
+    )
+
+
+class ItemBarcodeBulkReclassifyPreviewRow(BaseModel):
+    barcode: str
+    barcode_id: Optional[str] = None
+    variant_id: Optional[str] = None
+    variant_sku: Optional[str] = None
+    item_name: Optional[str] = None
+    current_classification: Optional[str] = None
+    assignment_status: Optional[str] = None
+    is_primary: bool = False
+    stock_qty: float = 0.0
+    can_delete: bool = True
+    current_allow_print: Optional[bool] = None
+    projected_allow_print: Optional[bool] = None
+    print_effect: Optional[str] = None
+    state: str
+    message: str
+    conflicting_gs1_barcode: Optional[str] = None
+
+
+class ItemBarcodeBulkReclassifyPreviewResponse(BaseModel):
+    total_submitted: int
+    unique_count: int
+    duplicate_count: int
+    ready_count: int
+    already_gs1_count: int
+    blocked_count: int
+    rows: List[ItemBarcodeBulkReclassifyPreviewRow] = Field(default_factory=list)
+
+
+class ItemBarcodeBulkReclassifyCommitRequest(BaseModel):
+    barcodes: List[str] = Field(..., min_length=1)
+    classification_code: str = Field(default="GS1", min_length=1)
+    reason: str = Field(
+        ...,
+        min_length=3,
+        max_length=500,
+        description="Mandatory audit reason for bulk GS1 barcode reclassification.",
+    )
+    promote_to_primary: bool = Field(default=True)
+
+
+class ItemBarcodeBulkReclassifyCommitResponse(BaseModel):
+    promoted_count: int
+    skipped_already_gs1_count: int
+    blocked_count: int
+    promoted_barcodes: List[str] = Field(default_factory=list)
+    rows: List[ItemBarcodeBulkReclassifyPreviewRow] = Field(default_factory=list)
+
+
 class ItemCategoryPrintPermissionRequest(BaseModel):
     category: str = Field(..., min_length=1, description="Category code or name in master_values.")
     allow_barcode_print: Optional[bool] = Field(

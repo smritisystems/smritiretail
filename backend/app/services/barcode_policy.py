@@ -1,5 +1,44 @@
 import re
-from typing import Dict, List
+from typing import Dict, List, Optional, Tuple
+
+
+GS1_GTIN_LENGTHS = (8, 12, 13, 14)
+
+
+def compute_gs1_check_digit(body_digits: str) -> str:
+    """Computes the standard GS1 Mod-10 check digit for a numeric GTIN payload without check digit."""
+    if not body_digits or not body_digits.isascii() or not body_digits.isdigit():
+        raise ValueError("GTIN payload must contain only ASCII digits.")
+    total = 0
+    for idx, ch in enumerate(reversed(body_digits)):
+        weight = 3 if idx % 2 == 0 else 1
+        total += int(ch) * weight
+    return str((10 - (total % 10)) % 10)
+
+
+def validate_gs1_gtin(value: str) -> Tuple[bool, Optional[str]]:
+    """
+    Strictly validates a GS1 GTIN against standard lengths (8, 12, 13, 14)
+    and GS1 Mod-10 check digit parity with zero overrides.
+    """
+    clean = str(value or "").strip()
+    if not clean:
+        return False, "Barcode value cannot be empty."
+    if not clean.isascii() or not clean.isdigit():
+        return False, "GS1 barcode must contain only numeric digits."
+    if len(clean) not in GS1_GTIN_LENGTHS:
+        return False, f"GS1 GTIN must be 8, 12, 13, or 14 digits (got {len(clean)})."
+    expected = compute_gs1_check_digit(clean[:-1])
+    actual = clean[-1]
+    if actual != expected:
+        return False, f"Invalid GS1 Mod-10 check digit (expected {expected}, got {actual})."
+    return True, None
+
+
+def is_valid_gs1_gtin(value: str) -> bool:
+    """Boolean convenience wrapper around validate_gs1_gtin."""
+    ok, _ = validate_gs1_gtin(value)
+    return ok
 
 
 BARCODE_TYPE_POLICY: List[Dict[str, object]] = [
