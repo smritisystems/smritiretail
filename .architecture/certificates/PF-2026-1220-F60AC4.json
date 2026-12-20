@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-F60AC4",
+  "entity": "customer",
+  "capability": "customer.crud",
+  "asset_type": "service",
+  "proposed_name": "Crm360Service",
+  "target_file_path": "backend/app/services/crm_360_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/customer/CustMasterWs.tsx",
+  "content_hash": "9bb3e2d88b3dca6b006bee4cd635410d5a69e957041bd9a76151e449c175269a",
+  "git_commit": "7df58e6740b2d0e7a3318d86212353b2175edb20",
+  "issued_at": "2026-12-20T10:04:22.251069+00:00",
+  "expires_at": "2026-12-27T10:04:22.251069+00:00",
+  "status": "ISSUED"
+}

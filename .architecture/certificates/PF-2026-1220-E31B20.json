@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-E31B20",
+  "entity": "customer",
+  "capability": "customer.crud",
+  "asset_type": "component",
+  "proposed_name": "CustomerDirectoryPanel",
+  "target_file_path": "src/components/customer/CustomerDirectoryPanel.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/customer/CustMasterWs.tsx",
+  "content_hash": "2867ba84d570bfea562b0f9b87afb9ba150001f9d9bae43fbf2303393adc7912",
+  "git_commit": "7df58e6740b2d0e7a3318d86212353b2175edb20",
+  "issued_at": "2026-12-20T10:04:23.756084+00:00",
+  "expires_at": "2026-12-27T10:04:23.756084+00:00",
+  "status": "ISSUED"
+}

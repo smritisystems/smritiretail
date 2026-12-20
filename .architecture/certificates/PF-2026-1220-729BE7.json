@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-729BE7",
+  "entity": "customer",
+  "capability": "customer.crud",
+  "asset_type": "service",
+  "proposed_name": "custMasterHelpers",
+  "target_file_path": "src/components/customer/custMasterHelpers.ts",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/customer/CustMasterWs.tsx",
+  "content_hash": "c451ea207bf52a9f7e80b6966d8ac5b1722b2c0a7c8d728ff0e249def49a2e36",
+  "git_commit": "7df58e6740b2d0e7a3318d86212353b2175edb20",
+  "issued_at": "2026-12-20T10:04:23.351475+00:00",
+  "expires_at": "2026-12-27T10:04:23.351475+00:00",
+  "status": "ISSUED"
+}

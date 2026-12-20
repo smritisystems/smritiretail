@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-028294",
+  "entity": "customer",
+  "capability": "customer.crud",
+  "asset_type": "service",
+  "proposed_name": "CrmSegmentsExportService",
+  "target_file_path": "backend/app/services/crm_segments_export_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/customer/CustMasterWs.tsx",
+  "content_hash": "ac947b1da02394e703c1340bf5ccbc8f0509e455202d23da0829994e7b1a6f88",
+  "git_commit": "7df58e6740b2d0e7a3318d86212353b2175edb20",
+  "issued_at": "2026-12-20T10:04:22.938810+00:00",
+  "expires_at": "2026-12-27T10:04:22.938810+00:00",
+  "status": "ISSUED"
+}

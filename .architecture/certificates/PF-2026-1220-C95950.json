@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-C95950",
+  "entity": "customer",
+  "capability": "customer.crud",
+  "asset_type": "service",
+  "proposed_name": "CrmHierarchyService",
+  "target_file_path": "backend/app/services/crm_hierarchy_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/customer/CustMasterWs.tsx",
+  "content_hash": "299b33f3e5c534f7bc3d430580a82469f0d463ee0b249f9847a980eaf86ff3cd",
+  "git_commit": "7df58e6740b2d0e7a3318d86212353b2175edb20",
+  "issued_at": "2026-12-20T10:03:54.994864+00:00",
+  "expires_at": "2026-12-27T10:03:54.994864+00:00",
+  "status": "ISSUED"
+}
