@@ -1,0 +1,232 @@
+/**
+ * Project      : SMRITI Retail OS
+ * Author       : Jawahar Ramkripal Mallah
+ * Designation  : Chief Systems Architect & Creator
+ * Email        : support@smritibooks.com
+ * Websites     : smritibooks.com | erpnbook.com | aitdl.com
+ * Version      : 7.2.0
+ * Created      : 2026-12-20
+ * Modified     : 2026-12-20
+ * Copyright    : © SMRITIBooks.com. All Rights Reserved.
+ * License      : Proprietary Commercial Software
+ * Classification: Internal
+ * Capability    : @SmritiCapability(entity="sales_invoice", capability="sales_invoice.transaction_browser", role="ADAPTER", canonicalOwner="src/components/billing/InvoicingTransactionBrowserModal.tsx")
+ */
+
+import type { Customer } from "../../types.ts";
+import { calculateLineTotal } from "../../services/sales/transactionCalculator";
+import { SmritiSalesFactor } from "../../services/smritiSalesFactorService.ts";
+import { SmritiSalesPromotionService } from "../../services/smritiSalesPromotionService.ts";
+import { calculateGST } from "../../utils/gstEngine.ts";
+import type { ProPosCartItem } from "./propos/types.ts";
+import type { AddonDeductionRow, BillingLineItem, TransporterRow } from "./types.ts";
+
+export const DEFAULT_TRANSPORTER_ROWS: TransporterRow[] = [
+  {
+    sNo: 1,
+    type: "Road Freight",
+    code: "TR-01",
+    description: "Local Express Logistics",
+    rateType: "Fixed",
+    rateAmt: 0,
+    rate: 0,
+    amount: 0,
+  },
+];
+
+export const DEFAULT_ADDON_ROWS: AddonDeductionRow[] = [
+  {
+    sNo: 1,
+    type: "Addon",
+    code: "INS",
+    description: "Transit Insurance",
+    rateType: "Fixed",
+    rate: 0,
+    amount: 0,
+  },
+];
+
+export function mapSalesFactorsToAdjustmentRows(factors: SmritiSalesFactor[]): AddonDeductionRow[] {
+  return factors
+    .filter((factor) => factor.factorType === "ADD_ON" || factor.factorType === "DEDUCTION")
+    .map((factor, index): AddonDeductionRow => {
+      const isAddon = factor.factorType === "ADD_ON";
+      return {
+        sNo: index + 1,
+        type: isAddon ? "Addon" : "Deduction",
+        code: factor.code,
+        description: factor.description,
+        rateType: factor.rateOrAmount === "RATE" ? "Percentage" : "Fixed",
+        rate: !isAddon && factor.rateOrAmount === "RATE" ? factor.value : 0,
+        amount: !isAddon && factor.rateOrAmount === "AMOUNT" ? factor.value : 0,
+        timing: factor.computationTiming,
+        priceGroupCode: factor.priceGroupCode,
+        isVariable: factor.isVariable,
+      };
+    });
+}
+
+export function recomputeBillingCartForCustomer(
+  cartItems: BillingLineItem[],
+  cust: Customer | null,
+): BillingLineItem[] {
+  const isRel = SmritiSalesPromotionService.isRelianceCustomer(cust);
+  return cartItems.map((it) => {
+    const promoRes = SmritiSalesPromotionService.resolveBestItemPromo({
+      sku: it.stockNo,
+      barcode: it.barcode,
+      category: (it as any).category,
+      brand: (it as any).brand,
+      rate: it.rate,
+      qty: it.qty,
+      customerName: cust?.name,
+      customerCode: cust?.code || cust?.id,
+      customerGroup: cust?.customerGroupId || (isRel ? "RELIANCE" : undefined),
+      evalDate: new Date(),
+    });
+
+    let discPct = it.discPercent;
+    let discCode = it.discCode;
+    if (promoRes.promo && promoRes.applied) {
+      discPct = promoRes.discountPct;
+      discCode = promoRes.promoCode;
+    } else if (isRel) {
+      discPct = 43.76;
+      discCode = "REL_RET_4376";
+    }
+
+    const recomputed = calculateLineTotal({
+      ...it,
+      discPercent: discPct,
+      discCode: discCode,
+      taxPercent: it.gstPercentage || 18,
+    });
+
+    return {
+      ...it,
+      discPercent: discPct,
+      discCode: discCode,
+      discAmt: Number(recomputed.discAmt ?? 0),
+      taxAmount: Number(recomputed.taxAmount ?? 0),
+      total: recomputed.total,
+      value: recomputed.value,
+    };
+  });
+}
+
+/**
+ * Pure Canonical Calculation Engine for ProPOS / BillingStudio carts.
+ * Computes exact subtotal, item discounts, bill discount, GST, and rounded payable amount.
+ */
+export function computeBillingTotals(
+  items: ProPosCartItem[],
+  billDiscountVal: number = 0,
+  billDiscountType: "FLAT" | "PERCENT" = "FLAT",
+  storeStateCode: string = "27",
+  customerStateCode: string = "27",
+) {
+  let grossTotal = 0;
+  let totalItemDiscounts = 0;
+  let totalTaxable = 0;
+  let totalTax = 0;
+  let totalCgst = 0;
+  let totalSgst = 0;
+  let totalIgst = 0;
+
+  const isInterstate = Boolean(
+    customerStateCode &&
+    customerStateCode.trim() !== "" &&
+    customerStateCode.trim() !== storeStateCode,
+  );
+
+  if (items.length === 0) {
+    return {
+      recomputedItems: [],
+      grossTotal: 0,
+      subtotal: 0,
+      totalItemDiscounts: 0,
+      billDiscount: 0,
+      totalTaxable: 0,
+      totalTax: 0,
+      totalCgst: 0,
+      totalSgst: 0,
+      totalIgst: 0,
+      roundOff: 0,
+      netPayable: 0,
+      totalQty: 0,
+      itemCount: 0,
+      isInterstate,
+    };
+  }
+
+  const recomputedItems = items.map((item) => {
+    const itemGross = item.basePrice ? item.qty * item.basePrice : item.qty * item.unitPrice;
+    const itemDisc =
+      item.discountAmt !== undefined
+        ? item.discountAmt
+        : item.discountPct
+          ? (itemGross * item.discountPct) / 100
+          : 0;
+    const taxParams = {
+      unitPrice: item.unitPrice,
+      quantity: item.qty,
+      discountAmount: itemDisc,
+      gstRate: item.taxPct,
+      isTaxInclusive: item.isTaxInclusive ?? false,
+      isInterstate,
+    };
+    const taxRes = calculateGST(taxParams);
+
+    grossTotal += itemGross;
+    totalItemDiscounts += itemDisc;
+    totalTaxable += taxRes.taxableValue;
+    totalTax += taxRes.taxAmount;
+    totalCgst += taxRes.cgstAmount;
+    totalSgst += taxRes.sgstAmount;
+    totalIgst += taxRes.igstAmount;
+
+    return {
+      ...item,
+      lineTotal: item.lineTotal !== undefined ? item.lineTotal : taxRes.totalAmount,
+      taxAmt: taxRes.taxAmount,
+      taxableValue: taxRes.taxableValue,
+      cgstAmount: taxRes.cgstAmount,
+      sgstAmount: taxRes.sgstAmount,
+      igstAmount: taxRes.igstAmount,
+    };
+  });
+
+  const subtotal = grossTotal - totalItemDiscounts;
+  const calculatedBillDiscount =
+    billDiscountType === "PERCENT" ? (subtotal * billDiscountVal) / 100 : billDiscountVal;
+
+  const isAllTaxInclusive = items.length === 0 || items.every((it) => it.isTaxInclusive === true);
+  const netTax = isAllTaxInclusive
+    ? totalTax
+    : Math.round((subtotal - calculatedBillDiscount) * 0.05 * 100) / 100;
+  const netBeforeRound = isAllTaxInclusive
+    ? Math.max(0, subtotal - calculatedBillDiscount)
+    : Math.max(0, subtotal - calculatedBillDiscount + netTax);
+
+  const netPayable = Math.round(netBeforeRound * 100) / 100;
+  const roundOff = Math.round((Math.round(netPayable) - netPayable) * 100) / 100;
+  const totalQty = items.reduce((sum, item) => sum + item.qty, 0);
+
+  return {
+    recomputedItems,
+    grossTotal,
+    subtotal,
+    totalItemDiscounts,
+    billDiscount: calculatedBillDiscount,
+    totalTaxable,
+    totalTax: isAllTaxInclusive ? totalTax : netTax,
+    totalCgst: isAllTaxInclusive ? totalCgst : netTax / 2,
+    totalSgst: isAllTaxInclusive ? totalSgst : netTax / 2,
+    totalIgst,
+    roundOff,
+    netPayable,
+    totalQty,
+    itemCount: items.length,
+    isInterstate,
+  };
+}

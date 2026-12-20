@@ -21,6 +21,8 @@ import {
   POSTenderItem,
 } from "./propos/types.ts";
 import { calculateGST, parseAndValidateGSTIN, GST_STATE_MAP } from "../../utils/gstEngine.ts";
+import { computeBillingTotals } from "./billingCalculationAdapter.ts";
+export { computeBillingTotals };
 import { SmritiPosParkedCartService, ParkedCartRecord } from "../../services/smritiPosParkedCartService.ts";
 import { ProPosOfflineSyncEngine } from "../../sync/ProPosOfflineSyncEngine.ts";
 import { apiFetchV1, getTenantCompanyContext } from "../../lib/apiFetchV1.ts";
@@ -268,117 +270,6 @@ export const INITIAL_DEMO_CART_ITEMS: ProPosCartItem[] = [
     lineTotal: 1899.0,
   },
 ];
-
-/**
- * Pure Canonical Calculation Engine
- * Computes exact subtotal, item discounts, bill discount, GST, and rounded payable amount
- */
-export function computeBillingTotals(
-  items: ProPosCartItem[],
-  billDiscountVal: number = 0,
-  billDiscountType: "FLAT" | "PERCENT" = "FLAT",
-  storeStateCode: string = "27",
-  customerStateCode: string = "27"
-) {
-  let grossTotal = 0;
-  let totalItemDiscounts = 0;
-  let totalTaxable = 0;
-  let totalTax = 0;
-  let totalCgst = 0;
-  let totalSgst = 0;
-  let totalIgst = 0;
-
-  const isInterstate = Boolean(
-    customerStateCode &&
-    customerStateCode.trim() !== "" &&
-    customerStateCode.trim() !== storeStateCode
-  );
-
-  if (items.length === 0) {
-    return {
-      recomputedItems: [],
-      grossTotal: 0,
-      subtotal: 0,
-      totalItemDiscounts: 0,
-      billDiscount: 0,
-      totalTaxable: 0,
-      totalTax: 0,
-      totalCgst: 0,
-      totalSgst: 0,
-      totalIgst: 0,
-      roundOff: 0,
-      netPayable: 0,
-      totalQty: 0,
-      itemCount: 0,
-      isInterstate,
-    };
-  }
-
-  const recomputedItems = items.map((item) => {
-    const itemGross = item.basePrice ? item.qty * item.basePrice : item.qty * item.unitPrice;
-    const itemDisc = item.discountAmt !== undefined ? item.discountAmt : (item.discountPct ? (itemGross * item.discountPct) / 100 : 0);
-    const taxParams = {
-      unitPrice: item.unitPrice,
-      quantity: item.qty,
-      discountAmount: itemDisc,
-      gstRate: item.taxPct,
-      isTaxInclusive: item.isTaxInclusive ?? false,
-      isInterstate,
-    };
-    const taxRes = calculateGST(taxParams);
-
-    grossTotal += itemGross;
-    totalItemDiscounts += itemDisc;
-    totalTaxable += taxRes.taxableValue;
-    totalTax += taxRes.taxAmount;
-    totalCgst += taxRes.cgstAmount;
-    totalSgst += taxRes.sgstAmount;
-    totalIgst += taxRes.igstAmount;
-
-    return {
-      ...item,
-      lineTotal: item.lineTotal !== undefined ? item.lineTotal : taxRes.totalAmount,
-      taxAmt: taxRes.taxAmount,
-      taxableValue: taxRes.taxableValue,
-      cgstAmount: taxRes.cgstAmount,
-      sgstAmount: taxRes.sgstAmount,
-      igstAmount: taxRes.igstAmount,
-    };
-  });
-
-  const subtotal = grossTotal - totalItemDiscounts;
-  const calculatedBillDiscount = billDiscountType === "PERCENT"
-    ? (subtotal * billDiscountVal) / 100
-    : billDiscountVal;
-
-  const isAllTaxInclusive = items.length === 0 || items.every((it) => it.isTaxInclusive === true);
-  const netTax = isAllTaxInclusive ? totalTax : Math.round((subtotal - calculatedBillDiscount) * 0.05 * 100) / 100;
-  const netBeforeRound = isAllTaxInclusive
-    ? Math.max(0, subtotal - calculatedBillDiscount)
-    : Math.max(0, subtotal - calculatedBillDiscount + netTax);
-
-  const netPayable = Math.round(netBeforeRound * 100) / 100;
-  const roundOff = Math.round((Math.round(netPayable) - netPayable) * 100) / 100;
-  const totalQty = items.reduce((sum, item) => sum + item.qty, 0);
-
-  return {
-    recomputedItems,
-    grossTotal,
-    subtotal,
-    totalItemDiscounts,
-    billDiscount: calculatedBillDiscount,
-    totalTaxable,
-    totalTax: isAllTaxInclusive ? totalTax : netTax,
-    totalCgst: isAllTaxInclusive ? totalCgst : netTax / 2,
-    totalSgst: isAllTaxInclusive ? totalSgst : netTax / 2,
-    totalIgst,
-    roundOff,
-    netPayable,
-    totalQty,
-    itemCount: items.length,
-    isInterstate,
-  };
-}
 
 export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
   products = [],

@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-285969",
+  "entity": "sales_invoice",
+  "capability": "sales_invoice.transaction_browser",
+  "asset_type": "service",
+  "proposed_name": "billingRouterSvc",
+  "target_file_path": "backend/app/services/billing_router_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/billing/InvoicingTransactionBrowserModal.tsx",
+  "content_hash": "b69ff40e3132917a6d63137fb03d6d33d12697808e11624168c573b6149decf9",
+  "git_commit": "66905065627bd09e8495a8182fde7dab269396ee",
+  "issued_at": "2026-12-20T12:34:17.431347+00:00",
+  "expires_at": "2026-12-27T12:34:17.431347+00:00",
+  "status": "ISSUED"
+}

@@ -13,20 +13,13 @@ Classification: Canonical Billing API & Transaction Router (Phase 1)
 """
 
 from decimal import Decimal
-from typing import Optional, List, Literal
+from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
-
 from pydantic import BaseModel, Field
-from typing import Dict, Any
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...api.deps import get_company_db, get_db, get_tenant_context, get_current_user, require_role, require_permission, TenantContext
 from ...models.auth import User, UserRole
-from ...models.crm import Customer, CustomerCompanyRelationship
-from ...models.crm import CustomerGroup
-from ...core.security_matrix import evaluate_action_permission
 from ...schemas.canonical_posting import (
     CanonicalPostingRequest,
     CanonicalPostingResult,
@@ -43,6 +36,7 @@ from ...services.canonical_sales_writer import CanonicalSalesPostingWriter
 from ...services.headless_billing import HeadlessBillingCore
 from ...services.billing_catalog_service import BillingCatalogService
 from ...services.billing_profile_service import BillingProfileService
+from ...services.billing_router_svc import BillingRouterService
 from ...schemas.source_billing import (
     SourceBillingCommitRequest,
     SourceBillingCommitResponse,
@@ -496,42 +490,7 @@ async def reconcile_billing_transaction(
     Non-destructive transaction reconciliation check.
     Queries the Transaction Integrity Engine ledger without triggering any mutations.
     """
-    from ...models.transaction_integrity import TransactionIdempotencyRecord
-    from sqlalchemy import select
-
-    stmt = select(TransactionIdempotencyRecord).where(
-        TransactionIdempotencyRecord.company_id == tenant.company_id,
-        TransactionIdempotencyRecord.entity_type == "SALES_INVOICE",
-        TransactionIdempotencyRecord.idempotency_key == idempotency_key,
-    )
-    rec = (await db.execute(stmt)).scalars().first()
-    if not rec:
-        return {
-            "status": "NOT_FOUND",
-            "is_committed": False,
-            "idempotency_key": idempotency_key,
-            "reconciliation_advice": (
-                "No transaction record currently exists for this idempotency key. "
-                "An absent record does not guarantee an in-flight network request cannot arrive later. "
-                "Retain this stable key if retrying."
-            ),
-        }
-
-    is_committed = (rec.status == "COMMITTED")
-    return {
-        "status": rec.status,
-        "is_committed": is_committed,
-        "idempotency_key": idempotency_key,
-        "invoice_no": rec.document_no,
-        "invoice_id": rec.document_id,
-        "completed_at": rec.completed_at.isoformat() if rec.completed_at else None,
-        "error_detail": rec.error_detail,
-        "reconciliation_advice": (
-            "Transaction committed and posted." if is_committed else
-            "Transaction actively in progress on server. Do not dispatch duplicate." if rec.status == "IN_FLIGHT" else
-            "Transaction previously failed. Safe to review and retry with a new or clean key."
-        ),
-    }
+    return await BillingRouterService.get_idempotency_status(db, tenant.company_id, idempotency_key)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -573,119 +532,9 @@ async def get_billing_transaction_policy(
     tenant: TenantContext = Depends(get_tenant_context),
     current_user: User = Depends(get_current_user),
 ):
-    configuration = await BillingProfileService.resolve_transaction_configuration(
-        db, tenant.company_id, tenant.branch_id
+    return await BillingRouterService.get_transaction_policy(
+        db, control_db, tenant, current_user, customer_id
     )
-    result: Dict[str, Any] = {
-        "configuration": configuration,
-        "branch_id": tenant.branch_id,
-        "can_override_credit": False,
-        "can_change_transaction_mode": False,
-        "customer": None,
-    }
-    if not customer_id:
-        payment_options = BillingProfileService.resolve_customer_payment_options(configuration)
-        result.update(payment_options)
-        return result
-
-    customer_query = (
-        select(Customer)
-        .where(
-            Customer.id == customer_id,
-            Customer.company_id == tenant.company_id,
-            Customer.is_deleted == False,
-        )
-        .options(
-            selectinload(Customer.group),
-            selectinload(Customer.policy),
-            selectinload(Customer.company_relationships),
-        )
-    )
-    customer = (await db.execute(customer_query)).scalars().first()
-    if not customer:
-        raise HTTPException(status_code=404, detail="Customer not found in the active company.")
-
-    group = customer.group
-    policy = customer.policy
-    relation = next(
-        (
-            row for row in customer.company_relationships
-            if row.company_id == tenant.company_id
-            and row.status == "Active"
-            and not row.is_deleted
-        ),
-        None,
-    )
-    if relation and relation.customer_group_id:
-        relation_group_result = await db.execute(
-            select(CustomerGroup).where(
-                CustomerGroup.id == relation.customer_group_id,
-                CustomerGroup.is_deleted == False,
-            )
-        )
-        group = relation_group_result.scalars().first() or group
-    credit_days = int(
-        (relation.credit_days if relation and relation.credit_days > 0 else None)
-        or (group.credit_days if group else 0)
-        or 0
-    )
-    if relation and relation.credit_limit == 0 and group:
-        credit_days = int(group.credit_days or 0)
-
-    default_channel = (
-        getattr(policy, "default_sales_channel", None)
-        or ("MODERN_TRADE" if str(customer.customer_type or "").upper() == "MODERN_TRADE" else None)
-        or configuration.get("default_sales_channel")
-        or "B2B_WHOLESALE"
-    )
-    channel_conflict = default_channel not in configuration["allowed_sales_channels"]
-    required_po = (
-        policy.require_po_number
-        if getattr(policy, "require_po_number", None) is not None
-        else bool(group and group.require_po_number)
-    ) or configuration.get("customer_po_reference") == "REQUIRED"
-    can_override_credit = bool(
-        group
-        and group.allow_override
-        and await BillingProfileService.credit_limit_override_enabled(control_db)
-        and await evaluate_action_permission(
-            control_db,
-            current_user,
-            tenant,
-            resource="sales_billing",
-            action="OVERRIDE_CREDIT",
-        )
-    )
-    can_change_transaction_mode = await evaluate_action_permission(
-        control_db,
-        current_user,
-        tenant,
-        resource="sales_billing",
-        action="CHANGE_TRANSACTION_MODE",
-    )
-    payment_options = BillingProfileService.resolve_customer_payment_options(
-        configuration=configuration,
-        customer=customer,
-        group=group,
-        relationship=relation,
-        can_override_credit=can_override_credit,
-    )
-    result["can_override_credit"] = can_override_credit
-    result["can_change_transaction_mode"] = can_change_transaction_mode
-    default_payment_category = str(getattr(policy, "payment_category", None) or "").strip().upper()
-    result["customer"] = {
-        "id": customer.id,
-        "default_sales_channel": default_channel,
-        "channel_conflict": channel_conflict,
-        **payment_options,
-        "can_change_transaction_mode": can_change_transaction_mode,
-        "payment_category": default_payment_category,
-        "payment_term": getattr(policy, "payment_term", None),
-        "credit_days": credit_days,
-        "require_po_number": bool(required_po),
-        "allow_credit_override": bool(group and group.allow_override),
-    }
-    return result
 
 
 @router.post(

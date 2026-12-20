@@ -24,6 +24,13 @@ import type { LookupResult } from "../../context/F2DispatcherContext.tsx";
 import type { SalesLineItem, SalesTransaction } from "../../domain/sales/transaction";
 import { calculateLineTotal, recomputeTransaction } from "../../services/sales/transactionCalculator";
 import {
+  DEFAULT_TRANSPORTER_ROWS,
+  DEFAULT_ADDON_ROWS,
+  mapSalesFactorsToAdjustmentRows,
+  recomputeBillingCartForCustomer,
+} from "./billingCalculationAdapter.ts";
+export { DEFAULT_TRANSPORTER_ROWS, DEFAULT_ADDON_ROWS, mapSalesFactorsToAdjustmentRows };
+import {
   buildBillingPreviewRequest,
   BillingPreviewRequest,
   BillingPreviewResult,
@@ -233,51 +240,6 @@ interface ResolvedBillingTransactionPolicy {
   can_change_transaction_mode?: boolean;
 }
 
-
-export const DEFAULT_TRANSPORTER_ROWS: TransporterRow[] = [
-  {
-    sNo: 1,
-    type: "Road Freight",
-    code: "TR-01",
-    description: "Local Express Logistics",
-    rateType: "Fixed",
-    rateAmt: 0,
-    rate: 0,
-    amount: 0
-  }
-];
-
-export const DEFAULT_ADDON_ROWS: AddonDeductionRow[] = [
-  {
-    sNo: 1,
-    type: "Addon",
-    code: "INS",
-    description: "Transit Insurance",
-    rateType: "Fixed",
-    rate: 0,
-    amount: 0
-  }
-];
-
-export function mapSalesFactorsToAdjustmentRows(factors: SmritiSalesFactor[]): AddonDeductionRow[] {
-  return factors
-    .filter(factor => factor.factorType === "ADD_ON" || factor.factorType === "DEDUCTION")
-    .map((factor, index): AddonDeductionRow => {
-      const isAddon = factor.factorType === "ADD_ON";
-      return {
-        sNo: index + 1,
-        type: isAddon ? "Addon" : "Deduction",
-        code: factor.code,
-        description: factor.description,
-        rateType: factor.rateOrAmount === "RATE" ? "Percentage" : "Fixed",
-        rate: !isAddon && factor.rateOrAmount === "RATE" ? factor.value : 0,
-        amount: !isAddon && factor.rateOrAmount === "AMOUNT" ? factor.value : 0,
-        timing: factor.computationTiming,
-        priceGroupCode: factor.priceGroupCode,
-        isVariable: factor.isVariable
-      };
-    });
-}
 
 export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   products = [],
@@ -1752,50 +1714,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   const customerInputRef = useRef<HTMLInputElement>(null);
 
   // Dynamic Cart Re-evaluation for Customer Promotions (e.g. Reliance 43.76% trade discount)
-  const recomputeCartForCustomer = (cartItems: BillingLineItem[], cust: Customer | null): BillingLineItem[] => {
-    const isRel = SmritiSalesPromotionService.isRelianceCustomer(cust);
-    return cartItems.map(it => {
-      const promoRes = SmritiSalesPromotionService.resolveBestItemPromo({
-        sku: it.stockNo,
-        barcode: it.barcode,
-        category: (it as any).category,
-        brand: (it as any).brand,
-        rate: it.rate,
-        qty: it.qty,
-        customerName: cust?.name,
-        customerCode: cust?.code || cust?.id,
-        customerGroup: cust?.customerGroupId || (isRel ? "RELIANCE" : undefined),
-        evalDate: new Date()
-      });
-
-      let discPct = it.discPercent;
-      let discCode = it.discCode;
-      if (promoRes.promo && promoRes.applied) {
-        discPct = promoRes.discountPct;
-        discCode = promoRes.promoCode;
-      } else if (isRel) {
-        discPct = 43.76;
-        discCode = "REL_RET_4376";
-      }
-
-      const recomputed = calculateLineTotal({
-        ...it,
-        discPercent: discPct,
-        discCode: discCode,
-        taxPercent: it.gstPercentage || 18,
-      });
-
-      return {
-        ...it,
-        discPercent: discPct,
-        discCode: discCode,
-        discAmt: Number(recomputed.discAmt ?? 0),
-        taxAmount: Number(recomputed.taxAmount ?? 0),
-        total: recomputed.total,
-        value: recomputed.value
-      };
-    });
-  };
+  const recomputeCartForCustomer = (cartItems: BillingLineItem[], cust: Customer | null): BillingLineItem[] =>
+    recomputeBillingCartForCustomer(cartItems, cust);
 
   // ─── F2 Universal Lookup Architecture v2 — Screen Registration ───────────
   // F2 when focus is on the customer field → entity=customer (Tier 1 data-f2-entity).
@@ -2037,6 +1957,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       // This screen registers via useF2Screen() above. No screen-level F2 handler.
       if (e.key === "F11") {
         e.preventDefault();
+        e.stopPropagation();
         if (activeItemSearchField === "barcode") {
           directBarcodeRef.current?.focus();
         } else {
@@ -2124,6 +2045,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         handleReturnInvoice();
       } else if (e.ctrlKey && (e.key === "p" || e.key === "P")) {
         e.preventDefault();
+        e.stopPropagation();
         handleReprintInvoice();
       }
     };

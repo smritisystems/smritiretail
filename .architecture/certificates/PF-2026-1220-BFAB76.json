@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-BFAB76",
+  "entity": "sales_invoice",
+  "capability": "sales_invoice.transaction_browser",
+  "asset_type": "service",
+  "proposed_name": "billingCalculationAdapter",
+  "target_file_path": "src/components/billing/billingCalculationAdapter.ts",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/billing/InvoicingTransactionBrowserModal.tsx",
+  "content_hash": "92795593e7ecf51bfe99f88d55b490e3f68e2a9f2ce5b393810a0aa64c71dd00",
+  "git_commit": "66905065627bd09e8495a8182fde7dab269396ee",
+  "issued_at": "2026-12-20T12:34:17.962677+00:00",
+  "expires_at": "2026-12-27T12:34:17.962677+00:00",
+  "status": "ISSUED"
+}
