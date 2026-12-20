@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-231C41",
+  "entity": "warehouse",
+  "capability": "warehouse.wave_planning",
+  "asset_type": "service",
+  "proposed_name": "psv_projection_core",
+  "target_file_path": "backend/app/services/psv_projection_core.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/warehouse/WavePickingStudioModal.tsx",
+  "content_hash": "43a03bc6f1f00adeee6f9b9f23b1bbf7be33609166062fb7cf30a5524b447d63",
+  "git_commit": "b2ed8a32f17db4b894ae09e778ff2d2e322cf1ac",
+  "issued_at": "2026-12-20T08:35:30.400989+00:00",
+  "expires_at": "2026-12-27T08:35:30.400989+00:00",
+  "status": "ISSUED"
+}

@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-D6180E",
+  "entity": "stock_transfer",
+  "capability": "inventory.stock_transfer",
+  "asset_type": "service",
+  "proposed_name": "psv_floor_suite",
+  "target_file_path": "backend/app/services/psv_floor_suite.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/inventory/StockTransferStudioModal.tsx",
+  "content_hash": "df89745ad62e0e0741d113f1d7011a056f510904e30a86bd376019d304a03e94",
+  "git_commit": "b2ed8a32f17db4b894ae09e778ff2d2e322cf1ac",
+  "issued_at": "2026-12-20T08:35:31.405466+00:00",
+  "expires_at": "2026-12-27T08:35:31.405466+00:00",
+  "status": "ISSUED"
+}

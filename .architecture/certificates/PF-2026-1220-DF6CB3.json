@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-DF6CB3",
+  "entity": "warehouse",
+  "capability": "warehouse.wave_execution",
+  "asset_type": "service",
+  "proposed_name": "psv_reconciliation_svc",
+  "target_file_path": "backend/app/services/psv_reconciliation_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/inventory/WarehouseWavePickingModal.tsx",
+  "content_hash": "6dd2bb75d97af884286d39cc317762206d2e18bd60a168b9933e467f5eeb6206",
+  "git_commit": "b2ed8a32f17db4b894ae09e778ff2d2e322cf1ac",
+  "issued_at": "2026-12-20T08:35:30.864823+00:00",
+  "expires_at": "2026-12-27T08:35:30.864823+00:00",
+  "status": "ISSUED"
+}

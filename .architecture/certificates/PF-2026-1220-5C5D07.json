@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-5C5D07",
+  "entity": "warehouse",
+  "capability": "warehouse.wave_planning",
+  "asset_type": "component",
+  "proposed_name": "psvHelpers",
+  "target_file_path": "src/components/psv/psvHelpers.ts",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/warehouse/WavePickingStudioModal.tsx",
+  "content_hash": "f65dd6370c53af6ee03e5b422b86067843d87486e019dc983ff3feb201088bf5",
+  "git_commit": "b2ed8a32f17db4b894ae09e778ff2d2e322cf1ac",
+  "issued_at": "2026-12-20T08:35:31.887154+00:00",
+  "expires_at": "2026-12-27T08:35:31.887154+00:00",
+  "status": "ISSUED"
+}

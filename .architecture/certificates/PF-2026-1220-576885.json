@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-576885",
+  "entity": "warehouse",
+  "capability": "warehouse.wave_planning",
+  "asset_type": "service",
+  "proposed_name": "wms_putaway_slotting",
+  "target_file_path": "backend/app/services/wms_putaway_slotting.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/warehouse/WavePickingStudioModal.tsx",
+  "content_hash": "3bd3b0dd7c78a7e7392fd978407c506024f82c284f43088a7c5d092601524ad3",
+  "git_commit": "b2ed8a32f17db4b894ae09e778ff2d2e322cf1ac",
+  "issued_at": "2026-12-20T08:35:29.399511+00:00",
+  "expires_at": "2026-12-27T08:35:29.399511+00:00",
+  "status": "ISSUED"
+}
