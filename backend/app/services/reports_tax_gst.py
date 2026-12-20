@@ -61,6 +61,7 @@ from ..core.invoice_reconciliation import classify_invoice_reconciliation
 
 class ReportsTaxGstMixin:
 
+    @staticmethod
     def _parse_article_color_size(code: str, name: str) -> tuple:
         code_s = str(code or "").strip()
         name_s = str(name or "").strip()

@@ -217,7 +217,7 @@ def run_db_stats(args: argparse.Namespace) -> int:
         return 0
     except Exception as exc:
         err_data = {"status": "FAIL", "database": db_name, "error": str(exc)}
-        output_result(err_data, as_json=as_json, text_formatter=lambda d: print(f"Error inspecting {db_name}: {exc}"))
+        output_result(err_data, as_json=as_json, text_formatter=lambda d, msg=str(exc): print(f"Error inspecting {db_name}: {msg}"))
         return 1
 
 

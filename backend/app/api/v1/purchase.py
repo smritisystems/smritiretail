@@ -24,6 +24,7 @@ Founders
 Classification: Internal
 """
 
+from decimal import Decimal
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, Query, Response, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,7 +33,7 @@ from ...api.deps import get_company_db, get_tenant_context, require_role, Tenant
 from ...models.auth import User, UserRole
 from ...schemas.purchase import (
     SupplierCreate, SupplierUpdate, SupplierResponse,
-    PurchaseOrderCreate, PurchaseOrderResponse,
+    PurchaseOrderCreate, PurchaseOrderResponse, PurchaseOrderItemResponse,
     PurchaseOrderCancelRequest, PurchaseOrderAmendRequest, PurchaseOrderConfirmRequest,
     PurchaseOrderItemBarcodeRequest,
     PurchaseReceiptCreate, PurchaseReceiptUpdate, PurchaseReceiptResponse, PurchaseReceiptItemResponse,

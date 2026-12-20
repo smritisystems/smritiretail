@@ -25,12 +25,15 @@ Called via:
     from ...services.sales_hook import write_invoice_lines, write_loyalty_earn, write_commission_accrual, write_commission_reversal
 """
 
+import logging
 from datetime import datetime, timezone
 import uuid as _uuid
 from decimal import Decimal
 from typing import Any, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
+
+_logger = logging.getLogger(__name__)
 
 
 def _sid() -> str:

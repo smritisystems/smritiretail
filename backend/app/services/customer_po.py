@@ -164,6 +164,7 @@ class CustomerPOService:
             request,
             lock=lock,
             enforce_policy=enforce_policy,
+            policy_resolver=self._policy,
         )
 
     async def get(self, po_id: str):

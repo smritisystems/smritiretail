@@ -133,7 +133,8 @@ class ReportsBuilderQueryMixin:
             return await query_builder_items(self, category_normalized, company_id, mode, search, limit, offset)
         if category_normalized == "Inventory":
             return await query_builder_inventory(self, 
-                category_normalized, company_id, mode, custom_group_cols, branch_id, search, limit, offset,
+                category_normalized, company_id, mode, selected_cols, custom_group_cols,
+                end_date, branch_id, search, sort_field, sort_direction, limit, offset,
             )
         if category_normalized == "Suppliers":
             return await query_builder_suppliers(self, category_normalized, company_id, mode, search, limit, offset)
@@ -239,7 +240,7 @@ async def query_builder_purchase(
         .outerjoin(Product, PurchaseOrderItem.product_id == Product.id)
         .where(*base_filters)
     )
-    tot_row = (await svc.db.execute(totals_stmt)).one_or_none()
+    tot_row = (await self.db.execute(totals_stmt)).one_or_none()
     total_qty = float(tot_row[0]) if tot_row else 0.0
     total_amt = float(tot_row[1]) if tot_row else 0.0
 
@@ -357,11 +358,11 @@ async def query_builder_purchase(
 
     # Count total matching records (rows in the result set)
     count_stmt = select(func.count()).select_from(stmt.subquery())
-    total_count = (await svc.db.execute(count_stmt)).scalar_one_or_none() or 0
+    total_count = (await self.db.execute(count_stmt)).scalar_one_or_none() or 0
 
     # Execute paginated query
     paged_stmt = stmt.offset(offset).limit(limit)
-    result = await svc.db.execute(paged_stmt)
+    result = await self.db.execute(paged_stmt)
     mappings = result.mappings().all()
 
     rows = []
@@ -510,7 +511,7 @@ async def query_builder_sales(
         .outerjoin(Item, Item.id == func.coalesce(SalesInvoiceItem.item_id, Product.item_id))
         .where(*sales_filters)
     )
-    tot_res = (await svc.db.execute(tot_stmt)).one_or_none()
+    tot_res = (await self.db.execute(tot_stmt)).one_or_none()
     tot_qty = float(tot_res[0]) if tot_res else 0.0
     tot_amt = float(tot_res[1]) if tot_res else 0.0
     tot_tax = float(tot_res[2]) if tot_res else 0.0
@@ -525,8 +526,8 @@ async def query_builder_sales(
                 func.coalesce(SalesInvoiceItem.salesperson_name, "Store Staff").label("staff_name"),
                 SalesInvoiceItem.code.label("article_sku"),
                 func.coalesce(Item.item_code, Product.code, SalesInvoiceItem.code, "-").label("item_code"),
-                func.coalesce(Item.style_code, Product.style_code, so_style_subquery, "-").label("style_code"),
-                func.coalesce(so_art_subquery, Item.item_code, Product.code, SalesInvoiceItem.code, "-").label("article_no"),
+                func.coalesce(Item.style_code, Product.style_code, "-").label("style_code"),
+                func.coalesce(Item.item_code, Product.code, SalesInvoiceItem.code, "-").label("article_no"),
                 func.coalesce(Item.item_name, Product.name, SalesInvoiceItem.name, "-").label("item_name"),
                 func.coalesce(ItemVariant.color, Product.color, "-").label("color"),
                 func.coalesce(ItemVariant.size, Product.size, "-").label("size"),
@@ -584,9 +585,9 @@ async def query_builder_sales(
         stmt = stmt.order_by(func.sum(SalesInvoiceItem.total_amount).desc())
 
     count_stmt = select(func.count()).select_from(stmt.subquery())
-    total_count = (await svc.db.execute(count_stmt)).scalar_one_or_none() or 0
+    total_count = (await self.db.execute(count_stmt)).scalar_one_or_none() or 0
 
-    mappings = (await svc.db.execute(stmt.offset(offset).limit(limit))).mappings().all()
+    mappings = (await self.db.execute(stmt.offset(offset).limit(limit))).mappings().all()
 
     # Fast batch resolution for SAP Article No & Vendor Style from SalesOrderItem
     distinct_skus = list({r.get("article_sku") for r in mappings if r.get("article_sku") and r.get("article_sku") != "-"})
@@ -600,7 +601,7 @@ async def query_builder_sales(
             SalesOrderItem.code.in_(distinct_skus),
             SalesOrderItem.is_deleted == False
         )
-        so_res = (await svc.db.execute(so_q)).mappings().all()
+        so_res = (await self.db.execute(so_q)).mappings().all()
         for s in so_res:
             c = s.get("code")
             if c and c not in so_lookup:

@@ -69,7 +69,7 @@ def run_attendance_cmd(args: argparse.Namespace) -> int:
         token = att_client.login(args.base_url, args.username, args.password)
     except Exception as exc:
         err = {"status": "AUTH_FAILED", "error": str(exc)}
-        output_result(err, as_json=as_json, text_formatter=lambda d: print(f"Authentication failed: {exc}"))
+        output_result(err, as_json=as_json, text_formatter=lambda d, msg=str(exc): print(f"Authentication failed: {msg}"))
         return 1
 
     if args.att_action == "list-staff":

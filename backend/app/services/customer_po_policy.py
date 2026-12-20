@@ -64,6 +64,7 @@ async def validate_customer_po_billing(
     *,
     lock: bool = False,
     enforce_policy: bool = False,
+    policy_resolver: Any = None,
 ) -> tuple[CustomerPurchaseOrder, dict[str, CustomerPurchaseOrderLine]]:
     """Validate and optionally row-lock a Customer PO and its lines prior to billing."""
 
@@ -107,7 +108,11 @@ async def validate_customer_po_billing(
     if len({line.customer_po_line_id for line in request.lines}) != len(request.lines):
         raise HTTPException(status_code=400, detail="Duplicate Customer PO line in billing request.")
 
-    policy, _ = await resolve_overbilling_policy(tenant_ctx.company_id)
+    policy, _ = await (
+        policy_resolver()
+        if policy_resolver is not None
+        else resolve_overbilling_policy(tenant_ctx.company_id)
+    )
     for requested in request.lines:
         if requested.quantity <= 0:
             raise HTTPException(status_code=400, detail="Billing quantity must be greater than zero.")

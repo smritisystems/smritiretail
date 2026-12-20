@@ -64,7 +64,7 @@ CANONICAL_CUSTOMER_GROUPS = [
         "credit_days": 60,
         "grace_days": 15,
         "credit_hold": False,
-        "auto_block_sales": true if False else True,
+        "auto_block_sales": True,
         "warning_threshold_percent": Decimal("85.00"),
         "allow_override": True,
         "tax_inclusive": True,

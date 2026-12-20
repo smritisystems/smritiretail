@@ -66,7 +66,7 @@ async def query_builder_items(
     item_filters = [Item.is_deleted.is_(False), Item.is_active.is_(True)]
     if company_id:
         item_filters.append(Item.company_id == company_id)
-    item_branch_id = getattr(svc.tenant, "branch_id", None)
+    item_branch_id = getattr(self.tenant, "branch_id", None)
     if item_branch_id:
         item_filters.append(or_(Item.branch_id == item_branch_id, Item.branch_id.is_(None)))
     if search and search.strip():
@@ -81,7 +81,7 @@ async def query_builder_items(
         )
 
     count_stmt = select(func.count(Item.id)).where(*item_filters)
-    total_count = int((await svc.db.execute(count_stmt)).scalar_one_or_none() or 0)
+    total_count = int((await self.db.execute(count_stmt)).scalar_one_or_none() or 0)
     stmt = (
         select(Item)
         .where(*item_filters)
@@ -89,7 +89,7 @@ async def query_builder_items(
         .offset(offset)
         .limit(limit)
     )
-    items = (await svc.db.execute(stmt)).scalars().all()
+    items = (await self.db.execute(stmt)).scalars().all()
     rows = [
         {
             "id": f"item-{item.id}",
@@ -119,8 +119,10 @@ async def query_builder_items(
 
 async def query_builder_inventory(
     self, category_normalized: str, company_id: Optional[str], mode: str,
-    custom_group_cols: List[str], branch_id: Optional[str],
-    search: Optional[str], limit: int, offset: int,
+    selected_cols: List[str], custom_group_cols: List[str], end_date: Optional[date],
+    branch_id: Optional[str], search: Optional[str],
+    sort_field: Optional[str], sort_direction: Optional[str],
+    limit: int, offset: int,
 ) -> Dict[str, Any]:
     inventory_dimensions = {
         "warehouse",
@@ -145,7 +147,7 @@ async def query_builder_inventory(
         active_dims = ["item_code", "item_name", "item_category", "brand", "color", "size"]
 
     effective_branch_id = (
-        getattr(svc.tenant, "branch_id", None) or branch_id
+        getattr(self.tenant, "branch_id", None) or branch_id
     )
     product_filters = [Product.is_deleted.is_(False), Product.is_active.is_(True)]
     if company_id:
@@ -168,7 +170,7 @@ async def query_builder_inventory(
         )
 
     products = (
-        await svc.db.execute(
+        await self.db.execute(
             select(Product).where(*product_filters).order_by(Product.name.asc(), Product.code.asc())
         )
     ).scalars().all()
@@ -185,7 +187,7 @@ async def query_builder_inventory(
 
     as_of_date = end_date
     stock_by_product = await get_authoritative_stock_by_product(
-        svc.db,
+        self.db,
         company_id,
         branch_id=effective_branch_id,
         as_of_date=as_of_date,
@@ -219,7 +221,7 @@ async def query_builder_inventory(
             )
         batch_values = {
             row.product_id: Decimal(str(row.stock_value or 0))
-            for row in (await svc.db.execute(batch_stmt.group_by(ProductBatchStock.product_id))).all()
+            for row in (await self.db.execute(batch_stmt.group_by(ProductBatchStock.product_id))).all()
         }
 
     signed_movement = get_signed_movement_quantity_expr()
@@ -259,7 +261,7 @@ async def query_builder_inventory(
             Decimal(str(row.in_qty or 0)),
             Decimal(str(row.in_value or 0)),
         )
-        for row in (await svc.db.execute(movement_stmt.group_by(StockMovement.product_id))).all()
+        for row in (await self.db.execute(movement_stmt.group_by(StockMovement.product_id))).all()
     }
 
     reorder_levels: Dict[str, Decimal] = {}
@@ -276,7 +278,7 @@ async def query_builder_inventory(
                     ItemInventoryPolicy.branch_id.is_(None),
                 )
             )
-        for policy in (await svc.db.execute(policy_stmt)).scalars().all():
+        for policy in (await self.db.execute(policy_stmt)).scalars().all():
             existing = reorder_levels.get(policy.item_variant_id)
             if existing is None or policy.branch_id == effective_branch_id:
                 reorder_levels[policy.item_variant_id] = Decimal(str(policy.reorder_level or 0))
@@ -374,13 +376,13 @@ async def query_builder_suppliers(
         sup_filters.append(or_(Supplier.name.ilike(patt), Supplier.code.ilike(patt)))
 
     count_stmt = select(func.count()).select_from(select(Supplier).where(*sup_filters).subquery())
-    total_count = (await svc.db.execute(count_stmt)).scalar_one_or_none() or 0
+    total_count = (await self.db.execute(count_stmt)).scalar_one_or_none() or 0
 
     tot_stmt = select(func.coalesce(func.sum(Supplier.outstanding), 0)).where(*sup_filters)
-    tot_bal = float((await svc.db.execute(tot_stmt)).scalar_one_or_none() or 0.0)
+    tot_bal = float((await self.db.execute(tot_stmt)).scalar_one_or_none() or 0.0)
 
     stmt = select(Supplier).where(*sup_filters).order_by(Supplier.name.asc())
-    sups = (await svc.db.execute(stmt.offset(offset).limit(limit))).scalars().all()
+    sups = (await self.db.execute(stmt.offset(offset).limit(limit))).scalars().all()
 
     rows = []
     for s in sups:
@@ -420,13 +422,13 @@ async def query_builder_customers(
         cust_filters.append(or_(Customer.name.ilike(patt), Customer.code.ilike(patt)))
 
     count_stmt = select(func.count()).select_from(select(Customer).where(*cust_filters).subquery())
-    total_count = (await svc.db.execute(count_stmt)).scalar_one_or_none() or 0
+    total_count = (await self.db.execute(count_stmt)).scalar_one_or_none() or 0
 
     tot_stmt = select(func.coalesce(func.sum(Customer.outstanding), 0)).where(*cust_filters)
-    tot_bal = float((await svc.db.execute(tot_stmt)).scalar_one_or_none() or 0.0)
+    tot_bal = float((await self.db.execute(tot_stmt)).scalar_one_or_none() or 0.0)
 
     stmt = select(Customer).where(*cust_filters).order_by(Customer.name.asc())
-    custs = (await svc.db.execute(stmt.offset(offset).limit(limit))).scalars().all()
+    custs = (await self.db.execute(stmt.offset(offset).limit(limit))).scalars().all()
 
     rows = []
     for c in custs:

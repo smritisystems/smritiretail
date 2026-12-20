@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...api.deps import get_company_db, get_db, get_tenant_context, get_current_user, require_role, require_permission, TenantContext
+from ...core.security_matrix import evaluate_action_permission
 from ...models.auth import User, UserRole
 from ...schemas.canonical_posting import (
     CanonicalPostingRequest,

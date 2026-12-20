@@ -13,6 +13,7 @@ Classification: Internal
 """
 
 import traceback
+from decimal import Decimal
 from typing import Any, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession

@@ -154,6 +154,7 @@ class ReportsSalesOrdersDetailMixin:
                 q = Decimal(str(o.total_qty or "0.0000"))
                 basic = Decimal(str(o.basic_total or "0.00"))
                 tax = Decimal(str(o.tax_total or "0.00"))
+                grand = Decimal(str(o.grand_total or (basic + tax)))
                 if f_status == "FULFILLED":
                     b_qty = q
                 elif f_status == "UNFULFILLED":

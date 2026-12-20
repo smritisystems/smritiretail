@@ -427,7 +427,7 @@ async def test_consolidated_commit_posts_one_invoice_and_allocates_each_order_li
     ))
     monkeypatch.setattr("app.services.source_billing.source_billing_commit_enabled", lambda: True)
     create_invoice = AsyncMock(return_value=invoice)
-    monkeypatch.setattr("app.services.source_billing.SalesService.create_sales_invoice", create_invoice)
+    monkeypatch.setattr("app.services.source_billing.create_sales_invoice_via_canonical", create_invoice)
     monkeypatch.setattr("app.services.outbox_service.OutboxService.record_event", AsyncMock())
 
     response = await service.commit(
@@ -461,7 +461,7 @@ async def test_consolidated_commit_posts_one_invoice_and_allocates_each_order_li
     ]
     assert len(source_allocations) == 2
     assert {row.args[0].sales_order_id for row in source_allocations} == {"order-1", "order-2"}
-    assert create_invoice.await_args.args[0].source_document_type == "SALES_ORDER_CONSOLIDATED"
+    assert create_invoice.await_args.args[2].source_document_type == "SALES_ORDER_CONSOLIDATED"
     session.commit.assert_awaited_once()
     session.rollback.assert_not_awaited()
 

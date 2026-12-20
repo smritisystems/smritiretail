@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import func, distinct, desc
+from sqlalchemy import func, distinct, desc, or_
 
 from ...api.deps import get_company_db, get_tenant_context, get_current_user, TenantContext
 from ...models.sales import SalesInvoice, SalesInvoiceItem, SalesReturn, SalesReturnItem

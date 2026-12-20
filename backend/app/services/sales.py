@@ -2105,8 +2105,18 @@ class SalesService:
             tax_total   = Decimal("0.00")
             grand_total = Decimal("0.00")
             for item in update_in.items:
+                item_product_id = (item.product_id or item.code or "").strip()
+                item_code = (item.code or "").strip()
+                product = (await self.db.execute(select(Product).filter(
+                    (Product.id == item_product_id) | (Product.code == item_product_id) | (Product.code == item_code),
+                    Product.is_deleted.is_(False),
+                    Product.company_id == self.tenant_ctx.company_id,
+                ))).scalars().first()
+                if not product:
+                    raise HTTPException(status_code=400, detail=f"Product '{item_product_id or item_code}' not found in active tenant.")
+                gst_rate = item.gst_rate if item.gst_rate != Decimal("18.00") or not product.gst_percentage else Decimal(str(product.gst_percentage))
                 item_tax   = (item.quantity * item.price
-                               * (item.gst_rate / Decimal("100.00"))).quantize(Decimal("0.01"))
+                               * (gst_rate / Decimal("100.00"))).quantize(Decimal("0.01"))
                 item_total = (item.quantity * item.price + item_tax).quantize(Decimal("0.01"))
                 tax_total   += item_tax
                 grand_total += item_total
