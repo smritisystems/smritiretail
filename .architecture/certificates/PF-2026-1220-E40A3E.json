@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-E40A3E",
+  "entity": "numbering",
+  "capability": "numbering.contract",
+  "asset_type": "service",
+  "proposed_name": "numbering_contract.py",
+  "target_file_path": "backend/app/services/numbering_contract.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/numbering.py",
+  "content_hash": "415ca08ccbe73d616ed0c80aa7fb8d08907f23a13c2f7534c5cfa85f0d484b44",
+  "git_commit": "f5f8a79698f511adf7f7e728fb3da0cf3bd6a11c",
+  "issued_at": "2026-12-20T06:46:14.008350+00:00",
+  "expires_at": "2026-12-27T06:46:14.008350+00:00",
+  "status": "ISSUED"
+}

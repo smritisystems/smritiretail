@@ -24,6 +24,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 
 from ..models.numbering import DocumentSeries, NumberingAuditLog
+from .numbering_contract import (
+    DOCUMENT_TYPE_ALIASES,
+    assemble_doc_no,
+    resolve_document_type_aliases,
+)
 
 
 class RangeExhaustedError(HTTPException):
@@ -72,62 +77,6 @@ LIFECYCLE_TRANSITION_GRAPH = {
     "CANCELLED": [],
     "VOIDED": [],
 }
-
-
-DOCUMENT_TYPE_ALIASES: Dict[str, List[str]] = {
-    "SALES_INVOICE": [
-        "SALES_INVOICE", "RETAIL INVOICE", "RETAIL_INVOICE", "TAX INVOICE", "TAX_INVOICE",
-        "STANDARD_SALES", "STANDARD_SALES_INVOICE", "INVOICE", "SALES_CASH"
-    ],
-    "SALES_CASH": [
-        "SALES_CASH", "CASH", "RETAIL INVOICE", "RETAIL_INVOICE", "SALES_INVOICE"
-    ],
-    "SALES_CREDIT": [
-        "SALES_CREDIT", "CREDIT", "TAX INVOICE", "TAX_INVOICE", "SALES_INVOICE"
-    ],
-    "PURCHASE_ORDER": [
-        "PURCHASE_ORDER", "PURCHASE ORDER", "PO"
-    ],
-    "GOODS_RECEIPT_NOTE": [
-        "GOODS_RECEIPT_NOTE", "GOODS RECEIPT", "GOODS_RECEIPT", "GRN", "PURCHASE_RECEIPT"
-    ],
-    "SALES_RETURN": [
-        "SALES_RETURN", "SALES RETURN", "RETURN", "CREDIT NOTE", "CREDIT_NOTE"
-    ],
-    "SALES_ORDER": [
-        "SALES_ORDER", "SALES ORDER", "ORDER", "SO"
-    ],
-    "QUOTATION": [
-        "QUOTATION", "QUOTE", "ESTIMATE"
-    ],
-    "DEBIT_NOTE": [
-        "DEBIT_NOTE", "DEBIT NOTE", "DN"
-    ],
-    "DELIVERY_CHALLAN": [
-        "DELIVERY_CHALLAN", "DELIVERY CHALLAN", "DC", "APPROVAL_DC"
-    ],
-    "ARTICLE": [
-        "ARTICLE", "DESIGN", "SKU"
-    ],
-}
-
-
-def resolve_document_type_aliases(doc_type: str) -> List[str]:
-    """
-    Returns case-insensitive set of uppercase aliases matching the queried document type.
-    Handles cross-dialect queries between Shoper 9 legacy codes, studio labels, and canonical enums.
-    """
-    clean = doc_type.strip().upper()
-    aliases = {clean}
-    if clean in DOCUMENT_TYPE_ALIASES:
-        for a in DOCUMENT_TYPE_ALIASES[clean]:
-            aliases.add(a.upper())
-    for canon, mapped in DOCUMENT_TYPE_ALIASES.items():
-        if clean in [m.upper() for m in mapped]:
-            aliases.add(canon.upper())
-            for m in mapped:
-                aliases.add(m.upper())
-    return list(aliases)
 
 
 class DocumentsEngine:
@@ -383,13 +332,12 @@ class DocumentsEngine:
         series.current_number = new_num
         run_len = series.running_length if series.running_length is not None else 4
         padded_seq = str(new_num).zfill(run_len)
-        from .numbering import NumberingService
-        doc_no = NumberingService._assemble_doc_no(
+        doc_no = assemble_doc_no(
             series.prefix or "",
             padded_seq,
             series.suffix or "",
             series.financial_year,
-            getattr(series, "number_format", None)
+            getattr(series, "number_format", None),
         )
 
         session.add(NumberingAuditLog(
@@ -527,8 +475,7 @@ class DocumentsEngine:
         if is_exhausted:
             formatted = f"EXHAUSTED (Range {start_num}-{series.end_number})"
         else:
-            from .numbering import NumberingService
-            formatted = NumberingService._assemble_doc_no(
+            formatted = assemble_doc_no(
                 prefix,
                 padded,
                 suffix,

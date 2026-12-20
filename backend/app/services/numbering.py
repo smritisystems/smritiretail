@@ -21,6 +21,11 @@ from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
 
 from ..models.numbering import DocumentSeries, NumberingAuditLog
+from .numbering_contract import (
+    assemble_doc_no,
+    resolve_document_type_aliases,
+    validate_gst_rule_46b as _validate_gst_rule_46b,
+)
 
 
 class NumberingService:
@@ -32,7 +37,6 @@ class NumberingService:
         if company_id:
             q = q.where(or_(DocumentSeries.company_id == company_id, DocumentSeries.company_id.is_(None)))
         if document_type:
-            from .documents_engine import resolve_document_type_aliases
             aliases = resolve_document_type_aliases(document_type)
             q = q.where(func.upper(DocumentSeries.document_type).in_(aliases))
         res = await self.db.execute(q)
@@ -337,65 +341,16 @@ class NumberingService:
     ) -> str:
         """
         Assembles the final document number string according to the configured
-        segment arrangement.  Four formats are supported:
-
-          PREFIX_NUM_SUFFIX   (default) – {prefix}{num}{suffix}
-          PREFIX_YEAR_SEP_NUM           – {prefix}{year}/{num}
-          NUM_ONLY                      – {num}
-          PREFIX_SEP_NUM                – {prefix}/{num}
-
-        When number_format is None or unrecognised it falls back to
-        PREFIX_NUM_SUFFIX so that all existing series continue working
-        unchanged after the migration.
+        segment arrangement. Delegates to numbering_contract.assemble_doc_no.
         """
-        pfx = prefix or ""
-        sfx = suffix or ""
-        fy  = (financial_year or "").strip()
-        fmt = number_format or "PREFIX_NUM_SUFFIX"
-
-        if fmt == "PREFIX_YEAR_SEP_NUM":
-            # e.g. TT/2026-2027/251
-            year_part = f"/{fy}" if fy else ""
-            return f"{pfx}{year_part}/{num_str}"
-        elif fmt == "NUM_ONLY":
-            # e.g. 251
-            return num_str
-        elif fmt == "PREFIX_SEP_NUM":
-            # e.g. TT/251
-            sep = "/" if pfx else ""
-            return f"{pfx}{sep}{num_str}"
-        else:
-            # PREFIX_NUM_SUFFIX — default
-            return f"{pfx}{num_str}{sfx}"
+        return assemble_doc_no(prefix, num_str, suffix, financial_year, number_format)
 
     @staticmethod
     def validate_gst_rule_46b(prefix: str, doc_no: int | str, suffix: str = "") -> dict:
         """
-        Validates statutory GST Rule 46(b) compliance:
-        - Consecutive serial number not exceeding 16 characters
-        - Permitted characters: [A-Za-z0-9/-]
-        - Unique for financial year
+        Validates statutory GST Rule 46(b) compliance. Delegates to numbering_contract.validate_gst_rule_46b.
         """
-        import re
-        pfx = prefix or ""
-        sfx = suffix or ""
-        combined = f"{pfx}{doc_no}{sfx}"
-        length = len(combined)
-        pattern = r"^[A-Za-z0-9/\-]+$"
-        is_valid_chars = bool(re.match(pattern, combined)) if combined else True
-        is_valid_len = length <= 16
-        is_valid = is_valid_chars and is_valid_len
-        error_msg = None
-        if not is_valid_len:
-            error_msg = f"Statutory GST Rule 46(b) violation: Serial number '{combined}' ({length} chars) exceeds maximum 16 characters."
-        elif not is_valid_chars:
-            error_msg = f"Statutory GST Rule 46(b) violation: Serial number '{combined}' contains invalid characters (only A-Z, 0-9, '/', '-' permitted)."
-        return {
-            "isValid": is_valid,
-            "combined": combined,
-            "length": length,
-            "error": error_msg
-        }
+        return _validate_gst_rule_46b(prefix, doc_no, suffix)
 
     async def resolve_bill_prefix(
         self,
@@ -449,7 +404,6 @@ class NumberingService:
             clean_tx, (clean_tx, "SALES", f"{clean_tx[:3]}/")
         )
 
-        from .documents_engine import resolve_document_type_aliases
         target_aliases = resolve_document_type_aliases(canonical_doc_type)
 
         filters = [
@@ -488,7 +442,6 @@ class NumberingService:
 
         # 3. Fallback to generic SALES_INVOICE if not found and is a sales invoice
         if not series and canonical_doc_type in ("SALES_CASH", "SALES_CREDIT"):
-            from .documents_engine import resolve_document_type_aliases
             sales_aliases = resolve_document_type_aliases("SALES_INVOICE")
             q_generic = select(DocumentSeries).where(
                 DocumentSeries.is_deleted == False,
