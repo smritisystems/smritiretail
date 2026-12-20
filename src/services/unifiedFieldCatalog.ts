@@ -15,7 +15,7 @@
 import { AttributeDefinition } from "../types.ts";
 import { apiFetchV1 } from "../lib/apiFetchV1.ts";
 import { SmritiFieldDefinition } from "../lib/headerMapping/types.ts";
-import { ItemMasterFieldDefinition } from "../components/itemMaster/types.ts";
+import { ItemMasterFieldDefinition } from "../components/itemMaster/fieldTypes.ts";
 import { getCustomAliases, getRemovedAliases } from "../lib/headerMapping/HeaderAliasRegistry.ts";
 import { normalizeHeader } from "../lib/headerMapping/HeaderNormalizer.ts";
 

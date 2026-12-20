@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-F4399E",
+  "entity": "item",
+  "capability": "item.catalog",
+  "asset_type": "service",
+  "proposed_name": "itemMasterFieldTypes",
+  "target_file_path": "src/components/itemMaster/fieldTypes.ts",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/itemMaster/ItemMasterWs.tsx",
+  "content_hash": "27c33e06cbcfd913aba135e742fa9f123df6419661fb0a73a72b9c1a15eebbfc",
+  "git_commit": "839f881f8f6c63fcf283dc2d588b27d84d6500ad",
+  "issued_at": "2026-12-20T10:44:42.905648+00:00",
+  "expires_at": "2026-12-27T10:44:42.905648+00:00",
+  "status": "ISSUED"
+}

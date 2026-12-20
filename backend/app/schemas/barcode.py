@@ -101,13 +101,16 @@ class PrinterSettingsRequest(BaseModel):
     print_dispatch_mode: Optional[str] = Field(None, alias="print_dispatch_mode")
 
 
-class PrintJobAckRequest(BaseModel):
-    success: bool
-    error_message: Optional[str] = Field(None, alias="error_message")
-    errorMessage: Optional[str] = Field(None, alias="errorMessage")
-    printer_name: Optional[str] = Field(None, alias="printer_name")
-    printerName: Optional[str] = Field(None, alias="printerName")
+from .barcode_job import PrintJobAckRequest
 
-    model_config = ConfigDict(populate_by_name=True)
+__all__ = [
+    "BarcodeLayoutCreate",
+    "BarcodeLayoutUpdate",
+    "BarcodeLayoutResponse",
+    "PrintRequest",
+    "PrintHistoryResponse",
+    "PrinterSettingsRequest",
+    "PrintJobAckRequest",
+]
 
 

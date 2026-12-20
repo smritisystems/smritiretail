@@ -14,60 +14,18 @@
 import { AttributeDefinition } from "../../types.ts";
 export { serializeProductAttributes, resolveItemMasterCatalog, CORE_STANDARD_ITEM_FIELDS } from "../../services/unifiedFieldCatalog.ts";
 export type { UnifiedItemField } from "../../services/unifiedFieldCatalog.ts";
-
-export interface ItemMasterFieldDefinition {
-  id: string;
-  key: string;
-  label: string;
-  isMandatory: boolean;
-  type: "text" | "number" | "select" | "currency" | "date";
-  defaultValue?: string | number;
-  width?: string;
-  align?: "left" | "right" | "center";
-  options?: string[];
-  aliases?: string[];
-  isDynamic?: boolean;
-  attributeId?: string;
-}
-
-export interface ItemMasterCommonFieldValues {
-  brand: string;
-  category: string;
-  subCategory: string;
-  taxRate: string;
-  supplier: string;
-  season: string;
-  status: "active" | "inactive";
-  department: string;
-  merchandiseCategory: string;
-  hsnCode?: string;  // optional -- used as fallback in ItemEntryView line entry
-}
-
-
-export interface ItemMasterGridRow {
-  id: string;
-  stockNo: string;
-  barcode: string;
-  product: string;
-  brand: string;
-  style: string;
-  shade: string;
-  size: string;
-  itemDescription: string;
-  mrp: string;
-  sellingPrice: string;
-  dealerPrice: string;
-  costPrice: string;
-  productTax: string;
-  hsnCode: string;
-  uom: string;
-  customFields?: Record<string, string>;
-  attributes?: Record<string, string>;
-  isNewRow?: boolean;
-  [key: string]: any;
-}
-
-export type ItemMasterActiveSubTab = "view" | "details";
+import type {
+  ItemMasterFieldDefinition,
+  ItemMasterCommonFieldValues,
+  ItemMasterGridRow,
+  ItemMasterActiveSubTab,
+} from "./fieldTypes.ts";
+export type {
+  ItemMasterFieldDefinition,
+  ItemMasterCommonFieldValues,
+  ItemMasterGridRow,
+  ItemMasterActiveSubTab,
+};
 
 export const DEFAULT_MANDATORY_FIELDS: ItemMasterFieldDefinition[] = [
   { id: "stockNo", key: "stockNo", label: "Stock No", isMandatory: true, type: "text", width: "120px", aliases: ["Stock No / SKU", "SKU", "Item Code", "Article No"] },

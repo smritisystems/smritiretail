@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-DDD5BE",
+  "entity": "item",
+  "capability": "item.catalog",
+  "asset_type": "service",
+  "proposed_name": "barcodeRouterSvc",
+  "target_file_path": "backend/app/services/barcode_router_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/itemMaster/ItemMasterWs.tsx",
+  "content_hash": "c64e65ad9ed2582ee9a76b585f6a05a8f3e89265134c75fb1c93332cda54ec4e",
+  "git_commit": "839f881f8f6c63fcf283dc2d588b27d84d6500ad",
+  "issued_at": "2026-12-20T10:51:30.570082+00:00",
+  "expires_at": "2026-12-27T10:51:30.570082+00:00",
+  "status": "ISSUED"
+}

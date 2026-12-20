@@ -15,6 +15,7 @@ Classification: Internal
 from typing import List, Optional
 from datetime import datetime
 from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from ..services.barcode_engine.models import PrintItemPayload
 
 
@@ -40,6 +41,12 @@ class PrintJobAckRequest(BaseModel):
     success: bool = Field(..., description="True if dispatched and printed, False on hardware/spooler error")
     printer_name: Optional[str] = Field(None, description="Reported printer queue name")
     error_message: Optional[str] = Field(None, description="Error message from printer spooler or QZ Tray")
+    error_message: Optional[str] = Field(None, alias="error_message", description="Error message from printer spooler or QZ Tray")
+    errorMessage: Optional[str] = Field(None, alias="errorMessage")
+    printer_name: Optional[str] = Field(None, alias="printer_name", description="Reported printer queue name")
+    printerName: Optional[str] = Field(None, alias="printerName")
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class PrintJobResponse(BaseModel):

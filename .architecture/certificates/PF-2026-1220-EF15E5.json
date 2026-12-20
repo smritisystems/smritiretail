@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-EF15E5",
+  "entity": "item",
+  "capability": "item.catalog",
+  "asset_type": "service",
+  "proposed_name": "pricingRouterSvc",
+  "target_file_path": "backend/app/services/pricing_router_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/itemMaster/ItemMasterWs.tsx",
+  "content_hash": "f28e585e2fac6f66e5eb8db760e7766ca37b6ee102595a895f0723d4a96bbc2c",
+  "git_commit": "839f881f8f6c63fcf283dc2d588b27d84d6500ad",
+  "issued_at": "2026-12-20T10:51:31.799505+00:00",
+  "expires_at": "2026-12-27T10:51:31.799505+00:00",
+  "status": "ISSUED"
+}
