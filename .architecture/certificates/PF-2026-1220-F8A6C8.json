@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-F8A6C8",
+  "entity": "sales_invoice",
+  "capability": "sales_invoice.transaction_browser",
+  "asset_type": "service",
+  "proposed_name": "customerPoPolicy",
+  "target_file_path": "backend/app/services/customer_po_policy.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/billing/InvoicingTransactionBrowserModal.tsx",
+  "content_hash": "d32dee422eb2cd0aad28ee7b3aced53306d707994ce08a2d033ea2e077627773",
+  "git_commit": "db33b97fd665a7af9e89762ddc58cc079b6c1624",
+  "issued_at": "2026-12-20T11:19:27.189988+00:00",
+  "expires_at": "2026-12-27T11:19:27.189988+00:00",
+  "status": "ISSUED"
+}

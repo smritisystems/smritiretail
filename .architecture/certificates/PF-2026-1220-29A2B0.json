@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-29A2B0",
+  "entity": "sales_invoice",
+  "capability": "sales_invoice.transaction_browser",
+  "asset_type": "service",
+  "proposed_name": "salesOrderTypesAndHelpers",
+  "target_file_path": "src/components/sales/salesOrderTypesAndHelpers.ts",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/billing/InvoicingTransactionBrowserModal.tsx",
+  "content_hash": "f87771d0b2181ec60ee26450d5c8e7c10c49897097bcc90c7cabfa45cc32072b",
+  "git_commit": "db33b97fd665a7af9e89762ddc58cc079b6c1624",
+  "issued_at": "2026-12-20T11:19:31.245346+00:00",
+  "expires_at": "2026-12-27T11:19:31.245346+00:00",
+  "status": "ISSUED"
+}

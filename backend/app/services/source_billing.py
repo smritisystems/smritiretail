@@ -30,7 +30,7 @@ from ..schemas.source_billing import (
     SourceBillingPrepareResponse,
 )
 from .stock_ledger_query import get_authoritative_stock_by_product
-from .sales import SalesService
+from .sales_invoice_ingress import create_sales_invoice_via_canonical
 
 
 def source_billing_commit_enabled() -> bool:
@@ -472,7 +472,9 @@ class SourceBillingService:
             "items": invoice_lines,
         })
         invoice_input = SalesInvoiceCreate.model_validate(invoice_header)
-        invoice = await SalesService(self.session, self.tenant_ctx).create_sales_invoice(
+        invoice = await create_sales_invoice_via_canonical(
+            self.session,
+            self.tenant_ctx,
             invoice_input,
             idempotency_key=f"SRC-DRAFT-{uuid.uuid4().hex[:16]}",
             commit=False,
@@ -667,7 +669,9 @@ class SourceBillingService:
             invoice_header["rule_snapshots"] = snapshots
             invoice_input = SalesInvoiceCreate.model_validate(invoice_header)
 
-            invoice = await SalesService(self.session, self.tenant_ctx).create_sales_invoice(
+            invoice = await create_sales_invoice_via_canonical(
+                self.session,
+                self.tenant_ctx,
                 invoice_input,
                 idempotency_key=idempotency_key,
                 commit=False,
@@ -1045,7 +1049,9 @@ class SourceBillingService:
             invoice_header["items"] = invoice_lines
             invoice_input = SalesInvoiceCreate.model_validate(invoice_header)
 
-            invoice = await SalesService(self.session, self.tenant_ctx).create_sales_invoice(
+            invoice = await create_sales_invoice_via_canonical(
+                self.session,
+                self.tenant_ctx,
                 invoice_input,
                 idempotency_key=idempotency_key,
                 commit=False,

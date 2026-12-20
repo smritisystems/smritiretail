@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-A8D008",
+  "entity": "sales_invoice",
+  "capability": "sales_invoice.transaction_browser",
+  "asset_type": "service",
+  "proposed_name": "salesInvoiceIngress",
+  "target_file_path": "backend/app/services/sales_invoice_ingress.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/billing/InvoicingTransactionBrowserModal.tsx",
+  "content_hash": "c7270d7a29cda218ff55539452714ed09cd77bf597e3455d9355c6c85a14bb1b",
+  "git_commit": "db33b97fd665a7af9e89762ddc58cc079b6c1624",
+  "issued_at": "2026-12-20T11:19:29.007170+00:00",
+  "expires_at": "2026-12-27T11:19:29.007170+00:00",
+  "status": "ISSUED"
+}

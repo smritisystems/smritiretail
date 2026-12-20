@@ -23,12 +23,10 @@ from typing import Optional, List, Dict, Any
 
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, status
 from fastapi.responses import StreamingResponse, Response
-from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.session import get_db
 from app.api.deps import get_current_user, get_company_db
-from app.models.dispatch_batch import DispatchBatch, DispatchBatchInvoice
+from app.models.dispatch_batch import DispatchBatchInvoice
 from app.schemas.dispatch_invoicing import (
     DispatchPreflightAuditResponse,
     DispatchBatchGenerateRequest,
@@ -38,6 +36,7 @@ from app.schemas.dispatch_invoicing import (
 from app.services.dispatch_invoicing_engine import DispatchInvoicingEngine, _AUDIT_CACHE
 from app.services.dispatch_artifact_pipeline import DispatchArtifactPipeline
 from app.services.dispatch_matrix_parser import DispatchMatrixParseError
+from app.services.sales_router_svc import SalesRouterService
 
 # smriti_capability(entity="SALES", capability="B2B_DISPATCH_INVOICING_STUDIO", role="ADAPTER", canonicalOwner="backend/app/services/dispatch_invoicing_engine.py")
 
@@ -185,24 +184,17 @@ async def generate_batch(
             tot_pairs += r["pairs"]
 
         # 5. Persist DispatchBatch header and child invoice rows
-        db_batch = DispatchBatch(
-            id=batch_id,
-            batch_ref=batch_id,
+        await SalesRouterService.persist_dispatch_batch(
+            db,
+            batch_id=batch_id,
             company_id=company_id,
             branch_id=branch_id,
-            source_filename=req.audit_token,
+            audit_token=req.audit_token,
             sheet_name=sheet_name,
-            preflight_status="AUDITED",
-            total_stores=len(records),
-            ready_stores=len(records),
-            batch_status="GENERATED",
-            package_path=zip_path,
-            created_by=username,
+            zip_path=zip_path,
+            username=username,
+            db_invoices=db_invoices,
         )
-        db.add(db_batch)
-        for dbi in db_invoices:
-            db.add(dbi)
-        await db.commit()
 
         elapsed = round(time.time() - start_time, 2)
 
@@ -243,11 +235,7 @@ async def download_batch_zip(
     current_user: Any = Depends(get_current_user),
 ):
     """Streams the generated ZIP package. Reads path from DB record, falls back to temp dir scan."""
-    # DB lookup
-    res = await db.execute(select(DispatchBatch).where(DispatchBatch.id == batch_id))
-    batch_row = res.scalar_one_or_none()
-
-    zip_path = batch_row.package_path if batch_row else None
+    zip_path = await SalesRouterService.get_dispatch_batch_package_path(db, batch_id)
     if not zip_path or not os.path.exists(zip_path):
         # Graceful fallback: scan temp dir for matching filename
         candidate = os.path.join(_DISPATCH_TEMP_DIR, f"Dispatch_Package_{batch_id}.zip")
@@ -284,22 +272,4 @@ async def list_recent_batches(
     current_user: Any = Depends(get_current_user),
 ):
     """Returns metadata for recent batches from the database, ordered by creation time."""
-    res = await db.execute(
-        select(DispatchBatch)
-        .where(DispatchBatch.batch_status == "GENERATED")
-        .order_by(desc(DispatchBatch.created_at))
-        .limit(50)
-    )
-    batches = res.scalars().all()
-    return [
-        {
-            "batch_id": b.id,
-            "batch_ref": b.batch_ref,
-            "filename": f"Dispatch_Package_{b.id}.zip",
-            "invoice_date": str(b.source_filename),
-            "total_invoices": b.total_stores,
-            "created_at": b.created_at.isoformat() if b.created_at else None,
-            "download_url": f"/api/v1/dispatch-invoicing/batches/{b.id}/download-zip"
-        }
-        for b in batches
-    ]
+    return await SalesRouterService.list_recent_dispatch_batches(db)

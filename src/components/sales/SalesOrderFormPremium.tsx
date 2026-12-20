@@ -42,8 +42,26 @@ import {
 } from "lucide-react";
 import { formatCurrency, formatQuantity } from "../../utils/formatters";
 import { apiFetchV1 } from "../../lib/apiFetchV1";
-import type { SalesLineItem, SalesTransaction } from "../../domain/sales/transaction";
-import { calculateLineTotal, recomputeTransaction } from "../../services/sales/transactionCalculator";
+import type { SalesTransaction } from "../../domain/sales/transaction";
+import { calculateLineTotal } from "../../services/sales/transactionCalculator";
+import {
+  toSharedSalesLineItem,
+  getSalesOrderSummary,
+} from "./salesOrderTypesAndHelpers";
+import type {
+  SalesOrderItem,
+  Customer,
+  StockItem,
+  SalesOrderFormData,
+  SalesOrderItemMasterResolution,
+  SalesOrderPricingResolution,
+} from "./salesOrderTypesAndHelpers";
+export type {
+  SalesOrderItem,
+  Customer,
+  StockItem,
+  SalesOrderFormData,
+};
 import { validateSalesTransaction } from "../../services/sales/transactionValidator";
 import { validateSalesOrderItems } from "../../utils/salesOrderValidation";
 import { TransactionAttachmentPanel } from "../common/TransactionAttachmentPanel";
@@ -58,80 +76,6 @@ import type { ParsedGridRow, GridImportMode } from "../../services/gridInput/typ
 // TYPE DEFINITIONS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export interface SalesOrderItem {
-  id: string;
-  productId?: string;
-  itemId?: string;
-  variantId?: string;
-  stockNo: string;
-  barcode?: string;
-  description: string;
-  hsn?: string;
-  rate: number;
-  quantity: number;
-  uom?: string;
-  value: number;
-  discCode?: string;
-  discQty?: number;
-  discPercent?: number;
-  discAmount?: number;
-  taxPercent?: number;
-  taxAmount?: number;
-  total: number;
-  salesStaff?: string;
-  gstRate?: number;
-  availableStock?: number;
-  pricingWarning?: string;
-  pricingSource?: string;
-  discountSource?: string;
-}
-
-export interface Customer {
-  id: string;
-  code: string;
-  name: string;
-  email?: string;
-  phone?: string;
-  credit_limit?: number;
-  credit_used?: number;
-}
-
-export interface StockItem {
-  id: string;
-  productId?: string;
-  itemId?: string;
-  variantId?: string;
-  code: string;
-  barcode?: string;
-  description: string;
-  category?: string;
-  rate: number;
-  onhand?: number;
-  hsn?: string;
-  uom?: string;
-}
-
-export interface SalesOrderFormData {
-  docPrefix: string;
-  docNumber: string;
-  docDate: string;
-  docTime: string;
-  referenceNo: string;
-  deliveryTerms: string;
-  paymentTerms: string;
-  orderStatus: string;
-  customerId: string;
-  customerCode: string;
-  customerName: string;
-  salesStaff: string;
-  remarks: string;
-  items: SalesOrderItem[];
-  totalSalesValue: number;
-  totalDiscount: number;
-  totalTax: number;
-  netAmount: number;
-}
-
 interface SalesOrderFormProps {
   initialData?: Partial<SalesOrderFormData>;
   onSubmit?: (data: SalesOrderFormData) => Promise<void>;
@@ -140,83 +84,6 @@ interface SalesOrderFormProps {
   readOnly?: boolean;
   workspaceFill?: boolean;
 }
-
-const toSharedSalesLineItem = (item: SalesOrderItem): SalesLineItem => ({
-  id: item.id || `line-${Math.random().toString(36).slice(2, 9)}`,
-  productId: item.productId,
-  stockNo: item.stockNo,
-  barcode: item.barcode || item.stockNo,
-  itemDescription: item.description || item.stockNo || "Item",
-  qty: Number(item.quantity || 0),
-  rate: Number(item.rate || 0),
-  value: Number(item.value || 0),
-  discPercent: Number(item.discPercent || 0),
-  discAmt: Number(item.discAmount || 0),
-  taxPercent: Number(item.taxPercent || 0),
-  taxAmount: Number(item.taxAmount || 0),
-  total: Number(item.total || 0),
-});
-
-type SalesOrderItemMasterResolution = {
-  product_id?: string | number;
-  item_id?: string | number;
-  variant_id?: string | number;
-  sku?: string;
-  barcode?: string;
-  name?: string;
-  selling_price?: number | string;
-  mrp?: number | string;
-  tax_rate?: number | string;
-  hsn_code?: string;
-  uom?: string;
-};
-
-type SalesOrderPricingResolution = {
-  effective_unit_price: number;
-  pricing_level: string;
-  pricing_source: string;
-  fallback_applied: boolean;
-  warning?: string | null;
-  default_discount_percent: number;
-  discount_source: string;
-  allow_discount_override: boolean;
-  allow_rate_override: boolean;
-  available_stock?: number | null;
-};
-
-const getSalesOrderSummary = (items: SalesOrderItem[], formData: Partial<SalesOrderFormData>) => {
-  const transaction: SalesTransaction = {
-    docType: "sales_order",
-    docPrefix: formData.docPrefix || "SO",
-    docNumber: formData.docNumber || "",
-    docDate: formData.docDate || new Date().toISOString().split("T")[0],
-    docTime: formData.docTime || new Date().toTimeString().slice(0, 5),
-    customerId: formData.customerId,
-    customerCode: formData.customerCode,
-    customerName: formData.customerName,
-    referenceNo: formData.referenceNo,
-    deliveryTerms: formData.deliveryTerms,
-    paymentTerms: formData.paymentTerms,
-    orderStatus: formData.orderStatus,
-    remarks: formData.remarks,
-    items: items.map(toSharedSalesLineItem),
-    subtotal: 0,
-    discountTotal: 0,
-    taxTotal: 0,
-    netAmount: 0,
-  };
-
-  const recomputed = recomputeTransaction(transaction);
-
-  return {
-    totalSalesValue: recomputed.subtotal,
-    totalDiscount: recomputed.discountTotal,
-    totalTax: recomputed.taxTotal,
-    netAmount: recomputed.netAmount,
-    totalItems: items.length,
-    totalQuantity: items.reduce((sum, item) => sum + Number(item.quantity || 0), 0),
-  };
-};
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CUSTOMER LOOKUP MODAL

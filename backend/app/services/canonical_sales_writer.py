@@ -969,9 +969,8 @@ class CanonicalSalesPostingWriter:
             res_lines = await session.execute(q_lines)
             po_lines_map = {l.id: l for l in res_lines.scalars().all()}
 
-            from .customer_po import CustomerPOService
-            cpo_svc = CustomerPOService(session, TenantContext(company_id=company_id, branch_id=branch_id))
-            po_policy, _ = await cpo_svc._policy()
+            from .customer_po_policy import resolve_overbilling_policy
+            po_policy, _ = await resolve_overbilling_policy(company_id)
             if po_obj.billing_policy_snapshot and isinstance(po_obj.billing_policy_snapshot, dict):
                 po_policy = str(po_obj.billing_policy_snapshot.get("overbilling_policy", po_policy)).upper()
 

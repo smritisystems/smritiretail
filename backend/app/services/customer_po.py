@@ -17,7 +17,8 @@ from ..models.item_master import Item, ItemVariant
 from ..models.sales import SalesInvoice, SalesInvoiceItem
 from ..schemas.customer_po import CustomerPOBillingRequest, CustomerPOCreate, OverBillingPolicy
 from ..schemas.sales import SalesInvoiceCreate
-from .sales import SalesService
+from .customer_po_policy import resolve_overbilling_policy, validate_customer_po_billing
+from .sales_invoice_ingress import create_sales_invoice_via_canonical
 
 
 class CustomerPOService:
@@ -35,24 +36,7 @@ class CustomerPOService:
         )
 
     async def _policy(self) -> tuple[OverBillingPolicy, dict[str, Any]]:
-        default_policy = {"value": "BLOCK", "version": 1, "source": "CUSTOMER_PO_DEFAULT"}
-        try:
-            from ..db.session import async_session
-            async with async_session() as ctrl_session:
-                result = await ctrl_session.execute(select(CompanyPolicySetting).where(
-                    CompanyPolicySetting.company_id == self.tenant_ctx.company_id,
-                    CompanyPolicySetting.key == "OVER_BILLING_POLICY",
-                ))
-                setting = result.scalars().first()
-                if setting:
-                    raw = setting.value
-                    parsed = json.loads(raw) if isinstance(raw, str) else raw
-                    value = str(parsed.get("value", "BLOCK")).upper()
-                    if value in {"BLOCK", "WARN", "ALLOW_WITH_AUTHORIZATION", "ALLOW"}:
-                        return value, parsed
-        except Exception:
-            pass
-        return "BLOCK", default_policy
+        return await resolve_overbilling_policy(self.tenant_ctx.company_id)
 
     async def create(self, payload: CustomerPOCreate):
         customer = (await self.db.execute(select(Customer).where(
@@ -175,52 +159,14 @@ class CustomerPOService:
                 raise HTTPException(status_code=400, detail="Delivery location does not belong to the selected customer and tenant.")
 
     async def validate_billing(self, po_id: str, request: CustomerPOBillingRequest, lock: bool = False, enforce_policy: bool = False):
-        query = self._scope(
-            select(CustomerPurchaseOrder).where(CustomerPurchaseOrder.id == po_id),
-            CustomerPurchaseOrder,
+        return await validate_customer_po_billing(
+            self.db,
+            self.tenant_ctx,
+            po_id,
+            request,
+            lock=lock,
+            enforce_policy=enforce_policy,
         )
-        if lock:
-            # Serialize PO billing without blocking invoice foreign-key key-share checks.
-            query = query.with_for_update(key_share=True)
-        po = (await self.db.execute(query)).scalars().first()
-        if not po:
-            raise HTTPException(status_code=404, detail="Customer PO not found.")
-
-        if lock:
-            lines_query = self._scope(
-                select(CustomerPurchaseOrderLine)
-                .where(CustomerPurchaseOrderLine.customer_po_id == po.id)
-                .with_for_update(key_share=True),
-                CustomerPurchaseOrderLine,
-            )
-            locked_lines = (await self.db.execute(lines_query)).scalars().all()
-            po_lines = {line.id: line for line in locked_lines}
-        else:
-            lines_query = self._scope(
-                select(CustomerPurchaseOrderLine)
-                .where(CustomerPurchaseOrderLine.customer_po_id == po.id),
-                CustomerPurchaseOrderLine,
-            )
-            lines = (await self.db.execute(lines_query)).scalars().all()
-            po_lines = {line.id: line for line in lines}
-
-        if request.invoice.get("customer_id") not in (None, po.customer_id, "CUST-WALKIN"):
-            raise HTTPException(status_code=400, detail="Invoice customer does not match the Customer PO customer.")
-        if len({line.customer_po_line_id for line in request.lines}) != len(request.lines):
-            raise HTTPException(status_code=400, detail="Duplicate Customer PO line in billing request.")
-        policy, _ = await self._policy()
-        for requested in request.lines:
-            if requested.quantity <= 0:
-                raise HTTPException(status_code=400, detail="Billing quantity must be greater than zero.")
-            line = po_lines.get(requested.customer_po_line_id)
-            if not line or line.customer_po_id != po.id:
-                raise HTTPException(status_code=400, detail="PO line does not belong to the selected Customer PO.")
-            if enforce_policy and requested.quantity > line.quantity_remaining:
-                if policy == "BLOCK":
-                    raise HTTPException(status_code=409, detail=f"Over-billing blocked for PO line {line.line_number}; remaining quantity is {line.quantity_remaining}.")
-                elif policy == "ALLOW_WITH_AUTHORIZATION" and not request.authorization:
-                    raise HTTPException(status_code=409, detail=f"Over-billing requires authorization for PO line {line.line_number}; remaining quantity is {line.quantity_remaining}.")
-        return po, po_lines
 
     async def get(self, po_id: str):
         result = await self.db.execute(self._scope(
@@ -437,7 +383,9 @@ class CustomerPOService:
 
         try:
             invoice_in = SalesInvoiceCreate.model_validate(invoice_payload)
-            invoice = await SalesService(self.db, self.tenant_ctx).create_sales_invoice(
+            invoice = await create_sales_invoice_via_canonical(
+                self.db,
+                self.tenant_ctx,
                 invoice_in,
                 idempotency_key=effective_key,
                 commit=False,
