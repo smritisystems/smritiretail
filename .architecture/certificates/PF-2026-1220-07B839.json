@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-07B839",
+  "entity": "purchase_order",
+  "capability": "purchase.po_approval_workflow",
+  "asset_type": "service",
+  "proposed_name": "PurchaseRouterService",
+  "target_file_path": "backend/app/services/purchase_router_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/procurement/POApprovalMatchModal.tsx",
+  "content_hash": "b01d79854c165cd099acdb1a169ead33e9908092d8fdee3c6a5cbf49dd9c3b32",
+  "git_commit": "7df58e6740b2d0e7a3318d86212353b2175edb20",
+  "issued_at": "2026-12-20T10:20:54.994544+00:00",
+  "expires_at": "2026-12-27T10:20:54.994544+00:00",
+  "status": "ISSUED"
+}

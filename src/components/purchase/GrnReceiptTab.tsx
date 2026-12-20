@@ -103,6 +103,18 @@ import {
   normalizeAllocationMethod,
 } from "./manualAllocation.ts";
 import {
+  computeGrnLineAllocations,
+  computeGrnPpvLines,
+  computeGrnReceiptLineMetrics,
+  mapParsedGridRowsToGrnLines,
+  mergeGrnLines,
+  type GrnLineRow,
+  type PurchaseOrderOption,
+} from "./grnTypes.ts";
+
+export { mapParsedGridRowsToGrnLines, mergeGrnLines };
+export type { GrnLineRow };
+import {
   GRN_WORKFLOW_STEPS,
   type GrnWorkflowStepId,
   getNextWorkflowStep,
@@ -118,193 +130,6 @@ import {
   getOverReceivingWarning,
   type PoPendingInwardMetrics,
 } from "./grnPoEligibility.ts";
-
-interface PurchaseOrderOption {
-  id: string;
-  order_no?: string;
-  order_number?: string;
-  supplier_id: string;
-  supplier_name?: string;
-  status: string;
-  subtotal?: number;
-  grand_total?: number;
-  total_amount?: number;
-  delivery_terms?: string;
-  deliveryTerms?: string;
-  freight_terms?: string;
-  freightCharges?: string;
-  payment_terms?: string;
-  paymentTerms?: string;
-  collection_type?: string;
-  collectionType?: string;
-  season?: string;
-  special_instructions?: string;
-  specialInstructions?: string;
-  commercial_terms?: any;
-  notes?: string;
-  items?: PurchaseOrderItemOption[];
-}
-
-interface PurchaseOrderItemOption {
-  id: string;
-  product_id?: string;
-  item_id?: string;
-  code?: string;
-  name?: string;
-  description?: string;
-  quantity?: number;
-  cost_price?: number;
-  unit_price?: number;
-  gst_rate?: number;
-  mrp?: number;
-  size?: string;
-  color?: string;
-  received_qty?: number | string;
-  pending_qty?: number | string;
-}
-
-export interface GrnLineRow {
-  rowId: string;
-  product_id: string;
-  item_id: string;
-  code: string;
-  name: string;
-  size: string;
-  color: string;
-  quantity_ordered: number;
-  quantity_received: number;
-  quantity_damaged: number;
-  purchase_order_line_id?: string;
-  remaining_quantity?: number;
-  cost_price: number;       // Contract PO Rate
-  invoice_rate: number;    // Supplier Invoice Billed Rate
-  trade_discount: number;  // Item trade discount per unit
-  gst_rate: number;
-  mrp?: number;
-  batch_no?: string;
-  batch_id?: string;
-  warehouse_location_id?: string;
-}
-
-/**
- * Map parsed grid rows and resolved products into canonical GrnLineRow items.
- * If active PO lines are present, matching lines link contract cost_price and quantity_ordered.
- */
-export function mapParsedGridRowsToGrnLines(
-  rows: ParsedGridRow[],
-  existingPoLines: GrnLineRow[] = []
-): GrnLineRow[] {
-  return rows.map((r, idx) => {
-    const p = r.resolvedProduct;
-    const barcode = (r.mappedValues.barcode || "").trim();
-    const sku = (r.mappedValues.sku || (p ? p.sku : "") || barcode).trim();
-    const name = (r.mappedValues.name || (p ? p.name : "") || `Inward Item ${sku}`).trim();
-    const size = (r.mappedValues.size || (p ? (p as any).size : "") || "M").trim();
-    const color = (r.mappedValues.color || (p ? (p as any).color : "") || "Standard").trim();
-
-    const qtyReceived = Math.max(0, Number(r.mappedValues.quantity) || 1);
-    const qtyDamaged = Math.max(0, Number(r.mappedValues.damagedQty) || 0);
-
-    // Rate resolution: explicit costPrice > resolved product costPrice > resolved sellingPrice > 0
-    let invRate = Number(r.mappedValues.costPrice);
-    if (!Number.isFinite(invRate) || invRate <= 0) {
-      invRate = p?.costPrice
-        ? Number(p.costPrice)
-        : p?.sellingPrice
-        ? Number(p.sellingPrice)
-        : (p as any)?.cost_price
-        ? Number((p as any).cost_price)
-        : 0;
-    }
-
-    // MRP resolution
-    let mrp = Number(r.mappedValues.mrp);
-    if (!Number.isFinite(mrp) || mrp <= 0) {
-      mrp = p?.mrp ? Number(p.mrp) : (invRate > 0 ? Math.round(invRate * 1.5 * 100) / 100 : 0);
-    }
-
-    // Tax rate resolution
-    let gstRate = Number(r.mappedValues.taxRate);
-    if (!Number.isFinite(gstRate) || gstRate <= 0) {
-      gstRate = p?.taxRate ? Number(p.taxRate) : (p as any)?.gst_rate ? Number((p as any).gst_rate) : 18;
-    }
-
-    const resolvedProductId = p?.productId || (p as any)?.id || "";
-    const resolvedItemId = p?.itemId || (p as any)?.item_id || resolvedProductId || "";
-
-    // Match against active PO contract line
-    const match = existingPoLines.find(
-      (po) =>
-        (po.code && po.code.toLowerCase() === sku.toLowerCase()) ||
-        (barcode && po.code && po.code.toLowerCase() === barcode.toLowerCase()) ||
-        (resolvedProductId && po.product_id && po.product_id === resolvedProductId) ||
-        (po.name && po.name.toLowerCase() === name.toLowerCase())
-    );
-
-    const contractCost = match ? match.cost_price : invRate;
-    const qtyOrdered = match ? match.quantity_ordered : 0;
-    const finalProductId = resolvedProductId || match?.product_id || "";
-    const finalItemId = resolvedItemId || match?.item_id || "";
-
-    return {
-      rowId: `grn-import-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-      product_id: finalProductId,
-      item_id: finalItemId,
-      code: sku,
-      name: name,
-      size: size,
-      color: color,
-      quantity_ordered: qtyOrdered,
-      quantity_received: qtyReceived,
-      quantity_damaged: qtyDamaged,
-      purchase_order_line_id: match?.purchase_order_line_id,
-      remaining_quantity: match?.remaining_quantity,
-      cost_price: contractCost,
-      invoice_rate: invRate,
-      trade_discount: 0,
-      gst_rate: gstRate,
-      mrp: mrp,
-    };
-  });
-}
-
-/**
- * Pure merge utility for GRN inward lines supporting APPEND, MERGE, and REPLACE modes.
- */
-export function mergeGrnLines(
-  existing: GrnLineRow[],
-  incoming: GrnLineRow[],
-  mode: "APPEND" | "MERGE" | "REPLACE"
-): GrnLineRow[] {
-  if (mode === "REPLACE") {
-    return incoming;
-  }
-  if (mode === "APPEND") {
-    return [...existing, ...incoming];
-  }
-
-  // MERGE mode: update existing if matching SKU / product_id, else append
-  const result = existing.map((line) => ({ ...line }));
-  for (const inc of incoming) {
-    const idx = result.findIndex(
-      (e) =>
-        (e.code && inc.code && e.code.toLowerCase() === inc.code.toLowerCase()) ||
-        (e.product_id && inc.product_id && e.product_id === inc.product_id)
-    );
-    if (idx >= 0) {
-      result[idx] = {
-        ...result[idx],
-        quantity_received: result[idx].quantity_received + inc.quantity_received,
-        quantity_damaged: result[idx].quantity_damaged + inc.quantity_damaged,
-        invoice_rate: inc.invoice_rate > 0 ? inc.invoice_rate : result[idx].invoice_rate,
-        mrp: inc.mrp && inc.mrp > 0 ? inc.mrp : result[idx].mrp,
-      };
-    } else {
-      result.push(inc);
-    }
-  }
-  return result;
-}
 
 interface GrnReceiptTabProps {
   currentUser?: { role: string; name: string } | null;
@@ -1310,14 +1135,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
   );
 
   // Line stats & Net Values
-  const lineMetrics = useMemo(() => {
-    return grnLines.map((row) => {
-      const accepted = Math.max(0, row.quantity_received - row.quantity_damaged);
-      const netRate = Math.max(0, row.invoice_rate - row.trade_discount);
-      const lineNetVal = accepted * netRate;
-      return { accepted, netRate, lineNetVal };
-    });
-  }, [grnLines]);
+  const lineMetrics = useMemo(() => computeGrnReceiptLineMetrics(grnLines), [grnLines]);
 
   const totalPurchaseValue = useMemo(
     () => lineMetrics.reduce((s, x) => s + x.lineNetVal, 0),
@@ -1382,44 +1200,31 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
   }, []);
 
   // Allocation per line
-  const lineAllocations = useMemo(() => {
-    if (allocationMethod === "manual") {
-      return calculateManualLineAllocations({
+  const lineAllocations = useMemo(
+    () =>
+      computeGrnLineAllocations({
         grnLines,
+        lineMetrics,
         costItems,
+        allocationMethod,
         manualAllocations,
+        totalAddons,
+        totalPurchaseValue,
+        totalAcceptedUnits,
         defaultBaseMethod,
-      });
-    }
-
-    if (totalAddons <= 0 || totalPurchaseValue <= 0) {
-      return grnLines.map((r) => ({
-        allocatedAmount: 0,
-        addonPerUnit: 0,
-        landedCost: r.invoice_rate - r.trade_discount,
-      }));
-    }
-
-    return grnLines.map((row, idx) => {
-      const { accepted, netRate, lineNetVal } = lineMetrics[idx];
-      if (accepted <= 0) {
-        return { allocatedAmount: 0, addonPerUnit: 0, landedCost: netRate };
-      }
-
-      let share = 0;
-      if (allocationMethod === "quantity") {
-        share = totalAcceptedUnits > 0 ? accepted / totalAcceptedUnits : 0;
-      } else {
-        share = totalPurchaseValue > 0 ? lineNetVal / totalPurchaseValue : 0;
-      }
-
-      const allocatedAmount = Math.round(totalAddons * share * 100) / 100;
-      const addonPerUnit = Math.round((allocatedAmount / accepted) * 100) / 100;
-      const landedCost = Math.round((netRate + addonPerUnit) * 100) / 100;
-
-      return { allocatedAmount, addonPerUnit, landedCost };
-    });
-  }, [grnLines, totalAddons, totalPurchaseValue, lineMetrics, totalAcceptedUnits, allocationMethod, costItems, manualAllocations]);
+      }),
+    [
+      grnLines,
+      totalAddons,
+      totalPurchaseValue,
+      lineMetrics,
+      totalAcceptedUnits,
+      allocationMethod,
+      costItems,
+      manualAllocations,
+      defaultBaseMethod,
+    ]
+  );
 
   // Overall Inventory Acquisition Cost
   const finalInventoryCost = useMemo(() => totalPurchaseValue + totalAddons, [totalPurchaseValue, totalAddons]);
@@ -1429,22 +1234,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
   );
 
   // Purchase Price Variance (PPV) calculation
-  const ppvLines = useMemo(() => {
-    return grnLines
-      .map((row) => {
-        const variancePerUnit = row.invoice_rate - row.cost_price;
-        const accepted = Math.max(0, row.quantity_received - row.quantity_damaged);
-        const totalPpv = variancePerUnit * accepted;
-        return {
-          row,
-          variancePerUnit,
-          totalPpv,
-          accepted,
-          hasVariance: Math.abs(variancePerUnit) > 0.001,
-        };
-      })
-      .filter((x) => x.hasVariance);
-  }, [grnLines]);
+  const ppvLines = useMemo(() => computeGrnPpvLines(grnLines), [grnLines]);
 
   const totalPpvAmount = useMemo(() => ppvLines.reduce((s, x) => s + x.totalPpv, 0), [ppvLines]);
 

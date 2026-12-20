@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-CB1545",
+  "entity": "purchase_order",
+  "capability": "purchase.three_way_match",
+  "asset_type": "service",
+  "proposed_name": "PurchaseBillingMixin",
+  "target_file_path": "backend/app/services/purchase_billing_mixin.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/purchase/ThreeWayMatchingModal.tsx",
+  "content_hash": "6a07a8e987ab79b5100f63eec17b0e362d5f623df808d5e80d965115c0dd11ed",
+  "git_commit": "7df58e6740b2d0e7a3318d86212353b2175edb20",
+  "issued_at": "2026-12-20T10:20:55.582201+00:00",
+  "expires_at": "2026-12-27T10:20:55.582201+00:00",
+  "status": "ISSUED"
+}

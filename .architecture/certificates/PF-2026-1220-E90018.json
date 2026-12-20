@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-E90018",
+  "entity": "inward_cost_component",
+  "capability": "purchase.landed_cost_engine",
+  "asset_type": "service",
+  "proposed_name": "grnTypes",
+  "target_file_path": "src/components/purchase/grnTypes.ts",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/purchase/InwardCostDock.tsx",
+  "content_hash": "4ec2e1ed4d71f73d5378e4b488c0a11e0b9ed649d9f272d65c334de5d252ca7f",
+  "git_commit": "7df58e6740b2d0e7a3318d86212353b2175edb20",
+  "issued_at": "2026-12-20T10:20:53.907279+00:00",
+  "expires_at": "2026-12-27T10:20:53.907279+00:00",
+  "status": "ISSUED"
+}

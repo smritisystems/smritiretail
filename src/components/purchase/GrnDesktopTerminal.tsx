@@ -54,6 +54,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { computeGrnDesktopTotals } from "./grnTypes.ts";
 
 export interface GrnLineItem {
   rowId: string;
@@ -810,89 +811,22 @@ export const GrnDesktopTerminal: React.FC<GrnDesktopTerminalProps> = ({
     }
   };
 
-  // Calculations for Summary Blocks
-  const totalDocQty = useMemo(() => {
-    return grnLines.reduce((acc, r) => acc + (r.quantity_ordered || r.quantity_received || 0), 0);
-  }, [grnLines]);
-
-  const totalActQty = useMemo(() => {
-    return grnLines.reduce((acc, r) => acc + (r.quantity_received || 0), 0);
-  }, [grnLines]);
-
-  const totalDamageQty = useMemo(() => {
-    return grnLines.reduce((acc, r) => acc + (r.quantity_damaged || 0), 0);
-  }, [grnLines]);
-
-  const totalSoundQty = useMemo(() => {
-    return Math.max(0, totalActQty - totalDamageQty);
-  }, [totalActQty, totalDamageQty]);
-
-  const totalValue = useMemo(() => {
-    return grnLines.reduce((acc, r) => {
-      const rate = r.cost_price || r.invoice_rate || 0;
-      return acc + r.quantity_received * rate;
-    }, 0);
-  }, [grnLines]);
-
-  const totalDiscount = useMemo(() => {
-    return grnLines.reduce((acc, r) => {
-      const rate = r.cost_price || r.invoice_rate || 0;
-      const lineVal = r.quantity_received * rate;
-      const discPct = Math.min(100, Math.max(0, r.trade_discount || 0));
-      return acc + (lineVal * discPct) / 100;
-    }, 0);
-  }, [grnLines]);
-
-  const totalAcceptedValue = useMemo(() => {
-    return grnLines.reduce((acc, r) => {
-      const rate = r.cost_price || r.invoice_rate || 0;
-      const soundQty = Math.max(0, (r.quantity_received || 0) - (r.quantity_damaged || 0));
-      return acc + soundQty * rate;
-    }, 0);
-  }, [grnLines]);
-
-  const totalTaxAmount = useMemo(() => {
-    return grnLines.reduce((acc, r) => {
-      const rate = r.cost_price || r.invoice_rate || 0;
-      const lineVal = r.quantity_received * rate;
-      const discPct = Math.min(100, Math.max(0, r.trade_discount || 0));
-      const taxable = Math.max(0, lineVal - (lineVal * discPct) / 100);
-      return acc + (taxable * (r.gst_rate || 0)) / 100;
-    }, 0);
-  }, [grnLines]);
-
-  const totalAddons = useMemo(() => {
-    return grnLines.reduce((acc, r) => {
-      return acc + (r.addon_before_tax || 0) + (r.addon_after_tax || 0);
-    }, 0);
-  }, [grnLines]);
-
-  const totalDeductions = useMemo(() => {
-    return grnLines.reduce((acc, r) => {
-      return acc + (r.deduction_before_tax || 0) + (r.deduction_after_tax || 0);
-    }, 0);
-  }, [grnLines]);
-
-  const docTotal = useMemo(() => {
-    const tot = totalValue - totalDiscount + totalTaxAmount + totalAddons - totalDeductions;
-    return Math.max(0, tot);
-  }, [totalValue, totalDiscount, totalTaxAmount, totalAddons, totalDeductions]);
-
-  // Damage Financial Telemetry & Statutory GST Calculations
-  const totalDamageValue = useMemo(() => {
-    return grnLines.reduce((acc, r) => {
-      const rate = r.cost_price || r.invoice_rate || 0;
-      return acc + (r.quantity_damaged || 0) * rate;
-    }, 0);
-  }, [grnLines]);
-
-  const totalDamageGst = useMemo(() => {
-    return grnLines.reduce((acc, r) => {
-      const rate = r.cost_price || r.invoice_rate || 0;
-      const dmgVal = (r.quantity_damaged || 0) * rate;
-      return acc + (dmgVal * (r.gst_rate || 0)) / 100;
-    }, 0);
-  }, [grnLines]);
+  // Calculations for Summary Blocks (shared kernel)
+  const {
+    totalDocQty,
+    totalActQty,
+    totalDamageQty,
+    totalSoundQty,
+    totalValue,
+    totalDiscount,
+    totalAcceptedValue,
+    totalTaxAmount,
+    totalAddons,
+    totalDeductions,
+    docTotal,
+    totalDamageValue,
+    totalDamageGst,
+  } = useMemo(() => computeGrnDesktopTotals(grnLines), [grnLines]);
 
   const totalDebitNoteValue = useMemo(() => {
     return totalDamageValue + totalDamageGst;

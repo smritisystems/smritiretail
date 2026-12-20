@@ -410,6 +410,8 @@ class VoucherPostingMixin:
 
         # Stage canonical outbox event
         if auto_stage_outbox:
+            from .outbox_service import OutboxService
+
             await OutboxService.record_event(
                 session=session,
                 target_channel="ACCOUNTING_STREAM",

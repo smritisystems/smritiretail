@@ -1,4 +1,6 @@
-export type AllocationMethodValue = "VALUE" | "QUANTITY" | "WEIGHT" | "MANUAL";
+import type { AllocationMethodValue } from "./types/inwardCost.ts";
+
+export type { AllocationMethodValue };
 
 export type ManualAllocationsMap = Record<string, Record<string, number>>;
 

@@ -14,7 +14,7 @@
 
 import React from "react";
 import { AlertTriangle, Check, HelpCircle, MapPin, Plus, Trash2 } from "lucide-react";
-import type { GrnLineRow } from "./GrnReceiptTab.tsx";
+import type { GrnLineRow } from "./grnTypes.ts";
 import { Badge, Button, Card } from "../ui/index.ts";
 
 export interface GrnMobileReceivingCardsProps {

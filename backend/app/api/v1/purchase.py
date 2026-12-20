@@ -24,22 +24,15 @@ Founders
 Classification: Internal
 """
 
-import uuid
-from datetime import datetime
-from decimal import Decimal
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, Query, Response, HTTPException
-from collections import defaultdict
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 
 from ...api.deps import get_company_db, get_tenant_context, require_role, TenantContext, get_current_user
 from ...models.auth import User, UserRole
-from ...models.purchase import PurchaseOrderItem, Supplier
-from ...models.inward_cost import InwardCostComponentType, InwardCostComponent
 from ...schemas.purchase import (
     SupplierCreate, SupplierUpdate, SupplierResponse,
-    PurchaseOrderCreate, PurchaseOrderResponse, PurchaseOrderItemResponse,
+    PurchaseOrderCreate, PurchaseOrderResponse,
     PurchaseOrderCancelRequest, PurchaseOrderAmendRequest, PurchaseOrderConfirmRequest,
     PurchaseOrderItemBarcodeRequest,
     PurchaseReceiptCreate, PurchaseReceiptUpdate, PurchaseReceiptResponse, PurchaseReceiptItemResponse,
@@ -48,7 +41,6 @@ from ...schemas.purchase import (
     DebitNoteCreate, DebitNoteResponse, DebitNoteCancelRequest, PurchaseBillCreate, PurchaseBillResponse,
     ThreeWayMatchingCommitRequest, ThreeWayMatchingCommitResponse,
 )
-from ...services.compliance_audit import ComplianceAuditService
 from ...schemas.inward_cost import (
     InwardCostComponentTypeResponse,
     InwardCostComponentCreate,
@@ -57,6 +49,11 @@ from ...schemas.inward_cost import (
     WhyThisCostBreakdownResponse,
 )
 from ...services.purchase import PurchaseService
+from ...services.purchase_router_svc import (
+    PurchaseRouterService,
+    approval_reasons_fallback,
+    cancel_reasons_fallback,
+)
 
 router = APIRouter()
 
@@ -136,91 +133,15 @@ async def list_purchase_orders_contract(
     tenant_ctx: TenantContext = Depends(get_tenant_context),
 ):
     """List purchase orders with line items — canonical contract URL. Phase B: supports ?status=DRAFT,SUBMITTED filter."""
-    orders = await PurchaseService(db, tenant_ctx).list_purchase_orders(
+    return await PurchaseRouterService(db, tenant_ctx).list_purchase_orders_enriched(
         pending_only=pending_only,
         supplier_id=supplier_id,
         status=status,
+        page=page,
+        page_size=page_size,
+        sort=sort,
+        order=order,
     )
-    if not orders:
-        return []
-
-    order_ids = [o.id for o in orders]
-    items_stmt = select(PurchaseOrderItem).where(
-        PurchaseOrderItem.order_id.in_(order_ids),
-        PurchaseOrderItem.is_deleted == False,
-    )
-    items_res = await db.execute(items_stmt)
-    all_items = items_res.scalars().all()
-    if all_items:
-        from ...models.inventory import Product
-        from sqlalchemy import or_
-        prod_ids = [it.product_id for it in all_items if it.product_id]
-        item_codes = [it.code for it in all_items if it.code]
-        query_conditions = []
-        if prod_ids:
-            query_conditions.append(Product.id.in_(prod_ids))
-        if item_codes:
-            query_conditions.append(Product.code.in_(item_codes))
-        if query_conditions:
-            p_stmt = select(Product).where(or_(*query_conditions))
-            p_res = await db.execute(p_stmt)
-            prods = p_res.scalars().all()
-            prod_map = {}
-            for p in prods:
-                if p.id:
-                    prod_map[p.id] = p
-                if p.code:
-                    prod_map[p.code] = p
-            for it in all_items:
-                prod = prod_map.get(it.product_id) or prod_map.get(it.code)
-                if prod:
-                    it.barcode = prod.barcode if prod.barcode and prod.barcode != prod.code else None
-                    it.barcode_pending = not bool(it.barcode)
-                    attrs = prod.attributes or {}
-                    it.heel_type = getattr(prod, "heel_type", None) or attrs.get("heel_type") or attrs.get("heelType") or attrs.get("heels") or attrs.get("Heel Type")
-                    it.upper_material = getattr(prod, "upper_material", None) or attrs.get("upper_material") or attrs.get("upperMaterial") or attrs.get("upper") or attrs.get("Upper Material")
-                    it.outsole_material = getattr(prod, "outsole_material", None) or attrs.get("outsole_material") or attrs.get("outsoleMaterial") or attrs.get("outsole") or attrs.get("Outsole Material") or attrs.get("sole")
-                    it.image_url = getattr(prod, "primary_image_url", None) or attrs.get("image_url") or attrs.get("image_link")
-                    it.color = getattr(prod, "color", None) or attrs.get("color")
-                    it.size = getattr(prod, "size", None) or attrs.get("size")
-                    it.brand = getattr(prod, "brand", None) or attrs.get("brand")
-                    it.style = getattr(prod, "style_code", None) or attrs.get("style_code") or attrs.get("style")
-
-    items_by_order: Dict[str, List[PurchaseOrderItemResponse]] = defaultdict(list)
-    for it in all_items:
-        items_by_order[it.order_id].append(PurchaseOrderItemResponse.model_validate(it))
-
-    supplier_ids = list({o.supplier_id for o in orders if o.supplier_id})
-    supplier_map: Dict[str, str] = {}
-    if supplier_ids:
-        sup_stmt = select(Supplier.id, Supplier.name).where(
-            Supplier.id.in_(supplier_ids),
-            Supplier.company_id == tenant_ctx.company_id,
-        )
-        sup_res = await db.execute(sup_stmt)
-        supplier_map = {row[0]: row[1] for row in sup_res.fetchall()}
-
-    result = []
-    for o in orders:
-        resp = PurchaseOrderResponse.model_validate(o)
-        resp.items = items_by_order.get(o.id, [])
-        resp.supplier_name = supplier_map.get(o.supplier_id)
-        result.append(resp)
-
-    # Optional sorting
-    if sort:
-        reverse = (order or "desc").lower() == "desc"
-        if sort == "created_at":
-            result = sorted(result, key=lambda x: getattr(x, "created_at", None) or datetime.min, reverse=reverse)
-        elif sort == "order_no":
-            result = sorted(result, key=lambda x: getattr(x, "order_no", "") or "", reverse=reverse)
-
-    # Optional pagination
-    if page is not None and page_size is not None:
-        offset = (page - 1) * page_size
-        result = result[offset:offset + page_size]
-
-    return result
 
 
 @router.get(
@@ -279,125 +200,7 @@ async def get_purchase_order_contract(
     tenant_ctx: TenantContext = Depends(get_tenant_context),
 ):
     """Get a purchase order by ID — canonical contract URL."""
-    order, items = await PurchaseService(db, tenant_ctx).get_purchase_order(order_id)
-    if items:
-        from ...models.inventory import Product
-        from sqlalchemy import or_
-        prod_ids = [it.product_id for it in items if it.product_id]
-        item_codes = [it.code for it in items if it.code]
-        query_conditions = []
-        if prod_ids:
-            query_conditions.append(Product.id.in_(prod_ids))
-        if item_codes:
-            query_conditions.append(Product.code.in_(item_codes))
-        if query_conditions:
-            p_stmt = select(Product).where(or_(*query_conditions))
-            p_res = await db.execute(p_stmt)
-            prods = p_res.scalars().all()
-            prod_map = {}
-            for p in prods:
-                if p.id:
-                    prod_map[p.id] = p
-                if p.code:
-                    prod_map[p.code] = p
-            for it in items:
-                prod = prod_map.get(it.product_id) or prod_map.get(it.code)
-                if prod:
-                    it.barcode = prod.barcode if prod.barcode and prod.barcode != prod.code else None
-                    it.barcode_pending = not bool(it.barcode)
-                    attrs = prod.attributes or {}
-                    it.heel_type = getattr(prod, "heel_type", None) or attrs.get("heel_type") or attrs.get("heelType") or attrs.get("heels") or attrs.get("Heel Type")
-                    it.upper_material = getattr(prod, "upper_material", None) or attrs.get("upper_material") or attrs.get("upperMaterial") or attrs.get("upper") or attrs.get("Upper Material")
-                    it.outsole_material = getattr(prod, "outsole_material", None) or attrs.get("outsole_material") or attrs.get("outsoleMaterial") or attrs.get("outsole") or attrs.get("Outsole Material") or attrs.get("sole")
-                    it.image_url = getattr(prod, "primary_image_url", None) or attrs.get("image_url") or attrs.get("image_link")
-                    it.color = getattr(prod, "color", None) or attrs.get("color")
-                    it.size = getattr(prod, "size", None) or attrs.get("size")
-                    it.brand = getattr(prod, "brand", None) or attrs.get("brand")
-                    it.style = getattr(prod, "style_code", None) or attrs.get("style_code") or attrs.get("style")
-
-    if items:
-        from ...models.purchase import PurchaseReceipt, PurchaseReceiptItem
-        from sqlalchemy import and_, func, or_
-        order_line_ids = [it.id for it in items]
-        rec_stmt = (
-            select(
-                PurchaseReceiptItem.purchase_order_line_id,
-                PurchaseReceiptItem.product_id,
-                PurchaseReceiptItem.variant_id,
-                PurchaseReceiptItem.code,
-                func.sum(PurchaseReceiptItem.quantity_received).label("received_qty")
-            )
-            .join(PurchaseReceipt, PurchaseReceipt.id == PurchaseReceiptItem.receipt_id)
-            .where(
-                or_(
-                    PurchaseReceiptItem.purchase_order_id == order.id,
-                    PurchaseReceiptItem.purchase_order_line_id.in_(order_line_ids),
-                    and_(
-                        PurchaseReceiptItem.purchase_order_id.is_(None),
-                        PurchaseReceipt.order_id == order.id,
-                    ),
-                ),
-                PurchaseReceipt.is_deleted == False,
-                PurchaseReceiptItem.is_deleted == False,
-                func.upper(PurchaseReceipt.status).in_(["RECEIVED", "COMPLETED"]),
-            )
-            .group_by(
-                PurchaseReceiptItem.purchase_order_line_id,
-                PurchaseReceiptItem.product_id,
-                PurchaseReceiptItem.variant_id,
-                PurchaseReceiptItem.code,
-            )
-        )
-        rec_res = await db.execute(rec_stmt)
-        received_by_line: Dict[str, Decimal] = {}
-        for r_row in rec_res.all():
-            po_line_id, p_id, v_id, c_code, r_qty = r_row
-            q_val = Decimal(str(r_qty or "0.00"))
-            if po_line_id:
-                if po_line_id in order_line_ids:
-                    received_by_line[po_line_id] = (
-                        received_by_line.get(po_line_id, Decimal("0.00")) + q_val
-                    )
-                continue
-
-            candidates = [
-                line for line in items
-                if (
-                    v_id and line.variant_id == v_id
-                ) or (
-                    not v_id and p_id and line.product_id == p_id
-                ) or (
-                    not v_id and not p_id and c_code and line.code == c_code
-                )
-            ]
-            if len(candidates) == 1:
-                line_id = candidates[0].id
-                received_by_line[line_id] = (
-                    received_by_line.get(line_id, Decimal("0.00")) + q_val
-                )
-
-        for it in items:
-            rec_qty = received_by_line.get(it.id, Decimal("0.00"))
-            it.received_qty = rec_qty
-            it_ordered = Decimal(str(it.quantity or "0.00"))
-            it.pending_qty = max(Decimal("0.00"), it_ordered - rec_qty)
-
-    order.items = items
-    resp = PurchaseOrderResponse.model_validate(order)
-    if items:
-        total_pending = sum(it.pending_qty for it in items)
-        pending_items_count = sum(1 for it in items if it.pending_qty > Decimal("0.00"))
-        resp.pending_qty = total_pending
-        resp.pending_items_count = pending_items_count
-
-    if order.supplier_id:
-        sup_stmt = select(Supplier.name).where(
-            Supplier.id == order.supplier_id,
-            Supplier.company_id == tenant_ctx.company_id,
-        )
-        sup_res = await db.execute(sup_stmt)
-        resp.supplier_name = sup_res.scalar_one_or_none()
-    return resp
+    return await PurchaseRouterService(db, tenant_ctx).get_purchase_order_enriched(order_id)
 
 
 @router.put("/orders/{order_id}", response_model=PurchaseOrderResponse, summary="Update Purchase Order (Draft)",
@@ -645,17 +448,7 @@ async def get_purchase_receipt(
     """Get a purchase receipt with its line items."""
     service = PurchaseService(db, tenant)
     receipt, items = await service.get_purchase_receipt(receipt_id)
-
-    # Fetch any attached inward cost components
-    stmt_comp = (
-        select(InwardCostComponent)
-        .where(InwardCostComponent.grn_id == receipt_id)
-        .order_by(InwardCostComponent.created_at.asc())
-    )
-    res_comp = await db.execute(stmt_comp)
-    cost_components = list(res_comp.scalars().all())
-
-
+    cost_components = await PurchaseRouterService(db, tenant).get_receipt_cost_components(receipt_id)
 
     return PurchaseReceiptResponse(
         id=receipt.id,
@@ -697,15 +490,7 @@ async def update_purchase_receipt(
     """Update notes and attachments on an existing purchase receipt."""
     service = PurchaseService(db, tenant)
     receipt, items = await service.update_purchase_receipt(receipt_id, req)
-    stmt_comp = (
-        select(InwardCostComponent)
-        .where(InwardCostComponent.grn_id == receipt_id)
-        .order_by(InwardCostComponent.created_at.asc())
-    )
-    res_comp = await db.execute(stmt_comp)
-    cost_components = list(res_comp.scalars().all())
-
-
+    cost_components = await PurchaseRouterService(db, tenant).get_receipt_cost_components(receipt_id)
 
     return PurchaseReceiptResponse(
         id=receipt.id,
@@ -735,15 +520,10 @@ async def update_purchase_receipt(
 )
 async def list_inward_cost_types(
     db: AsyncSession = Depends(get_company_db),
+    tenant: TenantContext = Depends(get_tenant_context),
 ):
     """List all supported inward landed cost types (e.g. Freight, Cartage, Loading, Insurance)."""
-    stmt = (
-        select(InwardCostComponentType)
-        .where(InwardCostComponentType.is_active == True)
-        .order_by(InwardCostComponentType.code)
-    )
-    res = await db.execute(stmt)
-    return list(res.scalars().all())
+    return await PurchaseRouterService(db, tenant).list_inward_cost_types()
 
 
 @router.post(
@@ -761,34 +541,7 @@ async def preview_landed_cost_allocation(
       - allocation_method: str ('VALUE' | 'QUANTITY')
       - items: list of item dicts
     """
-    from ...services.landed_cost import LandedCostAllocationEngine
-    cost_comps = payload.get("cost_components", [])
-    component_type = payload.get("component_type", "FREIGHT")
-    if "total_amount" in payload:
-        total_amount = Decimal(str(payload.get("total_amount", 0)))
-    elif cost_comps:
-        total_amount = Decimal("0.00")
-        for c in cost_comps:
-            if c.get("is_capitalizable", True):
-                amt = Decimal(str(c.get("amount", 0)))
-                if not c.get("itc_eligible", True):
-                    amt += Decimal(str(c.get("tax_amount", 0)))
-                total_amount += amt
-        if len(cost_comps) == 1:
-            component_type = cost_comps[0].get("component_type", "FREIGHT")
-        else:
-            component_type = "MULTI_COMPONENT"
-    else:
-        total_amount = Decimal("0.00")
-
-    allocation_method = payload.get("allocation_method", "VALUE")
-    items = payload.get("items", [])
-    return LandedCostAllocationEngine.preview_allocation(
-        component_type=component_type,
-        total_amount=total_amount,
-        allocation_method=allocation_method,
-        items=items,
-    )
+    return PurchaseRouterService.preview_landed_cost_allocation(payload)
 
 
 @router.get(
@@ -798,15 +551,10 @@ async def preview_landed_cost_allocation(
 async def get_receipt_cost_components(
     receipt_id: str,
     db: AsyncSession = Depends(get_company_db),
+    tenant: TenantContext = Depends(get_tenant_context),
 ):
     """Get all inward cost components attached to a GRN."""
-    stmt = (
-        select(InwardCostComponent)
-        .where(InwardCostComponent.grn_id == receipt_id)
-        .order_by(InwardCostComponent.created_at.asc())
-    )
-    res = await db.execute(stmt)
-    return list(res.scalars().all())
+    return await PurchaseRouterService(db, tenant).get_receipt_cost_components(receipt_id)
 
 
 @router.get(
@@ -817,20 +565,13 @@ async def get_receipt_item_cost_breakdown(
     receipt_id: str,
     item_id: str,
     db: AsyncSession = Depends(get_company_db),
+    tenant: TenantContext = Depends(get_tenant_context),
 ):
     """
     Forensic explainability drill-down: 'Why is my landed cost ₹X?'
     Returns base purchase rate, discounts, and itemized cost component additions.
     """
-    from ...services.landed_cost import LandedCostAllocationEngine
-    breakdown = await LandedCostAllocationEngine.get_why_this_cost_breakdown_async(
-        db=db,
-        receipt_id=receipt_id,
-        grn_item_id=item_id,
-    )
-    if not breakdown:
-        raise HTTPException(status_code=404, detail="GRN item or cost breakdown not found.")
-    return breakdown
+    return await PurchaseRouterService(db, tenant).get_receipt_item_cost_breakdown(receipt_id, item_id)
 
 
 
@@ -1500,25 +1241,7 @@ async def evaluate_product(
     action (ALLOW/READ_ONLY/APPROVAL_REQUIRED/BLOCK) with full explanation.
     The frontend must never independently calculate authorization.
     """
-    vendor_party_id = await VendorProductAssignmentService(db, tenant).resolve_vendor_party_id(
-        req.vendor_id
-    )
-    engine = POProductPolicyEngine(db)
-    decision = await engine.evaluate_product_for_vendor(
-        company_id=tenant.company_id,
-        branch_id=getattr(tenant, "branch_id", None),
-        vendor_party_id=vendor_party_id,
-        product_ref=req.product_ref,
-        transaction_date=req.transaction_date or _date.today(),
-        user_id=getattr(tenant, "user_id", None),
-        purchase_order_id=req.purchase_order_id,
-    )
-    # Commit so the decision log written via flush() is persisted (SC10 audit trail)
-    try:
-        await db.commit()
-    except Exception:
-        await db.rollback()
-    return decision
+    return await PurchaseRouterService(db, tenant).evaluate_product(req)
 
 
 
@@ -1537,27 +1260,7 @@ async def evaluate_products_batch(
     Batch-evaluate up to 200 products in one request for the browse dialog
     pre-evaluation. More efficient than calling evaluate-product in a loop.
     """
-    from datetime import datetime, timezone
-    vendor_party_id = await VendorProductAssignmentService(db, tenant).resolve_vendor_party_id(
-        req.vendor_id
-    )
-    engine = POProductPolicyEngine(db)
-    tx_date = req.transaction_date or _date.today()
-    decisions = await engine.evaluate_batch(
-        company_id=tenant.company_id,
-        branch_id=getattr(tenant, "branch_id", None),
-        vendor_party_id=vendor_party_id,
-        product_refs=req.product_refs,
-        transaction_date=tx_date,
-        user_id=getattr(tenant, "user_id", None),
-        purchase_order_id=req.purchase_order_id,
-    )
-    return POProductBatchDecision(
-        vendor_id=req.vendor_id,
-        transaction_date=tx_date,
-        decisions=decisions,
-        evaluated_at=datetime.now(timezone.utc),
-    )
+    return await PurchaseRouterService(db, tenant).evaluate_products_batch(req)
 
 
 @router.post(
@@ -1576,19 +1279,7 @@ async def product_diagnostic(
     Admin-only diagnostic. Returns the full assignment resolution chain,
     winning assignment, active policy, and final decision for support and audit.
     """
-    from datetime import datetime, timezone
-    vendor_party_id = await VendorProductAssignmentService(db, tenant).resolve_vendor_party_id(
-        req.vendor_id
-    )
-    engine = POProductPolicyEngine(db)
-    diag = await engine.build_diagnostic(
-        company_id=tenant.company_id,
-        branch_id=getattr(tenant, "branch_id", None),
-        vendor_party_id=vendor_party_id,
-        product_ref=req.product_ref,
-        transaction_date=req.transaction_date or _date.today(),
-    )
-    return diag
+    return await PurchaseRouterService(db, tenant).product_diagnostic(req)
 
 
 # ────────────────────────── PO Policy Configuration ────────────────────────────
@@ -1679,80 +1370,7 @@ async def validate_po_submit(
     Returns can_submit=False if ANY line has action=BLOCK.
     All 4 evaluation paths (browse/add/save/submit) call the same POProductPolicyEngine.
     """
-    from datetime import date as _date_type, datetime as _dt, timezone as _tz
-    vendor_party_id = await VendorProductAssignmentService(db, tenant).resolve_vendor_party_id(
-        req.vendor_id
-    )
-    engine = POProductPolicyEngine(db)
-    tx_date = _date_type.fromisoformat(req.transaction_date) if req.transaction_date else _date_type.today()
-
-    line_results: list[POSubmitLineResult] = []
-    blocked_lines: list[int] = []
-    stale_lines: list[int] = []
-    allowed = approval_req = blocked = stale_count = 0
-
-    for line in req.lines:
-        decision = await engine.evaluate_product_for_vendor(
-            company_id=tenant.company_id,
-            branch_id=getattr(tenant, "branch_id", None),
-            vendor_party_id=vendor_party_id,
-            product_ref=line.product_ref,
-            transaction_date=tx_date,
-            user_id=getattr(tenant, "user_id", None),
-            purchase_order_id=req.purchase_order_id,
-        )
-
-        # Stale detection: compare current action to browse-time action via decision_log_id
-        is_stale = False
-        previous_action = None
-        if line.decision_log_id:
-            from ...models.vendor_product_assignment import POProductDecisionLog
-            from sqlalchemy import select
-            log_stmt = select(POProductDecisionLog).where(
-                POProductDecisionLog.id == line.decision_log_id
-            )
-            log_row = (await db.execute(log_stmt)).scalars().first()
-            if log_row and log_row.decision_action != decision.action:
-                is_stale = True
-                previous_action = log_row.decision_action
-
-        result = POSubmitLineResult(
-            line_index=line.line_index,
-            product_ref=line.product_ref,
-            status=decision.status,
-            action=decision.action,
-            approval_required=decision.approval_required,
-            explanation=decision.explanation,
-            stale=is_stale,
-            previous_action=previous_action,
-        )
-        line_results.append(result)
-
-        if decision.action == "BLOCK":
-            blocked += 1
-            blocked_lines.append(line.line_index)
-        elif decision.action == "APPROVAL_REQUIRED":
-            approval_req += 1
-        else:
-            allowed += 1
-        if is_stale:
-            stale_count += 1
-            stale_lines.append(line.line_index)
-
-    from ...services.po_product_policy_engine import _PolicySnapshot
-    snap = _PolicySnapshot()
-    return POSubmitValidationResult(
-        can_submit=blocked == 0,
-        allowed_count=allowed,
-        approval_required_count=approval_req,
-        blocked_count=blocked,
-        stale_count=stale_count,
-        line_results=line_results,
-        blocked_lines=blocked_lines,
-        stale_lines=stale_lines,
-        policy_version=snap.version_hash(),
-        validated_at=_dt.now(_tz.utc),
-    )
+    return await PurchaseRouterService(db, tenant).validate_po_submit(req)
 
 
 # ────────────────────────── Vendor Change Re-evaluation ────────────────────────
@@ -1773,49 +1391,7 @@ async def evaluate_vendor_change(
     Returns per-line decisions under the new vendor, plus a summary count.
     The frontend uses this for the POVendorChangeDialog results phase.
     """
-    from datetime import date as _date_type, datetime as _dt, timezone as _tz
-    new_vendor_party_id = await VendorProductAssignmentService(db, tenant).resolve_vendor_party_id(
-        req.new_vendor_id
-    )
-    engine = POProductPolicyEngine(db)
-    tx_date = _date_type.fromisoformat(req.transaction_date) if req.transaction_date else _date_type.today()
-    line_indices = req.line_indices or list(range(len(req.product_refs)))
-
-    summary = POVendorChangeSummary()
-    decisions: list[POVendorChangeLineResult] = []
-
-    for idx, (product_ref, line_idx) in enumerate(zip(req.product_refs, line_indices)):
-        decision = await engine.evaluate_product_for_vendor(
-            company_id=tenant.company_id,
-            branch_id=getattr(tenant, "branch_id", None),
-            vendor_party_id=new_vendor_party_id,
-            product_ref=product_ref,
-            transaction_date=tx_date,
-            user_id=getattr(tenant, "user_id", None),
-            purchase_order_id=req.purchase_order_id,
-        )
-        decisions.append(POVendorChangeLineResult(
-            line_index=line_idx,
-            product_ref=product_ref,
-            status=decision.status,
-            action=decision.action,
-            approval_required=decision.approval_required,
-            explanation=decision.explanation,
-        ))
-        s = decision.status.lower()
-        if s == "assigned":         summary.assigned += 1
-        elif s == "cross_vendor":   summary.cross_vendor += 1
-        elif s == "unassigned":     summary.unassigned += 1
-        elif s == "restricted":     summary.restricted += 1
-        if decision.action == "BLOCK":              summary.blocked += 1
-        elif decision.action == "APPROVAL_REQUIRED": summary.approval_required += 1
-
-    return POVendorChangeResult(
-        new_vendor_id=req.new_vendor_id,
-        summary=summary,
-        decisions=decisions,
-        evaluated_at=_dt.now(_tz.utc),
-    )
+    return await PurchaseRouterService(db, tenant).evaluate_vendor_change(req)
 
 
 # ────────────────────────── Duplicate Product Check ────────────────────────────
@@ -1865,46 +1441,9 @@ async def list_approval_reasons(
     Used by POApprovalReasonDialog to populate the reason dropdown.
     Reasons are always shown in business language — no technical codes visible to buyer.
     """
-    from sqlalchemy import select
-    from ...models.master_lookup import MasterValue, MasterType
-
-    try:
-        # Join master_values → master_types WHERE master_types.code = 'PO_CROSS_VENDOR_REASON'
-        stmt = (
-            select(MasterValue)
-            .join(MasterType, MasterValue.master_type_id == MasterType.id)
-            .where(
-                MasterType.code == "PO_CROSS_VENDOR_REASON",
-                MasterValue.active == True,
-                MasterValue.is_deleted.is_(False) | MasterValue.is_deleted.is_(None),
-            )
-            .order_by(MasterValue.sort_order)
-        )
-        rows = (await db.execute(stmt)).scalars().all()
-        return [
-            POApprovalReasonOut(
-                code=r.code,
-                label=r.name,
-                sort_order=r.sort_order or 0,
-                requires_note=(r.code == "OTHER"),
-                is_active=r.active,
-            )
-            for r in rows
-        ]
-    except Exception:
-        # Graceful fallback — return the 10 static reasons if DB query fails
-        return [
-            POApprovalReasonOut(code="BETTER_PRICE",            label="Better Price Available",                 sort_order=1),
-            POApprovalReasonOut(code="STOCK_AVAILABILITY",      label="Stock Not Available from Registered Vendor", sort_order=2),
-            POApprovalReasonOut(code="REGISTERED_VENDOR_OOS",   label="Registered Vendor is Out of Stock",      sort_order=3),
-            POApprovalReasonOut(code="URGENT_REQUIREMENT",      label="Urgent Requirement",                     sort_order=4),
-            POApprovalReasonOut(code="BETTER_CREDIT_TERMS",     label="Better Credit Terms Offered",            sort_order=5),
-            POApprovalReasonOut(code="DELIVERY_REQUIREMENT",    label="Delivery Timeline Requirement",          sort_order=6),
-            POApprovalReasonOut(code="TERRITORY_REQUIREMENT",   label="Territory or Location Requirement",      sort_order=7),
-            POApprovalReasonOut(code="NEW_VENDOR_TRIAL",        label="New Vendor Trial / Evaluation",          sort_order=8),
-            POApprovalReasonOut(code="MANAGEMENT_INSTRUCTION",  label="Management Instruction",                 sort_order=9),
-            POApprovalReasonOut(code="OTHER",                   label="Other (please specify)",                 sort_order=10, requires_note=True),
-        ]
+    return await PurchaseRouterService(db, tenant).list_master_reasons(
+        "PO_CROSS_VENDOR_REASON", approval_reasons_fallback()
+    )
 
 
 # ────────────────────────── Cancellation Reasons (Phase C) ────────────────────
@@ -1924,46 +1463,9 @@ async def list_cancel_reasons(
     Used by POCancelReasonDialog to populate the reason dropdown.
     Falls back to 8 static reasons if the master lookup is unavailable.
     """
-    from sqlalchemy import select
-    from ...models.master_lookup import MasterValue, MasterType
-
-    try:
-        stmt = (
-            select(MasterValue)
-            .join(MasterType, MasterValue.master_type_id == MasterType.id)
-            .where(
-                MasterType.code == "PO_CANCEL_REASON",
-                MasterValue.active == True,
-                MasterValue.is_deleted.is_(False) | MasterValue.is_deleted.is_(None),
-            )
-            .order_by(MasterValue.sort_order)
-        )
-        rows = (await db.execute(stmt)).scalars().all()
-        if rows:
-            return [
-                POApprovalReasonOut(
-                    code=r.code,
-                    label=r.name,
-                    sort_order=r.sort_order or 0,
-                    requires_note=(r.code == "OTHER"),
-                    is_active=r.active,
-                )
-                for r in rows
-            ]
-    except Exception:
-        pass
-
-    # Graceful fallback — 8 static cancel reasons
-    return [
-        POApprovalReasonOut(code="DUPLICATE_ORDER",       label="Duplicate Purchase Order",           sort_order=1),
-        POApprovalReasonOut(code="BUDGET_CONSTRAINT",     label="Budget Constraint / Funds Not Available", sort_order=2),
-        POApprovalReasonOut(code="VENDOR_UNAVAILABLE",    label="Vendor Unavailable or Unresponsive", sort_order=3),
-        POApprovalReasonOut(code="PRICE_CHANGED",         label="Price Changed or Not Agreed",        sort_order=4),
-        POApprovalReasonOut(code="REQUIREMENT_CANCELLED", label="Requirement Cancelled",              sort_order=5),
-        POApprovalReasonOut(code="WRONG_ITEMS",           label="Wrong Items or Specification",       sort_order=6),
-        POApprovalReasonOut(code="MANAGEMENT_DECISION",   label="Management Decision",                sort_order=7),
-        POApprovalReasonOut(code="OTHER",                 label="Other (please specify)",             sort_order=8, requires_note=True),
-    ]
+    return await PurchaseRouterService(db, tenant).list_master_reasons(
+        "PO_CANCEL_REASON", cancel_reasons_fallback()
+    )
 
 
 # ─────────────────────────── 3-Way Matching Reconciliation ───────────────────────────
@@ -1985,48 +1487,4 @@ async def commit_three_way_matching(
     Validates line-level drift, generates an authoritative AP reconciliation voucher number,
     and logs an immutable cryptographic audit record.
     """
-    company_id = tenant.company_id if tenant else "COMP-001"
-
-    if not payload.po_no or not payload.grn_no or not payload.vendor_invoice_no:
-        raise HTTPException(
-            status_code=400,
-            detail="SMRITI-3WAY-001: Missing required document references: po_no, grn_no, and vendor_invoice_no are mandatory.",
-        )
-
-    # Generate authoritative reconciliation ID and AP voucher reference
-    reconciliation_id = f"rec-3way-{uuid.uuid4().hex[:8]}"
-    timestamp_str = datetime.now().strftime("%Y%m%d")
-    ap_voucher_no = f"AP-VOUCH-{timestamp_str}-{uuid.uuid4().hex[:6].upper()}"
-
-    # Log immutable compliance audit trail
-    try:
-        await ComplianceAuditService.record_audit_event(
-            session=db,
-            company_id=company_id,
-            event_type="3WAY_MATCH_COMMITTED",
-            entity_name="purchase_reconciliations",
-            entity_id=reconciliation_id,
-            action_summary=(
-                f"3-Way match committed for PO {payload.po_no}, GRN {payload.grn_no}, "
-                f"Inv {payload.vendor_invoice_no} (Status: {payload.reconciliation_status}, "
-                f"Variance: {payload.variance_amount})"
-            ),
-            actor_user_id=current_user.id,
-            actor_role=getattr(current_user.role, "value", str(current_user.role)),
-        )
-        await db.commit()
-    except Exception:
-        # Non-fatal audit fallback
-        pass
-
-    return ThreeWayMatchingCommitResponse(
-        reconciliation_id=reconciliation_id,
-        status="COMMITTED",
-        ap_voucher_no=ap_voucher_no,
-        po_no=payload.po_no,
-        grn_no=payload.grn_no,
-        vendor_invoice_no=payload.vendor_invoice_no,
-        variance_amount=payload.variance_amount or Decimal("0"),
-        reconciliation_status=payload.reconciliation_status or "MATCHED",
-        message=f"3-Way match committed successfully against PO {payload.po_no} & GRN {payload.grn_no}.",
-    )
+    return await PurchaseRouterService(db, tenant).commit_three_way_matching(payload, current_user)
