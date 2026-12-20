@@ -14,11 +14,9 @@ Classification: Internal
 """
 
 
-import hashlib
-import json
 import uuid
 from decimal import Decimal
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 from fastapi import HTTPException
 from sqlalchemy import select, or_, func, and_
@@ -27,32 +25,17 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..models.psv import (
     PSVParty,
-    PSVPartnerSalesReport,
     PSVStockEvent,
     PSVStockBalance,
     PSVReceipt,
     PSVReceiptLine,
-    PSVVisibilityPolicy,
-    PSVPartyScope,
 )
 from ..models.sales import SalesInvoice, SalesInvoiceItem
 from ..models.crm import Customer, CustomerDeliveryLocation
-from ..models.tenant import Company
-from ..models.inventory import Product, ProductBatchStock, Warehouse
+from ..models.inventory import Product
 from ..models.item_master import Item, ItemBarcode, ItemVariant
-from ..models.auth import User
-from ..models.staff_placement import StaffPlacementAssignment
-from ..models.commission import CommissionParticipant, CommissionRule, CommissionLedger
-from ..models.control.control_models import ControlPSVConfig
-from .system_parameter import SystemParameterService
-from .partner_resolver import PartnerIdentifierResolver
 from .product_code_parser import ProductCodeParser
-from .stock_ledger_query import get_authoritative_stock_by_product
 from ..schemas.psv import (
-    PSVScopedVisibilityResponse,
-    PSVScopedBalanceItem,
-    PSVVisibilityPolicyCreateReq,
-    PSVPartyScopeCreateReq,
     PSVQuantityReconciliationItem,
     PSVQuantityReconciliationSummary,
     PSVQuantityReconciliationResponse,
@@ -62,22 +45,8 @@ from ..schemas.psv import (
     PSVReceiptRecord,
     PSVReceiptLineRecord,
     PSVReceiptListResponse,
-    PSVCommissionStaffSummary,
-    PSVCommissionPayoutRecord,
-    PSVStockLookupResponse,
-    PSVFloorVariant,
-    PSVFloorLocation,
-    PSVDailySaleReq,
-    PSVDailySaleResp,
-    PSVDailySaleWarning,
-    PSVDailySaleCloseReq,
-    PSVDailySaleCloseResp,
-    PSVCommissionPayoutReq,
-    PSVCommissionSummaryResponse,
-    PSVFloorLedgerEvent,
 )
 from .psv_projection_core import (
-    PSV_REQUIRE_BARCODE_SCAN_PARAM,
     _psv_barcode_scan_required,
     _psv_receipt_request_hash,
     _registered_barcodes_for_line,
@@ -352,7 +321,7 @@ class PSVReconciliationMixin:
     ) -> PSVReceiveInvoiceResp:
         """
         Records physical goods receipt (and optional rejections) against a Sales Tax Invoice.
-        
+
         Guarantees:
         1. Validates invoice exists and belongs to company_id tenant.
         2. Ensures invoice line items are projected into PSV (Document Qty).
@@ -472,7 +441,7 @@ class PSVReconciliationMixin:
                 select(Product).where(
                     Product.id.in_(prod_ids),
                     Product.company_id == company_id,
-                    Product.is_deleted == False,
+                    Product.is_deleted.is_(False),
                 )
             )).scalars().all()
             products_map = {p.id: p for p in p_rows}
@@ -907,7 +876,7 @@ class PSVReconciliationMixin:
         """
         Authoritative Quantity Reconciliation between Sales Tax Invoices, physical receiving records,
         pending approvals, and stock ledger.
-        
+
         Calculates for each item:
           - Document Qty: Quantity recorded on the Sales Tax Invoice.
           - Received Qty: Physically received quantity (Approved + Pending).
@@ -916,7 +885,7 @@ class PSVReconciliationMixin:
           - Short Qty: max(0, Document Qty - Received Qty).
           - Excess Qty: max(0, Received Qty - Document Qty).
           - Rejected Qty: Quantity rejected during physical receiving inspection.
-        
+
         Item identification prioritizes canonical Article/Style Code, Color, and Size
         in addition to SKU/barcode matching.
         """
@@ -1079,7 +1048,7 @@ class PSVReconciliationMixin:
                 select(Product).where(
                     Product.id.in_(prod_ids),
                     Product.company_id == company_id,
-                    Product.is_deleted == False,
+                    Product.is_deleted.is_(False),
                 )
             )).scalars().all()
             products_map = {p.id: p for p in p_rows}
@@ -1108,7 +1077,7 @@ class PSVReconciliationMixin:
             barcode_rows = (await session.execute(
                 select(ItemBarcode).where(
                     ItemBarcode.company_id == company_id,
-                    ItemBarcode.is_deleted == False,
+                    ItemBarcode.is_deleted.is_(False),
                     ItemBarcode.retired_at.is_(None),
                     or_(*barcode_match),
                 )

@@ -89,7 +89,7 @@ class CrmHierarchyService:
             select(Customer.id).where(
                 (Customer.id == customer_id_or_code) | (Customer.code == customer_id_or_code),
                 (Customer.company_id == self.tenant_ctx.company_id) | (Customer.company_id.is_(None)),
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
         )).first()
         return row[0] if row else customer_id_or_code
@@ -102,7 +102,7 @@ class CrmHierarchyService:
                 select(CustomerRelationship.parent_customer_id).where(
                     CustomerRelationship.dependant_customer_id == curr,
                     CustomerRelationship.company_id == self.tenant_ctx.company_id,
-                    CustomerRelationship.is_deleted == False,
+                    CustomerRelationship.is_deleted.is_(False),
                 )
             )).scalars().all()
             for aid in ancestor_ids:
@@ -119,7 +119,7 @@ class CrmHierarchyService:
             .where(
                 CustomerRelationship.parent_customer_id == resolved_parent_id,
                 CustomerRelationship.company_id == self.tenant_ctx.company_id,
-                CustomerRelationship.is_deleted == False,
+                CustomerRelationship.is_deleted.is_(False),
             )
             .options(
                 selectinload(CustomerRelationship.dependant_customer).selectinload(Customer.delivery_locations),
@@ -167,7 +167,7 @@ class CrmHierarchyService:
         customer_stmt = select(Customer).where(
             Customer.id.in_([resolved_parent_id, resolved_dependant_id]),
             or_(Customer.company_id == self.tenant_ctx.company_id, Customer.company_id.is_(None)),
-            Customer.is_deleted == False,
+            Customer.is_deleted.is_(False),
         )
         customers = (await self.db.execute(customer_stmt)).scalars().all()
         if len(customers) != 2 or resolved_parent_id == resolved_dependant_id:
@@ -180,7 +180,7 @@ class CrmHierarchyService:
             select(CustomerRelationship).where(
                 CustomerRelationship.dependant_customer_id == resolved_dependant_id,
                 CustomerRelationship.company_id == self.tenant_ctx.company_id,
-                CustomerRelationship.is_deleted == False,
+                CustomerRelationship.is_deleted.is_(False),
             ).with_for_update()
         )).scalars().all()
         if len(existing_links) > 1:
@@ -257,7 +257,7 @@ class CrmHierarchyService:
             select(Customer).where(
                 (Customer.id == customer_id) | (Customer.code == customer_id),
                 (Customer.company_id == self.tenant_ctx.company_id) | (Customer.company_id.is_(None)),
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             ).options(
                 selectinload(Customer.delivery_locations),
                 selectinload(Customer.billing_locations),
@@ -275,7 +275,7 @@ class CrmHierarchyService:
                 select(CustomerRelationship.parent_customer_id).where(
                     CustomerRelationship.dependant_customer_id == curr_id,
                     CustomerRelationship.company_id == self.tenant_ctx.company_id,
-                    CustomerRelationship.is_deleted == False,
+                    CustomerRelationship.is_deleted.is_(False),
                 )
             )).first()
             if not parent_rel or not parent_rel[0] or parent_rel[0] in visited_uphill:
@@ -287,7 +287,7 @@ class CrmHierarchyService:
             select(Customer).where(
                 Customer.id == curr_id,
                 (Customer.company_id == self.tenant_ctx.company_id) | (Customer.company_id.is_(None)),
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             ).options(
                 selectinload(Customer.delivery_locations),
                 selectinload(Customer.billing_locations),
@@ -301,7 +301,7 @@ class CrmHierarchyService:
             select(CustomerRelationship)
             .where(
                 CustomerRelationship.company_id == self.tenant_ctx.company_id,
-                CustomerRelationship.is_deleted == False,
+                CustomerRelationship.is_deleted.is_(False),
             )
             .options(
                 selectinload(CustomerRelationship.dependant_customer).selectinload(Customer.delivery_locations),
@@ -388,7 +388,7 @@ class CrmHierarchyService:
             select(Customer).where(
                 (Customer.id == customer_id) | (Customer.code == customer_id),
                 (Customer.company_id == self.tenant_ctx.company_id) | (Customer.company_id.is_(None)),
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
         )).scalar_one_or_none()
 
@@ -406,7 +406,7 @@ class CrmHierarchyService:
                 select(Customer).where(
                     (Customer.id == cand_id) | (Customer.code == cand_id),
                     (Customer.company_id == self.tenant_ctx.company_id) | (Customer.company_id.is_(None)),
-                    Customer.is_deleted == False,
+                    Customer.is_deleted.is_(False),
                 )
             )).scalar_one_or_none()
 
@@ -436,7 +436,7 @@ class CrmHierarchyService:
                 select(CustomerRelationship).where(
                     CustomerRelationship.dependant_customer_id == cand.id,
                     CustomerRelationship.company_id == self.tenant_ctx.company_id,
-                    CustomerRelationship.is_deleted == False,
+                    CustomerRelationship.is_deleted.is_(False),
                 ).with_for_update()
             )).scalars().all()
 
@@ -504,7 +504,7 @@ class CrmHierarchyService:
             select(Customer).where(
                 (Customer.id == customer_id) | (Customer.code == customer_id),
                 (Customer.company_id == self.tenant_ctx.company_id) | (Customer.company_id.is_(None)),
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
         )).scalar_one_or_none()
 
@@ -516,7 +516,7 @@ class CrmHierarchyService:
             select(CustomerRelationship.dependant_customer_id).where(
                 CustomerRelationship.parent_customer_id == parent.id,
                 CustomerRelationship.company_id == self.tenant_ctx.company_id,
-                CustomerRelationship.is_deleted == False,
+                CustomerRelationship.is_deleted.is_(False),
             )
         )).scalars().all()
         for cid in direct_child_ids:
@@ -526,7 +526,7 @@ class CrmHierarchyService:
         parent_customer_alias = aliased(Customer)
         filters = [
             (Customer.company_id == self.tenant_ctx.company_id) | (Customer.company_id.is_(None)),
-            Customer.is_deleted == False,
+            Customer.is_deleted.is_(False),
             Customer.id.not_in(list(excluded_ids)),
         ]
         if q and q.strip():
@@ -558,7 +558,7 @@ class CrmHierarchyService:
                 and_(
                     CustomerRelationship.dependant_customer_id == Customer.id,
                     CustomerRelationship.company_id == self.tenant_ctx.company_id,
-                    CustomerRelationship.is_deleted == False,
+                    CustomerRelationship.is_deleted.is_(False),
                 ),
             )
             .outerjoin(parent_customer_alias, parent_customer_alias.id == CustomerRelationship.parent_customer_id)

@@ -71,7 +71,7 @@ async def validate_customer_po_billing(
         return query.where(
             model.company_id == tenant_ctx.company_id,
             model.branch_id == tenant_ctx.branch_id,
-            model.is_deleted == False,
+            model.is_deleted.is_(False),
         )
 
     query = _scope(

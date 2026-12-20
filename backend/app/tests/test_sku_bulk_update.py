@@ -32,7 +32,6 @@ from app.db.session import async_session
 from app.models.audit import ComplianceImmutableAuditLog
 from app.models.inventory import Product
 from app.models.item_master import (
-    ItemBarcode,
     ItemPrice,
     ItemSalesSetting,
     ItemVariant,

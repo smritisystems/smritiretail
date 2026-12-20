@@ -40,7 +40,7 @@ from app.schemas.item_master import (
 )
 from app.services.barcode_classification_svc import BarcodeClassificationService
 from app.services.barcode_policy import compute_gs1_check_digit, is_valid_gs1_gtin, validate_gs1_gtin
-from app.services.item_domain_svc import BusinessLogicError, ItemDomainService
+from app.services.item_domain_svc import ItemDomainService
 
 
 @pytest.fixture(scope="function")

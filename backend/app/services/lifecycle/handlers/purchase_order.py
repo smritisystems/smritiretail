@@ -26,10 +26,9 @@ Classification: Internal
 
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Optional, Dict, Any, List
-from sqlalchemy import select, and_
+from typing import Optional, Dict, Any
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.core.tenant_context import TenantContext
 from app.models.auth import User
@@ -39,13 +38,11 @@ from app.schemas.approval import (
     ApprovalEnforcementCheckRequest,
     ApprovalRequestCreateRequest,
 )
-from app.models.workflow import WorkflowEvent
 from ..contracts import BaseDocumentLifecycleHandler
 from ..registry import LifecycleRegistry, register_lifecycle_handler
 from ..exceptions import (
     DocumentNotFoundException,
     HandlerValidationException,
-    TenantIsolationException,
 )
 
 

@@ -13,16 +13,14 @@ Classification: B2B Dispatch & Tax Invoicing Studio Router
 """
 
 import os
-import io
-import json
 import time
 import uuid
 import tempfile
 from decimal import Decimal
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Any
 
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, status
-from fastapi.responses import StreamingResponse, Response
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_company_db

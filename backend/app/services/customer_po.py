@@ -1,4 +1,3 @@
-import json
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -8,13 +7,12 @@ from fastapi import HTTPException
 from sqlalchemy import select, or_, func, String, text, update
 from sqlalchemy.orm import selectinload
 
-from ..models.company_policy import CompanyPolicySetting
 from ..models.customer_po import CustomerPOInvoiceAllocation, CustomerPurchaseOrder, CustomerPurchaseOrderLine
 from ..models.crm import Customer
 from ..models.crm import CustomerDeliveryLocation
 from ..models.inventory import Product
 from ..models.item_master import Item, ItemVariant
-from ..models.sales import SalesInvoice, SalesInvoiceItem
+from ..models.sales import SalesInvoice
 from ..schemas.customer_po import CustomerPOBillingRequest, CustomerPOCreate, OverBillingPolicy
 from ..schemas.sales import SalesInvoiceCreate
 from .customer_po_policy import resolve_overbilling_policy, validate_customer_po_billing

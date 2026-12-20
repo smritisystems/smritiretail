@@ -26,8 +26,8 @@ Classification: Internal
 
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Optional, Dict, Any, List
-from sqlalchemy import select, and_, or_
+from typing import Dict, Any
+from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -42,7 +42,6 @@ from app.models.purchase import (
     PurchaseOrder,
     PurchaseOrderItem,
 )
-from app.models.workflow import WorkflowEvent
 from ..contracts import BaseDocumentLifecycleHandler
 from ..registry import LifecycleRegistry, register_lifecycle_handler
 from ..exceptions import (

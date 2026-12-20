@@ -153,7 +153,7 @@ jobs:
             BASE_SHA="$(git rev-parse "${HEAD_SHA}^")"
           fi
           mapfile -t FILES < <(
-            git -C "$GITHUB_WORKSPACE" diff --name-only "$BASE_SHA" "$HEAD_SHA" -- backend/app |
+            git -C "$GITHUB_WORKSPACE" diff --name-only --diff-filter=ACMR "$BASE_SHA" "$HEAD_SHA" -- backend/app |
               awk '/^backend\/app\/.*\.py$/ { sub(/^backend\//, ""); print }'
           )
           if ((${#FILES[@]})); then
@@ -344,13 +344,13 @@ jobs:
             BASE_SHA="$(git rev-parse "${HEAD_SHA}^")"
           fi
           mapfile -t FILES < <(
-            git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- backend/app |
+            git diff --name-only --diff-filter=ACMR "$BASE_SHA" "$HEAD_SHA" -- backend/app |
               grep -E '^backend/app/.*\.py$' |
               grep -Ev '^backend/app/(tests|compliance/tests)/'
           )
           if ((${#FILES[@]})); then
             BANDIT_REPORT="$RUNNER_TEMP/bandit-changed.json"
-            bandit "${FILES[@]}" -ll --skip B101,B311 --format json > "$BANDIT_REPORT" || true
+            bandit "${FILES[@]}" -ll --skip B101,B311 -q --format json -o "$BANDIT_REPORT" || true
             python "$GITHUB_WORKSPACE/.github/scripts/check_changed_python_lines.py" \
               "$BASE_SHA" "$HEAD_SHA" bandit "$BANDIT_REPORT"
           else

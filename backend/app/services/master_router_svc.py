@@ -155,7 +155,7 @@ class MasterRouterService:
                 )
 
             duplicate_branch = await db.scalar(
-                select(Branch).where(Branch.code == req_branch.code, Branch.is_deleted == False)
+                select(Branch).where(Branch.code == req_branch.code, Branch.is_deleted.is_(False))
             )
             if duplicate_branch:
                 raise HTTPException(status_code=400, detail=f"Branch code '{req_branch.code}' already exists.")
@@ -250,7 +250,7 @@ class MasterRouterService:
                     select(Branch).where(
                         Branch.code == req_branch.code,
                         Branch.id != id,
-                        Branch.is_deleted == False,
+                        Branch.is_deleted.is_(False),
                     )
                 )
                 if duplicate_branch:

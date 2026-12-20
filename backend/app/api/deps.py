@@ -24,8 +24,7 @@ Founders
 """
 
 import json
-from dataclasses import dataclass
-from typing import Callable, Tuple, AsyncGenerator, Optional, Union
+from typing import Callable, AsyncGenerator, Optional
 from fastapi import Depends, HTTPException, Header, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,15 +35,12 @@ from ..core.tenant_context import TenantContext
 
 from ..db.session import (
     get_db as _get_db,
-    get_company_async_engine,
     get_company_sessionmaker,
     resolve_company_database_name,
-    get_session_by_db_name,
 )
 from ..models.auth import User, UserRole
 from ..models.tenant import Branch
 from ..models.role import Role
-from ..models.security import SmritiPermission
 from ..models.user_assignment import UserCompanyAssignment, UserBranchAssignment
 from ..core.security import decode_token
 

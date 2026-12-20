@@ -38,7 +38,6 @@ from ...services.catalog_validation import CatalogDimensionValidator
 from ...services.univ_item_svc import UniversalItemService
 from ...schemas.party_master import (
     PartyCreateRequest,
-    PartyUpdateRequest,
     PartyResponse,
     PartyMergeRequest,
     PartyMergeResponse,
@@ -49,7 +48,6 @@ from ...schemas.item_master import (
     ItemCreateRequest,
     ItemTaxonomyUpdateRequest,
     ItemResponse,
-    ItemVariantItem,
     ItemBatchItem,
     ItemSerialItem,
     MatrixVariantGenRequest,

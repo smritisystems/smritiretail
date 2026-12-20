@@ -408,7 +408,7 @@ async def get_sales_invoice_reprint_contract(
             branch_id=tenant_ctx.branch_id
         )
         return Response(content=html_content, media_type="text/html")
-    
+
     pdf_bytes, meta = await InvoicePdfService.get_or_render_pdf_artifact(
         session=db,
         invoice_id=invoice_id,

@@ -21,7 +21,6 @@ from ...models.auth import UserRole
 from ...services.item_domain_svc import ItemDomainService, BusinessLogicError
 from ...schemas.item_master import (
     ItemStyleCreateRequest,
-    ItemStyleUpdateRequest,
     ItemStyleResponse,
     ItemVariantCreateRequest,
     ItemVariantResponse,
@@ -103,7 +102,7 @@ async def get_item_style_details(
     style = await ItemDomainService.get_style(db, style_id, company_id=company_id)
     if not style:
         raise HTTPException(status_code=404, detail=f"Item style '{style_id}' not found.")
-    
+
     v_count = len([v for v in style.variants if not v.is_deleted])
     b_count = sum(len([b for b in v.barcodes if not b.is_deleted]) for v in style.variants)
 

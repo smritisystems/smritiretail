@@ -19,18 +19,15 @@ import json
 import gzip
 import hashlib
 import uuid
-import asyncio
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Any
-from sqlalchemy import text, select
+from typing import Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.config import settings
 from ..core.backup_catalog import (
     BACKUP_PACKAGES_DIR as BACKUP_DIR,
     SETTINGS_FILE,
-    format_backup_time,
-    format_bytes_pretty,
+    format_backup_time as format_backup_time,
+    format_bytes_pretty as format_bytes_pretty,
     list_backup_history,
     load_backup_settings,
     prune_expired_backup_packages,
@@ -40,7 +37,6 @@ from ..core.backup_engine import MasterBackupEngine
 from ..db.session import (
     get_company_sessionmaker,
     resolve_company_database_name,
-    async_session as default_async_session,
 )
 from ..schemas.backup import (
     BackupItemInfo,
@@ -98,7 +94,7 @@ class BackupRestoreService:
         )
 
         last_time_str = latest.backup_time_pretty if latest else "No backups yet"
-        
+
         # Calculate next scheduled backup time based on settings
         next_scheduled = "Today at 8:00 PM" if settings_cfg.automatic_backup_enabled else "Scheduled backups disabled"
 

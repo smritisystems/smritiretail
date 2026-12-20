@@ -332,7 +332,7 @@ class PurchaseBillingMixin:
                     | (PurchaseOrder.order_no == target_po_ref)
                     | (PurchaseOrder.identity_code == target_po_ref),
                     PurchaseOrder.company_id == self.tenant.company_id,
-                    PurchaseOrder.is_deleted == False,
+                    PurchaseOrder.is_deleted.is_(False),
                 )
                 po_obj = (await self.db.execute(po_bill_stmt)).scalars().first()
                 if po_obj and po_obj.status in ("CONFIRMED", "RECEIVED", "PARTIALLY_RECEIVED"):
@@ -419,7 +419,7 @@ class PurchaseBillingMixin:
         """List purchase bills for the tenant, optionally filtered by supplier and status."""
         stmt = select(PurchaseBill).where(
             PurchaseBill.company_id == self.tenant.company_id,
-            PurchaseBill.is_deleted == False,
+            PurchaseBill.is_deleted.is_(False),
         )
         if supplier_id:
             supplier_ids = await self._resolve_supplier_aliases(supplier_id)
@@ -447,7 +447,7 @@ class PurchaseBillingMixin:
         stmt = select(PurchaseBill).where(
             PurchaseBill.id == bill_id,
             PurchaseBill.company_id == self.tenant.company_id,
-            PurchaseBill.is_deleted == False,
+            PurchaseBill.is_deleted.is_(False),
         )
         res = await self.db.execute(stmt)
         bill = res.scalars().first()

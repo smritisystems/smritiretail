@@ -19,7 +19,7 @@ import hashlib
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Dict, Any, List, Optional, Tuple
-from sqlalchemy import select, or_, and_, text, func, delete
+from sqlalchemy import select, or_, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -33,10 +33,8 @@ from .barcode_policy import validate_gs1_gtin
 from .gst_governance import resolve_default_gst_rate, sync_variant_tax_to_linked_records
 from ..models.item_master import (
     Item,
-    ItemStyle,
     ItemVariant,
     ItemBarcode,
-    ItemWarehouseLocation,
     ItemUOMSetting,
     ItemPrice,
     ItemTaxProfile,
@@ -49,7 +47,6 @@ from ..models.item_master import (
 )
 from ..models.localization import UnitOfMeasurementRef
 from ..models.purchase import (
-    Supplier,
     PurchaseReceiptItem,
     PurchaseOrderItem,
     PurchaseBillItem,
@@ -70,16 +67,11 @@ from ..models.customer_article_mapping import CustomerArticleMapping
 from ..models.barcode import BarcodePrintJob
 from ..models.audit import ComplianceImmutableAuditLog
 from ..models.master_lookup import MasterType, MasterValue
-from ..services.item_readiness_svc import ItemReadinessEngine, ItemReadinessStatus
+from ..services.item_readiness_svc import ItemReadinessEngine
 from ..schemas.item_master import (
     ItemStyleCreateRequest,
-    ItemStyleUpdateRequest,
-    ItemStyleResponse,
     ItemVariantCreateRequest,
-    ItemVariantResponse,
     ItemVariantUpdateRequest,
-    ItemVariantDeletionStatusResponse,
-    ItemVariantHardDeleteResponse,
     ItemBarcodeCreateRequest,
     ItemBarcodeResponse,
     ItemBarcodeItem,

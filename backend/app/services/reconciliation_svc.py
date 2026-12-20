@@ -17,41 +17,21 @@ import uuid
 import logging
 from decimal import Decimal
 from datetime import datetime, timezone, date, timedelta
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, List, Optional
 from fastapi import HTTPException
-from sqlalchemy import select, func, and_, or_
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-logger = logging.getLogger("smriti.unified_ledger")
-
 from ..models.accounting import (
-    Account,
     JournalVoucher,
     GeneralLedgerEntry,
-    AccountBalanceSnapshot,
-    FiscalYear,
-    FiscalPeriod,
     BankStatement,
     BankStatementLine,
     CurrencyExchangeRate,
 )
-from ..models.sales import SalesInvoice, SalesReturn, SalesReturnItem
-from ..models.purchase import (
-    PurchaseReceipt,
-    PurchaseBill,
-    PurchaseBillItem,
-    Supplier,
-    PurchaseJurisdictionConfig,
-)
-from ..models.tenant import Company
-from ..models.payment_ledger import PaymentTransaction, PaymentAllocation
-from ..models.inventory import Product, StockAudit
-from ..models.profitability import (
-    ProductCostValuation,
-    TransactionCostSnapshot,
-    InvoiceProfitabilityLedger,
-)
+
+logger = logging.getLogger("smriti.unified_ledger")
 
 
 class ReconciliationMixin:
@@ -375,7 +355,7 @@ class ReconciliationMixin:
                         GeneralLedgerEntry.debit_amount == line.deposit_amount,
                         GeneralLedgerEntry.entry_date >= date_min,
                         GeneralLedgerEntry.entry_date <= date_max,
-                        GeneralLedgerEntry.is_deleted == False
+                        GeneralLedgerEntry.is_deleted.is_(False)
                     )
                 )
                 candidates = (await session.execute(gle_stmt)).scalars().all()
@@ -400,7 +380,7 @@ class ReconciliationMixin:
                         GeneralLedgerEntry.credit_amount == line.withdrawal_amount,
                         GeneralLedgerEntry.entry_date >= date_min,
                         GeneralLedgerEntry.entry_date <= date_max,
-                        GeneralLedgerEntry.is_deleted == False
+                        GeneralLedgerEntry.is_deleted.is_(False)
                     )
                 )
                 candidates = (await session.execute(gle_stmt)).scalars().all()
@@ -457,7 +437,7 @@ class ReconciliationMixin:
                 GeneralLedgerEntry.company_id == company_id,
                 GeneralLedgerEntry.account_id == bank_account_id,
                 GeneralLedgerEntry.entry_date <= cut_off,
-                GeneralLedgerEntry.is_deleted == False
+                GeneralLedgerEntry.is_deleted.is_(False)
             )
         )
         gl_row = (await session.execute(gl_stmt)).one()
@@ -496,7 +476,7 @@ class ReconciliationMixin:
                 GeneralLedgerEntry.account_id == bank_account_id,
                 GeneralLedgerEntry.debit_amount > 0,
                 GeneralLedgerEntry.entry_date <= cut_off,
-                GeneralLedgerEntry.is_deleted == False,
+                GeneralLedgerEntry.is_deleted.is_(False),
                 GeneralLedgerEntry.id.notin_(reconciled_subquery)
             )
         )
@@ -510,7 +490,7 @@ class ReconciliationMixin:
                 GeneralLedgerEntry.account_id == bank_account_id,
                 GeneralLedgerEntry.credit_amount > 0,
                 GeneralLedgerEntry.entry_date <= cut_off,
-                GeneralLedgerEntry.is_deleted == False,
+                GeneralLedgerEntry.is_deleted.is_(False),
                 GeneralLedgerEntry.id.notin_(reconciled_subquery)
             )
         )
@@ -580,7 +560,7 @@ class ReconciliationMixin:
             CurrencyExchangeRate.to_currency == to_curr,
             CurrencyExchangeRate.effective_date == eff_date,
             CurrencyExchangeRate.rate_type == rate_type,
-            CurrencyExchangeRate.is_deleted == False
+            CurrencyExchangeRate.is_deleted.is_(False)
         )
         existing = (await session.execute(stmt)).scalar_one_or_none()
 
@@ -634,7 +614,7 @@ class ReconciliationMixin:
                 CurrencyExchangeRate.to_currency == to_curr,
                 CurrencyExchangeRate.rate_type == rate_type,
                 CurrencyExchangeRate.effective_date <= eff_date,
-                CurrencyExchangeRate.is_deleted == False
+                CurrencyExchangeRate.is_deleted.is_(False)
             )
             .order_by(CurrencyExchangeRate.effective_date.desc())
             .limit(1)
@@ -671,7 +651,7 @@ class ReconciliationMixin:
         inv_stmt = select(JournalVoucher).where(
             JournalVoucher.id == invoice_voucher_id,
             JournalVoucher.company_id == company_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         invoice_voucher = (await session.execute(inv_stmt)).scalar_one_or_none()
         if not invoice_voucher:
@@ -680,7 +660,7 @@ class ReconciliationMixin:
         pay_stmt = select(JournalVoucher).where(
             JournalVoucher.id == payment_voucher_id,
             JournalVoucher.company_id == company_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         payment_voucher = (await session.execute(pay_stmt)).scalar_one_or_none()
         if not payment_voucher:
@@ -708,7 +688,7 @@ class ReconciliationMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.voucher_type == "FX_REALIZATION",
             JournalVoucher.reference_doc_id == pair_ref_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_fx = (await session.execute(existing_fx_stmt)).scalars().all()
         if existing_fx:
@@ -805,7 +785,7 @@ class ReconciliationMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.voucher_type == "FX_UNREALIZED_MTM",
             JournalVoucher.reference_doc_no == mtm_ref_no,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_v = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_v and not allow_overwrite:
@@ -842,7 +822,7 @@ class ReconciliationMixin:
                 GeneralLedgerEntry.company_id == company_id,
                 GeneralLedgerEntry.entry_date <= as_of_date,
                 GeneralLedgerEntry.foreign_currency != "INR",
-                GeneralLedgerEntry.is_deleted == False,
+                GeneralLedgerEntry.is_deleted.is_(False),
                 GeneralLedgerEntry.account_id.in_([acc_debtors.id, acc_creditors.id])
             )
             .group_by(GeneralLedgerEntry.account_id, GeneralLedgerEntry.party_id, GeneralLedgerEntry.foreign_currency)

@@ -14,11 +14,10 @@ Classification: SMRITI Global Product Resolution & Validation Standard (Phase 1,
 
 import logging
 import time
-import uuid
 from decimal import Decimal
-from typing import Optional, Dict, Any, List, Union
+from typing import Optional, Dict, Any, List
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import text, select
+from sqlalchemy import text
 from fastapi import HTTPException, status
 
 from ..schemas.product_resolution import (
@@ -27,7 +26,6 @@ from ..schemas.product_resolution import (
     TransactionLineItemInput,
     TransactionValidationResult,
     BatchProductResolutionItem,
-    BatchProductResolutionRequest,
     BatchProductResolutionResponse,
 )
 from ..core.cohort import CohortEvaluator
@@ -547,7 +545,7 @@ class ProductResolutionService:
                 LEFT JOIN products p
                   ON (p.item_variant_id = v.id OR p.sku = v.variant_sku OR p.code = v.variant_sku OR p.barcode = ib.barcode)
                      AND p.company_id = :cid AND p.is_deleted = false
-                LEFT JOIN price_book_entries pbe 
+                LEFT JOIN price_book_entries pbe
                   ON pbe.variant_id = v.id AND pbe.is_deleted = false
                 WHERE (ib.company_id = :cid OR ib.company_id IS NULL)
                   AND (ib.barcode = :q OR ib.barcode_normalized = :q)
@@ -595,7 +593,7 @@ class ProductResolutionService:
                 LEFT JOIN item_prices ip ON ip.item_variant_id = v.id AND ip.company_id = :cid
                 LEFT JOIN item_sales_settings iss ON iss.item_variant_id = v.id AND iss.company_id = :cid
                 LEFT JOIN item_barcodes ib ON ib.variant_id = v.id AND ib.is_primary = true AND ib.is_deleted = false
-                LEFT JOIN legacy_id_mappings lim 
+                LEFT JOIN legacy_id_mappings lim
                   ON (lim.canonical_id = v.id OR lim.canonical_id = i.id) AND lim.legacy_table = 'products'
                 LEFT JOIN products p
                   ON (p.item_variant_id = v.id OR p.sku = v.variant_sku OR p.code = v.variant_sku)
@@ -648,7 +646,7 @@ class ProductResolutionService:
                 LEFT JOIN item_prices ip ON ip.item_variant_id = v.id AND ip.company_id = :cid
                 LEFT JOIN item_sales_settings iss ON iss.item_variant_id = v.id AND iss.company_id = :cid
                 LEFT JOIN item_barcodes ib ON ib.variant_id = v.id AND ib.is_primary = true AND ib.is_deleted = false
-                LEFT JOIN legacy_id_mappings lim 
+                LEFT JOIN legacy_id_mappings lim
                   ON lim.canonical_id = v.id AND lim.legacy_table = 'products'
                 LEFT JOIN products p
                   ON (p.item_variant_id = v.id OR p.sku = v.variant_sku OR p.code = v.variant_sku)
@@ -701,7 +699,7 @@ class ProductResolutionService:
                 LEFT JOIN item_prices ip ON ip.item_variant_id = v.id AND ip.company_id = :cid
                 LEFT JOIN item_sales_settings iss ON iss.item_variant_id = v.id AND iss.company_id = :cid
                 LEFT JOIN item_barcodes ib ON ib.variant_id = v.id AND ib.is_primary = true AND ib.is_deleted = false
-                LEFT JOIN legacy_id_mappings lim 
+                LEFT JOIN legacy_id_mappings lim
                   ON (lim.canonical_id = v.id OR lim.canonical_id = i.id) AND lim.legacy_table = 'products'
                 WHERE (i.company_id = :cid OR i.company_id IS NULL)
                   AND (i.item_code = :q OR i.item_code = UPPER(:q) OR i.item_code ILIKE :q)

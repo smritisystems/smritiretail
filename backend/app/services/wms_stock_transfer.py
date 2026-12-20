@@ -13,28 +13,20 @@ Classification: Internal
 @SmritiCapability(entity="stock_transfer", capability="inventory.stock_transfer", role="ADAPTER", canonicalOwner="backend/app/services/inventory_wms.py")
 """
 
-import re
-import uuid
-import random
 from decimal import Decimal
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timezone, date
 from fastapi import HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import selectinload, defer
+from sqlalchemy.orm import selectinload
 
-from ..api.deps import TenantContext
 from ..models.inventory import (
-    Warehouse, WarehouseLocation, Product, StockMovement,
-    ProductBatchStock, StockTransfer, StockTransferItem, TransferStatus
+    Warehouse, Product, ProductBatchStock, StockTransfer, StockTransferItem, TransferStatus
 )
-from ..models.item_master import ItemWarehouseLocation
 from .identity.engine import IdentityEngine
 from .stock_ledger import MovementRequest, StockLedger
-from .stock_ledger_query import get_signed_movement_quantity_expr
 
 
 class WmsStockTransferMixin:
@@ -176,7 +168,7 @@ class WmsStockTransferMixin:
                 ProductBatchStock.company_id == self.tenant_ctx.company_id,
                 ProductBatchStock.warehouse_id == warehouse_id,
                 ProductBatchStock.product_id == product_id,
-                ProductBatchStock.is_deleted == False,
+                ProductBatchStock.is_deleted.is_(False),
                 (ProductBatchStock.quantity - ProductBatchStock.reserved_quantity - ProductBatchStock.damaged_quantity) > 0
             )
             .order_by(
@@ -250,7 +242,7 @@ class WmsStockTransferMixin:
         q_prod = select(Product).where(
             Product.id == product_id,
             Product.company_id == self.tenant_ctx.company_id,
-            Product.is_deleted == False
+            Product.is_deleted.is_(False)
         ).with_for_update()
         res_prod = await self.db.execute(q_prod)
         product = res_prod.scalars().first()
@@ -263,7 +255,7 @@ class WmsStockTransferMixin:
                     Product.code == product_id,
                 ),
                 Product.company_id == self.tenant_ctx.company_id,
-                Product.is_deleted == False
+                Product.is_deleted.is_(False)
             ).with_for_update()
             res_fb = await self.db.execute(q_fallback)
             product = res_fb.scalars().first()
@@ -276,7 +268,7 @@ class WmsStockTransferMixin:
         q_count = select(func.count(ProductBatchStock.id)).where(
             ProductBatchStock.company_id == self.tenant_ctx.company_id,
             ProductBatchStock.product_id == product_id,
-            ProductBatchStock.is_deleted == False
+            ProductBatchStock.is_deleted.is_(False)
         )
         res_count = await self.db.execute(q_count)
         batch_count = res_count.scalar() or 0
@@ -303,7 +295,7 @@ class WmsStockTransferMixin:
             ProductBatchStock.warehouse_id == warehouse_id,
             ProductBatchStock.product_id == product_id,
             ProductBatchStock.batch_no == batch_no,
-            ProductBatchStock.is_deleted == False
+            ProductBatchStock.is_deleted.is_(False)
         ).with_for_update()
         res_batch = await self.db.execute(q_batch)
         batch_stock = res_batch.scalars().first()
@@ -410,7 +402,7 @@ class WmsStockTransferMixin:
             source_module="WMS",
             user=user,
         )
-        post_res = await StockLedger.post(self.db, post_req)
+        await StockLedger.post(self.db, post_req)
         await self.db.flush()
         return batch_stock
 
@@ -436,7 +428,7 @@ class WmsStockTransferMixin:
         q_wh = select(Warehouse).where(
             Warehouse.id.in_([source_warehouse_id, dest_warehouse_id]),
             Warehouse.company_id == self.tenant_ctx.company_id,
-            Warehouse.is_deleted == False
+            Warehouse.is_deleted.is_(False)
         )
         res_wh = await self.db.execute(q_wh)
         whs = res_wh.scalars().all()
@@ -454,7 +446,7 @@ class WmsStockTransferMixin:
             q_idem = select(StockTransfer).where(
                 StockTransfer.company_id == self.tenant_ctx.company_id,
                 StockTransfer.idempotency_key == idempotency_key,
-                StockTransfer.is_deleted == False
+                StockTransfer.is_deleted.is_(False)
             )
             res_idem = await self.db.execute(q_idem)
             existing = res_idem.scalars().first()
@@ -543,7 +535,7 @@ class WmsStockTransferMixin:
                 q_idem = select(StockTransfer).where(
                     StockTransfer.company_id == self.tenant_ctx.company_id,
                     StockTransfer.idempotency_key == idempotency_key,
-                    StockTransfer.is_deleted == False
+                    StockTransfer.is_deleted.is_(False)
                 )
                 res_idem = await self.db.execute(q_idem)
                 existing = res_idem.scalars().first()
@@ -558,7 +550,7 @@ class WmsStockTransferMixin:
         q = select(StockTransfer).where(
             StockTransfer.id == transfer_id,
             StockTransfer.company_id == self.tenant_ctx.company_id,
-            StockTransfer.is_deleted == False
+            StockTransfer.is_deleted.is_(False)
         ).options(selectinload(StockTransfer.items)).with_for_update()
         res = await self.db.execute(q)
         transfer = res.scalars().first()
@@ -579,7 +571,7 @@ class WmsStockTransferMixin:
         q = select(StockTransfer).where(
             StockTransfer.id == transfer_id,
             StockTransfer.company_id == self.tenant_ctx.company_id,
-            StockTransfer.is_deleted == False
+            StockTransfer.is_deleted.is_(False)
         ).options(selectinload(StockTransfer.items)).with_for_update()
         res = await self.db.execute(q)
         transfer = res.scalars().first()
@@ -600,7 +592,7 @@ class WmsStockTransferMixin:
         q = select(StockTransfer).where(
             StockTransfer.id == transfer_id,
             StockTransfer.company_id == self.tenant_ctx.company_id,
-            StockTransfer.is_deleted == False
+            StockTransfer.is_deleted.is_(False)
         ).options(selectinload(StockTransfer.items)).with_for_update()
         res = await self.db.execute(q)
         transfer = res.scalars().first()
@@ -626,7 +618,7 @@ class WmsStockTransferMixin:
         q = select(StockTransfer).where(
             StockTransfer.id == transfer_id,
             StockTransfer.company_id == self.tenant_ctx.company_id,
-            StockTransfer.is_deleted == False
+            StockTransfer.is_deleted.is_(False)
         ).options(selectinload(StockTransfer.items)).with_for_update()
         res = await self.db.execute(q)
         transfer = res.scalars().first()
@@ -672,7 +664,7 @@ class WmsStockTransferMixin:
         q = select(StockTransfer).where(
             StockTransfer.id == transfer_id,
             StockTransfer.company_id == self.tenant_ctx.company_id,
-            StockTransfer.is_deleted == False
+            StockTransfer.is_deleted.is_(False)
         ).options(selectinload(StockTransfer.items)).with_for_update()
         res = await self.db.execute(q)
         transfer = res.scalars().first()

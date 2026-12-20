@@ -61,7 +61,7 @@ class CrmQueryService:
                 seen_emails.add(email)
 
         stmt = select(Customer).filter(
-            Customer.is_deleted == False,
+            Customer.is_deleted.is_(False),
             Customer.company_id == self.tenant_ctx.company_id,
             Customer.branch_id == self.tenant_ctx.branch_id,
         )
@@ -125,7 +125,7 @@ class CrmQueryService:
         child_relationship = aliased(CustomerRelationship, name="dir_child_rel")
         child_customer = aliased(Customer, name="dir_child_cust")
 
-        filters = [Customer.is_deleted == False]
+        filters = [Customer.is_deleted.is_(False)]
         clean_status = status.strip() if isinstance(status, str) else None
         if clean_status and clean_status.lower() != "all":
             filters.append(func.lower(Customer.status) == clean_status.lower())
@@ -137,7 +137,7 @@ class CrmQueryService:
                 .where(
                     (Customer.id == clean_parent_id) | (Customer.code == clean_parent_id),
                     (Customer.company_id == self.tenant_ctx.company_id) | (Customer.company_id.is_(None)),
-                    Customer.is_deleted == False,
+                    Customer.is_deleted.is_(False),
                 )
                 .scalar_subquery()
             )
@@ -150,7 +150,7 @@ class CrmQueryService:
                         parent_relationship.parent_customer_id == parent_cust_sub,
                     ),
                     parent_relationship.company_id == self.tenant_ctx.company_id,
-                    parent_relationship.is_deleted == False,
+                    parent_relationship.is_deleted.is_(False),
                 )
                 .exists()
             )
@@ -160,23 +160,23 @@ class CrmQueryService:
             .where(
                 child_relationship.parent_customer_id == Customer.id,
                 child_relationship.company_id == self.tenant_ctx.company_id,
-                child_relationship.is_deleted == False,
+                child_relationship.is_deleted.is_(False),
                 select(child_customer.id)
                 .where(
                     child_customer.id == child_relationship.dependant_customer_id,
-                    child_customer.is_deleted == False,
+                    child_customer.is_deleted.is_(False),
                 )
                 .exists(),
             )
             .exists()
         )
         is_child_condition = or_(
-            Customer.is_dependant == True,
+            Customer.is_dependant.is_(True),
             select(parent_relationship.id)
             .where(
                 parent_relationship.dependant_customer_id == Customer.id,
                 parent_relationship.company_id == self.tenant_ctx.company_id,
-                parent_relationship.is_deleted == False,
+                parent_relationship.is_deleted.is_(False),
             )
             .exists(),
         )
@@ -198,8 +198,8 @@ class CrmQueryService:
                 .where(
                     parent_relationship.dependant_customer_id == Customer.id,
                     parent_relationship.company_id == self.tenant_ctx.company_id,
-                    parent_relationship.is_deleted == False,
-                    parent_customer.is_deleted == False,
+                    parent_relationship.is_deleted.is_(False),
+                    parent_customer.is_deleted.is_(False),
                     or_(
                         parent_customer.name.ilike(needle),
                         parent_customer.code.ilike(needle),
@@ -224,7 +224,7 @@ class CrmQueryService:
             .where(
                 parent_relationship.dependant_customer_id == Customer.id,
                 parent_relationship.company_id == self.tenant_ctx.company_id,
-                parent_relationship.is_deleted == False,
+                parent_relationship.is_deleted.is_(False),
             )
             .order_by(parent_relationship.created_at.asc(), parent_relationship.id.asc())
             .limit(1)
@@ -236,11 +236,11 @@ class CrmQueryService:
             .where(
                 child_relationship.parent_customer_id == Customer.id,
                 child_relationship.company_id == self.tenant_ctx.company_id,
-                child_relationship.is_deleted == False,
+                child_relationship.is_deleted.is_(False),
                 select(child_customer.id)
                 .where(
                     child_customer.id == child_relationship.dependant_customer_id,
-                    child_customer.is_deleted == False,
+                    child_customer.is_deleted.is_(False),
                 )
                 .exists(),
             )
@@ -249,22 +249,22 @@ class CrmQueryService:
         )
         parent_name_expr = (
             select(parent_customer.name)
-            .where(parent_customer.id == parent_customer_id, parent_customer.is_deleted == False)
+            .where(parent_customer.id == parent_customer_id, parent_customer.is_deleted.is_(False))
             .scalar_subquery()
         )
         parent_code_expr = (
             select(parent_customer.code)
-            .where(parent_customer.id == parent_customer_id, parent_customer.is_deleted == False)
+            .where(parent_customer.id == parent_customer_id, parent_customer.is_deleted.is_(False))
             .scalar_subquery()
         )
         parent_status_expr = (
             select(parent_customer.status)
-            .where(parent_customer.id == parent_customer_id, parent_customer.is_deleted == False)
+            .where(parent_customer.id == parent_customer_id, parent_customer.is_deleted.is_(False))
             .scalar_subquery()
         )
         parent_active_expr = (
             select(parent_customer.is_active)
-            .where(parent_customer.id == parent_customer_id, parent_customer.is_deleted == False)
+            .where(parent_customer.id == parent_customer_id, parent_customer.is_deleted.is_(False))
             .scalar_subquery()
         )
 
@@ -408,7 +408,7 @@ class CrmQueryService:
             CustomerPurchaseOrder.customer_id == customer_id,
             CustomerPurchaseOrder.company_id == self.tenant_ctx.company_id,
             CustomerPurchaseOrder.branch_id == self.tenant_ctx.branch_id,
-            CustomerPurchaseOrder.is_deleted == False,
+            CustomerPurchaseOrder.is_deleted.is_(False),
             CustomerPurchaseOrder.status.in_(["OPEN", "PARTIALLY_BILLED"]),
         ))
         po_count, ready_to_bill_value = po_result.one()
@@ -420,7 +420,7 @@ class CrmQueryService:
             SalesOrder.customer_id == customer_id,
             SalesOrder.company_id == self.tenant_ctx.company_id,
             SalesOrder.branch_id == self.tenant_ctx.branch_id,
-            SalesOrder.is_deleted == False,
+            SalesOrder.is_deleted.is_(False),
             SalesOrder.pending_value > 0,
         ))
         order_count, pending_order_value = order_result.one()
@@ -432,7 +432,7 @@ class CrmQueryService:
             SalesInvoice.customer_id == customer_id,
             SalesInvoice.company_id == self.tenant_ctx.company_id,
             SalesInvoice.branch_id == self.tenant_ctx.branch_id,
-            SalesInvoice.is_deleted == False,
+            SalesInvoice.is_deleted.is_(False),
         ))
         invoice_count, invoiced_value = invoice_result.one()
 
@@ -443,7 +443,7 @@ class CrmQueryService:
             SalesReturn.customer_id == customer_id,
             SalesReturn.company_id == self.tenant_ctx.company_id,
             SalesReturn.branch_id == self.tenant_ctx.branch_id,
-            SalesReturn.is_deleted == False,
+            SalesReturn.is_deleted.is_(False),
         ))
         return_count, returned_value = return_result.one()
 
@@ -467,7 +467,7 @@ class CrmQueryService:
             .where(
                 Customer.id == customer_id,
                 Customer.company_id == self.tenant_ctx.company_id,
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
             .options(selectinload(Customer.group), selectinload(Customer.policy))
         )
@@ -517,7 +517,7 @@ class CrmQueryService:
             select(Customer).where(
                 Customer.id == customer_id,
                 Customer.company_id == self.tenant_ctx.company_id,
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
         )).scalars().first()
         if not customer:
@@ -527,7 +527,7 @@ class CrmQueryService:
             select(func.count(SalesInvoice.id)).where(
                 SalesInvoice.customer_id == customer_id,
                 SalesInvoice.company_id == self.tenant_ctx.company_id,
-                SalesInvoice.is_deleted == False,
+                SalesInvoice.is_deleted.is_(False),
             )
         )).scalar() or 0
 
@@ -536,7 +536,7 @@ class CrmQueryService:
             .where(
                 SalesInvoice.customer_id == customer_id,
                 SalesInvoice.company_id == self.tenant_ctx.company_id,
-                SalesInvoice.is_deleted == False,
+                SalesInvoice.is_deleted.is_(False),
             )
             .order_by(SalesInvoice.date.desc())
             .offset(skip)
@@ -578,7 +578,7 @@ class CrmQueryService:
             select(Customer.id).where(
                 Customer.id == customer_id,
                 Customer.company_id == self.tenant_ctx.company_id,
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
         )
         if not cust_check.scalar_one_or_none():
@@ -605,7 +605,7 @@ class CrmQueryService:
             .where(
                 SalesInvoice.customer_id == customer_id,
                 SalesInvoice.company_id == self.tenant_ctx.company_id,
-                SalesInvoice.is_deleted == False,
+                SalesInvoice.is_deleted.is_(False),
             )
             .order_by(sa_desc(SalesInvoice.date))
             .offset(offset)
@@ -615,7 +615,7 @@ class CrmQueryService:
             select(func.count()).select_from(SalesInvoice).where(
                 SalesInvoice.customer_id == customer_id,
                 SalesInvoice.company_id == self.tenant_ctx.company_id,
-                SalesInvoice.is_deleted == False,
+                SalesInvoice.is_deleted.is_(False),
             )
         )
         if status:

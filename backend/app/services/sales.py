@@ -15,7 +15,7 @@ Classification: Internal
 import uuid
 import logging
 from typing import List, Optional, Dict, Any
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from datetime import datetime, timezone, date
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -24,7 +24,6 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
 
-logger = logging.getLogger("smriti.sales")
 from ..models.sales import (
     SalesInvoice, SalesInvoiceItem,
     SalesQuotation, SalesQuotationItem,
@@ -34,12 +33,8 @@ from ..models.sales import (
 )
 from ..models.inventory import Product, StockMovement
 from ..models.tenant import Company, Branch
-from ..models.crm import Customer, CustomerGroup, CustomerGSTRegistration, CustomerDeliveryLocation, CustomerBillingLocation, CustomerCreditLedgerEntry
+from ..models.crm import CustomerCreditLedgerEntry
 from ..core.gst_engine import (
-    calculate_line_item_tax,
-    validate_gstin,
-    extract_state_code_from_gstin,
-    determine_gstr1_table,
     GST_STATE_CODES,
 )
 from ..schemas.sales import (
@@ -58,13 +53,12 @@ from .inventory import InventoryService
 from .inventory_warehouse_resolver import InventoryWarehouseResolver
 from .sales_return_policy import SalesReturnPolicyResolver
 from .sales_return_refund_adapter import SalesReturnRefundAdapter
-from .customer_discount_policy import resolve_customer_discount_policy, validate_customer_discount_policy
-from .promotions_engine import PromotionsEngine
-from ..schemas.promotions import PromotionCartItem, PromotionEvaluationRequest, PromotionRedemptionRequest
 from .documents_engine import DocumentsEngine
 from .compliance_audit import ComplianceAuditService
 from ..api.deps import TenantContext
 from .identity.engine import IdentityEngine
+
+logger = logging.getLogger("smriti.sales")
 
 
 
@@ -974,7 +968,7 @@ class SalesService:
         so.billed_value = (Decimal(str(so.billed_value or 0)) + total_grand)
         so.pending_qty = max(Decimal("0.00"), Decimal(str(so.total_qty or 0)) - so.billed_qty)
         so.pending_value = max(Decimal("0.00"), Decimal(str(so.grand_total or 0)) - so.billed_value)
-        
+
         if so.pending_qty <= 0:
             so.fulfillment_status = "FULFILLED"
             so.status = "Completed"

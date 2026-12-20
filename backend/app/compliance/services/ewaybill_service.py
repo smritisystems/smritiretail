@@ -43,7 +43,6 @@ from app.core.config import settings
 from app.core.gst_engine import GST_STATE_CODES
 from app.models.crm import Customer
 from app.models.distribution import EWayBill
-from app.models.identity_registry import SmritiIdentityAlias
 from app.models.inventory import Product, StockTransfer, Warehouse
 from app.models.sales import SalesInvoice
 from app.models.tenant import Company
@@ -109,7 +108,7 @@ class EWayBillService:
         res = await self.db.execute(
             select(Company).where(
                 Company.id == company_id,
-                Company.is_deleted == False,
+                Company.is_deleted.is_(False),
             )
         )
         return res.scalar_one_or_none()
@@ -165,7 +164,7 @@ class EWayBillService:
         Generates statutory E-Way Bill via NIC connector with database entity persistence and audit logging.
         """
         start_time = time.time()
-        
+
         raw_payload = {
             "supplyType": "O",
             "subSupplyType": "1",
@@ -431,7 +430,7 @@ class EWayBillService:
             select(StockTransfer).where(
                 StockTransfer.id == transfer_id,
                 StockTransfer.company_id == self.tenant_ctx.company_id,
-                StockTransfer.is_deleted == False,
+                StockTransfer.is_deleted.is_(False),
             ).options(selectinload(StockTransfer.items))
         )
         transfer = res.scalar_one_or_none()
@@ -576,7 +575,7 @@ class EWayBillService:
             select(StockTransfer).where(
                 StockTransfer.id == transfer_id,
                 StockTransfer.company_id == self.tenant_ctx.company_id,
-                StockTransfer.is_deleted == False,
+                StockTransfer.is_deleted.is_(False),
             ).options(selectinload(StockTransfer.items))
         )
         transfer = res.scalar_one_or_none()
@@ -692,7 +691,7 @@ class EWayBillService:
             select(SalesInvoice).where(
                 SalesInvoice.id == invoice_id,
                 SalesInvoice.company_id == self.tenant_ctx.company_id,
-                SalesInvoice.is_deleted == False,
+                SalesInvoice.is_deleted.is_(False),
             ).options(selectinload(SalesInvoice.items))
         )
         invoice = res.scalar_one_or_none()

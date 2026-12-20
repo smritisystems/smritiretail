@@ -18,7 +18,7 @@ import hashlib
 import json
 import uuid
 from decimal import Decimal
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional, List
 from fastapi import HTTPException
 from sqlalchemy import select, or_, func, and_
@@ -30,51 +30,22 @@ from ..models.psv import (
     PSVPartnerSalesReport,
     PSVStockEvent,
     PSVStockBalance,
-    PSVReceipt,
-    PSVReceiptLine,
     PSVVisibilityPolicy,
     PSVPartyScope,
 )
-from ..models.sales import SalesInvoice, SalesInvoiceItem
+from ..models.sales import SalesInvoice
 from ..models.crm import Customer, CustomerDeliveryLocation
 from ..models.tenant import Company
-from ..models.inventory import Product, ProductBatchStock, Warehouse
-from ..models.item_master import Item, ItemBarcode, ItemVariant
-from ..models.auth import User
-from ..models.staff_placement import StaffPlacementAssignment
-from ..models.commission import CommissionParticipant, CommissionRule, CommissionLedger
+from ..models.inventory import Product
 from ..models.control.control_models import ControlPSVConfig
 from .system_parameter import SystemParameterService
 from .partner_resolver import PartnerIdentifierResolver
-from .product_code_parser import ProductCodeParser
-from .stock_ledger_query import get_authoritative_stock_by_product
 from ..schemas.psv import (
     PSVScopedVisibilityResponse,
     PSVScopedBalanceItem,
     PSVVisibilityPolicyCreateReq,
     PSVPartyScopeCreateReq,
-    PSVQuantityReconciliationItem,
-    PSVQuantityReconciliationSummary,
-    PSVQuantityReconciliationResponse,
     PSVReceiveInvoiceReq,
-    PSVReceiveInvoiceLineReq,
-    PSVReceiveInvoiceResp,
-    PSVReceiptRecord,
-    PSVReceiptLineRecord,
-    PSVReceiptListResponse,
-    PSVCommissionStaffSummary,
-    PSVCommissionPayoutRecord,
-    PSVStockLookupResponse,
-    PSVFloorVariant,
-    PSVFloorLocation,
-    PSVDailySaleReq,
-    PSVDailySaleResp,
-    PSVDailySaleWarning,
-    PSVDailySaleCloseReq,
-    PSVDailySaleCloseResp,
-    PSVCommissionPayoutReq,
-    PSVCommissionSummaryResponse,
-    PSVFloorLedgerEvent,
 )
 
 PSV_REQUIRE_BARCODE_SCAN_PARAM = "PSV_REQUIRE_BARCODE_SCAN"
@@ -135,6 +106,7 @@ async def _psv_barcode_scan_required(session: AsyncSession, company_id: str) -> 
 
 
 class PSVProjectionCoreMixin:
+    @classmethod
     async def resolve_or_create_store_psv_party(
         cls,
         session: AsyncSession,
@@ -533,7 +505,7 @@ class PSVProjectionCoreMixin:
         stmt = select(PSVVisibilityPolicy).where(
             PSVVisibilityPolicy.company_id == company_id,
             PSVVisibilityPolicy.policy_code == req.policy_code,
-            PSVVisibilityPolicy.is_deleted == False,
+            PSVVisibilityPolicy.is_deleted.is_(False),
         )
         pol = (await session.execute(stmt)).scalars().first()
         if not pol:
@@ -568,7 +540,7 @@ class PSVProjectionCoreMixin:
         stmt = select(PSVPartyScope).where(
             PSVPartyScope.company_id == company_id,
             PSVPartyScope.party_id == req.party_id,
-            PSVPartyScope.is_deleted == False,
+            PSVPartyScope.is_deleted.is_(False),
         )
         scope = (await session.execute(stmt)).scalars().first()
         if not scope:
@@ -620,7 +592,7 @@ class PSVProjectionCoreMixin:
         sec_at = event_payload["source_event_created_at"]
         if isinstance(sec_at, str):
             sec_at = datetime.fromisoformat(sec_at)
-        
+
         evt_dt = event_payload.get("event_date", sec_at)
         if isinstance(evt_dt, str):
             evt_dt = datetime.fromisoformat(evt_dt)
@@ -1056,8 +1028,8 @@ class PSVProjectionCoreMixin:
         # Check party scope definition
         scope_stmt = select(PSVPartyScope).where(
             PSVPartyScope.party_id == party_id,
-            PSVPartyScope.is_active == True,
-            PSVPartyScope.is_deleted == False,
+            PSVPartyScope.is_active.is_(True),
+            PSVPartyScope.is_deleted.is_(False),
         )
         scope = (await session.execute(scope_stmt)).scalars().first()
 
@@ -1073,8 +1045,8 @@ class PSVProjectionCoreMixin:
         if scope and scope.policy_code:
             pol_stmt = select(PSVVisibilityPolicy).where(
                 PSVVisibilityPolicy.policy_code == scope.policy_code,
-                PSVVisibilityPolicy.is_active == True,
-                PSVVisibilityPolicy.is_deleted == False,
+                PSVVisibilityPolicy.is_active.is_(True),
+                PSVVisibilityPolicy.is_deleted.is_(False),
             )
             policy = (await session.execute(pol_stmt)).scalars().first()
             if policy and policy.allowed_sku_patterns:

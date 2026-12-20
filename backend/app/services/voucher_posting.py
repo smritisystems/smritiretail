@@ -16,33 +16,24 @@ Classification: Internal
 import uuid
 import logging
 from decimal import Decimal
-from datetime import datetime, timezone, date, timedelta
+from datetime import datetime, timezone, date
 from typing import Dict, Any, List, Optional, Union
 from fastapi import HTTPException
-from sqlalchemy import select, func, and_, or_
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-
-logger = logging.getLogger("smriti.unified_ledger")
 
 from ..models.accounting import (
     Account,
     JournalVoucher,
     GeneralLedgerEntry,
-    AccountBalanceSnapshot,
-    FiscalYear,
     FiscalPeriod,
-    BankStatement,
-    BankStatementLine,
-    CurrencyExchangeRate,
 )
 from ..models.sales import SalesInvoice, SalesReturn, SalesReturnItem
 from ..models.purchase import (
     PurchaseReceipt,
     PurchaseBill,
-    PurchaseBillItem,
     Supplier,
-    PurchaseJurisdictionConfig,
 )
 from ..models.tenant import Company
 from ..models.payment_ledger import PaymentTransaction, PaymentAllocation
@@ -52,6 +43,8 @@ from ..models.profitability import (
     TransactionCostSnapshot,
     InvoiceProfitabilityLedger,
 )
+
+logger = logging.getLogger("smriti.unified_ledger")
 
 
 
@@ -126,7 +119,7 @@ class VoucherPostingMixin:
         stmt = select(Account).where(
             Account.id == account_id,
             Account.company_id == company_id,
-            Account.is_deleted == False
+            Account.is_deleted.is_(False)
         )
         return (await session.execute(stmt)).scalars().first()
 
@@ -140,7 +133,7 @@ class VoucherPostingMixin:
         """
         Idempotently seeds standard Indian retail chart of accounts into the company database.
         """
-        existing_stmt = select(Account).where(Account.company_id == company_id, Account.is_deleted == False)
+        existing_stmt = select(Account).where(Account.company_id == company_id, Account.is_deleted.is_(False))
         existing = {a.account_code: a for a in (await session.execute(existing_stmt)).scalars().all()}
 
         created_accounts: List[Account] = []
@@ -198,7 +191,7 @@ class VoucherPostingMixin:
         stmt = select(Account).where(
             Account.company_id == company_id,
             Account.account_code == account_code,
-            Account.is_deleted == False
+            Account.is_deleted.is_(False)
         )
         account = (await session.execute(stmt)).scalar_one_or_none()
         if not account:
@@ -463,7 +456,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "SALES_INVOICE",
             JournalVoucher.reference_doc_id == invoice_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -584,7 +577,7 @@ class VoucherPostingMixin:
                 pcv_stmt = select(ProductCostValuation).where(
                     ProductCostValuation.product_id == item.product_id,
                     ProductCostValuation.company_id == company_id,
-                    ProductCostValuation.is_deleted == False
+                    ProductCostValuation.is_deleted.is_(False)
                 )
                 pcv = (await session.execute(pcv_stmt)).scalars().first()
                 if pcv:
@@ -609,7 +602,7 @@ class VoucherPostingMixin:
                 prod_stmt = select(Product).where(
                     Product.id == item.product_id,
                     Product.company_id == company_id,
-                    Product.is_deleted == False
+                    Product.is_deleted.is_(False)
                 )
                 prod = (await session.execute(prod_stmt)).scalars().first()
                 if prod and prod.cost_price and Decimal(str(prod.cost_price)) > Decimal("0.00"):
@@ -755,7 +748,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "SALES_INVOICE_CANCEL",
             JournalVoucher.reference_doc_id == invoice_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -856,7 +849,7 @@ class VoucherPostingMixin:
         snap_stmt = select(TransactionCostSnapshot).where(
             TransactionCostSnapshot.sales_invoice_id == invoice_id,
             TransactionCostSnapshot.company_id == company_id,
-            TransactionCostSnapshot.is_deleted == False
+            TransactionCostSnapshot.is_deleted.is_(False)
         )
         snapshots = (await session.execute(snap_stmt)).scalars().all()
         total_cogs_reversal = sum(Decimal(str(s.total_cogs or 0.00)) for s in snapshots)
@@ -935,7 +928,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "SALES_RETURN",
             JournalVoucher.reference_doc_id == return_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -1038,7 +1031,7 @@ class VoucherPostingMixin:
         if not ret_items:
             q_items = select(SalesReturnItem).where(
                 SalesReturnItem.return_id == ret.id,
-                SalesReturnItem.is_deleted == False
+                SalesReturnItem.is_deleted.is_(False)
             )
             ret_items = (await session.execute(q_items)).scalars().all()
 
@@ -1064,7 +1057,7 @@ class VoucherPostingMixin:
                         TransactionCostSnapshot.sales_invoice_id == ret.original_invoice_id,
                         TransactionCostSnapshot.sales_invoice_item_id == str(inv_item_id),
                         TransactionCostSnapshot.company_id == company_id,
-                        TransactionCostSnapshot.is_deleted == False
+                        TransactionCostSnapshot.is_deleted.is_(False)
                     )
                     snap = (await session.execute(snap_stmt)).scalars().first()
 
@@ -1073,7 +1066,7 @@ class VoucherPostingMixin:
                         TransactionCostSnapshot.sales_invoice_id == ret.original_invoice_id,
                         TransactionCostSnapshot.product_id == item.product_id,
                         TransactionCostSnapshot.company_id == company_id,
-                        TransactionCostSnapshot.is_deleted == False
+                        TransactionCostSnapshot.is_deleted.is_(False)
                     ).order_by(TransactionCostSnapshot.created_at.desc())
                     snap = (await session.execute(snap_stmt)).scalars().first()
 
@@ -1086,7 +1079,7 @@ class VoucherPostingMixin:
                 pcv_stmt = select(ProductCostValuation).where(
                     ProductCostValuation.product_id == item.product_id,
                     ProductCostValuation.company_id == company_id,
-                    ProductCostValuation.is_deleted == False
+                    ProductCostValuation.is_deleted.is_(False)
                 )
                 pcv = (await session.execute(pcv_stmt)).scalars().first()
                 if pcv:
@@ -1116,7 +1109,7 @@ class VoucherPostingMixin:
                 prod_stmt = select(Product).where(
                     Product.id == item.product_id,
                     Product.company_id == company_id,
-                    Product.is_deleted == False
+                    Product.is_deleted.is_(False)
                 )
                 prod = (await session.execute(prod_stmt)).scalars().first()
                 if prod and prod.cost_price and Decimal(str(prod.cost_price)) > Decimal("0.00"):
@@ -1212,7 +1205,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "PURCHASE_RECEIPT",
             JournalVoucher.reference_doc_id == receipt_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -1305,7 +1298,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "INWARD_COST_ADJUSTMENT",
             JournalVoucher.reference_doc_no == adjustment_no,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         existing_jv = (await session.execute(existing_stmt)).scalars().first()
         if existing_jv:
@@ -1394,7 +1387,7 @@ class VoucherPostingMixin:
                         StateRef.country_code == "IN",
                         (func.lower(StateRef.name) == comp.state.strip().lower())
                         | (func.upper(StateRef.state_code) == comp.state.strip().upper()),
-                        StateRef.is_active == True,
+                        StateRef.is_active.is_(True),
                     )
                 )
                 st_ref = st_res.scalars().first()
@@ -1458,7 +1451,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "PURCHASE_BILL",
             JournalVoucher.reference_doc_id == bill_id,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -1662,7 +1655,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "PURCHASE_BILL",
             JournalVoucher.reference_doc_id == bill_id,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         orig_voucher = (await session.execute(orig_stmt)).scalar_one_or_none()
         if not orig_voucher:
@@ -1674,7 +1667,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "PURCHASE_BILL_CANCEL",
             JournalVoucher.reference_doc_id == bill_id,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -1725,7 +1718,7 @@ class VoucherPostingMixin:
         if orig_voucher:
             entry_stmt = select(GeneralLedgerEntry).where(
                 GeneralLedgerEntry.voucher_id == orig_voucher.id,
-                GeneralLedgerEntry.is_deleted == False
+                GeneralLedgerEntry.is_deleted.is_(False)
             )
             entries = (await session.execute(entry_stmt)).scalars().all()
             for ent in entries:
@@ -1902,7 +1895,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type.in_([v_type, "SUPPLIER_PAYMENT"]),
             JournalVoucher.reference_doc_id == payment_id,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -2030,7 +2023,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type.in_([v_type, "SUPPLIER_PAYMENT"]),
             JournalVoucher.reference_doc_id == payment_id,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         orig_voucher = (await session.execute(orig_stmt)).scalar_one_or_none()
         if not orig_voucher:
@@ -2041,7 +2034,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == cancel_v_type,
             JournalVoucher.reference_doc_id == payment_id,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -2065,7 +2058,7 @@ class VoucherPostingMixin:
         if orig_voucher:
             entry_stmt = select(GeneralLedgerEntry).where(
                 GeneralLedgerEntry.voucher_id == orig_voucher.id,
-                GeneralLedgerEntry.is_deleted == False
+                GeneralLedgerEntry.is_deleted.is_(False)
             )
             entries = (await session.execute(entry_stmt)).scalars().all()
             for ent in entries:
@@ -2159,7 +2152,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "SUPPLIER_ADVANCE_KNOCKOFF",
             JournalVoucher.reference_doc_id == knockoff_ref_id,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -2305,7 +2298,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "DEBIT_NOTE",
             JournalVoucher.reference_doc_id == debit_note_id,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -2381,7 +2374,7 @@ class VoucherPostingMixin:
                     "remarks": f"Input SGST reversal on Debit Note {debit_note_no or debit_note_id}",
                 })
 
-        sum_credits = sum(l["credit_amount"] for l in lines)
+        sum_credits = sum(entry["credit_amount"] for entry in lines)
         round_diff = (tot_amt - sum_credits).quantize(Decimal("0.01"))
         if round_diff > Decimal("0.00"):
             lines.append({
@@ -2440,7 +2433,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "DEBIT_NOTE_CANCEL",
             JournalVoucher.reference_doc_id == debit_note_id,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -2516,7 +2509,7 @@ class VoucherPostingMixin:
                     "remarks": f"Reversal of Input SGST on Debit Note {debit_note_no or debit_note_id}",
                 })
 
-        sum_debits = sum(l["debit_amount"] for l in lines)
+        sum_debits = sum(entry["debit_amount"] for entry in lines)
         round_diff = (tot_amt - sum_debits).quantize(Decimal("0.01"))
         if round_diff > Decimal("0.00"):
             lines.append({
@@ -2574,7 +2567,7 @@ class VoucherPostingMixin:
         existing_stmt = select(JournalVoucher).where(
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_id == payment_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -2738,7 +2731,7 @@ class VoucherPostingMixin:
             .where(
                 PaymentAllocation.id == allocation_id,
                 PaymentAllocation.company_id == company_id,
-                PaymentAllocation.is_deleted == False
+                PaymentAllocation.is_deleted.is_(False)
             )
         )
         alloc = (await session.execute(stmt)).scalar_one_or_none()
@@ -2750,7 +2743,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "PAYMENT_ALLOCATION",
             JournalVoucher.reference_doc_id == allocation_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -2762,7 +2755,7 @@ class VoucherPostingMixin:
             .where(
                 PaymentTransaction.id == alloc.payment_id,
                 PaymentTransaction.company_id == company_id,
-                PaymentTransaction.is_deleted == False
+                PaymentTransaction.is_deleted.is_(False)
             )
         )
         pt = (await session.execute(stmt_pt)).scalar_one_or_none()
@@ -2839,7 +2832,7 @@ class VoucherPostingMixin:
         stmt = select(PaymentTransaction).where(
             PaymentTransaction.id == refund_tx_id,
             PaymentTransaction.company_id == company_id,
-            PaymentTransaction.is_deleted == False
+            PaymentTransaction.is_deleted.is_(False)
         )
         refund = (await session.execute(stmt)).scalar_one_or_none()
         if not refund:
@@ -2849,7 +2842,7 @@ class VoucherPostingMixin:
         existing_stmt = select(JournalVoucher).where(
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_id == refund_tx_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -2971,7 +2964,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "LOYALTY_ACCRUAL",
             JournalVoucher.reference_doc_id == reference_invoice_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -3042,7 +3035,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "LOYALTY_REVERSAL",
             JournalVoucher.reference_doc_id == reference_return_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -3112,7 +3105,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "LOYALTY_EXPIRY",
             JournalVoucher.reference_doc_id == expiry_reference_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -3181,7 +3174,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "STOCK_AUDIT",
             JournalVoucher.reference_doc_id == audit_id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_voucher = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_voucher:
@@ -3276,7 +3269,9 @@ class VoucherPostingMixin:
         Zero Variance (variance == 0):
             Returns None (Cash already perfectly aligned by individual invoice postings).
         """
-        stmt = select(Shift).where(Shift.id == shift_id, Shift.company_id == company_id, Shift.is_deleted == False)
+        from ..models.pos import Shift
+
+        stmt = select(Shift).where(Shift.id == shift_id, Shift.company_id == company_id, Shift.is_deleted.is_(False))
         shift = (await session.execute(stmt)).scalar_one_or_none()
         if not shift:
             raise HTTPException(status_code=404, detail=f"Shift {shift_id} not found.")
@@ -3289,7 +3284,7 @@ class VoucherPostingMixin:
             JournalVoucher.company_id == company_id,
             JournalVoucher.reference_doc_type == "POS_SHIFT",
             JournalVoucher.reference_doc_id == shift.id,
-            JournalVoucher.is_deleted == False
+            JournalVoucher.is_deleted.is_(False)
         )
         existing_v = (await session.execute(existing_stmt)).scalar_one_or_none()
         if existing_v:
@@ -3392,7 +3387,7 @@ class VoucherPostingMixin:
                 JournalVoucher.company_id == company_id,
                 JournalVoucher.reference_doc_type == "BANK_DEPOSIT",
                 JournalVoucher.reference_doc_id == str(reference_doc_id),
-                JournalVoucher.is_deleted == False
+                JournalVoucher.is_deleted.is_(False)
             )
             existing_v = (await session.execute(existing_stmt)).scalar_one_or_none()
             if existing_v:
@@ -3402,7 +3397,7 @@ class VoucherPostingMixin:
                 JournalVoucher.company_id == company_id,
                 JournalVoucher.reference_doc_type == "BANK_DEPOSIT",
                 JournalVoucher.reference_doc_no == str(reference_no),
-                JournalVoucher.is_deleted == False
+                JournalVoucher.is_deleted.is_(False)
             )
             existing_v = (await session.execute(existing_stmt)).scalar_one_or_none()
             if existing_v:
@@ -3417,7 +3412,7 @@ class VoucherPostingMixin:
                 select(Account).where(
                     Account.id == bank_account_id,
                     Account.company_id == company_id,
-                    Account.is_deleted == False
+                    Account.is_deleted.is_(False)
                 )
             )).scalar_one_or_none()
         if not acc_bank:
@@ -3430,7 +3425,7 @@ class VoucherPostingMixin:
                 select(Account).where(
                     Account.id == cash_account_id,
                     Account.company_id == company_id,
-                    Account.is_deleted == False
+                    Account.is_deleted.is_(False)
                 )
             )).scalar_one_or_none()
         if not acc_cash:
@@ -3497,7 +3492,7 @@ class VoucherPostingMixin:
                 FiscalPeriod.company_id == company_id,
                 FiscalPeriod.start_date <= voucher_date,
                 FiscalPeriod.end_date >= voucher_date,
-                FiscalPeriod.is_deleted == False
+                FiscalPeriod.is_deleted.is_(False)
             )
         )
         period = (await session.execute(stmt)).scalars().first()
@@ -3608,7 +3603,7 @@ class VoucherPostingMixin:
         orig_stmt = select(JournalVoucher).where(
             JournalVoucher.id == voucher_id,
             JournalVoucher.company_id == company_id,
-            JournalVoucher.is_deleted == False,
+            JournalVoucher.is_deleted.is_(False),
         )
         orig_voucher = (await session.execute(orig_stmt)).scalar_one_or_none()
         if not orig_voucher:
@@ -3617,7 +3612,7 @@ class VoucherPostingMixin:
         # Read entries to get tds_amount and supplier_id
         entry_stmt = select(GeneralLedgerEntry).where(
             GeneralLedgerEntry.voucher_id == orig_voucher.id,
-            GeneralLedgerEntry.is_deleted == False
+            GeneralLedgerEntry.is_deleted.is_(False)
         )
         entries = (await session.execute(entry_stmt)).scalars().all()
         tds_amt = Decimal("0.00")

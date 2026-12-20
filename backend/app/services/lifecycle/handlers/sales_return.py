@@ -27,24 +27,23 @@ Classification: Internal
 import logging
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 
-logger = logging.getLogger(__name__)
-from sqlalchemy import select, and_, func
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.tenant_context import TenantContext
 from app.models.auth import User
 from app.models.sales import SalesReturn, SalesReturnItem, SalesInvoice, SalesInvoiceItem
-from app.models.workflow import WorkflowEvent
 from ..contracts import BaseDocumentLifecycleHandler
 from ..registry import LifecycleRegistry, register_lifecycle_handler
 from ..exceptions import (
     DocumentNotFoundException,
     HandlerValidationException,
-    TenantIsolationException,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @register_lifecycle_handler("SalesReturn", "SALES_RETURN", "sales_return")

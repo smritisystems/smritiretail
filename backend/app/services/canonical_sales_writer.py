@@ -33,29 +33,25 @@ from ..schemas.canonical_posting import (
 )
 from ..schemas.payments import PaymentTenderItem, ProcessPaymentRequest
 from ..core.gst_engine import (
-    calculate_line_item_tax,
-    round_currency,
     extract_state_code_from_gstin,
     validate_gstin,
     GST_STATE_CODES,
 )
 from ..models.sales import SalesInvoice, SalesInvoiceItem
 from ..models.pos import Shift
-from ..models.crm import Customer, CustomerGroup, CustomerPolicy, CustomerCompanyRelationship, CustomerCreditLedgerEntry, CustomerGSTRegistration, CustomerDeliveryLocation, CustomerBillingLocation
+from ..models.crm import Customer, CustomerCompanyRelationship, CustomerCreditLedgerEntry, CustomerGSTRegistration, CustomerDeliveryLocation, CustomerBillingLocation
 from ..repositories.customer import CustomerRepository
 from ..models.customer_po import CustomerPurchaseOrder, CustomerPurchaseOrderLine, CustomerPOInvoiceAllocation
-from ..models.pricing import CustomerPriceTier
 from ..models.item_master import ItemPrice, ItemBatch, ItemSerial, ItemWarehouseLocation
 from ..models.inventory import Product, ProductBatchStock, Warehouse
 from ..models.tenant import Company, Branch
 from ..core.sales_channels import channel_requires_store_location
-from .canonical_transaction_writer import CanonicalTransactionWriter
 from .inventory_wms import InventoryWmsService
 from .payments_engine import PaymentsEngine
 from .outbox_service import OutboxService
 from .numbering import NumberingService
 from .identity.engine import IdentityEngine
-from .customer_discount_policy import resolve_customer_discount_policy, validate_customer_discount_policy
+from .customer_discount_policy import resolve_customer_discount_policy
 from .system_parameter import SystemParameterService
 from .promotions_engine import PromotionsEngine
 from ..schemas.promotions import PromotionCartItem, PromotionEvaluationRequest, PromotionRedemptionRequest
@@ -212,7 +208,7 @@ class CanonicalSalesPostingWriter:
         branch_obj = res_br.scalars().first()
 
         seller_gstin = (branch_obj and getattr(branch_obj, "gst_number", None)) or (comp_obj and comp_obj.gst_number)
-        
+
         # Statutory Tax Invoice vs Retail Receipt / Bill of Supply Determination
         is_b2b = bool(
             req.customer_gstin

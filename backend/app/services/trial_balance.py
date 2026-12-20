@@ -17,13 +17,10 @@ import uuid
 import logging
 from decimal import Decimal
 from datetime import datetime, timezone, date, timedelta
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, List, Optional
 from fastapi import HTTPException
-from sqlalchemy import select, func, and_, or_
+from sqlalchemy import select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
-
-logger = logging.getLogger("smriti.unified_ledger")
 
 from ..models.accounting import (
     Account,
@@ -32,26 +29,14 @@ from ..models.accounting import (
     AccountBalanceSnapshot,
     FiscalYear,
     FiscalPeriod,
-    BankStatement,
-    BankStatementLine,
-    CurrencyExchangeRate,
 )
-from ..models.sales import SalesInvoice, SalesReturn, SalesReturnItem
 from ..models.purchase import (
-    PurchaseReceipt,
     PurchaseBill,
-    PurchaseBillItem,
     Supplier,
-    PurchaseJurisdictionConfig,
 )
 from ..models.tenant import Company
-from ..models.payment_ledger import PaymentTransaction, PaymentAllocation
-from ..models.inventory import Product, StockAudit
-from ..models.profitability import (
-    ProductCostValuation,
-    TransactionCostSnapshot,
-    InvoiceProfitabilityLedger,
-)
+
+logger = logging.getLogger("smriti.unified_ledger")
 
 
 class TrialBalanceMixin:
@@ -68,7 +53,7 @@ class TrialBalanceMixin:
         Calculates authoritative Trial Balance across all active accounts.
         Asserts total_debits == total_credits.
         """
-        filters = [GeneralLedgerEntry.company_id == company_id, GeneralLedgerEntry.is_deleted == False]
+        filters = [GeneralLedgerEntry.company_id == company_id, GeneralLedgerEntry.is_deleted.is_(False)]
         if as_of_date:
             filters.append(GeneralLedgerEntry.entry_date <= as_of_date)
 
@@ -136,7 +121,7 @@ class TrialBalanceMixin:
         """
         filters = [
             GeneralLedgerEntry.company_id == company_id,
-            GeneralLedgerEntry.is_deleted == False,
+            GeneralLedgerEntry.is_deleted.is_(False),
             Account.account_type.in_(["REVENUE", "EXPENSE"])
         ]
         if from_date:
@@ -213,7 +198,7 @@ class TrialBalanceMixin:
         await cls.seed_default_chart_of_accounts(session, company_id, branch_id)
 
         # Get all active accounts
-        acc_stmt = select(Account).where(Account.company_id == company_id, Account.is_deleted == False)
+        acc_stmt = select(Account).where(Account.company_id == company_id, Account.is_deleted.is_(False))
         accounts = (await session.execute(acc_stmt)).scalars().all()
 
         # Aggregated totals as of period_date
@@ -225,7 +210,7 @@ class TrialBalanceMixin:
             )
             .where(
                 GeneralLedgerEntry.company_id == company_id,
-                GeneralLedgerEntry.is_deleted == False,
+                GeneralLedgerEntry.is_deleted.is_(False),
                 GeneralLedgerEntry.entry_date <= period_date
             )
             .group_by(GeneralLedgerEntry.account_id)
@@ -479,8 +464,8 @@ class TrialBalanceMixin:
                     GeneralLedgerEntry.account_id == acc_creditors.id,
                     GeneralLedgerEntry.party_id.in_(list(cand_ids)),
                     GeneralLedgerEntry.entry_date < from_date,
-                    GeneralLedgerEntry.is_deleted == False,
-                    JournalVoucher.is_cancelled == False,
+                    GeneralLedgerEntry.is_deleted.is_(False),
+                    JournalVoucher.is_cancelled.is_(False),
                 )
             )
             op_res = (await session.execute(opening_stmt)).one()
@@ -506,8 +491,8 @@ class TrialBalanceMixin:
                 GeneralLedgerEntry.company_id == company_id,
                 GeneralLedgerEntry.party_id.in_(list(cand_ids)),
                 GeneralLedgerEntry.account_id == acc_creditors.id,
-                GeneralLedgerEntry.is_deleted == False,
-                JournalVoucher.is_cancelled == False,
+                GeneralLedgerEntry.is_deleted.is_(False),
+                JournalVoucher.is_cancelled.is_(False),
                 *date_filters,
             )
             .order_by(
@@ -566,7 +551,7 @@ class TrialBalanceMixin:
             pb_filters = [
                 PurchaseBill.company_id == company_id,
                 PurchaseBill.supplier_id.in_(list(cand_ids)),
-                PurchaseBill.is_deleted == False,
+                PurchaseBill.is_deleted.is_(False),
                 PurchaseBill.status != "CANCELLED",
             ]
             if from_date:
@@ -580,7 +565,7 @@ class TrialBalanceMixin:
             sp_filters = [
                 SupplierPayment.company_id == company_id,
                 SupplierPayment.supplier_id.in_(list(cand_ids)),
-                SupplierPayment.is_deleted == False,
+                SupplierPayment.is_deleted.is_(False),
             ]
             if from_date:
                 sp_filters.append(SupplierPayment.payment_date >= from_date)
@@ -647,7 +632,7 @@ class TrialBalanceMixin:
             .where(
                 SupplierPayment.company_id == company_id,
                 SupplierPayment.supplier_id.in_(list(cand_ids)),
-                SupplierPayment.is_deleted == False,
+                SupplierPayment.is_deleted.is_(False),
                 SupplierPayment.notes.like("%__PAYMENT_TYPE__:ADVANCE%"),
             )
         )
@@ -678,7 +663,7 @@ class TrialBalanceMixin:
             .where(
                 PurchaseBill.company_id == company_id,
                 PurchaseBill.supplier_id.in_(list(cand_ids)),
-                PurchaseBill.is_deleted == False,
+                PurchaseBill.is_deleted.is_(False),
                 PurchaseBill.status.notin_(["CANCELLED", "DRAFT", "PAID"]),
                 PurchaseBill.paid_amount < PurchaseBill.total_amount,
             )
@@ -822,7 +807,7 @@ class TrialBalanceMixin:
                 GeneralLedgerEntry.company_id == company_id,
                 GeneralLedgerEntry.account_id == acc_tds.id,
                 GeneralLedgerEntry.party_id.in_(list(cand_ids)),
-                GeneralLedgerEntry.is_deleted == False,
+                GeneralLedgerEntry.is_deleted.is_(False),
             )
         )
         entries = (await session.execute(gl_stmt)).scalars().all()
@@ -849,7 +834,7 @@ class TrialBalanceMixin:
             .where(
                 PurchaseBill.company_id == company_id,
                 PurchaseBill.supplier_id.in_(list(cand_ids)),
-                PurchaseBill.is_deleted == False,
+                PurchaseBill.is_deleted.is_(False),
                 PurchaseBill.status.notin_(["DRAFT", "CANCELLED"]),
             )
         )

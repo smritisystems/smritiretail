@@ -169,7 +169,7 @@ class PurchaseRouterService:
         all_items = (await self.db.execute(
             select(PurchaseOrderItem).where(
                 PurchaseOrderItem.order_id.in_(order_ids),
-                PurchaseOrderItem.is_deleted == False,
+                PurchaseOrderItem.is_deleted.is_(False),
             )
         )).scalars().all()
         await self._enrich_order_items_with_products(list(all_items))
@@ -233,8 +233,8 @@ class PurchaseRouterService:
                             PurchaseReceipt.order_id == order.id,
                         ),
                     ),
-                    PurchaseReceipt.is_deleted == False,
-                    PurchaseReceiptItem.is_deleted == False,
+                    PurchaseReceipt.is_deleted.is_(False),
+                    PurchaseReceiptItem.is_deleted.is_(False),
                     func.upper(PurchaseReceipt.status).in_(["RECEIVED", "COMPLETED"]),
                 )
                 .group_by(
@@ -296,7 +296,7 @@ class PurchaseRouterService:
     async def list_inward_cost_types(self) -> List[InwardCostComponentType]:
         stmt = (
             select(InwardCostComponentType)
-            .where(InwardCostComponentType.is_active == True)
+            .where(InwardCostComponentType.is_active.is_(True))
             .order_by(InwardCostComponentType.code)
         )
         return list((await self.db.execute(stmt)).scalars().all())
@@ -506,7 +506,7 @@ class PurchaseRouterService:
                 .join(MasterType, MasterValue.master_type_id == MasterType.id)
                 .where(
                     MasterType.code == master_type_code,
-                    MasterValue.active == True,
+                    MasterValue.active.is_(True),
                     MasterValue.is_deleted.is_(False) | MasterValue.is_deleted.is_(None),
                 )
                 .order_by(MasterValue.sort_order)

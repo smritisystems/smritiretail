@@ -22,46 +22,22 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Dict, Any, Optional, List
 from fastapi import HTTPException
 from sqlalchemy import select, or_, func, and_
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..models.psv import (
     PSVParty,
-    PSVPartnerSalesReport,
     PSVStockEvent,
     PSVStockBalance,
     PSVReceipt,
     PSVReceiptLine,
-    PSVVisibilityPolicy,
-    PSVPartyScope,
 )
-from ..models.sales import SalesInvoice, SalesInvoiceItem
-from ..models.crm import Customer, CustomerDeliveryLocation
-from ..models.tenant import Company
+from ..models.crm import CustomerDeliveryLocation
 from ..models.inventory import Product, ProductBatchStock, Warehouse
-from ..models.item_master import Item, ItemBarcode, ItemVariant
 from ..models.auth import User
 from ..models.staff_placement import StaffPlacementAssignment
 from ..models.commission import CommissionParticipant, CommissionRule, CommissionLedger
-from ..models.control.control_models import ControlPSVConfig
-from .system_parameter import SystemParameterService
 from .partner_resolver import PartnerIdentifierResolver
-from .product_code_parser import ProductCodeParser
 from .stock_ledger_query import get_authoritative_stock_by_product
 from ..schemas.psv import (
-    PSVScopedVisibilityResponse,
-    PSVScopedBalanceItem,
-    PSVVisibilityPolicyCreateReq,
-    PSVPartyScopeCreateReq,
-    PSVQuantityReconciliationItem,
-    PSVQuantityReconciliationSummary,
-    PSVQuantityReconciliationResponse,
-    PSVReceiveInvoiceReq,
-    PSVReceiveInvoiceLineReq,
-    PSVReceiveInvoiceResp,
-    PSVReceiptRecord,
-    PSVReceiptLineRecord,
-    PSVReceiptListResponse,
     PSVCommissionStaffSummary,
     PSVCommissionPayoutRecord,
     PSVStockLookupResponse,
@@ -804,6 +780,8 @@ class PSVFloorSuiteService:
                 sort_keys=True,
                 separators=(",", ":"),
             )
+            from .psv_projection import PSVProjectionService
+
             projection = await PSVProjectionService.project_psv_stock_event(
                 psv_session=session,
                 commit=False,

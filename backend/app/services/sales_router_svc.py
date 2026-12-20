@@ -51,7 +51,7 @@ class SalesRouterService:
             stmt = select(SalesInvoice).where(
                 SalesInvoice.invoice_no == no,
                 SalesInvoice.company_id == company_id,
-                SalesInvoice.is_deleted == True,
+                SalesInvoice.is_deleted.is_(True),
                 SalesInvoice.status == "Cancelled",
             )
             inv = (await db.execute(stmt)).scalars().first()

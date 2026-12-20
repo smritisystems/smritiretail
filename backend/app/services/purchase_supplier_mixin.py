@@ -46,7 +46,7 @@ class PurchaseSupplierMixin:
             | (Supplier.code == clean_sup)
             | (Supplier.identity_code == clean_sup)
             | (Supplier.name.ilike(clean_sup)),
-            Supplier.is_deleted == False,
+            Supplier.is_deleted.is_(False),
         )
         if self.tenant.company_id:
             stmt = stmt.where(
@@ -57,7 +57,7 @@ class PurchaseSupplierMixin:
         if not supplier and clean_sup:
             sub_stmt = select(Supplier).where(
                 Supplier.name.ilike(f"%{clean_sup}%"),
-                Supplier.is_deleted == False,
+                Supplier.is_deleted.is_(False),
             )
             if self.tenant.company_id:
                 sub_stmt = sub_stmt.where(
@@ -72,7 +72,7 @@ class PurchaseSupplierMixin:
                 | (Party.identity_code == clean_sup)
                 | (Party.legal_name.ilike(clean_sup))
                 | (Party.legal_name.ilike(f"%{clean_sup}%")),
-                Party.is_deleted == False,
+                Party.is_deleted.is_(False),
             )
             if self.tenant.company_id:
                 party_stmt = party_stmt.where(
@@ -83,7 +83,7 @@ class PurchaseSupplierMixin:
                 sup_check = await self.db.execute(
                     select(Supplier).where(
                         (Supplier.code == party.party_code) | (Supplier.id == party.id),
-                        Supplier.is_deleted == False,
+                        Supplier.is_deleted.is_(False),
                     )
                 )
                 supplier = sup_check.scalars().first()
@@ -132,7 +132,7 @@ class PurchaseSupplierMixin:
 
         party_stmt = select(Party).where(
             or_(Party.id.in_(list(aliases)), Party.party_code.in_(list(aliases))),
-            Party.is_deleted == False,
+            Party.is_deleted.is_(False),
         )
         if self.tenant.company_id:
             party_stmt = party_stmt.where(
@@ -148,7 +148,7 @@ class PurchaseSupplierMixin:
 
         supp_stmt = select(Supplier).where(
             or_(Supplier.id.in_(list(aliases)), Supplier.code.in_(list(aliases))),
-            Supplier.is_deleted == False,
+            Supplier.is_deleted.is_(False),
         )
         if self.tenant.company_id:
             supp_stmt = supp_stmt.where(
@@ -170,7 +170,7 @@ class PurchaseSupplierMixin:
             | (Product.code == product_id)
             | (Product.sku == product_id)
             | (Product.barcode == product_id),
-            Product.is_deleted == False,
+            Product.is_deleted.is_(False),
         )
         if self.tenant.company_id:
             stmt = stmt.where(
@@ -187,7 +187,7 @@ class PurchaseSupplierMixin:
             if resolved and resolved.product_id:
                 p_stmt = select(Product).where(
                     Product.id == resolved.product_id,
-                    Product.is_deleted == False,
+                    Product.is_deleted.is_(False),
                 )
                 if self.tenant.company_id:
                     p_stmt = p_stmt.where(
@@ -294,7 +294,7 @@ class PurchaseSupplierMixin:
     async def list_suppliers(self) -> list[SupplierResponse]:
         stmt = select(Supplier).where(
             Supplier.company_id == self.tenant.company_id,
-            Supplier.is_deleted == False,
+            Supplier.is_deleted.is_(False),
         )
         if self.tenant.branch_id:
             stmt = stmt.where(self._branch_filter(Supplier.branch_id))
@@ -321,7 +321,7 @@ class PurchaseSupplierMixin:
                 .options(selectinload(Party.supplier_profile))
                 .where(
                     Party.company_id == self.tenant.company_id,
-                    Party.is_deleted == False,
+                    Party.is_deleted.is_(False),
                     or_(*pty_conds),
                 )
             )
@@ -350,7 +350,7 @@ class PurchaseSupplierMixin:
             .options(selectinload(Party.supplier_profile))
             .where(
                 Party.company_id == self.tenant.company_id,
-                Party.is_deleted == False,
+                Party.is_deleted.is_(False),
                 or_(
                     Party.party_code == s.code,
                     Party.id == s.id,
@@ -388,7 +388,7 @@ class PurchaseSupplierMixin:
         """Outstanding report and SLA Scorecard metrics across suppliers."""
         sup_stmt = select(Supplier).where(
             Supplier.company_id == self.tenant.company_id,
-            Supplier.is_deleted == False,
+            Supplier.is_deleted.is_(False),
         )
         suppliers = (await self.db.execute(sup_stmt)).scalars().all()
         supplier_map = {s.id: s for s in suppliers}
@@ -400,7 +400,7 @@ class PurchaseSupplierMixin:
 
         po_stmt = select(PurchaseOrder).where(
             PurchaseOrder.company_id == self.tenant.company_id,
-            PurchaseOrder.is_deleted == False,
+            PurchaseOrder.is_deleted.is_(False),
         )
         if self.tenant.branch_id:
             po_stmt = po_stmt.where(self._branch_filter(PurchaseOrder.branch_id))
@@ -525,7 +525,7 @@ class PurchaseSupplierMixin:
             select(PurchaseOrder).where(
                 PurchaseOrder.company_id == self.tenant.company_id,
                 PurchaseOrder.branch_id == self.tenant.branch_id,
-                PurchaseOrder.is_deleted == False,
+                PurchaseOrder.is_deleted.is_(False),
                 PurchaseOrder.status == "CONFIRMED",
             )
         )).scalars().all()
@@ -535,7 +535,7 @@ class PurchaseSupplierMixin:
             receipt = (await self.db.execute(
                 select(PurchaseReceipt).where(
                     PurchaseReceipt.order_id == po.id,
-                    PurchaseReceipt.is_deleted == False,
+                    PurchaseReceipt.is_deleted.is_(False),
                 )
             )).scalars().first()
             if receipt is None:
@@ -543,7 +543,7 @@ class PurchaseSupplierMixin:
                 items = (await self.db.execute(
                     select(PurchaseOrderItem).where(
                         PurchaseOrderItem.order_id == po.id,
-                        PurchaseOrderItem.is_deleted == False,
+                        PurchaseOrderItem.is_deleted.is_(False),
                     )
                 )).scalars().all()
                 total_qty = sum(it.quantity for it in items)
@@ -569,7 +569,7 @@ class PurchaseSupplierMixin:
                 select(item_model)
                 .join(doc_model, doc_model.id == getattr(item_model, doc_id_attr))
                 .where(
-                    doc_model.is_deleted == False,
+                    doc_model.is_deleted.is_(False),
                     doc_model.supplier_id == supplier_id,
                 )
             )

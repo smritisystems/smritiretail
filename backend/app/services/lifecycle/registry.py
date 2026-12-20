@@ -25,7 +25,7 @@ Classification: Internal
 """
 
 from importlib import import_module
-from typing import Any, Dict, List, Optional, Type
+from typing import Any, Dict, List, Type
 from .contracts import BaseDocumentLifecycleHandler
 from .exceptions import LifecycleException
 

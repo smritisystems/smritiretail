@@ -52,8 +52,6 @@ from ..schemas.backup import (
     BackupLogEntry,
     BackupLogsResponse,
     PreflightCheckResponse,
-    PruneBackupsResponse,
-    BackupSettingsConfig,
 )
 
 def _normalize_backup_value(value: Any) -> Any:

@@ -18,23 +18,15 @@ import uuid
 import random
 from decimal import Decimal
 from typing import List, Dict, Any, Optional
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone
 from fastapi import HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import func
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import selectinload, defer
+from sqlalchemy import or_
 
-from ..api.deps import TenantContext
 from ..models.inventory import (
-    Warehouse, WarehouseLocation, Product, StockMovement,
-    ProductBatchStock, StockTransfer, StockTransferItem, TransferStatus
+    WarehouseLocation
 )
-from ..models.item_master import ItemWarehouseLocation
-from .identity.engine import IdentityEngine
 from .stock_ledger import MovementRequest, StockLedger
-from .stock_ledger_query import get_signed_movement_quantity_expr
 
 _ACTIVE_WAVES: Dict[Any, Any] = {}
 _PACKING_STATION_CARTONS: Dict[Any, Any] = {}
@@ -113,24 +105,30 @@ class WmsWaveCycleDispatchMixin:
         # 2. Collect input demand lines
         raw_lines = []
         if order_lines:
+            def _get(item: Any, k: str, d: Any = None) -> Any:
+                if hasattr(item, k):
+                    return getattr(item, k, None)
+                if isinstance(item, dict):
+                    return item.get(k, d)
+                return d
+
             for idx, line in enumerate(order_lines):
-                _get = lambda k, d=None: (getattr(line, k, None) if hasattr(line, k) else line.get(k, d) if isinstance(line, dict) else d)
                 raw_lines.append({
-                    "order_id": _get("order_id", f"ORD-{idx+1:03d}"),
-                    "line_no": _get("line_no", idx + 1),
-                    "item_id": _get("item_id") or _get("product_id") or f"ITM-{idx+1}",
-                    "item_code": _get("item_code") or _get("sku") or f"SKU-{idx+1}",
-                    "product_name": _get("product_name") or f"Product {idx+1}",
-                    "sku": _get("sku") or _get("item_code") or f"SKU-{idx+1}",
-                    "requested_qty": float(_get("requested_qty", 1)),
-                    "preferred_bin": _get("preferred_bin"),
+                    "order_id": _get(line, "order_id", f"ORD-{idx+1:03d}"),
+                    "line_no": _get(line, "line_no", idx + 1),
+                    "item_id": _get(line, "item_id") or _get(line, "product_id") or f"ITM-{idx+1}",
+                    "item_code": _get(line, "item_code") or _get(line, "sku") or f"SKU-{idx+1}",
+                    "product_name": _get(line, "product_name") or f"Product {idx+1}",
+                    "sku": _get(line, "sku") or _get(line, "item_code") or f"SKU-{idx+1}",
+                    "requested_qty": float(_get(line, "requested_qty", 1)),
+                    "preferred_bin": _get(line, "preferred_bin"),
                 })
         else:
             # Query open SalesOrders or ad-hoc demands
             from ..models.sales import SalesOrder, SalesOrderItem
             so_q = select(SalesOrder).where(
                 SalesOrder.company_id == self.tenant_ctx.company_id,
-                SalesOrder.is_deleted == False,
+                SalesOrder.is_deleted.is_(False),
                 SalesOrder.status.in_(["Confirmed", "Approved", "Submitted", "Draft"]),
             ).limit(10)
             res_so = await self.db.execute(so_q)
@@ -140,7 +138,7 @@ class WmsWaveCycleDispatchMixin:
                 so_items_q = select(SalesOrderItem).where(
                     SalesOrderItem.company_id == self.tenant_ctx.company_id,
                     SalesOrderItem.invoice_id == so.id,
-                    SalesOrderItem.is_deleted == False,
+                    SalesOrderItem.is_deleted.is_(False),
                 )
                 res_so_items = await self.db.execute(so_items_q)
                 for item_row in res_so_items.scalars().all():
@@ -198,7 +196,7 @@ class WmsWaveCycleDispatchMixin:
                     iwl_q = select(ItemWarehouseLocation).where(
                         ItemWarehouseLocation.warehouse_id == warehouse_id,
                         ItemWarehouseLocation.company_id == self.tenant_ctx.company_id,
-                        ItemWarehouseLocation.is_deleted == False,
+                        ItemWarehouseLocation.is_deleted.is_(False),
                         (ItemWarehouseLocation.item_id == line["item_id"]) | (ItemWarehouseLocation.item_id == line["sku"]),
                     )
                     res_iwl = await self.db.execute(iwl_q)
@@ -214,7 +212,7 @@ class WmsWaveCycleDispatchMixin:
                     loc_q = select(WarehouseLocation).where(
                         WarehouseLocation.warehouse_id == warehouse_id,
                         WarehouseLocation.company_id == self.tenant_ctx.company_id,
-                        WarehouseLocation.is_deleted == False,
+                        WarehouseLocation.is_deleted.is_(False),
                         WarehouseLocation.code == loc_bin,
                     )
                     res_loc = await self.db.execute(loc_q)
@@ -573,7 +571,7 @@ class WmsWaveCycleDispatchMixin:
         loc_stmt = select(WarehouseLocation).where(
             WarehouseLocation.company_id == self.tenant_ctx.company_id,
             WarehouseLocation.warehouse_id == warehouse_id,
-            WarehouseLocation.is_deleted == False,
+            WarehouseLocation.is_deleted.is_(False),
         )
         if zone:
             loc_stmt = loc_stmt.where(WarehouseLocation.zone == zone)
@@ -988,15 +986,15 @@ class WmsWaveCycleDispatchMixin:
 
         docks = []
         if locs:
-            for l in locs:
-                staged = staged_store.get((self.tenant_ctx.company_id, l.code), [])
+            for loc in locs:
+                staged = staged_store.get((self.tenant_ctx.company_id, loc.code), [])
                 # find active loading or staged manifest
                 active_man = next(
                     (
                         m
                         for m in manifests_store.values()
                         if m.get("warehouse_id") == warehouse_id
-                        and m.get("dock_door_code") == l.code
+                        and m.get("dock_door_code") == loc.code
                         and m.get("status") in ("STAGED", "LOADING", "GATE_VERIFIED")
                     ),
                     None,
@@ -1004,10 +1002,10 @@ class WmsWaveCycleDispatchMixin:
                 status = "OCCUPIED" if active_man else ("LOADING" if staged else "AVAILABLE")
                 docks.append(
                     {
-                        "id": str(l.id),
-                        "code": l.code,
-                        "name": l.name or f"Shipping Bay {l.code}",
-                        "zone": l.zone or "DOCK",
+                        "id": str(loc.id),
+                        "code": loc.code,
+                        "name": loc.name or f"Shipping Bay {loc.code}",
+                        "zone": loc.zone or "DOCK",
                         "status": status,
                         "assigned_vehicle": active_man.get("vehicle_no") if active_man else None,
                         "staged_cartons_count": len(staged),
@@ -1272,7 +1270,6 @@ class WmsWaveCycleDispatchMixin:
         gate_pass_no = f"GP-{now.strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
         dock_code = manifest.get("dock_door_code", "DOCK-01")
         cartons = manifest.get("cartons", [])
-        user_val = getattr(self.tenant_ctx, "user_id", None) or "gate_dispatcher"
 
         manifest["status"] = "DISPATCHED"
         manifest["dispatched_at"] = now.isoformat()

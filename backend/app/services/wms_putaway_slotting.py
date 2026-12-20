@@ -13,27 +13,18 @@ Classification: Internal
 @SmritiCapability(entity="warehouse", capability="warehouse.wave_planning", role="ADAPTER", canonicalOwner="backend/app/services/inventory_wms.py")
 """
 
-import re
 import uuid
-import random
 from decimal import Decimal
 from typing import List, Dict, Any, Optional
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone
 from fastapi import HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy import func
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import selectinload, defer
+from sqlalchemy.orm import defer
 
-from ..api.deps import TenantContext
 from ..models.inventory import (
-    Warehouse, WarehouseLocation, Product, StockMovement,
-    ProductBatchStock, StockTransfer, StockTransferItem, TransferStatus
+    Warehouse, WarehouseLocation, Product, StockMovement
 )
-from ..models.item_master import ItemWarehouseLocation
-from .identity.engine import IdentityEngine
-from .stock_ledger import MovementRequest, StockLedger
 from .stock_ledger_query import get_signed_movement_quantity_expr
 
 
@@ -63,8 +54,8 @@ class WmsPutawaySlottingMixin:
             .where(
                 WarehouseLocation.warehouse_id == warehouse_id,
                 WarehouseLocation.company_id == self.tenant_ctx.company_id,
-                WarehouseLocation.is_deleted == False,
-                WarehouseLocation.is_active == True,
+                WarehouseLocation.is_deleted.is_(False),
+                WarehouseLocation.is_active.is_(True),
             )
             .order_by(
                 WarehouseLocation.zone.asc(),
@@ -97,7 +88,7 @@ class WmsPutawaySlottingMixin:
             .where(
                 StockMovement.warehouse_id == warehouse_id,
                 StockMovement.company_id == self.tenant_ctx.company_id,
-                StockMovement.is_deleted == False,
+                StockMovement.is_deleted.is_(False),
                 StockMovement.bin.isnot(None),
             )
             .group_by(StockMovement.bin)
@@ -115,7 +106,7 @@ class WmsPutawaySlottingMixin:
             .where(
                 StockMovement.warehouse_id == warehouse_id,
                 StockMovement.company_id == self.tenant_ctx.company_id,
-                StockMovement.is_deleted == False,
+                StockMovement.is_deleted.is_(False),
                 StockMovement.location_id.isnot(None),
             )
             .group_by(StockMovement.location_id)
@@ -154,8 +145,8 @@ class WmsPutawaySlottingMixin:
         # --- Priority 1: Quarantine / Damage Isolation ---
         if is_damaged or (preferred_zone and preferred_zone.upper() == "QUARANTINE"):
             quarantine_locs = [
-                l for l in all_locations
-                if (l.zone or "").upper() == "QUARANTINE" and not l.is_locked
+                loc for loc in all_locations
+                if (loc.zone or "").upper() == "QUARANTINE" and not loc.is_locked
             ]
             if not quarantine_locs:
                 return {
@@ -168,7 +159,7 @@ class WmsPutawaySlottingMixin:
                 }
 
             # Check capacity
-            candidates = [_to_candidate(l, "QUARANTINE_ISOLATION") for l in quarantine_locs]
+            candidates = [_to_candidate(loc, "QUARANTINE_ISOLATION") for loc in quarantine_locs]
             viable = [c for c in candidates if c["available_capacity"] >= req_qty]
             if viable:
                 return {
@@ -199,7 +190,7 @@ class WmsPutawaySlottingMixin:
                         ItemWarehouseLocation.warehouse_id == warehouse_id,
                         ItemWarehouseLocation.item_id == effective_item_id,
                         ItemWarehouseLocation.company_id == self.tenant_ctx.company_id,
-                        ItemWarehouseLocation.is_deleted == False,
+                        ItemWarehouseLocation.is_deleted.is_(False),
                         ItemWarehouseLocation.location_bin.isnot(None),
                     )
                 )
@@ -208,16 +199,16 @@ class WmsPutawaySlottingMixin:
                 if iwl and iwl.location_bin:
                     bin_target = str(iwl.location_bin).strip()
                     matched_loc = next(
-                        (l for l in all_locations if (l.code == bin_target or l.id == bin_target) and not l.is_locked),
+                        (loc for loc in all_locations if (loc.code == bin_target or loc.id == bin_target) and not loc.is_locked),
                         None,
                     )
                     if matched_loc:
                         cand = _to_candidate(matched_loc, "DEDICATED_ITEM_BIN")
                         if cand["available_capacity"] >= req_qty:
                             other_cands = [
-                                _to_candidate(l, "ZONE_CAPACITY_FALLBACK")
-                                for l in all_locations
-                                if l.id != matched_loc.id and not l.is_locked and l.zone == matched_loc.zone
+                                _to_candidate(loc, "ZONE_CAPACITY_FALLBACK")
+                                for loc in all_locations
+                                if loc.id != matched_loc.id and not loc.is_locked and loc.zone == matched_loc.zone
                             ]
                             return {
                                 "warehouse_id": warehouse_id,
@@ -239,7 +230,7 @@ class WmsPutawaySlottingMixin:
                     .where(
                         StockMovement.warehouse_id == warehouse_id,
                         StockMovement.company_id == self.tenant_ctx.company_id,
-                        StockMovement.is_deleted == False,
+                        StockMovement.is_deleted.is_(False),
                         StockMovement.bin.isnot(None),
                     )
                 )
@@ -258,10 +249,10 @@ class WmsPutawaySlottingMixin:
 
                 if co_bin_codes:
                     co_locs = [
-                        l for l in all_locations
-                        if l.code in co_bin_codes and not l.is_locked and (l.zone or "").upper() in ("STORAGE", "PICKING", "BULK")
+                        loc for loc in all_locations
+                        if loc.code in co_bin_codes and not loc.is_locked and (loc.zone or "").upper() in ("STORAGE", "PICKING", "BULK")
                     ]
-                    co_cands = [_to_candidate(l, "CO_LOCATED_STOCK") for l in co_locs]
+                    co_cands = [_to_candidate(loc, "CO_LOCATED_STOCK") for loc in co_locs]
                     viable_co = [c for c in co_cands if c["available_capacity"] >= req_qty]
                     if viable_co:
                         other_alts = [c for c in co_cands if c["location_id"] != viable_co[0]["location_id"]]
@@ -279,19 +270,19 @@ class WmsPutawaySlottingMixin:
         # --- Priority 4: Nearest Available Empty / Capacity Bin in Target Zone ---
         target_zone = (preferred_zone or "STORAGE").upper()
         zone_locs = [
-            l for l in all_locations
-            if (l.zone or "").upper() == target_zone and not l.is_locked
+            loc for loc in all_locations
+            if (loc.zone or "").upper() == target_zone and not loc.is_locked
         ]
         if not zone_locs and target_zone != "STORAGE":
             zone_locs = [
-                l for l in all_locations
-                if (l.zone or "").upper() in ("STORAGE", "PICKING", "BULK") and not l.is_locked
+                loc for loc in all_locations
+                if (loc.zone or "").upper() in ("STORAGE", "PICKING", "BULK") and not loc.is_locked
             ]
         if not zone_locs:
             # fallback to any unlocked non-quarantine locations
             zone_locs = [
-                l for l in all_locations
-                if (l.zone or "").upper() != "QUARANTINE" and not l.is_locked
+                loc for loc in all_locations
+                if (loc.zone or "").upper() != "QUARANTINE" and not loc.is_locked
             ]
 
         if not zone_locs:
@@ -305,10 +296,10 @@ class WmsPutawaySlottingMixin:
             }
 
         candidates = []
-        for l in zone_locs:
-            occ = max(occupancy_by_code.get(l.code, 0.0), occupancy_by_id.get(l.id, 0.0))
+        for loc in zone_locs:
+            occ = max(occupancy_by_code.get(loc.code, 0.0), occupancy_by_id.get(loc.id, 0.0))
             rule_name = "EMPTY_BIN_ALLOCATION" if occ == 0 else "ZONE_CAPACITY_FALLBACK"
-            candidates.append(_to_candidate(l, rule_name))
+            candidates.append(_to_candidate(loc, rule_name))
 
         # First pick: empty bins with sufficient capacity
         empty_viable = [c for c in candidates if c["current_occupancy"] == 0 and c["available_capacity"] >= req_qty]
@@ -354,7 +345,7 @@ class WmsPutawaySlottingMixin:
             q = select(Warehouse).where(
                 Warehouse.id == warehouse_id,
                 Warehouse.company_id == self.tenant_ctx.company_id,
-                Warehouse.is_deleted == False
+                Warehouse.is_deleted.is_(False)
             )
             res = await self.db.execute(q)
             return res.scalars().first()
@@ -363,7 +354,7 @@ class WmsPutawaySlottingMixin:
             q_def = select(Warehouse).options(defer(Warehouse.is_default_for_branch)).where(
                 Warehouse.id == warehouse_id,
                 Warehouse.company_id == self.tenant_ctx.company_id,
-                Warehouse.is_deleted == False
+                Warehouse.is_deleted.is_(False)
             )
             res_def = await self.db.execute(q_def)
             return res_def.scalars().first()
@@ -386,15 +377,11 @@ class WmsPutawaySlottingMixin:
         locs_q = select(WarehouseLocation).where(
             WarehouseLocation.warehouse_id == warehouse_id,
             WarehouseLocation.company_id == self.tenant_ctx.company_id,
-            WarehouseLocation.is_deleted == False,
+            WarehouseLocation.is_deleted.is_(False),
         )
         res_locs = await self.db.execute(locs_q)
         all_locs = res_locs.scalars().all()
-        loc_by_code = {l.code: l for l in all_locs}
-        bulk_loc_codes = {
-            l.code for l in all_locs
-            if (l.zone or "").upper() in ("BULK", "STORAGE") and not l.is_locked
-        }
+        loc_by_code = {loc.code: loc for loc in all_locs}
 
         # 2. Fetch configured ItemWarehouseLocation entries
         from ..models.item_master import ItemWarehouseLocation, Item
@@ -404,7 +391,7 @@ class WmsPutawaySlottingMixin:
             .where(
                 ItemWarehouseLocation.warehouse_id == warehouse_id,
                 ItemWarehouseLocation.company_id == self.tenant_ctx.company_id,
-                ItemWarehouseLocation.is_deleted == False,
+                ItemWarehouseLocation.is_deleted.is_(False),
             )
         )
         res_iwl = await self.db.execute(iwl_q)
@@ -422,7 +409,7 @@ class WmsPutawaySlottingMixin:
             .where(
                 StockMovement.warehouse_id == warehouse_id,
                 StockMovement.company_id == self.tenant_ctx.company_id,
-                StockMovement.is_deleted == False,
+                StockMovement.is_deleted.is_(False),
                 StockMovement.bin.isnot(None),
             )
             .group_by(
@@ -649,7 +636,7 @@ class WmsPutawaySlottingMixin:
             .where(
                 ItemWarehouseLocation.warehouse_id == warehouse_id,
                 ItemWarehouseLocation.company_id == self.tenant_ctx.company_id,
-                ItemWarehouseLocation.is_deleted == False,
+                ItemWarehouseLocation.is_deleted.is_(False),
             )
             .order_by(ItemWarehouseLocation.location_bin.asc())
         )
@@ -662,7 +649,7 @@ class WmsPutawaySlottingMixin:
             .where(
                 WarehouseLocation.warehouse_id == warehouse_id,
                 WarehouseLocation.company_id == self.tenant_ctx.company_id,
-                WarehouseLocation.is_deleted == False,
+                WarehouseLocation.is_deleted.is_(False),
             )
         )
         zone_map = {c: z for c, z in loc_res.all()}
@@ -673,7 +660,7 @@ class WmsPutawaySlottingMixin:
             .where(
                 StockMovement.warehouse_id == warehouse_id,
                 StockMovement.company_id == self.tenant_ctx.company_id,
-                StockMovement.is_deleted == False,
+                StockMovement.is_deleted.is_(False),
                 StockMovement.bin.isnot(None),
             )
             .group_by(StockMovement.bin, StockMovement.item_id)
@@ -717,7 +704,7 @@ class WmsPutawaySlottingMixin:
         item_q = select(Item).where(
             Item.id == item_id,
             Item.company_id == self.tenant_ctx.company_id,
-            Item.is_deleted == False,
+            Item.is_deleted.is_(False),
         )
         res_item = await self.db.execute(item_q)
         item = res_item.scalars().first()
@@ -728,7 +715,7 @@ class WmsPutawaySlottingMixin:
             ItemWarehouseLocation.warehouse_id == warehouse_id,
             ItemWarehouseLocation.item_id == item_id,
             ItemWarehouseLocation.company_id == self.tenant_ctx.company_id,
-            ItemWarehouseLocation.is_deleted == False,
+            ItemWarehouseLocation.is_deleted.is_(False),
         )
         res_ex = await self.db.execute(q_existing)
         existing = res_ex.scalars().first()
@@ -799,7 +786,7 @@ class WmsPutawaySlottingMixin:
             loc_q = select(WarehouseLocation).where(
                 WarehouseLocation.warehouse_id == warehouse_id,
                 WarehouseLocation.company_id == self.tenant_ctx.company_id,
-                WarehouseLocation.is_deleted == False,
+                WarehouseLocation.is_deleted.is_(False),
                 (
                     (WarehouseLocation.barcode == clean_code) |
                     (WarehouseLocation.code == clean_code) |
@@ -831,7 +818,7 @@ class WmsPutawaySlottingMixin:
             from ..models.item_master import Item, ItemWarehouseLocation, ItemBarcode
             item_q = select(Item).where(
                 Item.company_id == self.tenant_ctx.company_id,
-                Item.is_deleted == False,
+                Item.is_deleted.is_(False),
                 (
                     (Item.item_code == clean_code) |
                     (Item.item_code.ilike(clean_code))
@@ -848,7 +835,7 @@ class WmsPutawaySlottingMixin:
                     .join(ItemBarcode, ItemBarcode.item_id == Item.id)
                     .where(
                         ItemBarcode.company_id == self.tenant_ctx.company_id,
-                        ItemBarcode.is_deleted == False,
+                        ItemBarcode.is_deleted.is_(False),
                         ItemBarcode.barcode == clean_code,
                     )
                 )
@@ -863,7 +850,7 @@ class WmsPutawaySlottingMixin:
                     ItemWarehouseLocation.item_id == item.id,
                     ItemWarehouseLocation.warehouse_id == warehouse_id,
                     ItemWarehouseLocation.company_id == self.tenant_ctx.company_id,
-                    ItemWarehouseLocation.is_deleted == False,
+                    ItemWarehouseLocation.is_deleted.is_(False),
                 )
                 res_iwl = await self.db.execute(iwl_q)
                 assigned_bin = res_iwl.scalars().first()
@@ -896,7 +883,7 @@ class WmsPutawaySlottingMixin:
             # Fallback to Product model (which has barcode and sku columns)
             prod_q = select(Product).where(
                 Product.company_id == self.tenant_ctx.company_id,
-                Product.is_deleted == False,
+                Product.is_deleted.is_(False),
                 (
                     (Product.barcode == clean_code) |
                     (Product.sku == clean_code) |
@@ -958,7 +945,7 @@ class WmsPutawaySlottingMixin:
         loc_q = select(WarehouseLocation).where(
             WarehouseLocation.warehouse_id == warehouse_id,
             WarehouseLocation.company_id == self.tenant_ctx.company_id,
-            WarehouseLocation.is_deleted == False,
+            WarehouseLocation.is_deleted.is_(False),
             (
                 (WarehouseLocation.code == clean_code) |
                 (WarehouseLocation.barcode == clean_code) |
@@ -1053,7 +1040,7 @@ class WmsPutawaySlottingMixin:
         loc_from_q = select(WarehouseLocation).where(
             WarehouseLocation.warehouse_id == warehouse_id,
             WarehouseLocation.company_id == self.tenant_ctx.company_id,
-            WarehouseLocation.is_deleted == False,
+            WarehouseLocation.is_deleted.is_(False),
             (
                 (WarehouseLocation.code == from_bin) |
                 (WarehouseLocation.barcode == from_bin) |
@@ -1070,7 +1057,7 @@ class WmsPutawaySlottingMixin:
         loc_to_q = select(WarehouseLocation).where(
             WarehouseLocation.warehouse_id == warehouse_id,
             WarehouseLocation.company_id == self.tenant_ctx.company_id,
-            WarehouseLocation.is_deleted == False,
+            WarehouseLocation.is_deleted.is_(False),
             (
                 (WarehouseLocation.code == to_bin) |
                 (WarehouseLocation.barcode == to_bin) |
@@ -1089,13 +1076,12 @@ class WmsPutawaySlottingMixin:
         item_q = select(Item).where(
             Item.id == item_id,
             Item.company_id == self.tenant_ctx.company_id,
-            Item.is_deleted == False,
+            Item.is_deleted.is_(False),
         )
         res_item = await self.db.execute(item_q)
         item = res_item.scalars().first()
 
         item_code = item.item_code if item else item_id
-        product_name = item.item_name if item else item_code
         sku = item.item_code if item else item_id
 
         # Verify source stock
@@ -1185,7 +1171,7 @@ class WmsPutawaySlottingMixin:
         src_q = select(WarehouseLocation).where(
             WarehouseLocation.warehouse_id == warehouse_id,
             WarehouseLocation.company_id == self.tenant_ctx.company_id,
-            WarehouseLocation.is_deleted == False,
+            WarehouseLocation.is_deleted.is_(False),
             (
                 (WarehouseLocation.code == scanned_source_bin) |
                 (WarehouseLocation.barcode == scanned_source_bin) |
@@ -1203,7 +1189,7 @@ class WmsPutawaySlottingMixin:
         dst_q = select(WarehouseLocation).where(
             WarehouseLocation.warehouse_id == warehouse_id,
             WarehouseLocation.company_id == self.tenant_ctx.company_id,
-            WarehouseLocation.is_deleted == False,
+            WarehouseLocation.is_deleted.is_(False),
             (
                 (WarehouseLocation.code == scanned_destination_bin) |
                 (WarehouseLocation.barcode == scanned_destination_bin) |
@@ -1222,7 +1208,7 @@ class WmsPutawaySlottingMixin:
         clean_item_code = (scanned_item_barcode or "").strip()
         item_q = select(Item).where(
             Item.company_id == self.tenant_ctx.company_id,
-            Item.is_deleted == False,
+            Item.is_deleted.is_(False),
             (
                 (Item.item_code == clean_item_code) |
                 (Item.id == clean_item_code) |
@@ -1234,7 +1220,6 @@ class WmsPutawaySlottingMixin:
 
         item_id = item.id if item else clean_item_code
         item_code = item.item_code if item else clean_item_code
-        product_name = item.item_name if item else item_code
         sku = item.item_code if item else item_code
 
         # 4. Check available stock in source bin

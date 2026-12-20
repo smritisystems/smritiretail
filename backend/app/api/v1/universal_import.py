@@ -198,7 +198,7 @@ async def preview_universal_import(
     target = (request.target or "ITEM_MASTER").upper().replace("-", "_").strip()
     if target == "ITEM_MASTER":
         company_id = getattr(effective_user, "company_id", None) or (effective_user.get("company_id") if isinstance(effective_user, dict) else "COMP-001")
-        
+
         # Handle empty row set gracefully
         if not request.rows:
             return {

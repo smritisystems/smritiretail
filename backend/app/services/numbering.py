@@ -13,10 +13,10 @@ License      : Proprietary Commercial Software
 
 import uuid
 from datetime import datetime, timezone
-from typing import Optional, List, Dict, Any
+from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import or_, and_, func
+from sqlalchemy import or_, func
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
 
@@ -120,7 +120,7 @@ class NumberingService:
             updated_by=creator
         )
         self.db.add(series)
-        
+
         log = NumberingAuditLog(
             id=f"NAL-{uuid.uuid4().hex[:8]}",
             series_id=series.id,
@@ -133,7 +133,7 @@ class NumberingService:
             operator=creator
         )
         self.db.add(log)
-        
+
         if commit:
             await self.db.commit()
         else:
@@ -320,7 +320,7 @@ class NumberingService:
             operator=username
         )
         self.db.add(log)
-        
+
         if commit:
             await self.db.commit()
         else:
@@ -367,7 +367,7 @@ class NumberingService:
           2. Common store series (terminal_id == 'COMMON' or is_common_across_terminals == True)
           3. Fallback / auto-instantiated default
         """
-        from sqlalchemy import or_, and_
+        from sqlalchemy import or_
         clean_tx = (transaction_type or "SALES_CASH").strip().upper()
         clean_term = (terminal_id or "COMMON").strip().upper()
 

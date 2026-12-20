@@ -112,7 +112,7 @@ class BillingRouterService:
             .where(
                 Customer.id == customer_id,
                 Customer.company_id == tenant.company_id,
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
             .options(
                 selectinload(Customer.group),
@@ -138,7 +138,7 @@ class BillingRouterService:
             relation_group_result = await db.execute(
                 select(CustomerGroup).where(
                     CustomerGroup.id == relation.customer_group_id,
-                    CustomerGroup.is_deleted == False,
+                    CustomerGroup.is_deleted.is_(False),
                 )
             )
             group = relation_group_result.scalars().first() or group

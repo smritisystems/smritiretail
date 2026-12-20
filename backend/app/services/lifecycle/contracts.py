@@ -187,7 +187,7 @@ class BaseDocumentLifecycleHandler(ABC):
         current_state = self.get_current_status(doc)
         available = []
         user_roles_upper = [r.upper() for r in ([user.role.value] if hasattr(user.role, "value") else [str(user.role)])]
-        
+
         for t in transitions:
             if t.get("from") == current_state:
                 req_roles = t.get("required_roles", [])

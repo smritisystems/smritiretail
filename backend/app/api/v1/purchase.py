@@ -36,14 +36,12 @@ from ...schemas.purchase import (
     PurchaseOrderCancelRequest, PurchaseOrderAmendRequest, PurchaseOrderConfirmRequest,
     PurchaseOrderItemBarcodeRequest,
     PurchaseReceiptCreate, PurchaseReceiptUpdate, PurchaseReceiptResponse, PurchaseReceiptItemResponse,
-    PurchaseJurisdictionConfigCreate, PurchaseJurisdictionConfigResponse,
-    PurchaseConfigJurisdictionRequest, PurchaseReorderConvertRequest,
+    PurchaseJurisdictionConfigCreate, PurchaseConfigJurisdictionRequest, PurchaseReorderConvertRequest,
     DebitNoteCreate, DebitNoteResponse, DebitNoteCancelRequest, PurchaseBillCreate, PurchaseBillResponse,
     ThreeWayMatchingCommitRequest, ThreeWayMatchingCommitResponse,
 )
 from ...schemas.inward_cost import (
     InwardCostComponentTypeResponse,
-    InwardCostComponentCreate,
     InwardCostComponentResponse,
     CostAllocationPreviewResponse,
     WhyThisCostBreakdownResponse,
@@ -1102,7 +1100,6 @@ async def cancel_purchase_bill(
 # PO Vendor Product Control — v6.42.0 (Execution Command Rule 32 Phase 4–7)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-from datetime import date as _date
 from ...schemas.vendor_product_assignment import (
     VendorProductAssignmentCreate,
     VendorProductAssignmentUpdate,
@@ -1119,17 +1116,13 @@ from ...schemas.vendor_product_assignment import (
     POPolicyApplyRequest,
     POSubmitValidationRequest,
     POSubmitValidationResult,
-    POSubmitLineResult,
     POVendorChangeRequest,
     POVendorChangeResult,
-    POVendorChangeSummary,
-    POVendorChangeLineResult,
     PODuplicateCheckRequest,
     PODuplicateCheckResult,
     POApprovalReasonOut,
 )
 from ...services.vendor_product_assignment import VendorProductAssignmentService
-from ...services.po_product_policy_engine import POProductPolicyEngine
 from ...services.po_policy_config_service import POPolicyConfigService
 
 # ────────────────────────── Vendor Product Assignments ──────────────────────────

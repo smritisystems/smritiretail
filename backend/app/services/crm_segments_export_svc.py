@@ -70,7 +70,7 @@ class CrmSegmentsExportService:
             select(LoyaltyMember).where(
                 LoyaltyMember.customer_id == customer_id,
                 LoyaltyMember.company_id == self.tenant_ctx.company_id,
-                LoyaltyMember.is_deleted == False,
+                LoyaltyMember.is_deleted.is_(False),
             )
         )).scalars().first()
         if not member:
@@ -185,7 +185,7 @@ class CrmSegmentsExportService:
         stmt = select(CustomerGroup).where(
             CustomerGroup.id == group_id,
             (CustomerGroup.company_id == self.tenant_ctx.company_id) | (CustomerGroup.company_id.is_(None)),
-            CustomerGroup.is_deleted == False,
+            CustomerGroup.is_deleted.is_(False),
         )
         group = (await self.db.execute(stmt)).scalars().first()
         if not group:
@@ -206,8 +206,8 @@ class CrmSegmentsExportService:
             select(CustomerGroup)
             .where(
                 CustomerGroup.company_id == self.tenant_ctx.company_id,
-                CustomerGroup.is_deleted == False,
-                CustomerGroup.is_active == True,
+                CustomerGroup.is_deleted.is_(False),
+                CustomerGroup.is_active.is_(True),
             )
             .order_by(CustomerGroup.name)
             .offset(skip)
@@ -238,7 +238,7 @@ class CrmSegmentsExportService:
             select(CustomerGroup).where(
                 CustomerGroup.id == group_id,
                 CustomerGroup.company_id == self.tenant_ctx.company_id,
-                CustomerGroup.is_deleted == False,
+                CustomerGroup.is_deleted.is_(False),
             )
         )).scalars().first()
         if not grp:
@@ -261,8 +261,8 @@ class CrmSegmentsExportService:
         """List DB-backed CRM segments with optional fallback to tag-derived segments."""
         stmt = select(CrmSegment).where(
             CrmSegment.company_id == self.tenant_ctx.company_id,
-            CrmSegment.is_deleted == False,
-            CrmSegment.is_active == True,
+            CrmSegment.is_deleted.is_(False),
+            CrmSegment.is_active.is_(True),
         )
         if segment_type:
             stmt = stmt.where(CrmSegment.segment_type == segment_type)
@@ -334,7 +334,7 @@ class CrmSegmentsExportService:
             select(CrmSegment).where(
                 CrmSegment.id == segment_id,
                 CrmSegment.company_id == self.tenant_ctx.company_id,
-                CrmSegment.is_deleted == False,
+                CrmSegment.is_deleted.is_(False),
             )
         )).scalars().first()
         if not seg:
@@ -342,7 +342,7 @@ class CrmSegmentsExportService:
         member_count_live = (await self.db.execute(
             select(func.count(CrmSegmentMembership.id)).where(
                 CrmSegmentMembership.segment_id == segment_id,
-                CrmSegmentMembership.is_deleted == False,
+                CrmSegmentMembership.is_deleted.is_(False),
             )
         )).scalar() or 0
         return {
@@ -358,7 +358,7 @@ class CrmSegmentsExportService:
             select(CrmSegment).where(
                 CrmSegment.id == segment_id,
                 CrmSegment.company_id == self.tenant_ctx.company_id,
-                CrmSegment.is_deleted == False,
+                CrmSegment.is_deleted.is_(False),
             )
         )).scalars().first()
         if not seg:
@@ -371,7 +371,7 @@ class CrmSegmentsExportService:
             select(CrmSegmentMembership).where(
                 CrmSegmentMembership.segment_id == segment_id,
                 CrmSegmentMembership.customer_id == customer_id,
-                CrmSegmentMembership.is_deleted == False,
+                CrmSegmentMembership.is_deleted.is_(False),
             )
         )).scalars().first()
         if existing:
@@ -395,7 +395,7 @@ class CrmSegmentsExportService:
             select(Customer).where(
                 Customer.id == customer_id,
                 Customer.company_id == self.tenant_ctx.company_id,
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
         )).scalars().first()
         if not customer:
@@ -406,8 +406,8 @@ class CrmSegmentsExportService:
             .join(CrmSegment, CrmSegment.id == CrmSegmentMembership.segment_id)
             .where(
                 CrmSegmentMembership.customer_id == customer_id,
-                CrmSegmentMembership.is_deleted == False,
-                CrmSegment.is_deleted == False,
+                CrmSegmentMembership.is_deleted.is_(False),
+                CrmSegment.is_deleted.is_(False),
             )
         )).all()
 
@@ -449,7 +449,7 @@ class CrmSegmentsExportService:
             .options(selectinload(Customer.group), selectinload(Customer.policy))
             .where(
                 Customer.company_id == self.tenant_ctx.company_id,
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
         )
         if status:
@@ -518,7 +518,7 @@ class CrmSegmentsExportService:
                     .options(selectinload(Customer.group), selectinload(Customer.policy))
                     .where(
                         Customer.company_id == self.tenant_ctx.company_id,
-                        Customer.is_deleted == False,
+                        Customer.is_deleted.is_(False),
                     )
                 )
                 if status:

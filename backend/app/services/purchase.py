@@ -32,7 +32,6 @@ from decimal import Decimal
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
-logger = logging.getLogger(__name__)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy import and_, or_, func
@@ -41,23 +40,18 @@ from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
 
 from ..models.purchase import (
-    Supplier,
     PurchaseOrder, PurchaseOrderItem,
     PurchaseReceipt, PurchaseReceiptItem,
     PurchaseReorderConfig, PurchaseJurisdictionConfig,
-    PurchaseBill, PurchaseBillItem,
 )
-from ..models.party import Party, SupplierProfile
-from ..models.inventory import Product, StockMovement
+from ..models.inventory import Product
 from ..models.item_master import BarcodeRegistryAudit, Item, ItemBarcode, ItemVariant
 from ..models.workflow import WorkflowEvent
 from ..api.deps import TenantContext
 from ..schemas.purchase import (
-    SupplierCreate, SupplierUpdate, SupplierResponse,
     PurchaseOrderCreate, PurchaseOrderAmendRequest,
     PurchaseOrderItemBarcodeRequest,
     PurchaseReceiptCreate,
-    DebitNoteCreate, PurchaseBillCreate,
 )
 from ..models.approval import ApprovalRequest
 from ..schemas.approval import (
@@ -68,6 +62,8 @@ from .approval_engine import ApprovalEngine
 from .identity.engine import IdentityEngine
 from .purchase_billing_mixin import PurchaseBillingMixin
 from .purchase_supplier_mixin import PurchaseSupplierMixin
+
+logger = logging.getLogger(__name__)
 
 
 class PurchaseService(PurchaseBillingMixin, PurchaseSupplierMixin):
@@ -2276,7 +2272,6 @@ class PurchaseService(PurchaseBillingMixin, PurchaseSupplierMixin):
             )
 
         # Inward into WMS Batch Stock atomically with true calculated landed cost
-        from ..models.profitability import ProductCostValuation
         for item_row in item_rows:
             landed = getattr(item_row, "landed_cost", None)
             effective_unit_cost = (

@@ -34,7 +34,7 @@ Contains ZERO document-type branching (no if doc_type == ...).
 import logging
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,13 +56,10 @@ from .context import (
 )
 from .exceptions import (
     LifecycleException,
-    DocumentNotFoundException,
-    TenantIsolationException,
     ConcurrencyConflictException,
     InvalidTransitionException,
     PermissionDeniedException,
     ApprovalRequiredException,
-    HandlerValidationException,
 )
 
 logger = logging.getLogger(__name__)
@@ -123,7 +120,7 @@ class UniversalLifecycleEngine:
                 "states": wf_record.states if isinstance(wf_record.states, list) else [],
                 "transitions": wf_record.transitions if isinstance(wf_record.transitions, list) else [],
             }
-        
+
         fallback = handler.get_default_workflow_definition()
         if fallback:
             return fallback
@@ -148,7 +145,7 @@ class UniversalLifecycleEngine:
         doc = await handler.get_document(db, doc_id, tenant_ctx)
         curr_status = handler.get_current_status(doc)
         version = handler.get_version(doc)
-        
+
         wf_def = await cls.resolve_workflow_definition(db, handler)
         available_actions = await handler.get_available_actions(
             db, doc, user, tenant_ctx, wf_def.get("transitions", [])
@@ -235,7 +232,7 @@ class UniversalLifecycleEngine:
             err = eval_result.get("error", f"Transition forbidden from state '{from_status}' with action '{action}'.")
             if "Permission denied" in err:
                 raise PermissionDeniedException(action, handler.document_type, required=err)
-            
+
             # Extract allowed actions from current state for helpful error message
             candidate_actions = [
                 t["action"] for t in wf_def.get("transitions", []) if t.get("from") == from_status

@@ -17,15 +17,13 @@ import json
 import hashlib
 from datetime import datetime, timezone, date
 from decimal import Decimal
-from typing import Dict, Any, List, Optional
-from sqlalchemy import select, and_, or_, func, case
-from sqlalchemy.orm import selectinload
+from typing import Dict, Any, Optional
+from sqlalchemy import select, or_, func, case
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 
 from ..models.numbering import DocumentSeries, NumberingAuditLog
 from .numbering_contract import (
-    DOCUMENT_TYPE_ALIASES,
     assemble_doc_no,
     resolve_document_type_aliases,
 )
@@ -55,7 +53,6 @@ class RangeExhaustedError(HTTPException):
 from ..models.tax_inv_template import TaxInvoiceTemplate, TaxInvoiceTemplateVersion, InvoiceDocumentArtifact
 from ..schemas.documents import (
     DocumentSeriesCreateRequest,
-    DocumentSeriesResponse,
     SequenceAllocateRequest,
     SequenceAllocateResponse,
     DocumentTemplateCreateRequest,

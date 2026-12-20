@@ -160,7 +160,7 @@ class PricingRouterService:
     ) -> List[PriceBookResponse]:
         stmt = select(PriceBook).where(
             PriceBook.company_id == company_id,
-            PriceBook.is_deleted == False,
+            PriceBook.is_deleted.is_(False),
         )
         if status_filter:
             stmt = stmt.where(PriceBook.status == status_filter.upper())
@@ -187,7 +187,7 @@ class PricingRouterService:
     ) -> List[CustomerPriceTierResponse]:
         stmt = select(CustomerPriceTier).where(
             CustomerPriceTier.company_id == company_id,
-            CustomerPriceTier.is_deleted == False,
+            CustomerPriceTier.is_deleted.is_(False),
         )
         tiers = (await db.execute(stmt)).scalars().all()
         return [
@@ -214,7 +214,7 @@ class PricingRouterService:
                 select(Customer).where(
                     Customer.id == req.customer_id,
                     Customer.company_id == company_id,
-                    Customer.is_deleted == False,
+                    Customer.is_deleted.is_(False),
                 )
             )
         ).scalar_one_or_none()
@@ -223,7 +223,7 @@ class PricingRouterService:
                 select(CustomerPriceTier).where(
                     CustomerPriceTier.id == req.price_tier_id,
                     CustomerPriceTier.company_id == company_id,
-                    CustomerPriceTier.is_deleted == False,
+                    CustomerPriceTier.is_deleted.is_(False),
                 )
             )
         ).scalar_one_or_none()
@@ -234,7 +234,7 @@ class PricingRouterService:
             await db.execute(
                 select(CustomerPriceAssignment).where(
                     CustomerPriceAssignment.customer_id == req.customer_id,
-                    CustomerPriceAssignment.is_deleted == False,
+                    CustomerPriceAssignment.is_deleted.is_(False),
                 )
             )
         ).scalar_one_or_none()
@@ -275,7 +275,7 @@ class PricingRouterService:
                     select(Customer).where(
                         Customer.id == req.customer_id,
                         Customer.company_id == company_id,
-                        Customer.is_deleted == False,
+                        Customer.is_deleted.is_(False),
                     )
                 )
             ).scalars().first()
@@ -315,10 +315,10 @@ class PricingRouterService:
                         CustomerPriceAssignment.customer_id == customer.id,
                         CustomerPriceAssignment.company_id == company_id,
                         CustomerPriceAssignment.status == "ACTIVE",
-                        CustomerPriceAssignment.is_deleted == False,
+                        CustomerPriceAssignment.is_deleted.is_(False),
                         CustomerPriceTier.company_id == company_id,
-                        CustomerPriceTier.is_active == True,
-                        CustomerPriceTier.is_deleted == False,
+                        CustomerPriceTier.is_active.is_(True),
+                        CustomerPriceTier.is_deleted.is_(False),
                     )
                 )
             ).first()
@@ -345,7 +345,7 @@ class PricingRouterService:
                     select(ItemPrice).where(
                         ItemPrice.item_variant_id == req.variant_id,
                         ItemPrice.company_id == company_id,
-                        ItemPrice.is_active == True,
+                        ItemPrice.is_active.is_(True),
                     )
                 )
             ).scalars().first()
@@ -398,7 +398,7 @@ class PricingRouterService:
 
         stock_query = select(Product).where(
             Product.company_id == company_id,
-            Product.is_deleted == False,
+            Product.is_deleted.is_(False),
         )
         if req.product_id:
             stock_query = stock_query.where(Product.id == req.product_id)
@@ -547,7 +547,7 @@ class PricingRouterService:
             select(ItemPriceRevision)
             .where(
                 ItemPriceRevision.company_id == company_id,
-                ItemPriceRevision.is_deleted == False,
+                ItemPriceRevision.is_deleted.is_(False),
             )
             .options(
                 selectinload(ItemPriceRevision.item),
@@ -579,7 +579,7 @@ class PricingRouterService:
             .where(
                 ItemPriceRevision.id == revision_id,
                 ItemPriceRevision.company_id == company_id,
-                ItemPriceRevision.is_deleted == False,
+                ItemPriceRevision.is_deleted.is_(False),
             )
             .options(
                 selectinload(ItemPriceRevision.item),

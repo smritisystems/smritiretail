@@ -78,7 +78,7 @@ class Crm360Service:
         customer_repository = CustomerRepository(self.db, self.tenant_ctx)
         stmt = (
             select(Customer)
-            .where((Customer.id == cid) | (Customer.code == cid), Customer.is_deleted == False)
+            .where((Customer.id == cid) | (Customer.code == cid), Customer.is_deleted.is_(False))
             .options(
                 selectinload(Customer.delivery_locations),
                 selectinload(Customer.billing_locations),
@@ -231,7 +231,7 @@ class Crm360Service:
                 .where(
                     SalesInvoice.customer_id == target_cust_id,
                     SalesInvoice.company_id == self.tenant_ctx.company_id,
-                    SalesInvoice.is_deleted == False,
+                    SalesInvoice.is_deleted.is_(False),
                 )
                 .order_by(SalesInvoice.date.desc())
                 .limit(10)
@@ -246,7 +246,7 @@ class Crm360Service:
                 .where(
                     SalesOrder.customer_id == target_cust_id,
                     SalesOrder.company_id == self.tenant_ctx.company_id,
-                    SalesOrder.is_deleted == False,
+                    SalesOrder.is_deleted.is_(False),
                 )
                 .order_by(SalesOrder.date.desc())
                 .limit(10)
@@ -263,7 +263,7 @@ class Crm360Service:
                 ).where(
                     SalesInvoice.customer_id == target_cust_id,
                     SalesInvoice.company_id == self.tenant_ctx.company_id,
-                    SalesInvoice.is_deleted == False,
+                    SalesInvoice.is_deleted.is_(False),
                 )
             )).one()
         except Exception:
@@ -324,7 +324,7 @@ class Crm360Service:
                 .where(
                     SalesInvoice.customer_id == target_cust_id,
                     SalesInvoice.company_id == self.tenant_ctx.company_id,
-                    SalesInvoice.is_deleted == False,
+                    SalesInvoice.is_deleted.is_(False),
                     SalesInvoice.date >= start_date,
                 )
                 .order_by(SalesInvoice.date.asc())
@@ -392,7 +392,7 @@ class Crm360Service:
             select(Customer).where(
                 Customer.id == customer_id,
                 Customer.company_id == self.tenant_ctx.company_id,
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
         )).scalars().first()
         if not customer:
@@ -406,7 +406,7 @@ class Crm360Service:
             ).where(
                 SalesInvoice.customer_id == customer_id,
                 SalesInvoice.company_id == self.tenant_ctx.company_id,
-                SalesInvoice.is_deleted == False,
+                SalesInvoice.is_deleted.is_(False),
             )
         )).one()
 
@@ -414,7 +414,7 @@ class Crm360Service:
             select(LoyaltyMember).where(
                 LoyaltyMember.customer_id == customer_id,
                 LoyaltyMember.company_id == self.tenant_ctx.company_id,
-                LoyaltyMember.is_deleted == False,
+                LoyaltyMember.is_deleted.is_(False),
             )
         )).scalars().first()
 
@@ -452,7 +452,7 @@ class Crm360Service:
             select(Customer).where(
                 Customer.id == customer_id,
                 Customer.company_id == self.tenant_ctx.company_id,
-                Customer.is_deleted == False,
+                Customer.is_deleted.is_(False),
             )
         )
         cust = cust_res.scalar_one_or_none()
@@ -471,7 +471,7 @@ class Crm360Service:
             ).where(
                 SalesInvoice.customer_id == customer_id,
                 SalesInvoice.company_id == self.tenant_ctx.company_id,
-                SalesInvoice.is_deleted == False,
+                SalesInvoice.is_deleted.is_(False),
                 SalesInvoice.status.notin_(["Draft", "Cancelled"]),
             )
         )
@@ -492,7 +492,7 @@ class Crm360Service:
             .where(
                 LoyaltyMember.customer_id == customer_id,
                 LoyaltyMember.company_id == self.tenant_ctx.company_id,
-                LoyaltyMember.is_deleted == False,
+                LoyaltyMember.is_deleted.is_(False),
             )
         )
         loy_row = loy_res.mappings().first()
@@ -505,9 +505,9 @@ class Crm360Service:
             .join(CrmSegmentMembership, CrmSegmentMembership.segment_id == CrmSegment.id)
             .where(
                 CrmSegmentMembership.customer_id == customer_id,
-                CrmSegmentMembership.is_deleted == False,
+                CrmSegmentMembership.is_deleted.is_(False),
                 CrmSegment.company_id == self.tenant_ctx.company_id,
-                CrmSegment.is_deleted == False,
+                CrmSegment.is_deleted.is_(False),
             )
         )
         segment_names = [r[0] for r in seg_res.all()]

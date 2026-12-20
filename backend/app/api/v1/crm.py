@@ -46,7 +46,7 @@ from ...services.crm import CrmService
 from ...services.crm_360_svc import Crm360Service
 from ...services.crm_hierarchy_svc import (
     CrmHierarchyService,
-    extract_customer_hierarchy_meta as _extract_customer_hierarchy_meta,
+    extract_customer_hierarchy_meta as _extract_customer_hierarchy_meta,  # noqa: F401
 )
 from ...services.crm_query_svc import CrmQueryService
 from ...services.crm_segments_export_svc import CrmSegmentsExportService

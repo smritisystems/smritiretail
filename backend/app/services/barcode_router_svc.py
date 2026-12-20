@@ -59,13 +59,13 @@ from .grn_barcode_print_guard import enforce_grn_print_authorization
 from .printer_service import PrinterService
 
 
-def serialize_layout(l: BarcodeLayout) -> BarcodeLayoutResponse:
+def serialize_layout(layout: BarcodeLayout) -> BarcodeLayoutResponse:
     """Serialize a BarcodeLayout ORM row into API response schema."""
     elements = []
     prn_template = None
-    if l.elements_json:
+    if layout.elements_json:
         try:
-            data = json.loads(l.elements_json)
+            data = json.loads(layout.elements_json)
             if isinstance(data, dict):
                 elements = data.get("elements", [])
                 prn_template = data.get("prn_template")
@@ -74,12 +74,12 @@ def serialize_layout(l: BarcodeLayout) -> BarcodeLayoutResponse:
         except Exception:
             pass
     return BarcodeLayoutResponse(
-        id=l.id,
-        name=l.name,
-        widthMm=float(l.width_mm),
-        heightMm=float(l.height_mm),
-        columns=l.columns or 1,
-        isDefault=l.is_default or False,
+        id=layout.id,
+        name=layout.name,
+        widthMm=float(layout.width_mm),
+        heightMm=float(layout.height_mm),
+        columns=layout.columns or 1,
+        isDefault=layout.is_default or False,
         elements=elements,
         prnTemplate=prn_template,
     )
@@ -118,7 +118,6 @@ def generate_footwear_3stub_zpl(
         else:
             raw_art = "CH-30-K"
     art_no = raw_art
-    art_no_padded = f"{raw_art:<12}" if len(raw_art) < 12 else raw_art
 
     attrs = item.get("attributes") or {}
     size = str(item.get("size") or attrs.get("size") or "").strip()
@@ -268,11 +267,11 @@ class BarcodeRouterService:
     async def list_layouts(db: AsyncSession, company_id: str) -> List[BarcodeLayoutResponse]:
         q = select(BarcodeLayout).where(
             BarcodeLayout.company_id == company_id,
-            BarcodeLayout.is_deleted == False,
+            BarcodeLayout.is_deleted.is_(False),
         )
         res = await db.execute(q)
         layouts = res.scalars().all()
-        layout_responses = [serialize_layout(l) for l in layouts]
+        layout_responses = [serialize_layout(layout) for layout in layouts]
         existing_ids = {lr.id for lr in layout_responses}
         if "lay-footwear-100x50-3stub" not in existing_ids:
             layout_responses.insert(
@@ -301,8 +300,8 @@ class BarcodeRouterService:
         if req.isDefault:
             q = select(BarcodeLayout).where(
                 BarcodeLayout.company_id == company_id,
-                BarcodeLayout.is_default == True,
-                BarcodeLayout.is_deleted == False,
+                BarcodeLayout.is_default.is_(True),
+                BarcodeLayout.is_deleted.is_(False),
             )
             res = await db.execute(q)
             for d in res.scalars().all():
@@ -343,9 +342,9 @@ class BarcodeRouterService:
         if req.isDefault:
             q = select(BarcodeLayout).where(
                 BarcodeLayout.company_id == company_id,
-                BarcodeLayout.is_default == True,
+                BarcodeLayout.is_default.is_(True),
                 BarcodeLayout.id != layout_id,
-                BarcodeLayout.is_deleted == False,
+                BarcodeLayout.is_deleted.is_(False),
             )
             res = await db.execute(q)
             for d in res.scalars().all():
@@ -445,7 +444,7 @@ class BarcodeRouterService:
                 q_lay = select(BarcodeLayout).where(
                     BarcodeLayout.name == layout_id_requested,
                     BarcodeLayout.company_id == tenant_ctx.company_id,
-                    BarcodeLayout.is_deleted == False,
+                    BarcodeLayout.is_deleted.is_(False),
                 )
                 layout = (await db.execute(q_lay)).scalars().first()
 
@@ -505,7 +504,7 @@ class BarcodeRouterService:
         if is_footwear_layout or prn_template:
             cfg_q = select(SystemConfig).where(
                 SystemConfig.company_id == tenant_ctx.company_id,
-                SystemConfig.is_deleted == False,
+                SystemConfig.is_deleted.is_(False),
             )
             cfgs = (await db.execute(cfg_q)).scalars().all()
             cfg_map = {c.key: c.value for c in cfgs}
@@ -825,7 +824,7 @@ class BarcodeRouterService:
     async def list_print_history(db: AsyncSession, company_id: str) -> List[PrintHistoryResponse]:
         q = (
             select(PrintHistory)
-            .where(PrintHistory.company_id == company_id, PrintHistory.is_deleted == False)
+            .where(PrintHistory.company_id == company_id, PrintHistory.is_deleted.is_(False))
             .order_by(PrintHistory.created_at.desc())
             .limit(100)
         )

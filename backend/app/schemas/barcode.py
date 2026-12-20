@@ -13,6 +13,7 @@ License      : Proprietary Commercial Software
 
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field, ConfigDict
+from .barcode_job import PrintJobAckRequest
 
 
 class BarcodeLayoutCreate(BaseModel):
@@ -100,8 +101,6 @@ class PrinterSettingsRequest(BaseModel):
     usb_target: Optional[str] = Field(None, alias="usb_target")
     print_dispatch_mode: Optional[str] = Field(None, alias="print_dispatch_mode")
 
-
-from .barcode_job import PrintJobAckRequest
 
 __all__ = [
     "BarcodeLayoutCreate",

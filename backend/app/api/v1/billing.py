@@ -13,7 +13,7 @@ Classification: Canonical Billing API & Transaction Router (Phase 1)
 """
 
 from decimal import Decimal
-from typing import Any, Dict, List, Literal, Optional
+from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +29,6 @@ from ...schemas.billing_catalog import (
     BillingCatalogResponse,
     BillingProductItem,
     BillingCustomerListResponse,
-    BillingCustomerItem,
 )
 from ...schemas.sales import SalesInvoiceResponse
 from ...services.canonical_sales_writer import CanonicalSalesPostingWriter
