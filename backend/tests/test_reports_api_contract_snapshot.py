@@ -13,9 +13,9 @@ Classification: MOD-11 Characterization Snapshot Contract Tests
 """
 
 import inspect
+
 from app.main import app
 from app.services.reports import ReportsService
-
 
 EXPECTED_REPORTS_ROUTE_SNAPSHOT = [
     ("/api/v1/reports/article-color-size-matrix", ("GET",), "ArticleColorSizeMatrixReport"),
@@ -127,26 +127,29 @@ EXPECTED_REPORTS_SERVICE_METHODS = [
 ]
 
 
-def test_reports_router_contract_snapshot():
-    from app.api.v1 import reports as reports_module
-    from app.main import app as current_app
+def _iter_api_routes(routes, prefix=""):
+    """Yield `(full_path, route)` across both flattened (FastAPI <0.165) and nested `_IncludedRouter` trees."""
+    from fastapi.routing import APIRoute
 
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield f"{prefix}{route.path}", route
+        elif hasattr(route, "original_router") and hasattr(route, "include_context"):
+            sub_prefix = f"{prefix}{getattr(route.include_context, 'prefix', '') or ''}"
+            yield from _iter_api_routes(route.original_router.routes, sub_prefix)
+
+
+def test_reports_router_contract_snapshot():
     actual = sorted(
         (
-            r.path,
+            path,
             tuple(sorted(m for m in (r.methods or set()) if m not in {"HEAD", "OPTIONS"})),
             getattr(r.response_model, "__name__", None),
         )
-        for r in app.routes
-        if hasattr(r, "path") and r.path.startswith("/api/v1/reports")
+        for path, r in _iter_api_routes(app.routes)
+        if path.startswith("/api/v1/reports")
     )
-    diag = (
-        f"type(app)={type(app)!r}, app is current_app={app is current_app}, "
-        f"len(app.routes)={len(app.routes)}, len(current_app.routes)={len(current_app.routes)}, "
-        f"len(reports_module.router.routes)={len(reports_module.router.routes)}, "
-        f"report_paths={[getattr(r, 'path', None) for r in current_app.routes if 'report' in str(getattr(r, 'path', ''))][:10]}"
-    )
-    assert actual == EXPECTED_REPORTS_ROUTE_SNAPSHOT, diag
+    assert actual == EXPECTED_REPORTS_ROUTE_SNAPSHOT
 
 
 def test_reports_service_method_surface_snapshot():
