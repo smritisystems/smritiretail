@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-3DFD3A",
+  "entity": "ledger",
+  "capability": "ledger.helpers",
+  "asset_type": "component",
+  "proposed_name": "ledgerHelpers.ts",
+  "target_file_path": "src/components/global/ledger/ledgerHelpers.ts",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/global/ledger/LedgerScreen.tsx",
+  "content_hash": "1dface7f2c4053309688a6c94a4d7a9c08f037342dba5f24f454d9c063395282",
+  "git_commit": "d1523c9a5ce7a3e37e025cee36715cbae5fa1d28",
+  "issued_at": "2026-12-20T06:55:58.512009+00:00",
+  "expires_at": "2026-12-27T06:55:58.512009+00:00",
+  "status": "ISSUED"
+}

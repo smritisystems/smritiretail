@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-2B839C",
+  "entity": "accounting",
+  "capability": "accounting.trial_balance",
+  "asset_type": "service",
+  "proposed_name": "trial_balance.py",
+  "target_file_path": "backend/app/services/trial_balance.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/unified_ledger.py",
+  "content_hash": "4e7ba0bb649468041af3f6ddeeeba80ea721cf5a5e3cc6d313719f4c43e75a10",
+  "git_commit": "d1523c9a5ce7a3e37e025cee36715cbae5fa1d28",
+  "issued_at": "2026-12-20T06:55:53.957348+00:00",
+  "expires_at": "2026-12-27T06:55:53.957348+00:00",
+  "status": "ISSUED"
+}

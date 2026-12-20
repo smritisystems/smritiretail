@@ -19,12 +19,22 @@ import {
   ArrowUpDown, ArrowUp, ArrowDown, Check, SlidersHorizontal, Sparkles, X, Tag,
   RotateCcw, TrendingUp, TrendingDown, ArrowDownLeft, ArrowUpRight, Scale, DollarSign
 } from "lucide-react";
-import { LedgerConfig, LedgerColumn } from "./types.ts";
+import { LedgerConfig } from "./types.ts";
 import { apiFetchV1 } from "../../../lib/apiFetchV1.ts";
 import { formatCurrency } from "../../../utils/formatters.ts";
 import { useWorkspace } from "../../../contexts/WorkspaceContext.tsx";
 import { ExportButton } from "../../export/ExportButton.tsx";
-import { ExportColumnDefinition } from "../../export/types.ts";
+import {
+  buildLedgerExportColumns,
+  buildLedgerSearchSuggestions,
+  calculateLedgerTotals,
+  computeLedgerDatePresetRange,
+  computeLedgerKpiMetrics,
+  extractLedgerDynamicAttributes,
+  extractUniqueColumnValues,
+  filterAndSortLedgerItems,
+  resolveLedgerGrandTotals,
+} from "./ledgerHelpers.ts";
 
 export interface LedgerScreenProps<T = any> {
   config: LedgerConfig<T>;
@@ -178,131 +188,25 @@ export function LedgerScreen<T extends Record<string, any>>({
   }, [config.apiEndpoint]);
 
   // Derived unique attribute lists for dynamic filtering
-  const dynamicAttributeOptions = useMemo(() => {
-    const brands = new Set<string>();
-    const colors = new Set<string>();
-    const sizes = new Set<string>();
-
-    items.forEach((item) => {
-      if (item.brand && item.brand !== "—" && item.brand !== "-") brands.add(item.brand);
-      if (item.color && item.color !== "—" && item.color !== "-") colors.add(item.color);
-      if (item.size && item.size !== "—" && item.size !== "-") sizes.add(item.size);
-    });
-
-    return {
-      brands: Array.from(brands).sort(),
-      colors: Array.from(colors).sort(),
-      sizes: Array.from(sizes).sort((a, b) => {
-        const numA = parseFloat(a);
-        const numB = parseFloat(b);
-        if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-        return a.localeCompare(b);
-      }),
-    };
-  }, [items]);
+  const dynamicAttributeOptions = useMemo(() => extractLedgerDynamicAttributes(items), [items]);
 
   // Helper to compute unique values with counts for any column
   const getUniqueValuesForColumn = useCallback(
-    (colKey: string) => {
-      const counts: Record<string, number> = {};
-      items.forEach((item) => {
-        const raw = item[colKey];
-        const valStr = raw !== undefined && raw !== null && String(raw).trim() !== "" ? String(raw) : "—";
-        counts[valStr] = (counts[valStr] || 0) + 1;
-      });
-
-      const uniqueList = Object.keys(counts).map((val) => ({
-        value: val,
-        count: counts[val],
-      }));
-
-      return uniqueList.sort((a, b) => {
-        const numA = parseFloat(a.value);
-        const numB = parseFloat(b.value);
-        if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-        return a.value.localeCompare(b.value);
-      });
-    },
+    (colKey: string) => extractUniqueColumnValues(items, colKey),
     [items]
   );
 
   // Smart suggestions derived from current query and items
-  const searchSuggestions = useMemo(() => {
-    if (!searchQuery.trim() || searchQuery.trim().length < 2) return [];
-    const q = searchQuery.toLowerCase().trim();
-    const suggestions: { label: string; field: string; type: string }[] = [];
-    const seen = new Set<string>();
-
-    for (const item of items) {
-      if (suggestions.length >= 10) break;
-
-      const candidates = [
-        { val: item.barcode, type: "Barcode", field: "barcode" },
-        { val: item.sku, type: "SKU", field: "sku" },
-        { val: item.style_code, type: "Style", field: "style_code" },
-        { val: item.product_name, type: "Product", field: "product_name" },
-        { val: item.brand, type: "Brand", field: "brand" },
-        { val: item.color, type: "Color", field: "color" },
-        { val: item.size, type: "Size", field: "size" },
-        { val: item.movement_type, type: "Transaction", field: "movement_type" },
-        { val: item.reference_doc_no, type: "Ref Doc", field: "reference_doc_no" },
-        { val: item.reference_doc_id, type: "Ref Doc ID", field: "reference_doc_id" },
-        { val: item.date || (item.created_at ? String(item.created_at).split("T")[0] : undefined), type: "Date", field: "date" },
-      ];
-
-      for (const c of candidates) {
-        if (c.val && typeof c.val === "string" && c.val !== "—" && c.val.toLowerCase().includes(q)) {
-          const key = `${c.type}:${c.val}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            suggestions.push({ label: c.val, type: c.type, field: c.field });
-            if (suggestions.length >= 10) break;
-          }
-        }
-      }
-    }
-    return suggestions;
-  }, [items, searchQuery]);
+  const searchSuggestions = useMemo(
+    () => buildLedgerSearchSuggestions(items, searchQuery),
+    [items, searchQuery]
+  );
 
   // Date Range Quick Preset Helper with auto-fetch
   const setDatePreset = (preset: "today" | "yesterday" | "this_month" | "last_30" | "clear") => {
-    const now = new Date();
-    if (preset === "clear") {
-      setDateRange({ startDate: "", endDate: "" });
-      fetchData({ startDate: "", endDate: "" });
-      return;
-    }
-    if (preset === "today") {
-      const todayStr = now.toISOString().split("T")[0];
-      setDateRange({ startDate: todayStr, endDate: todayStr });
-      fetchData({ startDate: todayStr, endDate: todayStr });
-      return;
-    }
-    if (preset === "yesterday") {
-      const y = new Date(now);
-      y.setDate(y.getDate() - 1);
-      const yStr = y.toISOString().split("T")[0];
-      setDateRange({ startDate: yStr, endDate: yStr });
-      fetchData({ startDate: yStr, endDate: yStr });
-      return;
-    }
-    if (preset === "this_month") {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      const startStr = startOfMonth.toISOString().split("T")[0];
-      const todayStr = now.toISOString().split("T")[0];
-      setDateRange({ startDate: startStr, endDate: todayStr });
-      fetchData({ startDate: startStr, endDate: todayStr });
-      return;
-    }
-    if (preset === "last_30") {
-      const past = new Date(now);
-      past.setDate(past.getDate() - 30);
-      const pastStr = past.toISOString().split("T")[0];
-      const todayStr = now.toISOString().split("T")[0];
-      setDateRange({ startDate: pastStr, endDate: todayStr });
-      fetchData({ startDate: pastStr, endDate: todayStr });
-      return;
-    }
+    const nextRange = computeLedgerDatePresetRange(preset);
+    setDateRange(nextRange);
+    fetchData(nextRange);
   };
 
   // Sorting Handler
@@ -386,82 +290,19 @@ export function LedgerScreen<T extends Record<string, any>>({
     Object.values(activeFilters).some((v) => v !== "ALL" && v !== "");
 
   // Client-side filtering & sorting
-  const filteredAndSortedItems = useMemo(() => {
-    const filtered = items.filter((item) => {
-      // A. Text Search across fields
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const searchFields = config.searchFields || Object.keys(item);
-        const matches = searchFields.some((field) => {
-          const val = item[field as keyof T];
-          return val !== undefined && val !== null && String(val).toLowerCase().includes(q);
-        });
-        if (!matches) return false;
-      }
-
-      // B. Select Filters from Toolbar
-      for (const [key, val] of Object.entries(activeFilters)) {
-        if (val !== "ALL" && val !== "") {
-          const itemVal = item[key];
-          if (String(itemVal || "").toLowerCase() !== String(val).toLowerCase()) {
-            return false;
-          }
-        }
-      }
-
-      // C. In-Header Column Filters
-      for (const [colKey, allowedVals] of Object.entries(columnFilters)) {
-        if (allowedVals && allowedVals.length > 0) {
-          const raw = item[colKey];
-          const valStr = raw !== undefined && raw !== null && String(raw).trim() !== "" ? String(raw) : "—";
-          if (!allowedVals.includes(valStr)) {
-            return false;
-          }
-        }
-      }
-
-      // D. Date Range Filter
-      if (dateRange.startDate) {
-        const itemDate = item.created_at || item.timestamp || item.date;
-        if (itemDate && new Date(itemDate) < new Date(dateRange.startDate)) {
-          return false;
-        }
-      }
-      if (dateRange.endDate) {
-        const itemDate = item.created_at || item.timestamp || item.date;
-        if (itemDate && new Date(itemDate) > new Date(dateRange.endDate + "T23:59:59")) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-
-    // 2. Sort
-    if (sortField && sortDirection) {
-      filtered.sort((a, b) => {
-        const valA = a[sortField];
-        const valB = b[sortField];
-
-        if (valA === valB) return 0;
-        if (valA === null || valA === undefined || valA === "—") return 1;
-        if (valB === null || valB === undefined || valB === "—") return -1;
-
-        const numA = typeof valA === "number" ? valA : parseFloat(String(valA));
-        const numB = typeof valB === "number" ? valB : parseFloat(String(valB));
-
-        if (!isNaN(numA) && !isNaN(numB)) {
-          return sortDirection === "asc" ? numA - numB : numB - numA;
-        }
-
-        const strA = String(valA).toLowerCase();
-        const strB = String(valB).toLowerCase();
-        return sortDirection === "asc" ? strA.localeCompare(strB) : strB.localeCompare(strA);
-      });
-    }
-
-    return filtered;
-  }, [items, searchQuery, activeFilters, columnFilters, dateRange, config.searchFields, sortField, sortDirection]);
+  const filteredAndSortedItems = useMemo(
+    () =>
+      filterAndSortLedgerItems(items, {
+        searchQuery,
+        activeFilters,
+        columnFilters,
+        dateRange,
+        searchFields: config.searchFields,
+        sortField,
+        sortDirection,
+      }),
+    [items, searchQuery, activeFilters, columnFilters, dateRange, config.searchFields, sortField, sortDirection]
+  );
 
   const visibleColumns = useMemo(() => {
     return config.columns.filter((col) => visibleColumnKeys.includes(col.key));
@@ -473,104 +314,22 @@ export function LedgerScreen<T extends Record<string, any>>({
     return filteredAndSortedItems.slice(start, start + pageSize);
   }, [filteredAndSortedItems, page, pageSize]);
 
-  // Totals & Sub-Totals Calculation Engine
-  const calculateTotals = useCallback((rows: T[]) => {
-    const sums: Record<string, number> = {};
-    rows.forEach((row) => {
-      Object.keys(row).forEach((k) => {
-        const raw = row[k];
-        const num = typeof raw === "number" ? raw : parseFloat(String(raw));
-        if (!isNaN(num)) {
-          sums[k] = (sums[k] || 0) + num;
-        }
-      });
-    });
-    return sums;
-  }, []);
-
-  const pageSubTotals = useMemo(() => calculateTotals(paginatedItems), [paginatedItems, calculateTotals]);
+  const pageSubTotals = useMemo(() => calculateLedgerTotals(paginatedItems), [paginatedItems]);
   const grandTotals = useMemo(
-    () => serverTotals && Object.keys(columnFilters).length === 0
-      ? {
-          ...serverTotals,
-          in_qty: serverTotals.total_in_qty || 0,
-          out_qty: serverTotals.total_out_qty || 0,
-          total_value: serverTotals.total_movement_value || 0,
-          in_value: serverTotals.total_in_value || 0,
-          out_value: serverTotals.total_out_value || 0,
-        }
-      : calculateTotals(filteredAndSortedItems),
-    [serverTotals, columnFilters, filteredAndSortedItems, calculateTotals]
+    () => resolveLedgerGrandTotals(filteredAndSortedItems, serverTotals, columnFilters),
+    [serverTotals, columnFilters, filteredAndSortedItems]
   );
 
   // Executive KPI Summary Metrics
-  const kpiMetrics = useMemo(() => {
-    let totalInQty = 0;
-    let totalOutQty = 0;
-    let totalInVal = 0;
-    let totalOutVal = 0;
-    let totalMovementVal = 0;
+  const kpiMetrics = useMemo(
+    () => computeLedgerKpiMetrics(filteredAndSortedItems, serverTotals, columnFilters),
+    [filteredAndSortedItems, serverTotals, columnFilters]
+  );
 
-    if (serverTotals && Object.keys(columnFilters).length === 0) {
-      return {
-        totalInQty: serverTotals.total_in_qty || 0,
-        totalOutQty: serverTotals.total_out_qty || 0,
-        totalInVal: serverTotals.total_in_value || 0,
-        totalOutVal: serverTotals.total_out_value || 0,
-        totalMovementVal: serverTotals.total_movement_value || 0,
-        totalMovedQty: serverTotals.total_moved_qty || 0,
-        netQty: serverTotals.net_qty || 0,
-      };
-    }
-
-    filteredAndSortedItems.forEach((item: any) => {
-      const inQ = parseFloat(item.in_qty) || 0;
-      const outQ = parseFloat(item.out_qty) || 0;
-      const inV = parseFloat(item.in_value) || 0;
-      const outV = parseFloat(item.out_value) || 0;
-      const totV = parseFloat(item.total_value) || 0;
-
-      totalInQty += inQ;
-      totalOutQty += outQ;
-      totalInVal += inV;
-      totalOutVal += outV;
-      totalMovementVal += totV;
-    });
-
-    return {
-      totalInQty,
-      totalOutQty,
-      totalInVal,
-      totalOutVal,
-      totalMovementVal,
-      totalMovedQty: totalInQty + totalOutQty,
-      netQty: totalInQty - totalOutQty,
-    };
-  }, [filteredAndSortedItems, serverTotals, columnFilters]);
-
-  const ledgerExportColumns = useMemo<ExportColumnDefinition[]>(() => {
-    return visibleColumns.map((c) => {
-      const lower = c.key.toLowerCase();
-      let dt: any = "text";
-      if (lower.includes("amount") || lower.includes("balance") || lower.includes("rate") || lower.includes("price") || lower.includes("total") || lower.includes("val")) {
-        dt = "currency";
-      } else if (lower.includes("date") || lower.includes("time") || lower.includes("timestamp")) {
-        dt = "datetime";
-      } else if (lower.includes("qty") || lower.includes("quantity") || lower.includes("count") || lower.includes("stock")) {
-        dt = "number";
-      } else if (lower.includes("percentage") || lower.includes("tax_rate") || lower.includes("taxrate")) {
-        dt = "percentage";
-      }
-      return {
-        key: c.key,
-        label: c.label,
-        align: c.align,
-        datatype: dt,
-        isSummary: dt === "currency" || dt === "number",
-        isVisible: true,
-      };
-    });
-  }, [visibleColumns]);
+  const ledgerExportColumns = useMemo(
+    () => buildLedgerExportColumns(visibleColumns),
+    [visibleColumns]
+  );
 
   return (
     <div className="flex-1 bg-theme-surface-1 overflow-y-auto p-4 md:p-6 space-y-4 custom-scrollbar">

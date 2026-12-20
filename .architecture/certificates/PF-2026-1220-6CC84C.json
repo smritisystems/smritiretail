@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-6CC84C",
+  "entity": "accounting",
+  "capability": "accounting.voucher_posting",
+  "asset_type": "service",
+  "proposed_name": "voucher_posting.py",
+  "target_file_path": "backend/app/services/voucher_posting.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/unified_ledger.py",
+  "content_hash": "62fd026c894d2c8ffaeed970ebb5c879a382eacc69751045263bce13eda08e5b",
+  "git_commit": "d1523c9a5ce7a3e37e025cee36715cbae5fa1d28",
+  "issued_at": "2026-12-20T06:55:51.648493+00:00",
+  "expires_at": "2026-12-27T06:55:51.648493+00:00",
+  "status": "ISSUED"
+}

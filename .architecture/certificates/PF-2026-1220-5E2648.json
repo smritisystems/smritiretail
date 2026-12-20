@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-5E2648",
+  "entity": "accounting",
+  "capability": "accounting.reconciliation",
+  "asset_type": "service",
+  "proposed_name": "reconciliation_svc.py",
+  "target_file_path": "backend/app/services/reconciliation_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/unified_ledger.py",
+  "content_hash": "59d91b29b9e40f87091228eab29342fa29520ede6b706bca8bab6531dfd72520",
+  "git_commit": "d1523c9a5ce7a3e37e025cee36715cbae5fa1d28",
+  "issued_at": "2026-12-20T06:55:56.193287+00:00",
+  "expires_at": "2026-12-27T06:55:56.193287+00:00",
+  "status": "ISSUED"
+}
