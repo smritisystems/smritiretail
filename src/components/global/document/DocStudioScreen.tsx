@@ -19,7 +19,12 @@ import {
 } from "lucide-react";
 import { DocumentStudioConfig, DocumentLineItem, DocumentHeaderState, DocumentTotals } from "./types.ts";
 import { BottomScanBar } from "./BottomScanBar.tsx";
-import { apiFetchV1 } from "../../../lib/apiFetchV1.ts";
+import {
+  calculateDocLineTotal as calculateLineTotal,
+  computeDocStudioTotals,
+  lookupDocStudioProduct,
+  submitDocStudioDocument,
+} from "./docStudioEngine.ts";
 import { formatCurrency } from "../../../utils/formatters.ts";
 import { useWorkspace } from "../../../contexts/WorkspaceContext.tsx";
 
@@ -59,68 +64,13 @@ export const DocumentStudioScreen: React.FC<DocumentStudioScreenProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Compute real-time totals
-  const totals: DocumentTotals = useMemo(() => {
-    let itemCount = lines.length;
-    let totalQuantity = 0;
-    let subTotal = 0;
-    let totalDiscount = 0;
-    let taxableAmount = 0;
-    let totalTax = 0;
-
-    lines.forEach((line) => {
-      const lineQty = Number(line.quantity) || 0;
-      const lineRate = Number(line.price) || 0;
-      const discPercent = Number(line.discountPercent) || 0;
-      const gstRate = Number(line.gstRate) || 0;
-
-      const rawAmount = lineQty * lineRate;
-      const discAmount = (rawAmount * discPercent) / 100;
-      const taxable = rawAmount - discAmount;
-      const tax = (taxable * gstRate) / 100;
-
-      totalQuantity += lineQty;
-      subTotal += rawAmount;
-      totalDiscount += discAmount;
-      taxableAmount += taxable;
-      totalTax += tax;
-    });
-
-    const unroundedGrand = taxableAmount + totalTax;
-    const roundedGrand = Math.round(unroundedGrand);
-    const roundOff = Number((roundedGrand - unroundedGrand).toFixed(2));
-
-    return {
-      itemCount,
-      totalQuantity,
-      subTotal: Number(subTotal.toFixed(2)),
-      totalDiscount: Number(totalDiscount.toFixed(2)),
-      taxableAmount: Number(taxableAmount.toFixed(2)),
-      cgstAmount: Number((totalTax / 2).toFixed(2)),
-      sgstAmount: Number((totalTax / 2).toFixed(2)),
-      igstAmount: 0,
-      totalTax: Number(totalTax.toFixed(2)),
-      roundOff,
-      grandTotal: roundedGrand,
-    };
-  }, [lines]);
+  const totals: DocumentTotals = useMemo(() => computeDocStudioTotals(lines), [lines]);
 
   // Handle Barcode Scan / Lookup
   const handleScanProduct = async (query: string, qty: number = 1): Promise<boolean> => {
     try {
-      // 1. Check if product exists in backend catalog via search endpoint or products query
-      const encodedQuery = encodeURIComponent(query.trim());
-      const searchRes = await apiFetchV1(`/inventory/search?q=${encodedQuery}&limit=5`).catch(() => []);
-      const searchList = searchRes?.items || (Array.isArray(searchRes) ? searchRes : []);
-      const matched = searchList.length > 0 ? searchList[0] : null;
-
-      if (!matched) {
-        // Fallback: search products endpoint directly
-        const fallbackRes = await apiFetchV1(`/products/?q=${encodedQuery}&page_size=5`).catch(() => null);
-        const list = fallbackRes?.items || (Array.isArray(fallbackRes) ? fallbackRes : []);
-        if (!list || list.length === 0) return false;
-        return addOrMergeProductLine(list[0], qty);
-      }
-
+      const matched = await lookupDocStudioProduct(query);
+      if (!matched) return false;
       return addOrMergeProductLine(matched, qty);
     } catch (err) {
       console.error("Barcode scan lookup failed:", err);
@@ -176,12 +126,6 @@ export const DocumentStudioScreen: React.FC<DocumentStudioScreenProps> = ({
     return true;
   };
 
-  const calculateLineTotal = (qty: number, price: number, discPercent: number, gstRate: number): number => {
-    const taxable = qty * price * (1 - discPercent / 100);
-    const tax = taxable * (gstRate / 100);
-    return Number((taxable + tax).toFixed(2));
-  };
-
   const updateLineField = (index: number, field: keyof DocumentLineItem, value: any) => {
     setLines((prev) =>
       prev.map((line, idx) => {
@@ -212,17 +156,7 @@ export const DocumentStudioScreen: React.FC<DocumentStudioScreenProps> = ({
       if (onSaveDocument) {
         await onSaveDocument(header, lines, totals, isDraft);
       } else {
-        // Default API submission
-        const payload = {
-          header,
-          lines,
-          totals,
-          isDraft,
-        };
-        await apiFetchV1(config.apiEndpoint, {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
+        await submitDocStudioDocument(config.apiEndpoint, header, lines, totals, isDraft);
       }
       if (onNotification) {
         onNotification(

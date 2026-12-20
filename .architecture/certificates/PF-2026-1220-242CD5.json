@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-242CD5",
+  "entity": "customer",
+  "capability": "customer.lookup",
+  "asset_type": "service",
+  "proposed_name": "docStudioEngine",
+  "target_file_path": "src/components/global/document/docStudioEngine.ts",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/drilldown/UniversalBrowseEngine.tsx",
+  "content_hash": "9f77eccb5c2a42494a146d7ce47ea682717a9b54f6e7f95be830be766f4a29a6",
+  "git_commit": "428f5a684d2e98cd3f6fd7ce6be53f29b59a8d68",
+  "issued_at": "2026-12-20T12:45:21.853846+00:00",
+  "expires_at": "2026-12-27T12:45:21.853846+00:00",
+  "status": "ISSUED"
+}

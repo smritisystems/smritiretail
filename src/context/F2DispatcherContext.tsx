@@ -268,6 +268,7 @@ export const F2DispatcherProvider: React.FC<{ children: ReactNode }> = ({ childr
   const activeScreenRef = useRef<F2ScreenContext | null>(null);
   // The element focused when F2 was pressed — for focus restoration
   const originElementRef = useRef<HTMLElement | null>(null);
+  const originFallbackLocatorRef = useRef<{ id: string; name: string } | null>(null);
 
   const registerScreen = useCallback((ctx: F2ScreenContext) => {
     screenRegistryRef.current.set(ctx.screenId, ctx);
@@ -288,11 +289,28 @@ export const F2DispatcherProvider: React.FC<{ children: ReactNode }> = ({ childr
     setResolvedEntity(null);
     setInitialSearchValue("");
     setActiveAdapter(null);
-    // Restore focus to the originating field
+    // Restore focus to the originating field (re-locating by id/name if React re-rendered the cell)
     const el = originElementRef.current;
-    if (el) {
+    const locator = originFallbackLocatorRef.current;
+    if (el || locator) {
       setTimeout(() => {
-        try { el.focus(); } catch { /* element may have been removed */ }
+        try {
+          if (el && el.isConnected) {
+            el.focus();
+            return;
+          }
+          if (locator?.id) {
+            const byId = document.getElementById(locator.id);
+            if (byId) {
+              byId.focus();
+              return;
+            }
+          }
+          if (locator?.name) {
+            const byName = document.getElementsByName(locator.name)[0] as HTMLElement | undefined;
+            byName?.focus();
+          }
+        } catch { /* element may have been removed */ }
       }, 40);
     }
   }, []);
@@ -350,6 +368,9 @@ export const F2DispatcherProvider: React.FC<{ children: ReactNode }> = ({ childr
 
       // Record origin for focus restoration
       originElementRef.current = activeEl;
+      originFallbackLocatorRef.current = activeEl
+        ? { id: activeEl.id || "", name: (activeEl as HTMLInputElement).name || "" }
+        : null;
 
       // ── RESOLUTION PRIORITY ────────────────────────────────────────────
       let resolved: LookupEntity | null = null;

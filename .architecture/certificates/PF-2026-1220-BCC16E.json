@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1220-BCC16E",
+  "entity": "customer",
+  "capability": "customer.lookup",
+  "asset_type": "service",
+  "proposed_name": "masterRouterSvc",
+  "target_file_path": "backend/app/services/master_router_svc.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/drilldown/UniversalBrowseEngine.tsx",
+  "content_hash": "a133818821cdae3f6f9c1a1486c415429c7c98958b4f58553903f3954d4cde22",
+  "git_commit": "428f5a684d2e98cd3f6fd7ce6be53f29b59a8d68",
+  "issued_at": "2026-12-20T12:45:20.880143+00:00",
+  "expires_at": "2026-12-27T12:45:20.880143+00:00",
+  "status": "ISSUED"
+}
