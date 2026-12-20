@@ -128,6 +128,9 @@ EXPECTED_REPORTS_SERVICE_METHODS = [
 
 
 def test_reports_router_contract_snapshot():
+    from app.api.v1 import reports as reports_module
+    from app.main import app as current_app
+
     actual = sorted(
         (
             r.path,
@@ -137,7 +140,13 @@ def test_reports_router_contract_snapshot():
         for r in app.routes
         if hasattr(r, "path") and r.path.startswith("/api/v1/reports")
     )
-    assert actual == EXPECTED_REPORTS_ROUTE_SNAPSHOT
+    diag = (
+        f"type(app)={type(app)!r}, app is current_app={app is current_app}, "
+        f"len(app.routes)={len(app.routes)}, len(current_app.routes)={len(current_app.routes)}, "
+        f"len(reports_module.router.routes)={len(reports_module.router.routes)}, "
+        f"report_paths={[getattr(r, 'path', None) for r in current_app.routes if 'report' in str(getattr(r, 'path', ''))][:10]}"
+    )
+    assert actual == EXPECTED_REPORTS_ROUTE_SNAPSHOT, diag
 
 
 def test_reports_service_method_surface_snapshot():
