@@ -280,6 +280,11 @@ describe("BillingTerm — Shoper 9 Counter UI Refinements", () => {
       });
       expect(amtInput.value).toBe("64.90");
 
+      // Summary right card includes side-by-side Exact Cash (F7) & Settle & Save (F8) dock
+      const summaryDock = container.querySelector('[data-testid="summary-payment-dock"]');
+      expect(summaryDock?.textContent).toContain("Exact Cash (F7)");
+      expect(summaryDock?.textContent).toContain("Settle & Save (F8)");
+
       // Bill Summary has synced Bill Disc % & Bill Disc ₹ inputs
       expect(container.querySelector('input[data-testid="bill-disc-pct-input"]')).toBeTruthy();
       expect(container.querySelector('input[data-testid="bill-disc-amt-input"]')).toBeTruthy();

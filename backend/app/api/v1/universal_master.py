@@ -377,6 +377,8 @@ async def resolve_item(
         identifier=query,
     )
     if res.success:
+        from ...services.item.item_tracking_svc import ItemTrackingService
+
         item_code_val = ""
         if res.product:
             item_code_val = res.product.get("item_code") or res.product.get("code") or res.sku or ""
@@ -391,6 +393,15 @@ async def resolve_item(
             matched_by = "ITEM_CODE"
         else:
             matched_by = res.matched_by or "BARCODE"
+
+        inv_buckets = await ItemTrackingService._compute_inventory_buckets(
+            session=db,
+            item_id=str(res.item_id or res.product_id or ""),
+            variant_id=str(res.variant_id) if res.variant_id else None,
+            branch_id=branch_id,
+            item_code=item_code_val or None,
+            variant_sku=res.sku or None,
+        )
 
         return ItemResolutionResponse(
             matched_by=matched_by,
@@ -415,6 +426,13 @@ async def resolve_item(
             attributes_json=res.product.get("attributes_json") if res.product else None,
             effective_price=float(res.selling_price or Decimal("0.00")),
             currency=currency or "INR",
+            physical_on_hand=inv_buckets["physical_on_hand"],
+            in_transit_qty=inv_buckets["in_transit_qty"],
+            reserved_qty=inv_buckets["reserved_qty"],
+            committed_qty=inv_buckets["committed_qty"],
+            quarantine_qty=inv_buckets["quarantine_qty"],
+            available_to_promise=inv_buckets["available_to_promise"],
+            inventory=inv_buckets,
         )
 
     # Step 2: Fallback to UniversalItemMasterService for specialized buyer code/serial lookup

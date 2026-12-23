@@ -2715,6 +2715,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     setDirectEntry(nextEntry);
     setSelectedItemProductMeta(p as AutoPopulateProductResult);
     setShowProductDropdown(false);
+    setProductSuggestions([]);
     setProductSearchError(null);
     if (bestPromo.promo) {
       onNotification?.("Promotion Auto-Applied", `${bestPromo.promoCode} applied (${bestPromo.discountPct.toFixed(2)}% off, saving ₹${bestPromo.discountAmt.toFixed(2)}).`, "info");
@@ -3246,6 +3247,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           });
           setSelectedItemProductMeta(null);
           setShowProductDropdown(false);
+          setProductSuggestions([]);
           if (activeItemSearchField === "barcode") {
             directBarcodeRef.current?.focus();
           } else {
@@ -3377,6 +3379,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       });
       setSelectedItemProductMeta(null);
       setShowProductDropdown(false);
+      setProductSuggestions([]);
 
       if (activeItemSearchField === "barcode") {
         directBarcodeRef.current?.focus();
@@ -5283,22 +5286,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       {/* Main Invoicing Canvas */}
       <main className="flex-1 flex flex-col p-2.5 gap-2.5 overflow-x-hidden overflow-y-auto max-w-[1920px] mx-auto w-full min-h-0">
         
-        {/* ZONE B: TRANSACTION & CUSTOMER CARD (3-Column Clean Desk Layout) */}
-        <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-800 rounded-xl p-2 shadow-xs shrink-0">
-          {!isSalesOrderBilling && (
-            <div className="mb-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowBillingHeaderDetails(value => !value)}
-                aria-expanded={showBillingHeaderDetails}
-                aria-controls="billing-header-details"
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950/40"
-              >
-                {showBillingHeaderDetails ? "Hide setup" : "Show setup"}
-                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showBillingHeaderDetails ? "rotate-180" : ""}`} />
-              </button>
-            </div>
-          )}
+        {/* ZONE B: COMPACT 1-ROW CUSTOMER, STAFF & SETUP STRIP */}
+        <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-2 shadow-xs shrink-0">
           {isSalesOrderBilling && (
             <div className="mb-2 grid grid-cols-2 gap-2 md:grid-cols-6 xl:grid-cols-12" data-testid="sales-order-billing-header">
               <div className="min-w-0 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 dark:border-slate-700 dark:bg-slate-900 xl:col-span-3">
@@ -5362,19 +5351,18 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           )}
           <div
             id="billing-header-details"
-            className={`grid grid-cols-1 gap-2 items-start lg:grid-cols-12 ${isSalesOrderBilling && !showBillingHeaderDetails ? "hidden" : ""}`}
+            className={`flex flex-col gap-1.5 ${isSalesOrderBilling && !showBillingHeaderDetails ? "hidden" : ""}`}
           >
-            
-            {/* Column 1: Customer Identification (4 cols) */}
-            <div className={`flex flex-col gap-1.5 ${!showBillingHeaderDetails ? "lg:col-span-12 lg:flex-row lg:items-center" : showMoreDetails ? "lg:col-span-4" : "lg:col-span-6"}`}>
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shrink-0">
+            {/* Row 1: Single Crisp Strip — Customer + Search + Inline Pill + Staff + PDT Import + Details + Setup */}
+            <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 min-w-0">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 shrink-0">
                 <Users size={14} className="text-blue-600 dark:text-blue-400" />
                 <span>Customer</span>
                 <span className="text-rose-500 font-bold" title="Customer selection is required">*</span>
               </label>
 
-              {/* Customer Search Bar with Quick Add Button */}
-              <div className="relative flex items-center gap-1.5 lg:flex-1 lg:min-w-[220px]">
+              {/* Customer Search Bar + Quick Add Button */}
+              <div className="relative flex items-center gap-1.5 w-full sm:w-[270px] lg:w-[290px] xl:w-[320px] shrink-0">
                 <div className="relative flex-1">
                   <input
                     ref={customerInputRef}
@@ -5434,8 +5422,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   />
                   <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                  
-                  {/* Real-Time Backend Customer Typeahead Dropdown */}
+
                   <TypeaheadDrop
                     isOpen={showCustomerDropdown && (customerSuggestions.length > 0 || isCustomerSearching)}
                     options={customerSuggestions}
@@ -5466,10 +5453,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                 </button>
               </div>
 
-              {/* Active Customer Display Card */}
+              {/* Active Customer Inline Pill */}
               {headerState.customer ? (
-                <div className="flex min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-xs lg:flex-1 lg:min-w-[220px]">
-                  <User size={15} className="shrink-0 text-slate-600 dark:text-slate-300" />
+                <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto whitespace-nowrap bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg h-8 px-2.5 text-xs">
+                  <User size={14} className="shrink-0 text-slate-600 dark:text-slate-300" />
                   <span className="shrink-0 font-bold text-slate-800 dark:text-slate-100">
                     {headerState.customer.name}
                   </span>
@@ -5519,7 +5506,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       setCustomerB2BDataError(null);
                       setCustomerBillingLocationNeedsDefault(false);
                     }}
-                    className="ml-auto shrink-0 text-slate-400 hover:text-rose-600 p-1 cursor-pointer transition"
+                    className="ml-auto shrink-0 text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer transition"
                     title="Clear selected customer"
                     aria-label="Clear selected customer"
                   >
@@ -5527,8 +5514,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="flex min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-xs lg:flex-1 lg:min-w-[220px]">
-                  <User size={15} className="shrink-0 text-slate-500 dark:text-slate-400" />
+                <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto whitespace-nowrap bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg h-8 px-2.5 text-xs">
+                  <User size={14} className="shrink-0 text-slate-500 dark:text-slate-400" />
                   <span className="font-bold text-slate-800 dark:text-slate-200">Walk-in Customer</span>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">C-0001</span>
                   <span className="text-slate-400" aria-hidden="true">·</span>
@@ -5536,257 +5523,12 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Default</span>
                 </div>
               )}
-              {showBillingHeaderDetails && headerState.customer?.isDependant && (
-                <section aria-label="Child account billing sources" className="w-full min-w-0 rounded-lg border border-blue-200 bg-blue-50/70 p-2 dark:border-blue-900 dark:bg-blue-950/30">
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wide text-blue-900 dark:text-blue-200">Available for this child account</span>
-                    {sourceAvailability.loading && <span role="status" className="text-[10px] text-blue-700 dark:text-blue-300">Checking…</span>}
-                  </div>
-                  <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:grid-cols-5">
-                    <button
-                      type="button"
-                      disabled={isLoadingCustomerPOs || customerPOs.length === 0}
-                      onClick={() => {
-                        setShowMoreDetails(true);
-                        setHeaderState(prev => ({ ...prev, billingSource: "CUSTOMER_PO" }));
-                        window.setTimeout(() => document.getElementById("customer-po-select")?.focus(), 0);
-                      }}
-                      className="rounded border border-blue-200 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      Purchase Orders <strong className="ml-1">{isLoadingCustomerPOs ? "…" : customerPOs.length}</strong>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={sourceAvailability.loading || sourceAvailability.counts.salesOrders === 0}
-                      onClick={() => {
-                        setTransactionBrowserTab("ORDERS");
-                        setTransactionBrowserInvoiceStatus(undefined);
-                        setTransactionBrowserOpenVersion(version => version + 1);
-                        setShowTransactionBrowserModal(true);
-                      }}
-                      className="rounded border border-blue-200 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      Sales Orders <strong className="ml-1">{sourceAvailability.loading ? "…" : sourceAvailability.counts.salesOrders}</strong>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={sourceAvailability.loading || sourceAvailability.counts.packingSlips === 0}
-                      onClick={() => onOpenPackingSlips?.(headerState.customer?.id)}
-                      className="rounded border border-blue-200 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      Packing Slips <strong className="ml-1">{sourceAvailability.loading ? "…" : sourceAvailability.counts.packingSlips}</strong>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={sourceAvailability.loading || sourceAvailability.counts.parkedCarts === 0}
-                      onClick={openRecallModal}
-                      className="rounded border border-blue-200 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      Held Bills <strong className="ml-1">{sourceAvailability.loading ? "…" : sourceAvailability.counts.parkedCarts}</strong>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={sourceAvailability.loading || sourceAvailability.counts.drafts === 0}
-                      onClick={() => {
-                        setTransactionBrowserTab("INVOICES");
-                        setTransactionBrowserInvoiceStatus("Draft");
-                        setTransactionBrowserOpenVersion(version => version + 1);
-                        setShowTransactionBrowserModal(true);
-                      }}
-                      className="rounded border border-blue-200 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      Draft Bills <strong className="ml-1">{sourceAvailability.loading ? "…" : sourceAvailability.counts.drafts}</strong>
-                    </button>
-                  </div>
-                  {(customerPOError || sourceAvailability.errors.length > 0) && (
-                    <p role="status" className="mt-1 text-[10px] font-medium text-rose-700 dark:text-rose-300">
-                      {customerPOError && `Purchase Orders: ${customerPOError} `}
-                      {sourceAvailability.errors.join(" ")}
-                    </p>
-                  )}
-                  <p className="mt-1 text-[9px] text-slate-600 dark:text-slate-400">
-                    Sales Order invoices are posted atomically after review. Packing Slip invoices remain draft-only.
-                  </p>
-                </section>
-              )}
-            </div>
 
-            {/* Column 2: Transaction Parameters & Settings (5 cols) */}
-            {showBillingHeaderDetails && (
-            <div className={`${showMoreDetails ? "lg:col-span-5" : "lg:col-span-6"} flex flex-col gap-1`}>
-              {headerState.customer && (
-                <div className="mb-1 rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-900/60">
-                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Bill from</span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Choose the source document</span>
-                  </div>
-                  {sourceBillingSelection && (
-                    <>
-                      <div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-2 text-xs text-blue-900 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-100">
-                        <span>
-                          Reviewed source: <strong>{sourceBillingSelection.prepared.source_documents?.map(source => source.number).join(", ") || sourceBillingSelection.documentNumber}</strong>
-                          {" · "}{sourceBillingSelection.lines.length} line(s)
-                          {isConsolidatedSalesOrderBilling && ` · ${sourceBillingSelection.documentIds.length} orders`}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleBillingSourceChoice("DIRECT")}
-                          className="rounded border border-blue-300 px-2 py-1 font-semibold hover:bg-white dark:border-blue-700 dark:hover:bg-slate-900"
-                        >
-                          Clear source
-                        </button>
-                      </div>
-                      {isSalesOrderSourceBilling && !sourceBillingSelection.commitEnabled && (
-                        <p role="status" className="mb-2 rounded border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-                          Sales Order posting is disabled by the server rollout setting. Review only; finalization is unavailable.
-                        </p>
-                      )}
-                      {selectedSourceStockWarnings.length > 0 && (
-                        <p role="status" className="mb-2 rounded border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-                          Stock warning (separate from billing eligibility): {selectedSourceStockWarnings.join(" ")}
-                        </p>
-                      )}
-                    </>
-                  )}
-                  <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
-                    {permittedSources.includes("DIRECT") && (
-                      <button
-                        type="button"
-                        aria-pressed={(headerState.billingSource || "DIRECT") === "DIRECT"}
-                        onClick={() => handleBillingSourceChoice("DIRECT")}
-                        disabled={isReadOnlyView}
-                        className={`min-h-9 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
-                          (headerState.billingSource || "DIRECT") === "DIRECT"
-                            ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
-                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                        }`}
-                      >
-                        Direct Invoice
-                      </button>
-                    )}
-                    {permittedSources.includes("CUSTOMER_PO") && (
-                      <button
-                        type="button"
-                        aria-pressed={headerState.billingSource === "CUSTOMER_PO"}
-                        onClick={() => handleBillingSourceChoice("CUSTOMER_PO")}
-                        disabled={isReadOnlyView}
-                        className={`min-h-9 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
-                          headerState.billingSource === "CUSTOMER_PO"
-                            ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
-                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                        }`}
-                      >
-                        Customer Purchase Order
-                      </button>
-                    )}
-                    {permittedSources.includes("SALES_ORDER") && (
-                      <button
-                        type="button"
-                        aria-pressed={sourceBillingSelection?.sourceType === "SALES_ORDER"}
-                        onClick={() => handleBillingSourceChoice("SALES_ORDER")}
-                        disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
-                        className={`min-h-9 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-100 ${
-                          sourceBillingSelection?.sourceType === "SALES_ORDER"
-                            ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
-                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                        }`}
-                        title="Choose one order for a source draft, or select multiple eligible orders for one atomic consolidated invoice"
-                      >
-                        Sales Order
-                      </button>
-                    )}
-                    {permittedSources.includes("PACKING_SLIP_CONSOLIDATED") && (
-                      <button
-                        type="button"
-                        aria-pressed={sourceBillingSelection?.sourceType === "PACKING_SLIP"}
-                        onClick={() => handleBillingSourceChoice("PACKING_SLIP")}
-                        disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
-                        className={`min-h-9 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-100 ${
-                          sourceBillingSelection?.sourceType === "PACKING_SLIP"
-                            ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
-                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                        }`}
-                        title="Prefill remaining packed quantities from this Packing Slip, then save an unposted draft"
-                      >
-                        Packing Slip
-                      </button>
-                    )}
-                  </div>
-
-                  {headerState.billingSource === "CUSTOMER_PO" && (
-                    <label className="mt-2 block text-xs font-medium text-slate-700 dark:text-slate-200">
-                      Customer Purchase Order
-                      <select
-                        id="customer-po-select"
-                        aria-label="Customer PO"
-                        data-testid="customer-po-select"
-                        value={headerState.customerPoId || ""}
-                        onChange={event => void selectCustomerPO(event.target.value)}
-                        className="mt-1 min-h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                        disabled={isLoadingCustomerPOs || isReadOnlyView}
-                      >
-                        <option value="">
-                          {isLoadingCustomerPOs ? "Loading open customer POs…" : "-- Select a customer PO --"}
-                        </option>
-                        {customerPOs.map(po => (
-                          <option key={po.id} value={po.id}>
-                            {po.po_number} · {po.remaining_quantity} remaining
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-
-                  {(isStoreLocationRequired || headerState.customer?.isDependant) && (
-                    <label className="mt-2 block text-xs font-medium text-slate-700 dark:text-slate-200">
-                      Delivery Store Code {isStoreLocationRequired && <span className="text-rose-600">*</span>}
-                      {isLoadingB2BData && (
-                        <span role="status" className="ml-2 text-[10px] font-medium text-blue-700 dark:text-blue-300">
-                          Loading child locations…
-                        </span>
-                      )}
-                      {customerDeliveryLocations.length > 1 ? (
-                        <select
-                          aria-label="Delivery Location"
-                          data-testid="delivery-location-select"
-                          value={headerState.deliveryLocationId || ""}
-                          onChange={event => handleDeliveryLocationChange(event.target.value)}
-                          disabled={isReadOnlyView || isLoadingB2BData}
-                          className="mt-1 min-h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                        >
-                          <option value="">-- Select store code --</option>
-                          {customerDeliveryLocations.map(location => (
-                            <option key={location.id} value={location.id}>
-                              {location.store_code} · {location.location_name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span
-                          data-testid="delivery-store-code-display"
-                          className="mt-1 flex min-h-9 items-center rounded-md border border-slate-300 bg-slate-100 px-2 font-mono text-sm font-bold text-blue-800 dark:border-slate-700 dark:bg-slate-800 dark:text-blue-200"
-                        >
-                          {isLoadingB2BData
-                            ? "Loading store locations…"
-                            : customerDeliveryLocations[0]
-                            ? `${customerDeliveryLocations[0].store_code} · ${customerDeliveryLocations[0].location_name}`
-                            : "No delivery store code available"}
-                        </span>
-                      )}
-                      {customerB2BDataError && (
-                        <span role="alert" className="mt-1 block text-[10px] font-semibold text-rose-700 dark:text-rose-300">
-                          {customerB2BDataError}
-                        </span>
-                      )}
-                    </label>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <label htmlFor="billing-salesperson" className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                    Salesperson
+              {/* Compact Right Strip: Staff + PDT Import + Details + Hide/Show setup */}
+              <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="billing-salesperson" className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                    Staff
                   </label>
                   <select
                     id="billing-salesperson"
@@ -5801,194 +5543,398 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                         staff: prev.staff === headerState.salesStaff ? selectedStaff : prev.staff
                       }));
                     }}
-                    className="min-w-0 max-w-[150px] h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 text-[10px] font-medium text-slate-700 dark:text-slate-200"
+                    className="min-w-0 max-w-[140px] h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-medium text-slate-700 dark:text-slate-200"
                   >
                     <option value="">Select staff</option>
                     {salesStaffOptions.map(option => (
                       <option key={option.value} value={option.value}>{option.label}</option>
                     ))}
                   </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowBarcodeCSVImportModal(true)}
+                  disabled={isReadOnlyView}
+                  className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  title="Batch / PDT Barcode Import (CSV)"
+                >
+                  <Barcode size={13} className="text-indigo-600" />
+                  <span>PDT Import</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMoreDetails(v => !v)}
+                  className="h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 whitespace-nowrap cursor-pointer"
+                  aria-expanded={showMoreDetails}
+                  title={salespeopleError || "Show billing details"}
+                >
+                  <span>{showMoreDetails ? "Hide Details" : "Details"}</span>
+                  {(headerState.billedPartyGstinId || headerState.deliveryLocationId || headerState.poReference) && (
+                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-600 ml-1" />
+                  )}
+                </button>
+
+                {!isSalesOrderBilling && (
                   <button
                     type="button"
-                    onClick={() => setShowMoreDetails(v => !v)}
-                    className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 whitespace-nowrap cursor-pointer"
-                    aria-expanded={showMoreDetails}
-                    title={salespeopleError || "Show billing details"}
+                    onClick={() => setShowBillingHeaderDetails(value => !value)}
+                    aria-expanded={showBillingHeaderDetails}
+                    aria-controls="billing-header-details"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950/40 cursor-pointer"
                   >
-                    <span>{showMoreDetails ? "Hide" : "Details"}</span>
-                    {(headerState.billedPartyGstinId || headerState.deliveryLocationId || headerState.poReference) && (
-                      <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-600 ml-1" />
-                    )}
+                    {showBillingHeaderDetails ? "Hide setup" : "Show setup"}
+                    <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showBillingHeaderDetails ? "rotate-180" : ""}`} />
                   </button>
-                </div>
+                )}
               </div>
-              {salespeopleError && (
-                <span role="status" className="text-[9px] text-amber-700 dark:text-amber-300" title={salespeopleError}>
-                  Staff directory unavailable; current assignment retained.
-                </span>
-              )}
+            </div>
 
-              {(billingPolicyLoading || billingPolicyError || transactionCustomerPolicy?.channel_conflict || transactionCustomerPolicy?.configuration_warning || billingTransactionPolicy?.configuration_warning || transactionModeConflict || (!configuredTransactionIsPermitted && permittedTransactions.length > 0) || permittedTransactions.length === 0 || (transactionCustomerPolicy?.require_po_number && !headerState.poReference?.trim() && !headerState.customerPoId) || requiresCreditOverride) && (
-                <div className="mt-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200" role="status" data-testid="billing-policy-notice">
-                  {billingPolicyLoading && <span>Resolving company, branch, and customer billing defaults…</span>}
-                  {!billingPolicyLoading && billingPolicyError && <span>Billing policy is unavailable. Settlement is paused until it can be loaded.</span>}
-                  {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length === 0 && (
-                    <span>
-                      {transactionCustomerPolicy?.configuration_warning
-                        || billingTransactionPolicy?.configuration_warning
-                        || "No cash or credit transaction is permitted by the active customer, company, or branch policy."}
-                      {" "}Settlement is blocked. Ask an administrator to review the applicable billing policy.
-                    </span>
-                  )}
-                  {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && transactionCustomerPolicy?.channel_conflict && <span>The customer&apos;s default sales channel is not permitted by company or branch policy. Ask an administrator to resolve this configuration.</span>}
-                  {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && !transactionCustomerPolicy?.channel_conflict && transactionCustomerPolicy?.configuration_warning && <span>{transactionCustomerPolicy.configuration_warning}</span>}
-                  {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && !transactionCustomerPolicy?.configuration_warning && billingTransactionPolicy?.configuration_warning && <span>{billingTransactionPolicy.configuration_warning}</span>}
-                  {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && transactionModeConflict && <span>The customer&apos;s configured billing mode conflicts with current eligibility. Update the customer profile or billing policy before continuing.</span>}
-                  {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && !configuredTransactionIsPermitted && !transactionCustomerPolicy?.configuration_warning && <span>The customer&apos;s configured billing mode is not permitted. Update the customer profile or billing policy before continuing.</span>}
-                  {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && transactionCustomerPolicy?.require_po_number && !headerState.poReference?.trim() && !headerState.customerPoId && <span>A customer purchase-order reference is required by the active policy.</span>}
-                  {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && requiresCreditOverride && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span>
-                        {transactionCustomerPolicy?.can_override_credit && transactionCustomerPolicy.allow_credit_override
-                          ? "Available credit is exceeded. An authorized override and business justification are required."
-                          : "Available credit is exceeded and an authorized override is not available."}
-                      </span>
-                      {transactionCustomerPolicy?.can_override_credit && transactionCustomerPolicy.allow_credit_override && (
-                        <input
-                          aria-label="Credit override reason"
-                          data-testid="credit-override-reason"
-                          maxLength={100}
-                          value={creditOverrideReason}
-                          onChange={event => setCreditOverrideReason(event.target.value)}
-                          placeholder="Authorized override reason"
-                          className="min-w-[220px] rounded border border-amber-400 bg-white px-2 py-1 text-[11px] text-slate-900 dark:border-amber-700 dark:bg-slate-900 dark:text-white"
-                        />
+            {salespeopleError && (
+              <span role="status" className="text-[9px] text-amber-700 dark:text-amber-300" title={salespeopleError}>
+                Staff directory unavailable; current assignment retained.
+              </span>
+            )}
+
+            {/* Progressive B2B / Source / Child-Account Panels (shown only when customer selected or Details expanded) */}
+            {showBillingHeaderDetails && (headerState.customer || showMoreDetails) && (
+              <div className="grid grid-cols-1 gap-2 items-start lg:grid-cols-12 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                <div className="lg:col-span-6 flex flex-col gap-1.5">
+                  {headerState.customer?.isDependant && (
+                    <section aria-label="Child account billing sources" className="w-full min-w-0 rounded-lg border border-blue-200 bg-blue-50/70 p-2 dark:border-blue-900 dark:bg-blue-950/30">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-blue-900 dark:text-blue-200">Available for this child account</span>
+                        {sourceAvailability.loading && <span role="status" className="text-[10px] text-blue-700 dark:text-blue-300">Checking…</span>}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:grid-cols-5">
+                        <button
+                          type="button"
+                          disabled={isLoadingCustomerPOs || customerPOs.length === 0}
+                          onClick={() => {
+                            setShowMoreDetails(true);
+                            setHeaderState(prev => ({ ...prev, billingSource: "CUSTOMER_PO" }));
+                            window.setTimeout(() => document.getElementById("customer-po-select")?.focus(), 0);
+                          }}
+                          className="rounded border border-blue-200 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          Purchase Orders <strong className="ml-1">{isLoadingCustomerPOs ? "…" : customerPOs.length}</strong>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sourceAvailability.loading || sourceAvailability.counts.salesOrders === 0}
+                          onClick={() => {
+                            setTransactionBrowserTab("ORDERS");
+                            setTransactionBrowserInvoiceStatus(undefined);
+                            setTransactionBrowserOpenVersion(version => version + 1);
+                            setShowTransactionBrowserModal(true);
+                          }}
+                          className="rounded border border-blue-200 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          Sales Orders <strong className="ml-1">{sourceAvailability.loading ? "…" : sourceAvailability.counts.salesOrders}</strong>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sourceAvailability.loading || sourceAvailability.counts.packingSlips === 0}
+                          onClick={() => onOpenPackingSlips?.(headerState.customer?.id)}
+                          className="rounded border border-blue-200 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          Packing Slips <strong className="ml-1">{sourceAvailability.loading ? "…" : sourceAvailability.counts.packingSlips}</strong>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sourceAvailability.loading || sourceAvailability.counts.parkedCarts === 0}
+                          onClick={openRecallModal}
+                          className="rounded border border-blue-200 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          Held Bills <strong className="ml-1">{sourceAvailability.loading ? "…" : sourceAvailability.counts.parkedCarts}</strong>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sourceAvailability.loading || sourceAvailability.counts.drafts === 0}
+                          onClick={() => {
+                            setTransactionBrowserTab("INVOICES");
+                            setTransactionBrowserInvoiceStatus("Draft");
+                            setTransactionBrowserOpenVersion(version => version + 1);
+                            setShowTransactionBrowserModal(true);
+                          }}
+                          className="rounded border border-blue-200 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          Draft Bills <strong className="ml-1">{sourceAvailability.loading ? "…" : sourceAvailability.counts.drafts}</strong>
+                        </button>
+                      </div>
+                      {(customerPOError || sourceAvailability.errors.length > 0) && (
+                        <p role="status" className="mt-1 text-[10px] font-medium text-rose-700 dark:text-rose-300">
+                          {customerPOError && `Purchase Orders: ${customerPOError} `}
+                          {sourceAvailability.errors.join(" ")}
+                        </p>
                       )}
+                      <p className="mt-1 text-[9px] text-slate-600 dark:text-slate-400">
+                        Sales Order invoices are posted atomically after review. Packing Slip invoices remain draft-only.
+                      </p>
+                    </section>
+                  )}
+
+                  {showMoreDetails && (
+                    <div className="flex flex-wrap gap-2 animate-in fade-in" data-testid="b2b-corporate-strip">
+                      <div className="flex flex-col gap-0.5 flex-1 min-w-[140px]">
+                        <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                          PO Reference{transactionCustomerPolicy?.require_po_number ? " *" : ""}
+                        </span>
+                        <input
+                          type="text"
+                          name="poReference"
+                          aria-label="PO Reference"
+                          data-testid="po-reference-input"
+                          placeholder="PO / Order Ref"
+                          value={headerState.poReference || ""}
+                          onChange={e => setHeaderState(prev => ({ ...prev, poReference: e.target.value }))}
+                          disabled={isReadOnlyView || (headerState.billingSource === "CUSTOMER_PO" && Boolean(headerState.customerPoId))}
+                          className="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg h-8 px-2 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
-              )}
 
-              {/* Expandable B2B & Supply Details Drawer */}
-              {showMoreDetails && (
-                <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-700/60 flex flex-wrap gap-2 animate-in fade-in" data-testid="b2b-corporate-strip">
-                  {/* PO Reference */}
-                  <div className="flex flex-col gap-0.5 flex-1 min-w-[140px]">
-                    <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                      PO Reference{transactionCustomerPolicy?.require_po_number ? " *" : ""}
-                    </span>
-                    <input
-                      type="text"
-                      name="poReference"
-                      aria-label="PO Reference"
-                      data-testid="po-reference-input"
-                      placeholder="PO / Order Ref"
-                      value={headerState.poReference || ""}
-                      onChange={e => setHeaderState(prev => ({ ...prev, poReference: e.target.value }))}
-                      disabled={isReadOnlyView || (headerState.billingSource === "CUSTOMER_PO" && Boolean(headerState.customerPoId))}
-                      className="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg h-8 px-2 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
+                {headerState.customer && (
+                  <div className="lg:col-span-6 flex flex-col gap-1">
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-900/60">
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Bill from</span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">Choose the source document</span>
+                      </div>
+                      {sourceBillingSelection && (
+                        <>
+                          <div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-2 text-xs text-blue-900 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-100">
+                            <span>
+                              Reviewed source: <strong>{sourceBillingSelection.prepared.source_documents?.map(source => source.number).join(", ") || sourceBillingSelection.documentNumber}</strong>
+                              {" · "}{sourceBillingSelection.lines.length} line(s)
+                              {isConsolidatedSalesOrderBilling && ` · ${sourceBillingSelection.documentIds.length} orders`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleBillingSourceChoice("DIRECT")}
+                              className="rounded border border-blue-300 px-2 py-1 font-semibold hover:bg-white dark:border-blue-700 dark:hover:bg-slate-900"
+                            >
+                              Clear source
+                            </button>
+                          </div>
+                          {isSalesOrderSourceBilling && !sourceBillingSelection.commitEnabled && (
+                            <p role="status" className="mb-2 rounded border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+                              Sales Order posting is disabled by the server rollout setting. Review only; finalization is unavailable.
+                            </p>
+                          )}
+                          {selectedSourceStockWarnings.length > 0 && (
+                            <p role="status" className="mb-2 rounded border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+                              Stock warning (separate from billing eligibility): {selectedSourceStockWarnings.join(" ")}
+                            </p>
+                          )}
+                        </>
+                      )}
+                      <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
+                        {permittedSources.includes("DIRECT") && (
+                          <button
+                            type="button"
+                            aria-pressed={(headerState.billingSource || "DIRECT") === "DIRECT"}
+                            onClick={() => handleBillingSourceChoice("DIRECT")}
+                            disabled={isReadOnlyView}
+                            className={`min-h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                              (headerState.billingSource || "DIRECT") === "DIRECT"
+                                ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            }`}
+                          >
+                            Direct Invoice
+                          </button>
+                        )}
+                        {permittedSources.includes("CUSTOMER_PO") && (
+                          <button
+                            type="button"
+                            aria-pressed={headerState.billingSource === "CUSTOMER_PO"}
+                            onClick={() => handleBillingSourceChoice("CUSTOMER_PO")}
+                            disabled={isReadOnlyView}
+                            className={`min-h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                              headerState.billingSource === "CUSTOMER_PO"
+                                ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            }`}
+                          >
+                            Customer Purchase Order
+                          </button>
+                        )}
+                        {permittedSources.includes("SALES_ORDER") && (
+                          <button
+                            type="button"
+                            aria-pressed={sourceBillingSelection?.sourceType === "SALES_ORDER"}
+                            onClick={() => handleBillingSourceChoice("SALES_ORDER")}
+                            disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
+                            className={`min-h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-100 ${
+                              sourceBillingSelection?.sourceType === "SALES_ORDER"
+                                ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            }`}
+                            title="Choose one order for a source draft, or select multiple eligible orders for one atomic consolidated invoice"
+                          >
+                            Sales Order
+                          </button>
+                        )}
+                        {permittedSources.includes("PACKING_SLIP_CONSOLIDATED") && (
+                          <button
+                            type="button"
+                            aria-pressed={sourceBillingSelection?.sourceType === "PACKING_SLIP"}
+                            onClick={() => handleBillingSourceChoice("PACKING_SLIP")}
+                            disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
+                            className={`min-h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-100 ${
+                              sourceBillingSelection?.sourceType === "PACKING_SLIP"
+                                ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            }`}
+                            title="Prefill remaining packed quantities from this Packing Slip, then save an unposted draft"
+                          >
+                            Packing Slip
+                          </button>
+                        )}
+                      </div>
+
+                      {headerState.billingSource === "CUSTOMER_PO" && (
+                        <label className="mt-2 block text-xs font-medium text-slate-700 dark:text-slate-200">
+                          Customer Purchase Order
+                          <select
+                            id="customer-po-select"
+                            aria-label="Customer PO"
+                            data-testid="customer-po-select"
+                            value={headerState.customerPoId || ""}
+                            onChange={event => void selectCustomerPO(event.target.value)}
+                            className="mt-1 min-h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                            disabled={isLoadingCustomerPOs || isReadOnlyView}
+                          >
+                            <option value="">
+                              {isLoadingCustomerPOs ? "Loading open customer POs…" : "-- Select a customer PO --"}
+                            </option>
+                            {customerPOs.map(po => (
+                              <option key={po.id} value={po.id}>
+                                {po.po_number} · {po.remaining_quantity} remaining
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+
+                      {(isStoreLocationRequired || headerState.customer?.isDependant) && (
+                        <label className="mt-2 block text-xs font-medium text-slate-700 dark:text-slate-200">
+                          Delivery Store Code {isStoreLocationRequired && <span className="text-rose-600">*</span>}
+                          {isLoadingB2BData && (
+                            <span role="status" className="ml-2 text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                              Loading child locations…
+                            </span>
+                          )}
+                          {customerDeliveryLocations.length > 1 ? (
+                            <select
+                              aria-label="Delivery Location"
+                              data-testid="delivery-location-select"
+                              value={headerState.deliveryLocationId || ""}
+                              onChange={event => handleDeliveryLocationChange(event.target.value)}
+                              disabled={isReadOnlyView || isLoadingB2BData}
+                              className="mt-1 min-h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                            >
+                              <option value="">-- Select store code --</option>
+                              {customerDeliveryLocations.map(location => (
+                                <option key={location.id} value={location.id}>
+                                  {location.store_code} · {location.location_name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span
+                              data-testid="delivery-store-code-display"
+                              className="mt-1 flex min-h-9 items-center rounded-md border border-slate-300 bg-slate-100 px-2 font-mono text-sm font-bold text-blue-800 dark:border-slate-700 dark:bg-slate-800 dark:text-blue-200"
+                            >
+                              {isLoadingB2BData
+                                ? "Loading store locations…"
+                                : customerDeliveryLocations[0]
+                                ? `${customerDeliveryLocations[0].store_code} · ${customerDeliveryLocations[0].location_name}`
+                                : "No delivery store code available"}
+                            </span>
+                          )}
+                          {customerB2BDataError && (
+                            <span role="alert" className="mt-1 block text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                              {customerB2BDataError}
+                            </span>
+                          )}
+                        </label>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
             )}
 
-            {/* Optional operator and recall controls remain available in Billing details. */}
-            {showBillingHeaderDetails && showMoreDetails && <div className="lg:col-span-3 flex flex-col gap-1.5">
-              {/* Action Buttons: Recall Held Bills & Last Saved Bill */}
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={openRecallModal}
-                  className={`flex-1 h-8 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    suspendedBills.length > 0
-                      ? "bg-purple-50 dark:bg-purple-950/40 border-purple-300 dark:border-purple-800 text-purple-700 dark:text-purple-300"
-                      : "bg-slate-50 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100"
-                  }`}
-                  title="Recall Held Invoice (Ctrl+R)"
-                >
-                  <History size={13} className="text-purple-600" />
-                  <span>Recall {suspendedBills.length > 0 ? `(${suspendedBills.length})` : ""}</span>
-                </button>
+            {(billingPolicyLoading || billingPolicyError || transactionCustomerPolicy?.channel_conflict || transactionCustomerPolicy?.configuration_warning || billingTransactionPolicy?.configuration_warning || transactionModeConflict || (!configuredTransactionIsPermitted && permittedTransactions.length > 0) || permittedTransactions.length === 0 || (transactionCustomerPolicy?.require_po_number && !headerState.poReference?.trim() && !headerState.customerPoId) || requiresCreditOverride) && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200" role="status" data-testid="billing-policy-notice">
+                {billingPolicyLoading && <span>Resolving company, branch, and customer billing defaults…</span>}
+                {!billingPolicyLoading && billingPolicyError && <span>Billing policy is unavailable. Settlement is paused until it can be loaded.</span>}
+                {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length === 0 && (
+                  <span>
+                    {transactionCustomerPolicy?.configuration_warning
+                      || billingTransactionPolicy?.configuration_warning
+                      || "No cash or credit transaction is permitted by the active customer, company, or branch policy."}
+                    {" "}Settlement is blocked. Ask an administrator to review the applicable billing policy.
+                  </span>
+                )}
+                {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && transactionCustomerPolicy?.channel_conflict && <span>The customer&apos;s default sales channel is not permitted by company or branch policy. Ask an administrator to resolve this configuration.</span>}
+                {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && !transactionCustomerPolicy?.channel_conflict && transactionCustomerPolicy?.configuration_warning && <span>{transactionCustomerPolicy.configuration_warning}</span>}
+                {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && !transactionCustomerPolicy?.configuration_warning && billingTransactionPolicy?.configuration_warning && <span>{billingTransactionPolicy.configuration_warning}</span>}
+                {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && transactionModeConflict && <span>The customer&apos;s configured billing mode conflicts with current eligibility. Update the customer profile or billing policy before continuing.</span>}
+                {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && !configuredTransactionIsPermitted && !transactionCustomerPolicy?.configuration_warning && <span>The customer&apos;s configured billing mode is not permitted. Update the customer profile or billing policy before continuing.</span>}
+                {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && transactionCustomerPolicy?.require_po_number && !headerState.poReference?.trim() && !headerState.customerPoId && <span>A customer purchase-order reference is required by the active policy.</span>}
+                {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length > 0 && requiresCreditOverride && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>
+                      {transactionCustomerPolicy?.can_override_credit && transactionCustomerPolicy.allow_credit_override
+                        ? "Available credit is exceeded. An authorized override and business justification are required."
+                        : "Available credit is exceeded and an authorized override is not available."}
+                    </span>
+                    {transactionCustomerPolicy?.can_override_credit && transactionCustomerPolicy.allow_credit_override && (
+                      <input
+                        aria-label="Credit override reason"
+                        data-testid="credit-override-reason"
+                        maxLength={100}
+                        value={creditOverrideReason}
+                        onChange={event => setCreditOverrideReason(event.target.value)}
+                        placeholder="Authorized override reason"
+                        className="min-w-[220px] rounded border border-amber-400 bg-white px-2 py-1 text-[11px] text-slate-900 dark:border-amber-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    )}
+                  </div>
+                )}
               </div>
+            )}
 
-              {lastCompletedInvoice?.invoiceNumber && (
-                <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded px-2 py-0.5 truncate text-center" title={`Last Saved: ${lastCompletedInvoice.invoiceNumber}`}>
-                  Saved: {lastCompletedInvoice.invoiceNumber}
-                </div>
-              )}
-            </div>}
-          </div>
-          {!showBillingHeaderDetails && !isSalesOrderBilling && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200 pt-2 text-[11px] text-slate-600 dark:border-slate-700 dark:text-slate-300">
-              <span>
-                Billing source: <strong className="text-slate-800 dark:text-slate-100">
-                  {headerState.billingSource === "CUSTOMER_PO"
-                    ? "Customer Purchase Order"
-                    : headerState.billingSource === "SALES_ORDER"
-                      ? "Sales Order"
-                      : headerState.billingSource === "PACKING_SLIP_CONSOLIDATED"
-                        ? "Packing Slip"
-                        : "Direct Invoice"}
-                </strong>
-                {sourceBillingSelection && ` · ${sourceBillingSelection.documentNumber}`}
-              </span>
-              {(isStoreLocationRequired || headerState.customer?.isDependant) && (
+            {!showBillingHeaderDetails && !isSalesOrderBilling && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200 pt-1.5 text-[11px] text-slate-600 dark:border-slate-700 dark:text-slate-300">
                 <span>
-                  Delivery store: <strong className="text-slate-800 dark:text-slate-100">
-                    {headerState.deliveryStoreCode || customerDeliveryLocations.find(location => location.id === headerState.deliveryLocationId)?.store_code || "Not selected"}
+                  Billing source: <strong className="text-slate-800 dark:text-slate-100">
+                    {headerState.billingSource === "CUSTOMER_PO"
+                      ? "Customer Purchase Order"
+                      : headerState.billingSource === "SALES_ORDER"
+                        ? "Sales Order"
+                        : headerState.billingSource === "PACKING_SLIP_CONSOLIDATED"
+                          ? "Packing Slip"
+                          : "Direct Invoice"}
                   </strong>
+                  {sourceBillingSelection && ` · ${sourceBillingSelection.documentNumber}`}
                 </span>
-              )}
-              {billingPolicyError && <span role="status" className="font-semibold text-rose-700 dark:text-rose-300">Billing policy unavailable; settlement is paused.</span>}
-              {!billingPolicyLoading && !billingPolicyError && permittedTransactions.length === 0 && (
-                <span role="status" className="font-semibold text-amber-700 dark:text-amber-300">Billing is blocked by customer or company policy.</span>
-              )}
-              {billingPolicyLoading && (
-                <span role="status" className="font-semibold text-blue-700 dark:text-blue-300">
-                  Checking billing policy; settlement is paused until validation completes.
-                </span>
-              )}
-              {!billingPolicyLoading && !billingPolicyError && transactionCustomerPolicy?.channel_conflict && (
-                <span role="status" className="font-semibold text-amber-700 dark:text-amber-300">
-                  Customer billing channel conflicts with company or branch policy.
-                </span>
-              )}
-              {!billingPolicyLoading && !billingPolicyError && transactionCustomerPolicy?.configuration_warning && (
-                <span role="status" className="font-semibold text-amber-700 dark:text-amber-300">
-                  {transactionCustomerPolicy.configuration_warning}
-                </span>
-              )}
-              {!billingPolicyLoading && !billingPolicyError && billingTransactionPolicy?.configuration_warning && (
-                <span role="status" className="font-semibold text-amber-700 dark:text-amber-300">
-                  {billingTransactionPolicy.configuration_warning}
-                </span>
-              )}
-              {!billingPolicyLoading && !billingPolicyError && transactionModeConflict && (
-                <span role="status" className="font-semibold text-amber-700 dark:text-amber-300">
-                  Customer billing mode conflicts with current eligibility.
-                </span>
-              )}
-              {!billingPolicyLoading && !billingPolicyError && !configuredTransactionIsPermitted && permittedTransactions.length > 0 && !transactionCustomerPolicy?.configuration_warning && (
-                <span role="status" className="font-semibold text-amber-700 dark:text-amber-300">
-                  Configured billing mode is not permitted by the active policy.
-                </span>
-              )}
-              {!billingPolicyLoading && !billingPolicyError && transactionCustomerPolicy?.require_po_number && !headerState.poReference?.trim() && !headerState.customerPoId && (
-                <span role="status" className="font-semibold text-amber-700 dark:text-amber-300">
-                  Customer purchase-order reference is required.
-                </span>
-              )}
-              {!billingPolicyLoading && !billingPolicyError && requiresCreditOverride && (
-                <span role="status" className="font-semibold text-amber-700 dark:text-amber-300">
-                  {transactionCustomerPolicy?.can_override_credit && transactionCustomerPolicy.allow_credit_override
-                    ? "Credit limit exceeded; an authorized override and business justification are required."
-                    : "Credit limit exceeded; an authorized override is unavailable."}
-                </span>
-              )}
-            </div>
-          )}
+                {(isStoreLocationRequired || headerState.customer?.isDependant) && (
+                  <span>
+                    Delivery store: <strong className="text-slate-800 dark:text-slate-100">
+                      {headerState.deliveryStoreCode || customerDeliveryLocations.find(location => location.id === headerState.deliveryLocationId)?.store_code || "Not selected"}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
         </section>
 
         {/* ZONES C & D: ITEM GRID (~74%) & BILL SUMMARY (~26%) SIDE-BY-SIDE */}
@@ -6898,21 +6844,56 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
               </div>
             </div>
 
-            {/* Net Payable Banner matching proposed premium UX */}
-            <div className={`pt-2 px-2 py-1.5 border-t border-slate-200 dark:border-slate-700/80 rounded-lg flex items-center justify-between ${
-              sourceBillingSelection?.sourceType === "SALES_ORDER" ? "bg-slate-900 text-white dark:bg-slate-950" : "bg-blue-50 dark:bg-blue-950/30"
-            } ${sourceBillingSelection?.sourceType === "SALES_ORDER" && !showBillSummaryBreakdown ? "xl:min-w-[320px]" : ""}`}>
-              <div className="flex flex-col">
-                <span className={`text-base font-bold ${sourceBillingSelection?.sourceType === "SALES_ORDER" ? "text-white" : "text-blue-600 dark:text-blue-400"}`}>
-                  Net Payable
-                </span>
-                <span className={`text-[10px] ${sourceBillingSelection?.sourceType === "SALES_ORDER" ? "text-slate-300" : "text-slate-500 dark:text-slate-400"}`}>
-                  {headerState.transaction === "Credit" ? "B2B Credit" : "Counter Cash"} · GST Inc.
+            {/* Net Payable Banner + Quick Exact Cash / Settle Buttons (Shoper-Grade UX) */}
+            <div className="space-y-2 shrink-0" data-testid="summary-payment-dock">
+              <div className={`pt-2 px-2.5 py-2 border-t border-slate-200 dark:border-slate-700/80 rounded-lg flex items-center justify-between ${
+                sourceBillingSelection?.sourceType === "SALES_ORDER" ? "bg-slate-900 text-white dark:bg-slate-950" : "bg-blue-50 dark:bg-blue-950/30"
+              } ${sourceBillingSelection?.sourceType === "SALES_ORDER" && !showBillSummaryBreakdown ? "xl:min-w-[320px]" : ""}`}>
+                <div className="flex flex-col">
+                  <span className={`text-sm font-bold ${sourceBillingSelection?.sourceType === "SALES_ORDER" ? "text-white" : "text-blue-600 dark:text-blue-400"}`}>
+                    Net Payable
+                  </span>
+                  <span className={`text-[10px] ${sourceBillingSelection?.sourceType === "SALES_ORDER" ? "text-slate-300" : "text-slate-500 dark:text-slate-400"}`}>
+                    {headerState.transaction === "Credit" ? "B2B Credit" : "Counter Cash"} · GST Inc.
+                  </span>
+                </div>
+                <span className={`text-2xl font-black tracking-tight font-mono ${sourceBillingSelection?.sourceType === "SALES_ORDER" ? "text-white" : "text-blue-600 dark:text-blue-400"}`}>
+                  ₹{summaryTotals.netAmount.toFixed(2)}
                 </span>
               </div>
-              <span className={`text-2xl font-black tracking-tight font-mono ${sourceBillingSelection?.sourceType === "SALES_ORDER" ? "text-white" : "text-blue-600 dark:text-blue-400"}`}>
-                ₹{summaryTotals.netAmount.toFixed(2)}
-              </span>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleExactCashSettlementRef.current?.()}
+                  disabled={isReadOnlyView || items.length === 0}
+                  className="px-2 py-2 bg-white hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-emerald-950/40 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
+                  title="Exact Cash Quick Settlement (F7)"
+                >
+                  <Banknote size={14} className="text-emerald-600" />
+                  <span>Exact Cash (F7)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={sourceBillingSelection && !isSalesOrderSourceBilling ? handleSaveDraftInvoice : openSettlement}
+                  disabled={isReadOnlyView || items.length === 0 || (Boolean(activeDraftId) && Boolean(sourceBillingSelection)) || (isSalesOrderSourceBilling && !sourceBillingSelection?.commitEnabled)}
+                  className="px-2 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer shadow-sm hover:shadow disabled:opacity-40 disabled:cursor-not-allowed"
+                  title={isSalesOrderSourceBilling
+                    ? sourceBillingSelection?.commitEnabled
+                      ? isConsolidatedSalesOrderBilling
+                        ? "Settle and atomically post one invoice across the selected Sales Orders"
+                        : "Settle and atomically post this Sales Order invoice"
+                      : "Sales Order posting is disabled by the server rollout setting"
+                    : sourceBillingSelection ? "Save source-backed invoice as a draft (no posting)" : "Settle & Save Invoice (F8)"}
+                >
+                  <Check size={14} />
+                  <span>{isSalesOrderSourceBilling
+                    ? isConsolidatedSalesOrderBilling ? "Post Consolidated" : "Post Order Bill"
+                    : sourceBillingSelection
+                    ? activeDraftId ? "Draft Saved" : "Save Draft"
+                    : <>Settle &amp; Save (F8)</>}</span>
+                </button>
+              </div>
             </div>
 
           </aside>
