@@ -208,6 +208,41 @@ class BillingRouterService:
         return result
 
     @staticmethod
+    async def _resolve_branch_id(
+        db: AsyncSession,
+        tenant: TenantContext,
+        raw_branch_id: Optional[str],
+    ) -> Optional[str]:
+        """Resolve a branch identifier (id or display code like 'MAIN') to the canonical branches.id FK."""
+        for candidate in (
+            str(raw_branch_id or "").strip(),
+            str(tenant.branch_id or "").strip(),
+        ):
+            if not candidate:
+                continue
+            row = (
+                await db.execute(
+                    select(Branch.id).where(
+                        and_(
+                            Branch.company_id == tenant.company_id,
+                            Branch.is_deleted.is_(False),
+                            Branch.id == candidate,
+                        )
+                    )
+                )
+            ).scalar_one_or_none()
+            if row:
+                return row
+        return (
+            await db.execute(
+                select(Branch.id)
+                .where(and_(Branch.company_id == tenant.company_id, Branch.is_deleted.is_(False)))
+                .order_by(Branch.is_default.desc(), Branch.created_at.asc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+    @staticmethod
     async def park_cart(
         db: AsyncSession,
         tenant: TenantContext,
@@ -224,46 +259,9 @@ class BillingRouterService:
             rand_suffix = uuid.uuid4().hex[:4].upper()
             slip_no = f"HOLD-{date_str}-{rand_suffix}"
 
-        # Resolve valid branches.id FK for this company (payload may pass display code like 'MAIN')
-        candidate_branch_id = str(payload.get("branch_id") or tenant.branch_id or "").strip()
-        resolved_branch_id: Optional[str] = None
-        if candidate_branch_id:
-            branch_row = (
-                await db.execute(
-                    select(Branch.id).where(
-                        and_(
-                            Branch.company_id == tenant.company_id,
-                            Branch.is_deleted.is_(False),
-                            Branch.id == candidate_branch_id,
-                        )
-                    )
-                )
-            ).scalar_one_or_none()
-            if branch_row:
-                resolved_branch_id = branch_row
-        if not resolved_branch_id and tenant.branch_id:
-            tenant_branch_row = (
-                await db.execute(
-                    select(Branch.id).where(
-                        and_(
-                            Branch.company_id == tenant.company_id,
-                            Branch.is_deleted.is_(False),
-                            Branch.id == tenant.branch_id,
-                        )
-                    )
-                )
-            ).scalar_one_or_none()
-            if tenant_branch_row:
-                resolved_branch_id = tenant_branch_row
-        if not resolved_branch_id:
-            resolved_branch_id = (
-                await db.execute(
-                    select(Branch.id)
-                    .where(and_(Branch.company_id == tenant.company_id, Branch.is_deleted.is_(False)))
-                    .order_by(Branch.is_default.desc(), Branch.created_at.asc())
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
+        resolved_branch_id = await BillingRouterService._resolve_branch_id(
+            db, tenant, payload.get("branch_id")
+        )
         if not resolved_branch_id:
             raise HTTPException(status_code=400, detail="No active branch found for company to park bill.")
 
@@ -316,7 +314,9 @@ class BillingRouterService:
                 POSParkedCart.is_deleted.is_(False),
             )
         )
-        effective_branch_id = tenant.branch_id or branch_id
+        effective_branch_id = await BillingRouterService._resolve_branch_id(
+            db, tenant, branch_id
+        )
         if effective_branch_id:
             query = query.where(POSParkedCart.branch_id == effective_branch_id)
         if customer_id:

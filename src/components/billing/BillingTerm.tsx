@@ -1699,6 +1699,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     });
     setCustomerSearchInput("");
     setSelectedItemProductMeta(null);
+    setManualBillDiscountVal("");
     setIsManualBillPromoOverride(false);
     setBillLevelPromo({
       code: "NONE",
@@ -1743,6 +1744,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       onConfirm: () => {
         setBillingConfirm(null);
         setItems([]);
+        setManualBillDiscountVal("");
+        handleResetManualBillDiscount();
         onNotification?.("Invoice Voided", "All line items have been voided.", "success");
       },
     });
@@ -3618,6 +3621,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         customer: null
       }));
       setCustomerSearchInput("");
+      setManualBillDiscountVal("");
+      handleResetManualBillDiscount();
       onNotification?.("Invoice Suspended", `Bill ${suspended.holdSlipNumber} parked in isolated cart storage. Zero inventory/credit impact.`, "success");
     } catch (error) {
       onNotification?.(
@@ -6448,7 +6453,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   type="number"
                   min="0"
                   max="100"
-                  step="0.01"
+                  step="any"
                   aria-label="Line discount percentage"
                   data-testid="direct-disc-pct-input"
                   value={directEntry.discPercent}
@@ -6472,7 +6477,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   type="number"
                   min="0"
                   max={directGrossValue > 0 ? directGrossValue : undefined}
-                  step="0.01"
+                  step="any"
                   aria-label="Line discount amount"
                   data-testid="direct-disc-amt-input"
                   value={directEntry.discAmt}
@@ -6686,17 +6691,18 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   </div>
 
                   {(() => {
-                    const billDiscountBase = Math.max(0, Math.round((summaryTotals.salesValue - summaryTotals.itemDiscount) * 100) / 100);
+                    const billDiscountGrossBase = Math.max(0, Math.round(summaryTotals.salesValue * 100) / 100);
+                    const billDiscountMaxCap = Math.max(0, Math.round((summaryTotals.salesValue - summaryTotals.itemDiscount) * 100) / 100);
                     const manualNum = parseFloat(manualBillDiscountVal);
                     const billPctDisplay = manualBillDiscountMode === "PERCENT"
                       ? manualBillDiscountVal
-                      : (manualBillDiscountVal && Number.isFinite(manualNum) && billDiscountBase > 0
-                        ? Number(((Math.min(billDiscountBase, Math.max(0, manualNum)) / billDiscountBase) * 100).toFixed(4)).toString()
+                      : (manualBillDiscountVal && Number.isFinite(manualNum) && billDiscountGrossBase > 0
+                        ? Number(((Math.min(billDiscountMaxCap, Math.max(0, manualNum)) / billDiscountGrossBase) * 100).toFixed(4)).toString()
                         : "");
                     const billAmtDisplay = manualBillDiscountMode === "FLAT"
                       ? manualBillDiscountVal
-                      : (manualBillDiscountVal && Number.isFinite(manualNum) && billDiscountBase > 0
-                        ? ((billDiscountBase * Math.min(100, Math.max(0, manualNum))) / 100).toFixed(2)
+                      : (manualBillDiscountVal && Number.isFinite(manualNum) && billDiscountGrossBase > 0
+                        ? Math.min(billDiscountMaxCap, (billDiscountGrossBase * Math.min(100, Math.max(0, manualNum))) / 100).toFixed(2)
                         : "");
                     return (
                       <div className="flex items-center gap-1.5 mt-1">
@@ -6706,7 +6712,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                             type="number"
                             min="0"
                             max="100"
-                            step="0.01"
+                            step="any"
                             disabled={!!sourceBillingSelection}
                             aria-label="Bill discount percentage"
                             data-testid="bill-disc-pct-input"
@@ -6729,8 +6735,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                             ref={manualBillDiscountInputRef}
                             type="number"
                             min="0"
-                            max={billDiscountBase > 0 ? billDiscountBase : undefined}
-                            step="1"
+                            max={billDiscountMaxCap > 0 ? billDiscountMaxCap : undefined}
+                            step="any"
                             disabled={!!sourceBillingSelection}
                             aria-label="Bill discount amount"
                             data-testid="bill-disc-amt-input"
@@ -6738,8 +6744,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                             onChange={(e) => {
                               const val = e.target.value;
                               const raw = parseFloat(val);
-                              const nextVal = billDiscountBase > 0 && Number.isFinite(raw) && raw > billDiscountBase
-                                ? billDiscountBase.toFixed(2)
+                              const nextVal = billDiscountMaxCap > 0 && Number.isFinite(raw) && raw > billDiscountMaxCap
+                                ? billDiscountMaxCap.toFixed(2)
                                 : val;
                               setManualBillDiscountMode("FLAT");
                               setManualBillDiscountVal(nextVal);
