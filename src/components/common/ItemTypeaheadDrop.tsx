@@ -41,6 +41,7 @@ interface SmritiItemTypeaheadDropdownProps {
   isLoading?: boolean;
   errorMessage?: string | null;
   searchFieldType?: "stockNo" | "barcode";
+  hideCost?: boolean;
   anchorEl?: HTMLElement | null;
   anchorRef?: React.RefObject<HTMLElement | null>;
 }
@@ -54,6 +55,7 @@ export const SmritiItemTypeaheadDropdown: React.FC<SmritiItemTypeaheadDropdownPr
   isLoading = false,
   errorMessage = null,
   searchFieldType = "stockNo",
+  hideCost = false,
   anchorEl,
   anchorRef
 }) => {
@@ -272,7 +274,7 @@ export const SmritiItemTypeaheadDropdown: React.FC<SmritiItemTypeaheadDropdownPr
               </div>
 
               {/* Row 2: Initial 5–7 Important Related Details */}
-              <div className="grid grid-cols-6 gap-1.5 bg-gray-50 dark:bg-[#191c28] p-1.5 rounded-lg border border-gray-200 dark:border-gray-800 text-[10px] font-mono">
+              <div className={`grid ${hideCost ? "grid-cols-5" : "grid-cols-6"} gap-1.5 bg-gray-50 dark:bg-[#191c28] p-1.5 rounded-lg border border-gray-200 dark:border-gray-800 text-[10px] font-mono`}>
                 <div className="flex flex-col">
                   <span className="text-gray-500 text-[9px] uppercase font-sans">Stock</span>
                   <span className={`font-bold ${item.stockQty > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600"}`}>
@@ -290,10 +292,12 @@ export const SmritiItemTypeaheadDropdown: React.FC<SmritiItemTypeaheadDropdownPr
                   <span className="font-bold text-gray-800 dark:text-gray-200">₹{item.mrp.toFixed(2)}</span>
                 </div>
 
-                <div className="flex flex-col">
-                  <span className="text-gray-500 text-[9px] uppercase font-sans">Cost</span>
-                  <span className="font-bold text-gray-700 dark:text-gray-300">₹{item.costPrice.toFixed(2)}</span>
-                </div>
+                {!hideCost && (
+                  <div className="flex flex-col">
+                    <span className="text-gray-500 text-[9px] uppercase font-sans">Cost</span>
+                    <span className="font-bold text-gray-700 dark:text-gray-300">₹{item.costPrice.toFixed(2)}</span>
+                  </div>
+                )}
 
                 <div className="flex flex-col">
                   <span className="text-gray-500 text-[9px] uppercase font-sans">Size</span>

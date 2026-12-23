@@ -3344,6 +3344,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         article: matched.article_no || matched.articleNo || matched.style_code || matched.styleCode || matched.article || matched.style || entry.article,
         color: matched.color || matched.colour || matched.variant_color || matched.variantColor || entry.color,
         size: matched.size || matched.variant_size || matched.variantSize || entry.size,
+        stockQty: typeof matched.available_stock === "number" ? matched.available_stock : (typeof matched.current_stock === "number" ? matched.current_stock : undefined),
         // Rec 7 — Price Level Badge: stamp the resolved level + source at scan time
         priceLevel: resolvedLevel as BillingLineItem["priceLevel"],
         priceLevelSource: resolvedSource as BillingLineItem["priceLevelSource"],
@@ -5782,10 +5783,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Billing details
-                </label>
+              <div className="flex items-center justify-end gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <label htmlFor="billing-salesperson" className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
                     Salesperson
@@ -6059,8 +6057,12 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   <span><strong>Stock:</strong> {selectedItemProductMeta.stockQty} {selectedItemProductMeta.uom}</span>
                   <span>•</span>
                   <span><strong>MRP:</strong> ₹{selectedItemProductMeta.mrp.toFixed(2)}</span>
-                  <span>•</span>
-                  <span><strong>Cost:</strong> ₹{selectedItemProductMeta.costPrice.toFixed(2)}</span>
+                  {!(isB2cRetailSale || (currentUser?.role && /^(cashier|sales\s*executive)$/i.test(currentUser.role.trim()))) && (
+                    <>
+                      <span>•</span>
+                      <span><strong>Cost:</strong> ₹{selectedItemProductMeta.costPrice.toFixed(2)}</span>
+                    </>
+                  )}
                   <span>•</span>
                   <span><strong>Size/Color:</strong> {selectedItemProductMeta.size}/{selectedItemProductMeta.color}</span>
                   <span>•</span>
@@ -6178,6 +6180,11 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                         <span className="text-slate-800 dark:text-slate-100 font-sans font-semibold">
                           DESC={sel.itemDescription}
                         </span>
+                        {sel.article && (
+                          <span className="text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-700 px-1.5 py-0.5 rounded text-[10px]">
+                            STYLE={sel.article}
+                          </span>
+                        )}
                         {sel.brand && (
                           <span className="text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-700 px-1.5 py-0.5 rounded text-[10px]">
                             BRAND={sel.brand}
@@ -6186,6 +6193,11 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                         {sel.size && (
                           <span className="text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-700 px-1.5 py-0.5 rounded text-[10px]">
                             SIZE={sel.size}
+                          </span>
+                        )}
+                        {sel.stockQty !== undefined && (
+                          <span className="text-blue-700 dark:text-blue-300 bg-white/80 dark:bg-slate-700 px-1.5 py-0.5 rounded text-[10px] font-bold">
+                            CBQ={sel.stockQty}
                           </span>
                         )}
                         {sel.hsnCode && (
@@ -6296,7 +6308,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
               {/* Inputs aligned with table columns */}
               <div className="flex-1 min-w-0 flex gap-1 md:gap-1.5 items-center flex-wrap md:flex-nowrap">
                 {/* Stock / Barcode Search */}
-                <div className="w-[min(100%,180px)] md:w-[136px] xl:w-[168px] relative shrink-0">
+                <div className="w-[min(100%,215px)] md:w-[168px] xl:w-[215px] relative shrink-0">
                   <input
                     ref={directStockNoRef}
                     type="text"
@@ -6338,6 +6350,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       }}
                       onClose={() => setShowProductDropdown(false)}
                       searchFieldType="stockNo"
+                      hideCost={Boolean(isB2cRetailSale || (currentUser?.role && /^(cashier|sales\s*executive)$/i.test(currentUser.role.trim())))}
                       anchorRef={directStockNoRef}
                     />
                   )}
@@ -6778,24 +6791,80 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   </div>
                 )}
 
-                {sourceBillingSelection?.sourceType === "SALES_ORDER" && (
+                {items.length > 0 && (() => {
+                  const previewLines = previewIsCurrent && billingPreview?.result?.lines ? billingPreview.result.lines : [];
+                  const taxableVal = previewLines.length > 0
+                    ? previewLines.reduce((total, line) => total + Number(line.taxable_value || 0), 0)
+                    : (summaryTotals.adjustedTaxableValue || Math.max(0, summaryTotals.salesValue - summaryTotals.itemDiscount - summaryTotals.billDiscount - summaryTotals.totalTax));
+                  const totalCgst = previewLines.reduce((sum, l) => sum + Number(l.cgst_amount || 0), 0);
+                  const totalSgst = previewLines.reduce((sum, l) => sum + Number(l.sgst_amount || 0), 0);
+                  const totalIgst = previewLines.reduce((sum, l) => sum + Number(l.igst_amount || 0), 0);
+                  const slabMap = new Map<string, number>();
+                  if (previewLines.length > 0) {
+                    previewLines.forEach((l) => {
+                      const rate = Number(l.gst_rate ?? 0);
+                      const label = `GST ${rate}%`;
+                      slabMap.set(label, (slabMap.get(label) || 0) + Number(l.tax_amount || 0));
+                    });
+                  } else {
+                    items.forEach((it) => {
+                      const rate = Number(it.gstPercentage ?? 0);
+                      const label = `GST ${rate}%`;
+                      slabMap.set(label, (slabMap.get(label) || 0) + Number(it.taxAmount || 0));
+                    });
+                  }
+                  const slabEntries = [...slabMap.entries()].filter(([, amt]) => amt > 0);
+                  return (
+                    <>
+                      <div className="flex items-center justify-between py-0.5 text-[11px]">
+                        <span className="text-slate-600 dark:text-slate-400 font-medium">Taxable Value</span>
+                        <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                          ₹{taxableVal.toFixed(2)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between py-0.5 text-[11px]">
+                        <span className="text-slate-600 dark:text-slate-400 font-medium">
+                          {totalIgst > 0
+                            ? "IGST"
+                            : totalCgst > 0 || totalSgst > 0
+                            ? "CGST + SGST (Split)"
+                            : (sourceBillingSelection?.sourceType === "SALES_ORDER" ? "GST" : "Sales Tax (GST)")}
+                        </span>
+                        <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                          {totalIgst > 0
+                            ? `+₹${totalIgst.toFixed(2)}`
+                            : totalCgst > 0 || totalSgst > 0
+                            ? `+₹${summaryTotals.totalTax.toFixed(2)} (${totalCgst.toFixed(2)} + ${totalSgst.toFixed(2)})`
+                            : `+₹${summaryTotals.totalTax.toFixed(2)}`}
+                        </span>
+                      </div>
+
+                      {slabEntries.length > 0 && (
+                        <div
+                          data-testid="inline-gst-breakup-box"
+                          className="rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 px-2 py-1.5 text-[10px] space-y-0.5"
+                        >
+                          <div className="flex items-center justify-between font-bold text-slate-700 dark:text-slate-300">
+                            <span>Inline GST Breakup</span>
+                            <span className="font-mono text-emerald-700 dark:text-emerald-400">TAX=Inc.</span>
+                          </div>
+                          <div className="font-mono text-slate-600 dark:text-slate-400 truncate">
+                            {slabEntries.map(([label, amt]) => `${label}: ₹${amt.toFixed(2)}`).join(" | ")}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+                {items.length === 0 && (
                   <div className="flex items-center justify-between py-1">
-                    <span className="text-slate-700 dark:text-slate-300 font-semibold">Taxable Value</span>
+                    <span className="text-slate-600 dark:text-slate-400 font-medium">{sourceBillingSelection?.sourceType === "SALES_ORDER" ? "GST" : "Sales Tax (GST)"}</span>
                     <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                      ₹{(previewIsCurrent && billingPreview?.result?.lines
-                        ? billingPreview.result.lines.reduce((total, line) => total + Number(line.taxable_value || 0), 0)
-                        : summaryTotals.salesValue - summaryTotals.itemDiscount - summaryTotals.billDiscount).toFixed(2)}
+                      +₹{summaryTotals.totalTax.toFixed(2)}
                     </span>
                   </div>
                 )}
-
-                {/* GST / Taxes */}
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">{sourceBillingSelection?.sourceType === "SALES_ORDER" ? "GST" : "Sales Tax (GST)"}</span>
-                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                    +₹{summaryTotals.totalTax.toFixed(2)}
-                  </span>
-                </div>
 
                 {/* Add-ons & Freight */}
                 {summaryTotals.totalAddons > 0 && (

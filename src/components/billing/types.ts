@@ -38,6 +38,7 @@ export interface BillingLineItem {
   taxAmount?: number;
   isTaxInclusive?: boolean;
   mrp?: number;
+  stockQty?: number;
   brand?: string;
   article?: string;
   color?: string;

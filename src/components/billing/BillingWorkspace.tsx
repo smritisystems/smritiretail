@@ -168,8 +168,11 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
 
   const showToast = useCallback(
     (title: string, message: string, type: "success" | "error" | "info" | "warning" = "info") => {
+      if (onNotification) {
+        onNotification(title, message, type);
+        return;
+      }
       setToast({ title, message, type });
-      onNotification?.(title, message, type);
       setTimeout(() => setToast(null), 6000);
     },
     [onNotification]
