@@ -304,4 +304,94 @@ describe("BillingTerm — Shoper 9 Counter UI Refinements", () => {
       });
     }
   });
+
+  it("shows computed fallback GST and HREP error wording cleanly if preview fails on an item", async () => {
+    vi.spyOn(apiFetchV1Module, "apiFetchV1").mockImplementation(async (url: string) => {
+      if (url.includes("/billing/preview")) {
+        throw new Error("Line 1 (SND-D58CA5-8): Unable to resolve a valid catalog price or statutory MRP for this item.");
+      }
+      if (url.includes("/universal/items/resolve")) {
+        return {
+          success: true,
+          product_id: "prod_b83e4a0a337a",
+          sku: "SND-D58CA5-8",
+          product_name: "Authority Test Sandal 3944C1 (8)",
+          mrp: 1999,
+          selling_price: 1999,
+          tax_rate: 18,
+          is_tax_inclusive: true,
+        };
+      }
+      if (url.includes("/sales-factors")) return [];
+      if (url.includes("/master/store-staff")) return [];
+      if (url.includes("/customers")) return [];
+      return [];
+    });
+
+    const localContainer = document.createElement("div");
+    document.body.appendChild(localContainer);
+    const root = createRoot(localContainer);
+    try {
+      await act(async () => {
+        root.render(
+          <F2DispatcherProvider>
+            <BillingTerm
+              products={[
+                {
+                  id: "prod_b83e4a0a337a",
+                  code: "SND-D58CA5-8",
+                  sku: "SND-D58CA5-8",
+                  stockNo: "SND-D58CA5-8",
+                  barcode: "SND-D58CA5-8",
+                  name: "Authority Test Sandal 3944C1 (8)",
+                  price: 1499,
+                  mrp: 1999,
+                  gstPercentage: 18,
+                  stock: 5,
+                } as any,
+              ]}
+              customers={[{ id: "C-0001", name: "Walk-in Customer", code: "C-0001" } as any]}
+              salespeople={[]}
+              currentUser={{ id: "u1", name: "Cashier", role: "Cashier", companyId: "COMP-001", branchId: "MAIN" } as any}
+            />
+          </F2DispatcherProvider>,
+        );
+      });
+
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      const codeInput = localContainer.querySelector("#directStockNo") as HTMLInputElement;
+      expect(codeInput).toBeTruthy();
+
+      await act(async () => {
+        setter?.call(codeInput, "SND-D58CA5-8");
+        codeInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        codeInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        await new Promise((r) => setTimeout(r, 400));
+      });
+
+      const addBtn = Array.from(localContainer.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("+ Add")
+      ) as HTMLButtonElement | undefined;
+      if (addBtn && !localContainer.textContent?.includes("Sales Value (Gross)")) {
+        await act(async () => {
+          addBtn.click();
+          await new Promise((r) => setTimeout(r, 400));
+        });
+      }
+
+      const text = localContainer.textContent || "";
+      expect(text).toContain("SND-D58CA5-8");
+      expect(text).not.toContain("{'code':");
+      if (text.includes("Bill verification attention:")) {
+        expect(text).not.toContain("Sales Tax (GST)+₹0.00");
+      }
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      localContainer.remove();
+    }
+  });
 });

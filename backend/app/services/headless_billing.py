@@ -539,6 +539,14 @@ class HeadlessBillingCore:
             if not item.is_fee_line and not is_free:
                 target_item_id = identity.canonical_item_id or identity.legacy_product_id or item.item_id or item.product_id
                 target_variant_id = identity.canonical_variant_id or item.variant_id
+                if target_variant_id and not identity.canonical_variant_id and identity.legacy_product_id:
+                    # Do not let a stale client/cached variant_id block valid legacy product pricing
+                    stmt_v_exists = select(ItemVariant.id).where(
+                        ItemVariant.id == target_variant_id,
+                        ItemVariant.is_deleted == False,
+                    )
+                    if not (await session.execute(stmt_v_exists)).scalar_one_or_none():
+                        target_variant_id = None
                 if target_variant_id and not target_item_id:
                     stmt_v = select(ItemVariant.item_id).where(ItemVariant.id == target_variant_id)
                     target_item_id = (await session.execute(stmt_v)).scalar_one_or_none()
@@ -565,7 +573,7 @@ class HeadlessBillingCore:
                         detail={
                             "code": "SMRITI-PRICE-RESOLVE-FAILED",
                             "title": "Authoritative Price Resolution Failed",
-                            "explanation": f"Line {line_no} ({item.name or item.code}): Unable to resolve authoritative catalog price or statutory MRP ({str(pe_err)}).",
+                            "explanation": f"Line {line_no} ({item.name or item.code}): Unable to resolve a valid catalog price or statutory MRP for this item.",
                             "suggested_action": "Verify catalog price setup for this item or consult store manager.",
                             "line_no": line_no,
                             "identifier": item.code or item.product_id or target_item_id,

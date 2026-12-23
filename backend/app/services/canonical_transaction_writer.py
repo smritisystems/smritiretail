@@ -212,15 +212,19 @@ class CanonicalTransactionWriter:
         # 4. Transitional Fallback: Legacy product_id provided
         if product_id:
             # First check legacy_id_mappings directly for disposition and canonical linkage
+            # Verify referenced canonical variant still exists in item_variants before binding
             map_res = await session.execute(
                 text("""
-                    SELECT lim.canonical_id as variant_id, v.item_id, lim.disposition, p.sku, p.name
+                    SELECT v.id as variant_id, v.item_id, lim.disposition, p.sku, p.name
                     FROM legacy_id_mappings lim
-                    LEFT JOIN item_variants v ON v.id = lim.canonical_id
+                    LEFT JOIN item_variants v
+                      ON v.id = lim.canonical_id
+                     AND (v.company_id = :cid OR v.company_id IS NULL)
+                     AND v.is_deleted = false
                     LEFT JOIN products p ON p.id = lim.legacy_id
                     WHERE lim.legacy_table = 'products' AND lim.legacy_id = :pid
                 """),
-                {"pid": product_id}
+                {"pid": product_id, "cid": company_id}
             )
             map_row = map_res.fetchone()
             if map_row:
@@ -251,7 +255,7 @@ class CanonicalTransactionWriter:
                         is_consistent=True
                     )
                 else:
-                    # Unmapped legacy product
+                    # Unmapped legacy product (or orphaned legacy mapping without an active variant)
                     return DualKeyWriteIdentity(
                         canonical_variant_id=None,
                         canonical_item_id=None,
@@ -267,8 +271,12 @@ class CanonicalTransactionWriter:
             # Direct fallback in products table if not recorded in legacy_id_mappings
             prod_res = await session.execute(
                 text("""
-                    SELECT p.id as legacy_product_id, p.item_variant_id as variant_id, p.item_id, p.sku, p.name
+                    SELECT p.id as legacy_product_id, v.id as variant_id, COALESCE(v.item_id, p.item_id) as item_id, p.sku, p.name
                     FROM products p
+                    LEFT JOIN item_variants v
+                      ON v.id = p.item_variant_id
+                     AND (v.company_id = :cid OR v.company_id IS NULL)
+                     AND v.is_deleted = false
                     WHERE p.id = :pid AND p.company_id = :cid AND p.is_deleted = false
                 """),
                 {"pid": product_id, "cid": company_id}

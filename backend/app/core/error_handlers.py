@@ -170,11 +170,34 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         code = "SMRITI-SYS-001"
         title = None  # Use dictionary default
         
+    detail_dict = exc.detail if isinstance(exc.detail, dict) else None
+    resolved_code = (
+        str(detail_dict.get("error_code") or detail_dict.get("code"))
+        if detail_dict and (detail_dict.get("error_code") or detail_dict.get("code"))
+        else code
+    )
+    resolved_title = (
+        str(detail_dict.get("title"))
+        if detail_dict and detail_dict.get("title")
+        else title
+    )
+    resolved_action = (
+        str(detail_dict.get("suggested_action"))
+        if detail_dict and detail_dict.get("suggested_action")
+        else None
+    )
+    resolved_ref = (
+        str(detail_dict.get("explanation") or detail_dict.get("message") or exc.detail)
+        if detail_dict
+        else str(exc.detail)
+    )
+
     res = build_error_response(
-        error_code=code,
+        error_code=resolved_code,
         custom_explanation=exc.detail,
-        reference_msg=str(exc.detail),
-        custom_title=title
+        custom_action=resolved_action,
+        reference_msg=resolved_ref,
+        custom_title=resolved_title
     )
     return dispatch_response(request, exc, exc.status_code, res)
 

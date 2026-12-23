@@ -106,12 +106,16 @@ def build_error_response(
     
     raw_exp = custom_explanation or dict_entry["explanation"]
     if isinstance(raw_exp, dict):
-        if "message" in raw_exp and "errors" in raw_exp and isinstance(raw_exp["errors"], list):
+        if raw_exp.get("explanation"):
+            explanation = str(raw_exp["explanation"])
+        elif "message" in raw_exp and "errors" in raw_exp and isinstance(raw_exp["errors"], list):
             explanation = f"{raw_exp['message']}: {', '.join(str(e) for e in raw_exp['errors'])}"
         elif "message" in raw_exp:
             explanation = str(raw_exp["message"])
+        elif raw_exp.get("title"):
+            explanation = str(raw_exp["title"])
         else:
-            explanation = str(raw_exp)
+            explanation = dict_entry["explanation"]
     elif isinstance(raw_exp, list):
         explanation = ", ".join(str(x) for x in raw_exp)
     else:

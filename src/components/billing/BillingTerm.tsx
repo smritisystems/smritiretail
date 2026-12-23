@@ -2447,11 +2447,21 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     });
 
     const rawTaxable = Math.max(0, baseForPerc - billDiscount + aboveTaxAddons - aboveTaxDeductions);
-    const adjustedTaxableValue = Math.round(rawTaxable * 100) / 100;
+    const preTaxAdjustmentRatio = baseForPerc > 0
+      ? Math.max(0, rawTaxable / baseForPerc)
+      : 1;
+    const totalTax = roundCurrency(recomputed.taxTotal * preTaxAdjustmentRatio);
+    const inclusiveTaxTotal = roundCurrency(
+      recomputed.items.reduce(
+        (sum, line) => sum + (line.isTaxInclusive ? Number(line.taxAmount || 0) : 0),
+        0,
+      ) * preTaxAdjustmentRatio,
+    );
+    const adjustedTaxableValue = roundCurrency(Math.max(0, rawTaxable - inclusiveTaxTotal));
 
     const totalAddons = Math.round((aboveTaxAddons + belowTaxAddons) * 100) / 100;
     const totalDeductions = Math.round((aboveTaxDeductions + belowTaxDeductions) * 100) / 100;
-    const unroundedNet = Math.max(0, adjustedTaxableValue + belowTaxAddons - belowTaxDeductions);
+    const unroundedNet = Math.max(0, adjustedTaxableValue + totalTax + belowTaxAddons - belowTaxDeductions);
     const roundedNet = roundCurrency(unroundedNet);
     const roundOff = roundCurrency(roundedNet - unroundedNet);
     const netAmount = roundedNet;
@@ -2462,7 +2472,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       salesValue: recomputed.subtotal,
       itemDiscount: recomputed.discountTotal,
       billDiscount,
-      totalTax: 0,
+      totalTax,
       totalAddons,
       totalDeductions,
       aboveTaxAddons: Math.round(aboveTaxAddons * 100) / 100,
@@ -2565,6 +2575,16 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     billingPreview?.fingerprint === previewFingerprint
       ? billingPreview.error
       : undefined;
+  const isEffectiveTaxInclusive = Boolean(
+    items.some((it) => it.isTaxInclusive === true)
+    || (items.every((it) => it.isTaxInclusive == null)
+      && Boolean(
+        headerState.customer?.isTaxInclusive
+        ?? headerState.customer?.is_tax_inclusive
+        ?? headerState.customer?.taxInclusive
+        ?? ((headerState.salesChannel || "").toUpperCase() === "POS_RETAIL")
+      ))
+  );
   // All add-on, deduction, and freight charges are authoritatively calculated in backend preview & checkout
   const hasUnsupportedCharges = false;
   const summaryTotals: BillingSummaryTotals = useMemo(() => {
@@ -6535,12 +6555,12 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                     }`}
                   >
                     {currentPreviewError
-                      ? `Backend preview failed: ${currentPreviewError}`
+                      ? `Bill verification attention: ${currentPreviewError}`
                       : previewIsCurrent && !hasUnsupportedCharges
                         ? "Backend-authoritative prices, discounts, GST and rounding validated."
                         : hasUnsupportedCharges
-                          ? "Backend preview excludes extra charges; this invoice cannot be settled yet."
-                          : "Validating invoice with the backend…"}
+                          ? "Extra charges require verification before settlement."
+                          : "Validating invoice calculations…"}
                     {currentPreviewError && (
                       <button
                         type="button"
@@ -6793,7 +6813,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                         >
                           <div className="flex items-center justify-between font-bold text-slate-700 dark:text-slate-300">
                             <span>Inline GST Breakup</span>
-                            <span className="font-mono text-emerald-700 dark:text-emerald-400">TAX=Inc.</span>
+                            <span className="font-mono text-emerald-700 dark:text-emerald-400">
+                              {isEffectiveTaxInclusive ? "TAX=Inc." : "TAX=Exc."}
+                            </span>
                           </div>
                           <div className="font-mono text-slate-600 dark:text-slate-400 truncate">
                             {slabEntries.map(([label, amt]) => `${label}: ₹${amt.toFixed(2)}`).join(" | ")}
@@ -6854,7 +6876,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                     Net Payable
                   </span>
                   <span className={`text-[10px] ${sourceBillingSelection?.sourceType === "SALES_ORDER" ? "text-slate-300" : "text-slate-500 dark:text-slate-400"}`}>
-                    {headerState.transaction === "Credit" ? "B2B Credit" : "Counter Cash"} · GST Inc.
+                    {headerState.transaction === "Credit" ? "B2B Credit" : "Counter Cash"} ·{" "}
+                    {isEffectiveTaxInclusive ? "GST Inc." : "GST Exc."}
                   </span>
                 </div>
                 <span className={`text-2xl font-black tracking-tight font-mono ${sourceBillingSelection?.sourceType === "SALES_ORDER" ? "text-white" : "text-blue-600 dark:text-blue-400"}`}>
