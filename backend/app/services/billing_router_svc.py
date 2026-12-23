@@ -215,8 +215,8 @@ class BillingRouterService:
     ) -> Optional[str]:
         """Resolve a branch identifier (id or display code like 'MAIN') to the canonical branches.id FK."""
         for candidate in (
-            str(raw_branch_id or "").strip(),
             str(tenant.branch_id or "").strip(),
+            str(raw_branch_id or "").strip(),
         ):
             if not candidate:
                 continue
