@@ -4573,6 +4573,11 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       onRefreshData?.();
     } catch (err: any) {
       console.error("[BillingTerm] Invoice settlement failed:", err);
+      // Release rejected client idempotency key on non-409 4xx validation/business errors
+      // so the cashier can fix the data (e.g., stock/GST/credit) and retry cleanly.
+      if (typeof err?.status === "number" && err.status >= 400 && err.status < 500 && err.status !== 409) {
+        settlementIdempotencyKeyRef.current = null;
+      }
       // Detect SMRITI-INV-DUP-001: duplicate invoice number — refresh from backend
       const errDetail = err?.detail ?? err?.body?.detail;
       const dupCode = typeof errDetail === "object" ? errDetail?.code : undefined;

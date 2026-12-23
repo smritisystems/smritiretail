@@ -1149,6 +1149,7 @@ class CanonicalSalesPostingWriter:
                     branch_id=branch_id,
                     terminal_id=req.context.terminal_id or "COMMON",
                     transaction_type=_tx_type,
+                    commit=False,
                 )
                 _series_id = _resolved.get("seriesId")
                 if _series_id and not _series_id.startswith("SER-AUTO-"):
@@ -1158,6 +1159,7 @@ class CanonicalSalesPostingWriter:
                         branch=branch_id or "MAIN",
                         fy=_resolved.get("financialYear") or f"{date.today().year}-{date.today().year + 1}",
                         username=req.context.cashier_id or "SYSTEM",
+                        commit=False,
                     )
                 else:
                     # Auto-instantiated fallback series: use the preview number but
@@ -1169,6 +1171,7 @@ class CanonicalSalesPostingWriter:
                             branch=branch_id or "MAIN",
                             fy=_resolved.get("financialYear") or f"{date.today().year}-{date.today().year + 1}",
                             username=req.context.cashier_id or "SYSTEM",
+                            commit=False,
                         )
                     else:
                         # Last-resort deterministic UUID fallback (no series at all)

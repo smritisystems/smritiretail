@@ -358,7 +358,8 @@ class NumberingService:
         branch_id: Optional[str],
         terminal_id: str,
         transaction_type: str,
-        bill_type: str = "Product"
+        bill_type: str = "Product",
+        commit: bool = True,
     ) -> dict:
         """
         Resolves the authoritative Bill Prefix for a POS terminal given transaction type.
@@ -481,8 +482,11 @@ class NumberingService:
                 updated_by="SYSTEM"
             )
             self.db.add(series)
-            await self.db.commit()
-            await self.db.refresh(series)
+            if commit:
+                await self.db.commit()
+                await self.db.refresh(series)
+            else:
+                await self.db.flush()
 
         # Calculate next doc number preview
         start_num = series.start_number or 1
