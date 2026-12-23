@@ -34,6 +34,7 @@ from ..models.auth import User
 from ..models.crm import Customer, CustomerGroup
 from ..models.pos import POSParkedCart, POSShiftDenominationCount
 from ..models.sales import InvoiceCustomerChangeLog
+from ..models.tenant import Branch
 from ..models.transaction_integrity import TransactionIdempotencyRecord
 from ..repositories.customer import CustomerRepository
 from .billing_profile_service import BillingProfileService
@@ -223,11 +224,54 @@ class BillingRouterService:
             rand_suffix = uuid.uuid4().hex[:4].upper()
             slip_no = f"HOLD-{date_str}-{rand_suffix}"
 
+        # Resolve valid branches.id FK for this company (payload may pass display code like 'MAIN')
+        candidate_branch_id = str(payload.get("branch_id") or tenant.branch_id or "").strip()
+        resolved_branch_id: Optional[str] = None
+        if candidate_branch_id:
+            branch_row = (
+                await db.execute(
+                    select(Branch.id).where(
+                        and_(
+                            Branch.company_id == tenant.company_id,
+                            Branch.is_deleted.is_(False),
+                            Branch.id == candidate_branch_id,
+                        )
+                    )
+                )
+            ).scalar_one_or_none()
+            if branch_row:
+                resolved_branch_id = branch_row
+        if not resolved_branch_id and tenant.branch_id:
+            tenant_branch_row = (
+                await db.execute(
+                    select(Branch.id).where(
+                        and_(
+                            Branch.company_id == tenant.company_id,
+                            Branch.is_deleted.is_(False),
+                            Branch.id == tenant.branch_id,
+                        )
+                    )
+                )
+            ).scalar_one_or_none()
+            if tenant_branch_row:
+                resolved_branch_id = tenant_branch_row
+        if not resolved_branch_id:
+            resolved_branch_id = (
+                await db.execute(
+                    select(Branch.id)
+                    .where(and_(Branch.company_id == tenant.company_id, Branch.is_deleted.is_(False)))
+                    .order_by(Branch.is_default.desc(), Branch.created_at.asc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+        if not resolved_branch_id:
+            raise HTTPException(status_code=400, detail="No active branch found for company to park bill.")
+
         parked_cart = POSParkedCart(
             id=f"park-{uuid.uuid4().hex[:12]}",
-            tenant_id=tenant.tenant_id,
+            tenant_id=getattr(tenant, "tenant_id", None) or tenant.company_id,
             company_id=tenant.company_id,
-            branch_id=payload.get("branch_id", "BR-001"),
+            branch_id=resolved_branch_id,
             session_id=payload.get("session_id", "SESSION-DEFAULT"),
             cashier_id=payload.get("cashier_id") or getattr(current_user, "id", "cashier-1"),
             hold_slip_number=slip_no,

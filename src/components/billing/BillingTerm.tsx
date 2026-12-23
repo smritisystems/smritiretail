@@ -1094,8 +1094,55 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     discCode: string;
     discQty: string;
     discPercent: string;
+    discAmt: string;
+    discEditMode?: "PERCENT" | "AMOUNT";
     discountSelection?: "AUTO" | "NONE";
     staff: string;
+  };
+  const syncDirectDiscountFromPercent = (gross: number, pctStr: string) => {
+    if (!pctStr.trim()) {
+      return { discPercent: "", discAmt: "", discEditMode: "PERCENT" as const };
+    }
+    const rawPct = parseFloat(pctStr);
+    if (!Number.isFinite(rawPct)) {
+      return { discPercent: pctStr, discAmt: "", discEditMode: "PERCENT" as const };
+    }
+    const clampedPct = Math.min(100, Math.max(0, rawPct));
+    const computedAmt = gross > 0 ? Math.round(((gross * clampedPct) / 100) * 100) / 100 : 0;
+    return {
+      discPercent: rawPct > 100 || rawPct < 0 ? String(clampedPct) : pctStr,
+      discAmt: computedAmt > 0 ? computedAmt.toFixed(2) : (clampedPct === 0 ? "0.00" : ""),
+      discEditMode: "PERCENT" as const,
+    };
+  };
+  const syncDirectDiscountFromAmount = (gross: number, amtStr: string) => {
+    if (!amtStr.trim()) {
+      return { discAmt: "", discPercent: "", discEditMode: "AMOUNT" as const };
+    }
+    const rawAmt = parseFloat(amtStr);
+    if (!Number.isFinite(rawAmt)) {
+      return { discAmt: amtStr, discPercent: "", discEditMode: "AMOUNT" as const };
+    }
+    const cappedAmt = gross > 0 ? Math.min(gross, Math.max(0, rawAmt)) : Math.max(0, rawAmt);
+    const computedPct = gross > 0 && cappedAmt > 0
+      ? Number(((cappedAmt / gross) * 100).toFixed(4)).toString()
+      : (cappedAmt === 0 ? "0" : "");
+    return {
+      discAmt: rawAmt !== cappedAmt ? cappedAmt.toFixed(2) : amtStr,
+      discPercent: computedPct,
+      discEditMode: "AMOUNT" as const,
+    };
+  };
+  const syncDirectDiscountOnRateOrQtyChange = (prev: DirectEntry, nextRateStr: string, nextQtyStr: string): DirectEntry => {
+    const nextGross = (parseFloat(nextRateStr) || 0) * (parseFloat(nextQtyStr) || 0);
+    const updated = { ...prev, rate: nextRateStr, qty: nextQtyStr };
+    if (prev.discEditMode === "AMOUNT" && prev.discAmt.trim()) {
+      return { ...updated, ...syncDirectDiscountFromAmount(nextGross, prev.discAmt) };
+    }
+    if (prev.discPercent.trim()) {
+      return { ...updated, ...syncDirectDiscountFromPercent(nextGross, prev.discPercent) };
+    }
+    return updated;
   };
   const [directEntry, setDirectEntry] = useState<DirectEntry>({
     barcode: "",
@@ -1106,6 +1153,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     discCode: "",
     discQty: "",
     discPercent: "",
+    discAmt: "",
+    discEditMode: "PERCENT",
     discountSelection: "AUTO",
     staff: currentUser?.name || ""
   });
@@ -1421,7 +1470,13 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     });
   }, [headerState.transaction, headerState.billType, isReadOnlyView, loadedDocMetadata, items.length]);
 
+  const isB2cRetailSale =
+    (headerState.salesChannel || "").toUpperCase() === "POS_RETAIL"
+    || headerState.transaction === "Cash"
+    || !headerState.customer
+    || /walk-?in|counter/i.test(headerState.customer?.name || "");
   const hasGstProfile = Boolean(headerState.customer?.gstNumber || headerState.billedGstin);
+  const requiresCustomerGstin = !isB2cRetailSale;
   const transactionCustomerPolicy = billingTransactionPolicy?.customer;
   const permittedTransactions = transactionCustomerPolicy?.allowed_transactions
     || billingTransactionPolicy?.allowed_transactions
@@ -1531,7 +1586,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       );
       return;
     }
-    if (!hasGstProfile) {
+    if (requiresCustomerGstin && !hasGstProfile) {
       onNotification?.("GST profile pending", "Add a customer GSTIN before opening settlement.", "error");
       return;
     }
@@ -1638,6 +1693,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       discCode: "",
       discQty: "",
       discPercent: "",
+      discAmt: "",
+      discEditMode: "PERCENT",
       staff: headerState.salesStaff
     });
     setCustomerSearchInput("");
@@ -1797,20 +1854,30 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           evalDate: new Date()
         });
 
-        setDirectEntry(prev => ({
-          ...prev,
-          stockNo:         stockVal,
-          barcode:         barcodeVal,
-          itemDescription: descVal,
-          article:         (result.record?.article_no as string) || (result.record?.style_code as string) || (result.record?.article as string) || (result.record?.item_code as string) || undefined,
-          color:           (result.record?.color as string) || (result.record?.colour as string) || undefined,
-          size:            (result.record?.size as string) || undefined,
-          rate:            rateVal,
-          discountSelection: "AUTO",
-          discCode:        bestPromo.promo ? bestPromo.promoCode : (prev.discCode || "ILD"),
-          discPercent:     bestPromo.promo ? bestPromo.discountPct.toFixed(2) : (prev.discPercent || "0.00"),
-          discQty:         prev.discQty || prev.qty || "1"
-        }));
+        setDirectEntry(prev => {
+          const parsedRate = parseFloat(rateVal) || 0;
+          const parsedQty = parseFloat(prev.qty) || 1;
+          const nextPctNum = bestPromo.promo ? bestPromo.discountPct : (parseFloat(prev.discPercent) || 0);
+          const nextAmtNum = parsedRate * parsedQty > 0 && nextPctNum > 0
+            ? Math.round(((parsedRate * parsedQty * nextPctNum) / 100) * 100) / 100
+            : 0;
+          return {
+            ...prev,
+            stockNo:         stockVal,
+            barcode:         barcodeVal,
+            itemDescription: descVal,
+            article:         (result.record?.article_no as string) || (result.record?.style_code as string) || (result.record?.article as string) || (result.record?.item_code as string) || undefined,
+            color:           (result.record?.color as string) || (result.record?.colour as string) || undefined,
+            size:            (result.record?.size as string) || undefined,
+            rate:            rateVal,
+            discountSelection: "AUTO",
+            discCode:        bestPromo.promo ? bestPromo.promoCode : (prev.discCode || "ILD"),
+            discPercent:     bestPromo.promo ? bestPromo.discountPct.toFixed(2) : prev.discPercent,
+            discAmt:         nextAmtNum > 0 ? nextAmtNum.toFixed(2) : (bestPromo.promo ? "0.00" : prev.discAmt),
+            discEditMode:    "PERCENT",
+            discQty:         prev.qty || "1"
+          };
+        });
         // Keep focus in the direct-entry row after selection (focus restoration
         // is handled by F2Dispatcher.closeLookup → originElementRef, which points
         // back to the directStockNoRef input automatically).
@@ -2025,6 +2092,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             discCode: "",
             discQty: "",
             discPercent: "",
+            discAmt: "",
+            discEditMode: "PERCENT",
             staff: directEntry.staff
           });
           onNotification?.("Edit Cancelled", "Direct entry reset to scan mode.", "info");
@@ -2263,8 +2332,13 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   const directQtyNum = parseFloat(directEntry.qty) || 0;
   const directGrossValue = directRateNum * directQtyNum;
   const directDiscPctNum = parseFloat(directEntry.discPercent) || 0;
-  const directDiscAmt = directDiscPctNum > 0 ? (directGrossValue * directDiscPctNum) / 100 : (parseFloat(directEntry.discQty) || 0);
-  const directLineTotal = Math.max(0, directGrossValue - directDiscAmt);
+  const directDiscAmtRaw = parseFloat(directEntry.discAmt) || 0;
+  const directDiscAmt = directEntry.discEditMode === "AMOUNT"
+    ? Math.min(directGrossValue, Math.max(0, directDiscAmtRaw))
+    : directDiscPctNum > 0
+      ? Math.round(((directGrossValue * directDiscPctNum) / 100) * 100) / 100
+      : Math.min(directGrossValue, Math.max(0, directDiscAmtRaw));
+  const directLineTotal = Math.max(0, Math.round((directGrossValue - directDiscAmt) * 100) / 100);
 
   // Recompute Summary Totals
   const estimatedSummaryTotals: BillingSummaryTotals = useMemo(() => {
@@ -2615,7 +2689,11 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       evalDate: new Date()
     });
 
-    const nextEntry = {
+    const nextPromoPct = bestPromo.promo ? bestPromo.discountPct : (parseFloat(directEntry.discPercent) || 0);
+    const nextPromoAmt = numRate * numQty > 0 && nextPromoPct > 0
+      ? Math.round(((numRate * numQty * nextPromoPct) / 100) * 100) / 100
+      : 0;
+    const nextEntry: DirectEntry = {
       ...directEntry,
       stockNo: stockVal,
       barcode: barcodeVal,
@@ -2626,8 +2704,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       rate: rateVal,
       discountSelection: "AUTO" as const,
       discCode: bestPromo.promo ? bestPromo.promoCode : (directEntry.discCode || "ILD"),
-      discPercent: bestPromo.promo ? bestPromo.discountPct.toFixed(2) : (directEntry.discPercent || "0.00"),
-      discQty: directEntry.discQty || directEntry.qty || "1"
+      discPercent: bestPromo.promo ? bestPromo.discountPct.toFixed(2) : directEntry.discPercent,
+      discAmt: nextPromoAmt > 0 ? nextPromoAmt.toFixed(2) : (bestPromo.promo ? "0.00" : directEntry.discAmt),
+      discEditMode: "PERCENT",
+      discQty: directEntry.qty || "1"
     };
     setDirectEntry(nextEntry);
     setSelectedItemProductMeta(p as AutoPopulateProductResult);
@@ -2802,6 +2882,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           discCode: "",
           discQty: "",
           discPercent: "",
+          discAmt: "",
+          discEditMode: "PERCENT",
         }));
         return true;
       }
@@ -2815,10 +2897,14 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
     const entryRateNum = parseFloat(entry.rate) || 0;
     const entryQtyNum = parseFloat(entry.qty) || 0;
+    const entryGrossVal = entryRateNum * entryQtyNum;
     const entryDiscPctNum = parseFloat(entry.discPercent) || 0;
-    const entryDiscAmt = entryDiscPctNum > 0
-      ? ((entryRateNum * entryQtyNum) * entryDiscPctNum) / 100
-      : (parseFloat(entry.discQty) || 0);
+    const entryDiscAmtRaw = parseFloat(entry.discAmt) || 0;
+    const entryDiscAmt = entry.discEditMode === "AMOUNT"
+      ? Math.min(entryGrossVal, Math.max(0, entryDiscAmtRaw))
+      : entryDiscPctNum > 0
+        ? Math.round(((entryGrossVal * entryDiscPctNum) / 100) * 100) / 100
+        : Math.min(entryGrossVal, Math.max(0, entryDiscAmtRaw));
 
     if (!entry.stockNo && !entry.barcode && !entry.itemDescription) return false;
 
@@ -3151,6 +3237,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             discCode: "",
             discQty: "",
             discPercent: "",
+            discAmt: "",
+            discEditMode: "PERCENT",
             staff: entry.staff
           });
           setSelectedItemProductMeta(null);
@@ -3279,6 +3367,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         discCode: "",
         discQty: "",
         discPercent: "",
+        discAmt: "",
+        discEditMode: "PERCENT",
         staff: entry.staff
       });
       setSelectedItemProductMeta(null);
@@ -3451,6 +3541,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       discCode: item.discCode || "",
       discQty: String(item.discQty || ""),
       discPercent: item.discPercent ? String(item.discPercent) : "",
+      discAmt: item.discAmt ? Number(item.discAmt).toFixed(2) : "",
+      discEditMode: item.discAmt && !item.discPercent ? "AMOUNT" : "PERCENT",
       staff: item.salesStaff || directEntry.staff
     });
     onNotification?.("Editing Line Item", `Item #${item.sNo} (${item.stockNo}) loaded into Direct Entry. Modify and press Enter to save.`, "info");
@@ -3458,7 +3550,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   };
 
   const handleReturnInvoice = () => {
-    openRecallModal();
+    setTransactionBrowserTab("INVOICES");
+    setTransactionBrowserInvoiceStatus(undefined);
+    setTransactionBrowserOpenVersion(version => version + 1);
+    setShowTransactionBrowserModal(true);
   };
 
   const openRecallModal = () => {
@@ -4494,7 +4589,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       onNotification?.("Settlement", "Add items to invoice before exact cash settlement [F7].", "error");
       return;
     }
-    if (!hasGstProfile) {
+    if (requiresCustomerGstin && !hasGstProfile) {
       onNotification?.("GST profile pending", "Add a customer GSTIN before exact cash settlement [F7].", "error");
       return;
     }
@@ -4774,7 +4869,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             type="button"
             onClick={handleReturnInvoice}
             className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer shadow-2xs"
-            title="Sales Return / Recall (Alt+3)"
+            title="Sales Return / Credit Note (Alt+3)"
           >
             <RotateCcw size={14} className="text-amber-600" />
             <span>Return</span>
@@ -6169,6 +6264,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       discCode: "",
                       discQty: "",
                       discPercent: "",
+                      discAmt: "",
+                      discEditMode: "PERCENT",
                       staff: directEntry.staff
                     });
                   }}
@@ -6255,7 +6352,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   min="0"
                   max="9999999.99"
                   value={directEntry.rate}
-                  onChange={e => setDirectEntry({ ...directEntry, rate: e.target.value })}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setDirectEntry(prev => syncDirectDiscountOnRateOrQtyChange(prev, val, prev.qty));
+                  }}
                   onKeyDown={e => e.key === "Enter" && void handleCommitDirectEntry()}
                   placeholder="Rate"
                   className="w-[85px] md:w-[54px] xl:w-[70px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 md:px-1 xl:px-2 text-right bg-white dark:bg-slate-800 font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
@@ -6280,7 +6380,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       directBarcodeRef.current?.focus();
                       return;
                     }
-                    setDirectEntry(prev => ({ ...prev, qty: e.target.value }));
+                    const nextQtyVal = e.target.value;
+                    setDirectEntry(prev => syncDirectDiscountOnRateOrQtyChange(prev, prev.rate, nextQtyVal));
                   }}
                   onKeyDown={e => e.key === "Enter" && void handleCommitDirectEntry()}
                   placeholder="Qty"
@@ -6307,18 +6408,28 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                         ...prev,
                         discountSelection: "NONE",
                         discCode: "ILD",
-                        discPercent: "0.00"
+                        discPercent: "0.00",
+                        discAmt: "0.00",
+                        discEditMode: "PERCENT"
                       }));
                       return;
                     }
 
-                    setDirectEntry(prev => ({
-                      ...prev,
-                      discountSelection: "AUTO",
-                      discCode: recommendedDirectDiscountCode === "No discount" ? "ILD" : recommendedDirectDiscountCode,
-                      discPercent: recommendedDirectDiscountPercent.toFixed(2),
-                      discQty: prev.discQty || prev.qty || "1"
-                    }));
+                    setDirectEntry(prev => {
+                      const nextPct = recommendedDirectDiscountPercent.toFixed(2);
+                      const nextAmt = directGrossValue > 0 && recommendedDirectDiscountPercent > 0
+                        ? ((directGrossValue * recommendedDirectDiscountPercent) / 100).toFixed(2)
+                        : "0.00";
+                      return {
+                        ...prev,
+                        discountSelection: "AUTO",
+                        discCode: recommendedDirectDiscountCode === "No discount" ? "ILD" : recommendedDirectDiscountCode,
+                        discPercent: nextPct,
+                        discAmt: nextAmt,
+                        discEditMode: "PERCENT",
+                        discQty: prev.qty || "1"
+                      };
+                    });
                   }}
                   title={`Recommended discount: ${recommendedDirectDiscountCode}${recommendedDirectDiscountPercent ? ` (${recommendedDirectDiscountPercent.toFixed(2)}%)` : ""}`}
                   className="w-[180px] max-w-full md:w-[120px] xl:w-[150px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-[10px] rounded-lg px-1 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
@@ -6332,16 +6443,52 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   <option value="NONE">No discount</option>
                 </select>
 
-                {/* Disc % */}
+                {/* Disc % (2-way synced with Disc.Amt) */}
                 <input
                   type="number"
                   min="0"
                   max="100"
                   step="0.01"
+                  aria-label="Line discount percentage"
+                  data-testid="direct-disc-pct-input"
                   value={directEntry.discPercent}
-                  onChange={e => setDirectEntry({ ...directEntry, discPercent: e.target.value })}
+                  onChange={e => {
+                    const synced = syncDirectDiscountFromPercent(directGrossValue, e.target.value);
+                    setDirectEntry(prev => ({
+                      ...prev,
+                      ...synced,
+                      discCode: prev.discCode || "ILD",
+                      discountSelection: parseFloat(e.target.value) > 0 ? "AUTO" : prev.discountSelection,
+                    }));
+                  }}
+                  onKeyDown={e => e.key === "Enter" && void handleCommitDirectEntry()}
                   placeholder="Disc %"
-                  className="w-[70px] md:w-[50px] xl:w-[58px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1 md:px-2 text-right bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
+                  title="Discount % (auto-calculates Disc ₹)"
+                  className="w-[66px] md:w-[54px] xl:w-[62px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 text-right bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
+                />
+
+                {/* Disc.Amt ₹ (Shoper 9 parity: typing ₹ auto-calculates Disc %) */}
+                <input
+                  type="number"
+                  min="0"
+                  max={directGrossValue > 0 ? directGrossValue : undefined}
+                  step="0.01"
+                  aria-label="Line discount amount"
+                  data-testid="direct-disc-amt-input"
+                  value={directEntry.discAmt}
+                  onChange={e => {
+                    const synced = syncDirectDiscountFromAmount(directGrossValue, e.target.value);
+                    setDirectEntry(prev => ({
+                      ...prev,
+                      ...synced,
+                      discCode: prev.discCode || "ILD",
+                      discountSelection: parseFloat(e.target.value) > 0 ? "AUTO" : prev.discountSelection,
+                    }));
+                  }}
+                  onKeyDown={e => e.key === "Enter" && void handleCommitDirectEntry()}
+                  placeholder="Disc ₹"
+                  title="Discount Amount ₹ (auto-calculates Disc %)"
+                  className="w-[72px] md:w-[62px] xl:w-[70px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 text-right bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
                 />
 
                 <select
@@ -6538,69 +6685,87 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 mt-1">
-                    <div className="flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-[10px] font-bold">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setManualBillDiscountMode("FLAT");
-                          handleApplyManualBillDiscount(manualBillDiscountVal, "FLAT");
-                        }}
-                        className={`px-1.5 py-0.5 transition ${manualBillDiscountMode === "FLAT" ? "bg-emerald-600 text-white" : "bg-white dark:bg-slate-900 text-slate-600 hover:bg-slate-100"}`}
-                        title="Apply flat amount discount (₹)"
-                      >
-                        ₹
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setManualBillDiscountMode("PERCENT");
-                          handleApplyManualBillDiscount(manualBillDiscountVal, "PERCENT");
-                        }}
-                        className={`px-1.5 py-0.5 transition ${manualBillDiscountMode === "PERCENT" ? "bg-emerald-600 text-white" : "bg-white dark:bg-slate-900 text-slate-600 hover:bg-slate-100"}`}
-                        title="Apply percentage discount (%)"
-                      >
-                        %
-                      </button>
-                    </div>
+                  {(() => {
+                    const billDiscountBase = Math.max(0, Math.round((summaryTotals.salesValue - summaryTotals.itemDiscount) * 100) / 100);
+                    const manualNum = parseFloat(manualBillDiscountVal);
+                    const billPctDisplay = manualBillDiscountMode === "PERCENT"
+                      ? manualBillDiscountVal
+                      : (manualBillDiscountVal && Number.isFinite(manualNum) && billDiscountBase > 0
+                        ? Number(((Math.min(billDiscountBase, Math.max(0, manualNum)) / billDiscountBase) * 100).toFixed(4)).toString()
+                        : "");
+                    const billAmtDisplay = manualBillDiscountMode === "FLAT"
+                      ? manualBillDiscountVal
+                      : (manualBillDiscountVal && Number.isFinite(manualNum) && billDiscountBase > 0
+                        ? ((billDiscountBase * Math.min(100, Math.max(0, manualNum))) / 100).toFixed(2)
+                        : "");
+                    return (
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <div className="flex items-center flex-1 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-900 overflow-hidden">
+                          <span className="px-1.5 text-[10px] font-bold text-slate-500 bg-slate-50 dark:bg-slate-800 h-6 flex items-center border-r border-slate-200 dark:border-slate-700">%</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.01"
+                            disabled={!!sourceBillingSelection}
+                            aria-label="Bill discount percentage"
+                            data-testid="bill-disc-pct-input"
+                            value={billPctDisplay}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setManualBillDiscountMode("PERCENT");
+                              setManualBillDiscountVal(val);
+                              handleApplyManualBillDiscount(val, "PERCENT");
+                            }}
+                            placeholder="Disc %"
+                            className="w-full h-6 px-1.5 text-xs font-mono font-semibold text-right bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none"
+                            title="Bill Discount % (auto-calculates ₹)"
+                          />
+                        </div>
 
-                    <div className="relative flex-1">
-                      <input
-                        ref={manualBillDiscountInputRef}
-                        type="number"
-                        min="0"
-                        max={manualBillDiscountMode === "PERCENT"
-                          ? 100
-                          : (summaryTotals.salesValue > 0
-                            ? Math.max(0, Math.round((summaryTotals.salesValue - summaryTotals.itemDiscount) * 100) / 100)
-                            : undefined)}
-                        step={manualBillDiscountMode === "PERCENT" ? "0.1" : "1"}
-                        disabled={!!sourceBillingSelection}
-                        value={manualBillDiscountVal}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setManualBillDiscountVal(val);
-                          handleApplyManualBillDiscount(val, manualBillDiscountMode);
-                        }}
-                        placeholder={manualBillDiscountMode === "FLAT" ? "Discount ₹ (Alt+D)..." : "Discount % (Alt+D)..."}
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded h-6 px-1.5 text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                        title="Directly edit bill discount (Alt+D)"
-                      />
-                      {manualBillDiscountVal && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setManualBillDiscountVal("");
-                            handleResetManualBillDiscount();
-                          }}
-                          className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-[10px] px-1"
-                          title="Clear manual discount and restore automatic promotions"
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                        <div className="relative flex items-center flex-1 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-900 overflow-hidden">
+                          <span className="px-1.5 text-[10px] font-bold text-slate-500 bg-slate-50 dark:bg-slate-800 h-6 flex items-center border-r border-slate-200 dark:border-slate-700">₹</span>
+                          <input
+                            ref={manualBillDiscountInputRef}
+                            type="number"
+                            min="0"
+                            max={billDiscountBase > 0 ? billDiscountBase : undefined}
+                            step="1"
+                            disabled={!!sourceBillingSelection}
+                            aria-label="Bill discount amount"
+                            data-testid="bill-disc-amt-input"
+                            value={billAmtDisplay}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const raw = parseFloat(val);
+                              const nextVal = billDiscountBase > 0 && Number.isFinite(raw) && raw > billDiscountBase
+                                ? billDiscountBase.toFixed(2)
+                                : val;
+                              setManualBillDiscountMode("FLAT");
+                              setManualBillDiscountVal(nextVal);
+                              handleApplyManualBillDiscount(nextVal, "FLAT");
+                            }}
+                            placeholder="₹ (Alt+D)"
+                            className="w-full h-6 px-1.5 pr-5 text-xs font-mono font-semibold text-right bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none"
+                            title="Bill Discount ₹ (Alt+D, auto-calculates %)"
+                          />
+                          {manualBillDiscountVal && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setManualBillDiscountVal("");
+                                handleResetManualBillDiscount();
+                              }}
+                              className="absolute right-0.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-[10px] px-1 cursor-pointer"
+                              title="Clear manual discount and restore automatic promotions"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   </div>
                 )}
 
@@ -7450,6 +7615,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                     discCode: "",
                     discQty: "",
                     discPercent: "",
+                    discAmt: "",
+                    discEditMode: "PERCENT",
                   }));
                   setSelectedItemProductMeta(null);
                   setShowProductDropdown(false);

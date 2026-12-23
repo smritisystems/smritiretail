@@ -124,6 +124,8 @@ class POSParkedCart(BaseEntity):
     __tablename__ = "pos_parked_carts"
 
     # R-014 (2026-10-27): Added ForeignKey to branches.id. Previously an unguarded String.
+    # Group B — legacy column in pos_parked_carts (NOT NULL in physical table/v1576 migration).
+    tenant_id        = Column(String(50), nullable=False)
     branch_id        = Column(String(50), ForeignKey("branches.id", ondelete="RESTRICT"), nullable=False, index=True)
     session_id       = Column(String(100), nullable=False, index=True)
     cashier_id       = Column(String(50), nullable=False, index=True)

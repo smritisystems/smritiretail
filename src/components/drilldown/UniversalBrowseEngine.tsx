@@ -224,8 +224,25 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
         sessionStorage.setItem(`smriti_f2_previous_results_${resolvedEntity}`, JSON.stringify(previousRows));
       }
       setEntityData({});
+      window.setTimeout(() => {
+        anyColumnFilterRef.current?.focus();
+      }, 0);
     }
   }, [isOpen, resolvedEntity, initialSearchValue]);
+
+  // Ensure Escape always closes the lookup modal even before focus enters the dialog
+  useEffect(() => {
+    if (!isOpen) return;
+    const onWindowKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeLookup();
+      }
+    };
+    window.addEventListener("keydown", onWindowKeyDown, true);
+    return () => window.removeEventListener("keydown", onWindowKeyDown, true);
+  }, [isOpen, closeLookup]);
 
   // ── Fetch data for the current tab ────────────────────────────────────────
   useEffect(() => {

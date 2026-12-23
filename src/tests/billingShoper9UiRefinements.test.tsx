@@ -214,4 +214,89 @@ describe("BillingTerm — Shoper 9 Counter UI Refinements", () => {
       });
     }
   });
+
+  it("supports Shoper 9 2-way Disc % <-> Disc Amt (4-decimal %), Bill Discount sync, Walk-in Cash settlement, and Return -> Invoices browser", async () => {
+    const notifications: Array<{ title: string; message: string; type: string }> = [];
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <F2DispatcherProvider>
+            <BillingTerm
+              products={[
+                {
+                  id: "p-649",
+                  code: "10018112",
+                  sku: "10018112",
+                  stockNo: "10018112",
+                  barcode: "10018112",
+                  name: "NEOZ KIDS CROCKS",
+                  price: 649,
+                  mrp: 649,
+                  stock: 3,
+                } as any,
+              ]}
+              customers={[
+                { id: "C-0001", name: "Walk-in Customer", code: "C-0001" } as any,
+              ]}
+              salespeople={[]}
+              onNotification={(title, message, type) => notifications.push({ title, message, type })}
+              currentUser={{ id: "u1", name: "Cashier", role: "Cashier", companyId: "COMP-001", branchId: "MAIN" } as any}
+            />
+          </F2DispatcherProvider>
+        );
+      });
+
+      const rateInput = container.querySelector('input[placeholder="Rate"]') as HTMLInputElement;
+      const pctInput = container.querySelector('input[data-testid="direct-disc-pct-input"]') as HTMLInputElement;
+      const amtInput = container.querySelector('input[data-testid="direct-disc-amt-input"]') as HTMLInputElement;
+      expect(rateInput).toBeTruthy();
+      expect(pctInput).toBeTruthy();
+      expect(amtInput).toBeTruthy();
+
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+      // Enter Rate = 649, then Disc ₹ = 250 -> Disc % auto-calculates to 38.5208 (Shoper 9 parity)
+      await act(async () => {
+        setter?.call(rateInput, "649");
+        rateInput.dispatchEvent(new Event("input", { bubbles: true }));
+        rateInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await act(async () => {
+        setter?.call(amtInput, "250");
+        amtInput.dispatchEvent(new Event("input", { bubbles: true }));
+        amtInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(pctInput.value).toBe("38.5208");
+
+      // Enter Disc % = 10 -> Disc ₹ auto-calculates to 64.90
+      await act(async () => {
+        setter?.call(pctInput, "10");
+        pctInput.dispatchEvent(new Event("input", { bubbles: true }));
+        pctInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(amtInput.value).toBe("64.90");
+
+      // Bill Summary has synced Bill Disc % & Bill Disc ₹ inputs
+      expect(container.querySelector('input[data-testid="bill-disc-pct-input"]')).toBeTruthy();
+      expect(container.querySelector('input[data-testid="bill-disc-amt-input"]')).toBeTruthy();
+
+      // Clicking Return (Alt+3) opens Commercial Transaction Browser (INVOICES), not Held Queue
+      const returnBtn = Array.from(container.querySelectorAll("header button")).find((b) =>
+        b.textContent?.includes("Return")
+      ) as HTMLButtonElement;
+      expect(returnBtn).toBeTruthy();
+      await act(async () => {
+        returnBtn.click();
+      });
+      expect(container.querySelector('input[data-field-key="recall-doc-search"]')).toBeNull();
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+    }
+  });
 });

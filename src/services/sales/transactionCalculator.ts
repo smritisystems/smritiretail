@@ -5,10 +5,15 @@ export function calculateLineTotal(item: SalesLineItem): SalesLineItem {
   const rate = Number(item.rate || 0);
   const value = qty * rate;
 
+  const rawPctDisc =
+    item.discPercent != null && item.discPercent !== 0
+      ? Math.round(((value * Number(item.discPercent)) / 100) * 100) / 100
+      : 0;
+  const explicitDiscAmt = item.discAmt != null ? Math.round(Number(item.discAmt) * 100) / 100 : 0;
   const discAmt =
     item.discPercent != null && item.discPercent !== 0
-      ? (value * Number(item.discPercent)) / 100
-      : Number(item.discAmt || 0);
+      ? (explicitDiscAmt > 0 && Math.abs(rawPctDisc - explicitDiscAmt) <= 0.05 ? explicitDiscAmt : rawPctDisc)
+      : explicitDiscAmt;
 
   const netAfterDisc = Math.max(0, value - discAmt);
   const taxRate = Number(item.taxPercent || 0);
