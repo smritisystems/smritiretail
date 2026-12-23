@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -258,6 +258,7 @@ class BillingRouterService:
             date_str = now.strftime("%Y%m%d")
             rand_suffix = uuid.uuid4().hex[:4].upper()
             slip_no = f"HOLD-{date_str}-{rand_suffix}"
+        slip_no = str(slip_no).replace("/", "-")
 
         resolved_branch_id = await BillingRouterService._resolve_branch_id(
             db, tenant, payload.get("branch_id")
@@ -354,7 +355,10 @@ class BillingRouterService:
             select(POSParkedCart).where(
                 and_(
                     POSParkedCart.company_id == tenant.company_id,
-                    POSParkedCart.hold_slip_number == hold_slip_number,
+                    or_(
+                        POSParkedCart.hold_slip_number == hold_slip_number,
+                        POSParkedCart.id == hold_slip_number,
+                    ),
                 )
             )
         )
@@ -392,7 +396,10 @@ class BillingRouterService:
             select(POSParkedCart).where(
                 and_(
                     POSParkedCart.company_id == company_id,
-                    POSParkedCart.hold_slip_number == hold_slip_number,
+                    or_(
+                        POSParkedCart.hold_slip_number == hold_slip_number,
+                        POSParkedCart.id == hold_slip_number,
+                    ),
                 )
             )
         )

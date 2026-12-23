@@ -475,7 +475,7 @@ async def list_active_parked_carts(
 
 
 @router.post(
-    "/pos/parked-carts/{hold_slip_number}/recall",
+    "/pos/parked-carts/{hold_slip_number:path}/recall",
     summary="Recall Parked Cart",
     description="Marks a parked cart as RECALLED and returns its snapshot for terminal restoration.",
     dependencies=[Depends(require_role(UserRole.CASHIER, UserRole.MANAGER, UserRole.SYSADMIN))],
@@ -490,7 +490,7 @@ async def recall_parked_cart(
 
 
 @router.delete(
-    "/pos/parked-carts/{hold_slip_number}",
+    "/pos/parked-carts/{hold_slip_number:path}",
     summary="Cancel Parked Cart",
     dependencies=[Depends(require_role(UserRole.CASHIER, UserRole.MANAGER, UserRole.SYSADMIN))],
 )

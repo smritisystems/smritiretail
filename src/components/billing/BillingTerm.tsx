@@ -3576,7 +3576,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       return;
     }
 
-    const suspendedNo = `HOLD-${headerState.docPrefix || "POS"}-${headerState.docNo || "1"}-${Date.now().toString().slice(-4)}`;
+    const cleanPrefix = (headerState.docPrefix || "POS").replace(/[/\\\s]+/g, "-").replace(/-+$/g, "") || "POS";
+    const suspendedNo = `HOLD-${cleanPrefix}-${headerState.docNo || "1"}-${Date.now().toString().slice(-4)}`;
     const parkedPayload = {
       hold_slip_number: suspendedNo,
       branch_id: normalizeBranchId(getTenantCompanyContext().branchId),
@@ -3640,7 +3641,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       return;
     }
     try {
-      await apiFetchV1(`/pos/parked-carts/${encodeURIComponent(suspended.holdSlipNumber)}/recall`, {
+      const recallKey = suspended.id || suspended.holdSlipNumber;
+      await apiFetchV1(`/pos/parked-carts/${encodeURIComponent(recallKey)}/recall`, {
         method: "POST"
       });
     } catch (error) {
@@ -3685,7 +3687,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   const handleDiscardSuspendedBill = async (bill: any) => {
     if (bill.sourceType !== "PARKED_CART" || !bill.holdSlipNumber) return;
     try {
-      await apiFetchV1(`/pos/parked-carts/${encodeURIComponent(bill.holdSlipNumber)}`, { method: "DELETE" });
+      const discardKey = bill.id || bill.holdSlipNumber;
+      await apiFetchV1(`/pos/parked-carts/${encodeURIComponent(discardKey)}`, { method: "DELETE" });
     } catch (error) {
       onNotification?.(
         "Parked Cart Could Not Be Deleted",
