@@ -52,6 +52,7 @@ export interface GovernedLookupComboboxProps {
   createActionLabel?: string;
   loading?: boolean;
   valueProperty?: "code" | "name";
+  dataF2Entity?: string;
 }
 
 /**
@@ -78,6 +79,7 @@ export const GovernedLookupCombobox: React.FC<GovernedLookupComboboxProps> = ({
   createActionLabel,
   loading = false,
   valueProperty = "name",
+  dataF2Entity,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
@@ -194,6 +196,7 @@ export const GovernedLookupCombobox: React.FC<GovernedLookupComboboxProps> = ({
           ref={inputRef}
           id={id}
           type="text"
+          data-f2-entity={dataF2Entity}
           value={value}
           disabled={disabled}
           autoFocus={autoFocus}

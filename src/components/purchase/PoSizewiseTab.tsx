@@ -2367,7 +2367,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
 
   useF2Screen({
     screenId: "po_sizewise",
-    defaultEntity: "variant",
+    defaultEntity: "general",
     adapter: f2Adapter,
   });
 
@@ -4011,6 +4011,7 @@ export const PoSizewiseTab: React.FC<PoSizewiseTabProps> = ({
                             type="text"
                             id={`sw-article-${idx}`}
                             name={`sw-article-${idx}`}
+                            data-f2-entity="variant"
                             aria-label={`Article or code for line ${idx + 1}`}
                             ref={idx === 0 ? firstArticleInputRef : undefined}
                             list="sw-articles-datalist"

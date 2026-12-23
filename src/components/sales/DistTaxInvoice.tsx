@@ -638,7 +638,7 @@ export const DistTaxInvoice: React.FC<SmritiDistributorTaxInvoiceWorkspaceProps>
   // ─── F2 Universal Lookup Architecture v2 — Screen Registration ──
   useF2Screen({
     screenId: "DistTaxInvoice",
-    defaultEntity: "customer",
+    defaultEntity: "general",
     adapter: (result: LookupResult) => {
       if (result.entity === "customer") {
         setDocState((prev) => ({

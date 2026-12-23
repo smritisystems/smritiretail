@@ -184,10 +184,12 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
   const [entityData, setEntityData] = useState<Record<string, Record<string, unknown>[]>>({});
   const [loading, setLoading] = useState(false);
 
-  // Pagination
+  // Pagination & Sort / Stock Controls (Shoper 9 BrowseSettings parity)
   const [page, setPage] = useState(1);
   const [remotePage, setRemotePage] = useState(1);
   const [hasRemoteNext, setHasRemoteNext] = useState(false);
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [sortState, setSortState] = useState<{ key: string; direction: "asc" | "desc" } | null>(null);
   const pageSize = 12;
 
   // ── Sync tab and initial search when the dialog opens ──────────────────────
@@ -210,6 +212,8 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
       setPage(1);
       setRemotePage(1);
       setHasRemoteNext(false);
+      setInStockOnly(false);
+      setSortState(null);
       setAnyColumnFilter(initialSearchValue || restoredFilters?.anyColumnFilter || "");
       setBottomSearchCol(restoredFilters?.bottomSearchCol || "all");
       setBottomSearchVal(restoredFilters?.bottomSearchVal || "");
@@ -301,17 +305,29 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
     fetchData();
   }, [isOpen, activeTab, initialSearchValue]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Current columns for active tab ────────────────────────────────────────
+  // ── Current columns for active tab (hide cost fields for counter roles) ─
+  const isRestrictedCostRole = Boolean(
+    userRole && /^(cashier|sales\s*executive)$/i.test(userRole.trim())
+  );
+
   const currentColumns = useMemo((): LookupColumnDef[] => {
     const saved = columns[activeTab];
     const defaults = LOOKUP_REGISTRY[activeTab]?.displayColumns ?? [];
-    return saved ?? [...defaults];
-  }, [columns, activeTab]);
+    const base = saved ?? [...defaults];
+    if (!isRestrictedCostRole) return base;
+    return base.filter(
+      (col) => !["cost_price", "purchase_price", "current_cost", "last_purch_price"].includes(col.key)
+    );
+  }, [columns, activeTab, isRestrictedCostRole]);
 
   // ── Raw dataset ────────────────────────────────────────────────────────────
   const rawDataset = useMemo(() => entityData[activeTab] ?? [], [entityData, activeTab]);
 
   const rowMatchesBrowseFilters = useCallback((row: Record<string, unknown>): boolean => {
+    if (inStockOnly && (activeTab === "variant" || activeTab === "item" || activeTab === "item_barcode")) {
+      const avail = Number(row.stock ?? row.stock_quantity ?? row.available_qty ?? row.cur_bal_qty ?? 0);
+      if (!(avail > 0)) return false;
+    }
     if (anyColumnFilter.trim()) {
       const q = anyColumnFilter.toLowerCase().trim();
       if (!Object.values(row).some(v => v != null && String(v).toLowerCase().includes(q))) {
@@ -352,12 +368,38 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
       }
     }
     return true;
-  }, [anyColumnFilter, columnFilters, currentColumns, bottomSearchVal, bottomSearchCol]);
+  }, [anyColumnFilter, columnFilters, currentColumns, bottomSearchVal, bottomSearchCol, inStockOnly, activeTab]);
 
-  // ── Filtered records ───────────────────────────────────────────────────────
+  // ── Filtered & sorted records ─────────────────────────────────────────────
   const filteredRecords = useMemo(() => {
-    return rawDataset.filter(rowMatchesBrowseFilters);
-  }, [rawDataset, rowMatchesBrowseFilters]);
+    const matched = rawDataset.filter(rowMatchesBrowseFilters);
+    if (!sortState) return matched;
+    const { key, direction } = sortState;
+    const factor = direction === "asc" ? 1 : -1;
+    return [...matched].sort((a, b) => {
+      const av = a[key];
+      const bv = b[key];
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      const an = typeof av === "number" ? av : Number(av);
+      const bn = typeof bv === "number" ? bv : Number(bv);
+      if (!Number.isNaN(an) && !Number.isNaN(bn) && String(av).trim() !== "" && String(bv).trim() !== "") {
+        return (an - bn) * factor;
+      }
+      return String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: "base" }) * factor;
+    });
+  }, [rawDataset, rowMatchesBrowseFilters, sortState]);
+
+  const handleToggleColumnSort = (colKey: string) => {
+    setPage(1);
+    setSelectedRowIndex(0);
+    setSortState((prev) => {
+      if (!prev || prev.key !== colKey) return { key: colKey, direction: "desc" };
+      if (prev.direction === "desc") return { key: colKey, direction: "asc" };
+      return null;
+    });
+  };
 
   const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize));
   useEffect(() => {
@@ -561,6 +603,15 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
         e.preventDefault();
         handleCommitSelection();
         break;
+      case "q":
+      case "Q":
+        if (e.altKey) {
+          e.preventDefault();
+          setInStockOnly((prev) => !prev);
+          setPage(1);
+          setSelectedRowIndex(0);
+        }
+        break;
       case "Escape":
         e.preventDefault();
         closeLookup();
@@ -650,6 +701,24 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
           </div>
 
           <div className="flex items-center gap-1.5">
+            {(activeTab === "variant" || activeTab === "item" || activeTab === "item_barcode") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setInStockOnly((prev) => !prev);
+                  setPage(1);
+                  setSelectedRowIndex(0);
+                }}
+                title="Toggle In-Stock Only (Alt+Q)"
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                  inStockOnly
+                    ? "bg-emerald-600 text-white border-emerald-700"
+                    : "bg-white dark:bg-[#2d3133] text-[#565e74] dark:text-[#bec6e0] border-[#c4c5d5] dark:border-[#444653] hover:bg-[#f3f4f5]"
+                }`}
+              >
+                Qty &gt; 0 (Alt+Q)
+              </button>
+            )}
             <button
               type="button"
               onClick={closeLookup}
@@ -865,14 +934,24 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
                 <table className="w-full text-left border-collapse text-xs whitespace-nowrap min-w-[750px]">
                   <thead className="bg-[#edeae1] dark:bg-[#252836] sticky top-0 z-10 border-b border-[#c4c5d5] dark:border-[#444653] text-[11px] font-bold text-[#444653] dark:text-[#bec6e0]">
                     <tr className="h-8">
-                      {currentColumns.filter(c => c.visible).map(col => (
-                        <th key={col.key}
-                          className={`px-3 border-r border-[#c4c5d5] dark:border-[#444653] ${
-                            col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"
-                          } ${col.width ?? ""}`}>
-                          {col.label}
-                        </th>
-                      ))}
+                      {currentColumns.filter(c => c.visible).map(col => {
+                        const isSorted = sortState?.key === col.key;
+                        return (
+                          <th key={col.key}
+                            onClick={() => handleToggleColumnSort(col.key)}
+                            title={`Sort by ${col.label}`}
+                            className={`px-3 border-r border-[#c4c5d5] dark:border-[#444653] cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 select-none ${
+                              col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"
+                            } ${col.width ?? ""}`}>
+                            <span>{col.label}</span>
+                            {isSorted && (
+                              <span className="ml-1 text-[10px] text-[#00288e] dark:text-[#a8b8ff]">
+                                {sortState.direction === "asc" ? "▲" : "▼"}
+                              </span>
+                            )}
+                          </th>
+                        );
+                      })}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#eceef0] dark:divide-[#2d3133] font-mono text-[11px]">

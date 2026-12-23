@@ -1364,6 +1364,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   } | null>(null);
   const [billingPreviewRetry, setBillingPreviewRetry] = useState(0);
   const [showRecallModal, setShowRecallModal] = useState<boolean>(false);
+  const [recallSearchQuery, setRecallSearchQuery] = useState<string>("");
+  const [showItemTagsStrip, setShowItemTagsStrip] = useState<boolean>(true);
   const [showBulkAddItemsModal, setShowBulkAddItemsModal] = useState<boolean>(false);
   const [showBarcodeCSVImportModal, setShowBarcodeCSVImportModal] = useState<boolean>(false);
   const [expandedHeldBillId, setExpandedHeldBillId] = useState<string | null>(null);
@@ -1711,6 +1713,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
   // References
   const directStockNoRef = useRef<HTMLInputElement>(null);
+  const directQtyInputRef = useRef<HTMLInputElement>(null);
   const customerInputRef = useRef<HTMLInputElement>(null);
 
   // Dynamic Cart Re-evaluation for Customer Promotions (e.g. Reliance 43.76% trade discount)
@@ -1723,12 +1726,12 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   // Resolution priority:
   //   Tier 1: data-f2-entity attribute on the focused element (customerSearch, directStockNo)
   //   Tier 2: fieldOverrides map below (belt-and-suspenders for the stockNo field)
-  //   Tier 3: defaultEntity = "customer" (fallback for untagged fields)
+  //   Tier 3: defaultEntity = "general" (non-lookup inputs such as Qty/Rate/Remarks are no-ops)
   // The click-triggered ProductSearchBrowserModal (setShowProductSearchModal) is NOT
   // affected — it is a non-F2 consumer and is preserved.
   useF2Screen({
     screenId: "BillingTerm",
-    defaultEntity: "customer",
+    defaultEntity: "general",
     fieldOverrides: new Map([
       ["customerSearch",  "customer" as const],
       ["directStockNo",   "variant"  as const],
@@ -1963,6 +1966,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         } else {
           directStockNoRef.current?.focus();
         }
+      } else if (e.key === "F3") {
+        e.preventDefault();
+        directQtyInputRef.current?.focus();
+        directQtyInputRef.current?.select();
       } else if (e.key === "F6") {
         e.preventDefault();
         setShowF6PromoModal(true);
@@ -2034,15 +2041,19 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           e.preventDefault();
           setSelectedRowIndex(prev => Math.min(items.length - 1, prev + 1));
         }
-      } else if (e.ctrlKey && (e.key === "n" || e.key === "N")) {
+      } else if (e.ctrlKey && (e.key === "n" || e.key === "N") || (e.altKey && e.key === "1")) {
         e.preventDefault();
         handleNewInvoice();
-      } else if (e.altKey && e.shiftKey && (e.key === "v" || e.key === "V")) {
+      } else if ((e.altKey && e.shiftKey && (e.key === "v" || e.key === "V")) || (e.altKey && e.key === "2")) {
         e.preventDefault();
         handleVoidInvoice();
-      } else if (e.ctrlKey && (e.key === "r" || e.key === "R")) {
+      } else if ((e.ctrlKey && (e.key === "r" || e.key === "R")) || (e.altKey && e.key === "3")) {
         e.preventDefault();
         handleReturnInvoice();
+      } else if (e.altKey && (e.key === "m" || e.key === "M")) {
+        e.preventDefault();
+        customerInputRef.current?.focus();
+        customerInputRef.current?.select();
       } else if (e.ctrlKey && (e.key === "p" || e.key === "P")) {
         e.preventDefault();
         e.stopPropagation();
@@ -3451,6 +3462,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   };
 
   const openRecallModal = () => {
+    setRecallSearchQuery("");
     void fetchSuspendedInvoices(headerState.customer?.isDependant ? headerState.customer.id : undefined);
     setShowRecallModal(true);
   };
@@ -4587,9 +4599,17 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     onNotification?.("Customer Added", `Customer ${newCust.name} selected.`, "success");
   };
 
-  const visibleSuspendedBills = headerState.customer?.isDependant
+  const visibleSuspendedBills = (headerState.customer?.isDependant
     ? suspendedBills.filter(bill => bill.header.customer?.id === headerState.customer?.id)
-    : suspendedBills;
+    : suspendedBills
+  ).filter(bill => {
+    const q = recallSearchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const docRef = `${bill.header.docPrefix || ""}-${bill.header.docNo || ""}`.toLowerCase();
+    const slip = (bill.holdSlipNumber || "").toLowerCase();
+    const cust = (bill.header.customer?.name || "").toLowerCase();
+    return docRef.includes(q) || slip.includes(q) || cust.includes(q);
+  });
   const activeBillingGridView = sourceBillingSelection?.sourceType === "SALES_ORDER" ? "salesOrder" : "invoice";
   const isBillingGridLayoutDirty = JSON.stringify(billingGridLayout[activeBillingGridView])
     !== JSON.stringify(savedBillingGridLayout[activeBillingGridView]);
@@ -4726,16 +4746,62 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         </div>
 
         {/* Right: Primary Actions, Overflow Menu, Shift HUD & Avatar */}
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           {/* New Bill */}
           <button
             type="button"
             onClick={handleNewInvoice}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer shadow-2xs"
-            title="New Invoice (Ctrl+N)"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer shadow-2xs"
+            title="New Invoice (Ctrl+N / Alt+1)"
           >
             <FilePlus size={14} className="text-blue-600" />
             <span>New</span>
+          </button>
+
+          {/* Direct 1-Click Recall */}
+          <button
+            type="button"
+            onClick={openRecallModal}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer shadow-2xs"
+            title="Recall Held / Suspended Bill (Ctrl+R)"
+          >
+            <History size={14} className="text-purple-600" />
+            <span>Recall{suspendedBills.length > 0 ? ` (${suspendedBills.length})` : ""}</span>
+          </button>
+
+          {/* Direct 1-Click Return */}
+          <button
+            type="button"
+            onClick={handleReturnInvoice}
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer shadow-2xs"
+            title="Sales Return / Recall (Alt+3)"
+          >
+            <RotateCcw size={14} className="text-amber-600" />
+            <span>Return</span>
+          </button>
+
+          {/* Direct 1-Click Exact Cash (F7) */}
+          <button
+            type="button"
+            onClick={() => handleExactCashSettlementRef.current?.()}
+            disabled={isReadOnlyView || items.length === 0}
+            className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Exact Cash Quick Settlement (F7)"
+          >
+            <Banknote size={14} />
+            <span>Exact Cash (F7)</span>
+          </button>
+
+          {/* Direct 1-Click Void */}
+          <button
+            type="button"
+            onClick={handleVoidInvoice}
+            disabled={isReadOnlyView}
+            className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-xs font-semibold transition cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Void / Clear Bill (Alt+2)"
+          >
+            <Trash2 size={14} />
+            <span>Void</span>
           </button>
 
           {/* More Actions Dropdown */}
@@ -5987,35 +6053,101 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
               </table>
             </div>
 
-            {/* Active Line Inspector Ribbon when row is selected */}
-            {selectedRowIndex >= 0 && selectedRowIndex < items.length && (() => {
-              const sel = items[selectedRowIndex];
+            {/* Pinned Shoper-Style Item Tags / Inspector Ribbon */}
+            {showItemTagsStrip && (() => {
+              const selIdx = selectedRowIndex >= 0 && selectedRowIndex < items.length
+                ? selectedRowIndex
+                : items.length > 0
+                ? items.length - 1
+                : -1;
+              const sel = selIdx >= 0 ? items[selIdx] : null;
               return (
-                <div className="bg-slate-100 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] min-w-0">
-                    <span className="font-bold text-blue-600 dark:text-blue-400">Line #{sel.sNo}: {sel.stockNo}</span>
-                    <span className="text-slate-800 dark:text-slate-200 font-sans font-medium">{sel.itemDescription}</span>
-                    {sel.brand && <span className="text-slate-600 dark:text-slate-400 bg-slate-200 dark:bg-slate-700 px-1.5 py-0.5 rounded text-[10px]">Brand: {sel.brand}</span>}
-                    {sel.size && <span className="text-slate-600 dark:text-slate-400 bg-slate-200 dark:bg-slate-700 px-1.5 py-0.5 rounded text-[10px]">Size: {sel.size}</span>}
-                    {sel.hsnCode && <span className="text-slate-600 dark:text-slate-400 text-[10px]">HSN: {sel.hsnCode}</span>}
-                    <span className="text-slate-600 dark:text-slate-400 text-[10px]">GST: {sel.gstPercentage}% (₹{(sel.taxAmount || 0).toFixed(2)})</span>
-                    {(sel.discAmt || 0) > 0 && <span className="text-emerald-600 dark:text-emerald-400 font-semibold text-[10px]">Disc: {sel.discCode || "ILD"} -₹{(sel.discAmt || 0).toFixed(2)} ({sel.discPercent || 0}%)</span>}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-slate-400 text-[10px]">Double-click to edit | Ctrl+D to delete</span>
-                    {!isReadOnlyView && (
+                <div
+                  data-testid="billing-item-tags-strip"
+                  className="bg-amber-50/90 dark:bg-slate-800/95 border-t border-amber-200/80 dark:border-slate-700 px-3 py-1.5 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0"
+                >
+                  {sel ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] min-w-0">
+                        <span className="font-bold text-blue-700 dark:text-blue-300">
+                          #{sel.sNo}: {sel.stockNo}
+                        </span>
+                        <span className="text-slate-800 dark:text-slate-100 font-sans font-semibold">
+                          DESC={sel.itemDescription}
+                        </span>
+                        {sel.brand && (
+                          <span className="text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-700 px-1.5 py-0.5 rounded text-[10px]">
+                            BRAND={sel.brand}
+                          </span>
+                        )}
+                        {sel.size && (
+                          <span className="text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-700 px-1.5 py-0.5 rounded text-[10px]">
+                            SIZE={sel.size}
+                          </span>
+                        )}
+                        {sel.hsnCode && (
+                          <span className="text-slate-600 dark:text-slate-400 text-[10px]">
+                            HSN={sel.hsnCode}
+                          </span>
+                        )}
+                        <span className="text-slate-700 dark:text-slate-300 text-[10px] font-bold">
+                          TAX=Inc. ({sel.gstPercentage}% · ₹{(sel.taxAmount || 0).toFixed(2)})
+                        </span>
+                        {(sel.discAmt || 0) > 0 && (
+                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold text-[10px]">
+                            DISC={sel.discCode || "ILD"} -₹{(sel.discAmt || 0).toFixed(2)} ({sel.discPercent || 0}%)
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-slate-500 dark:text-slate-400 text-[10px]">F3 Qty | Double-click edit | Ctrl+D delete</span>
+                        {!isReadOnlyView && (
+                          <button
+                            type="button"
+                            onClick={() => handleRowDoubleClick(sel, selIdx)}
+                            className="px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-bold cursor-pointer"
+                          >
+                            Edit Line
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowItemTagsStrip(false)}
+                          className="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 text-[10px] px-1 cursor-pointer"
+                          title="Hide Item Tags strip"
+                        >
+                          Hide
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-mono text-[11px] text-amber-900/80 dark:text-slate-400">
+                        Item Tags: Scan barcode or select any item row to inspect Brand · Size · HSN · Tax=Inc. · Discount
+                      </span>
                       <button
                         type="button"
-                        onClick={() => handleRowDoubleClick(sel, selectedRowIndex)}
-                        className="px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-bold cursor-pointer"
+                        onClick={() => setShowItemTagsStrip(false)}
+                        className="text-slate-500 hover:text-slate-700 dark:text-slate-400 text-[10px] px-1 cursor-pointer"
                       >
-                        Edit Line
+                        Hide
                       </button>
-                    )}
-                  </div>
+                    </>
+                  )}
                 </div>
               );
             })()}
+            {!showItemTagsStrip && (
+              <div className="border-t border-slate-200 dark:border-slate-700 px-3 py-1 flex justify-end bg-slate-50 dark:bg-slate-900 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowItemTagsStrip(true)}
+                  className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Show Item Tags
+                </button>
+              </div>
+            )}
 
             {/* Active In-Place Editing Banner */}
             {editingLineId && (
@@ -6131,7 +6263,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
                 {/* Qty with Retail Barcode Scanner Guard */}
                 <input
+                  ref={directQtyInputRef}
                   type="text"
+                  aria-label="Quantity (F3 to focus)"
                   value={directEntry.qty}
                   onChange={e => {
                     const clean = e.target.value.trim();
@@ -6964,7 +7098,36 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
               </button>
             </div>
 
-            <div className="p-4 max-h-72 overflow-y-auto">
+            <div className="p-4 max-h-80 overflow-y-auto space-y-3">
+              {/* Quick Prefix / Doc No / Customer Filter (Enter recalls top match; F2 inspects) */}
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    autoFocus
+                    data-field-key="recall-doc-search"
+                    value={recallSearchQuery}
+                    onChange={(e) => setRecallSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && visibleSuspendedBills.length > 0) {
+                        const top = visibleSuspendedBills[0];
+                        if (top.sourceType === "PARKED_CART") {
+                          e.preventDefault();
+                          void handleRecallInvoice(top);
+                        }
+                      } else if (e.key === "F2" && visibleSuspendedBills.length > 0) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const top = visibleSuspendedBills[0];
+                        setExpandedHeldBillId(prev => prev === top.id ? null : top.id);
+                      }
+                    }}
+                    placeholder="Filter by Prefix / Slip No / Customer (Enter to recall, F2 to inspect)..."
+                    className="w-full h-8 pl-8 pr-3 rounded-lg border border-outline-variant bg-surface-container-low text-xs font-mono outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+              </div>
               {suspendedBillsError && (
                 <p role="alert" className="mb-2 rounded bg-rose-50 p-2 text-xs text-rose-800 dark:bg-rose-950 dark:text-rose-200">
                   {suspendedBillsError}

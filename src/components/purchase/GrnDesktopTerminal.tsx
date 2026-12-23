@@ -55,6 +55,8 @@ import {
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
 import { computeGrnDesktopTotals } from "./grnTypes.ts";
+import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
+import type { LookupResult } from "../../context/F2DispatcherContext.tsx";
 
 export interface GrnLineItem {
   rowId: string;
@@ -368,10 +370,31 @@ export const GrnDesktopTerminal: React.FC<GrnDesktopTerminalProps> = ({
     stockInputRef.current?.focus();
   }, []);
 
-  // Keyboard Shortcuts (F2: PO, F3: Hotkeys, F4: PDT, Enter: Commit)
+  // F2 Universal Lookup Architecture v2 — Screen Registration
+  useF2Screen({
+    screenId: "GrnDesktopTerminal",
+    defaultEntity: "general",
+    adapter: (result: LookupResult) => {
+      if (result.entity === "supplier") {
+        const supId = result.id || (result.record?.id as string) || result.returnValue;
+        if (supId) onSupplierChange(supId);
+        return;
+      }
+      if (result.entity === "variant" || result.entity === "item" || result.entity === "item_barcode") {
+        const rec = result.record as any;
+        const stockVal = rec?.stock_no || rec?.sku || rec?.code || result.returnValue || "";
+        if (stockVal) {
+          setEntryStockNo(stockVal);
+          void handleStockNoLookup(stockVal);
+        }
+      }
+    },
+  });
+
+  // Keyboard Shortcuts (Alt+P: PO Browser, F3: Hotkeys, F4: PDT; F2 handled by F2DispatcherProvider)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F2") {
+      if (e.altKey && (e.key === "p" || e.key === "P")) {
         e.preventDefault();
         setShowPoModal(true);
       } else if (e.key === "F3") {
@@ -1214,6 +1237,8 @@ export const GrnDesktopTerminal: React.FC<GrnDesktopTerminalProps> = ({
               <div className="relative flex-1 max-w-[130px]">
                 <input
                   type="text"
+                  data-f2-entity="supplier"
+                  aria-label="Supplier code (F2 to browse)"
                   value={supplierId}
                   onChange={(e) => onSupplierChange(e.target.value)}
                   placeholder="ID / Code"
@@ -1869,6 +1894,8 @@ export const GrnDesktopTerminal: React.FC<GrnDesktopTerminalProps> = ({
                 <input
                   ref={stockInputRef}
                   type="text"
+                  data-f2-entity="variant"
+                  aria-label="Stock No or SKU (F2 to browse)"
                   value={entryStockNo}
                   onChange={(e) => setEntryStockNo(e.target.value)}
                   onKeyDown={(e) => {

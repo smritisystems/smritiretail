@@ -493,6 +493,14 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                 <span>Exact Cash Settlement</span>
                 <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">F7</kbd>
               </div>
+              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
+                <span>Edit Quantity / Focus Customer</span>
+                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">F3 / Alt+M</kbd>
+              </div>
+              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
+                <span>New / Void / Return</span>
+                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">Alt+1 / 2 / 3</kbd>
+              </div>
             </div>
 
             <div className="pt-2 text-right">

@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+/**
+ * Project      : SMRITI Retail OS
+ * Author       : Jawahar Ramkripal Mallah
+ * Designation  : Chief Systems Architect & Creator
+ * Email        : support@smritibooks.com
+ * Websites     : smritibooks.com | erpnbook.com | aitdl.com
+ * Version      : 1.0.0
+ * Created      : 2026-12-24
+ * Modified     : 2026-12-24
+ * Copyright    : © SMRITIBooks.com. All Rights Reserved.
+ * License      : Proprietary Commercial Software
+ * Classification: Internal — Shoper 9 Billing UI Refinement Regression Suite
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { BillingTerm } from "../components/billing/BillingTerm";
+import { F2DispatcherProvider } from "../context/F2DispatcherContext";
+import { ActiveFieldProvider } from "../context/ActiveFieldContext";
+import { UniversalBrowseEngine } from "../components/drilldown/UniversalBrowseEngine";
+import * as apiFetchV1Module from "../lib/apiFetchV1";
+
+describe("BillingTerm — Shoper 9 Counter UI Refinements", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    localStorage.clear();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    if (typeof globalThis.ResizeObserver === "undefined") {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+    vi.spyOn(apiFetchV1Module, "hasAuthSession").mockReturnValue(true);
+    vi.spyOn(apiFetchV1Module, "apiFetchV1").mockImplementation(async (url: string) => {
+      if (url.includes("/pos/parked-carts")) {
+        return [
+          {
+            id: "park-1",
+            hold_slip_number: "HOLD-A01-9001",
+            customer_name: "Jawahar R Mallah",
+            items_count: 1,
+            total_amount: 399,
+            parked_at: "2026-12-24T01:00:00Z",
+            cart_snapshot: {
+              headerState: {
+                billType: "Product",
+                transaction: "Cash",
+                docPrefix: "A01SS26",
+                docNo: "19064",
+                billDate: "24/12/2026",
+                customer: { id: "c1", name: "Jawahar R Mallah", code: "001" },
+                salesStaff: "2: SHANKAR",
+                remarks: "",
+              },
+              items: [
+                {
+                  id: "line-1",
+                  sNo: 1,
+                  stockNo: "10018112",
+                  barcode: "10018112",
+                  itemDescription: "NEOZ KIDS CROCKS",
+                  rate: 649,
+                  qty: 1,
+                  value: 649,
+                  discCode: "SD01",
+                  discQty: 1,
+                  discPercent: 38.52,
+                  discAmt: 250,
+                  total: 399,
+                  salesStaff: "2: SHANKAR",
+                  gstPercentage: 5,
+                  taxAmount: 19,
+                },
+              ],
+            },
+          },
+          {
+            id: "park-2",
+            hold_slip_number: "HOLD-A01-9002",
+            customer_name: "Walk-in Cash",
+            items_count: 1,
+            total_amount: 999,
+            parked_at: "2026-12-24T01:05:00Z",
+            cart_snapshot: {
+              headerState: {
+                billType: "Product",
+                transaction: "Cash",
+                docPrefix: "A01SS26",
+                docNo: "19065",
+                billDate: "24/12/2026",
+                customer: null,
+                salesStaff: "2: SHANKAR",
+                remarks: "",
+              },
+              items: [],
+            },
+          },
+        ];
+      }
+      if (url.includes("/sales/factors") || url.includes("/pos/") || url.includes("/universal/")) {
+        return { items: [] };
+      }
+      return {};
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    container.remove();
+  });
+
+  it("renders 1-click counter toolbar actions, pinned Item Tags toggle, F3 Qty focus, and filtered Recall", async () => {
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <F2DispatcherProvider>
+            <ActiveFieldProvider>
+              <UniversalBrowseEngine userRole="Cashier" />
+              <BillingTerm
+                initialTransaction="Cash"
+                initialSalesChannel="COUNTER_POS"
+                currentUser={{ id: "u1", username: "cashier", name: "Cashier", role: "CASHIER" } as any}
+              />
+            </ActiveFieldProvider>
+          </F2DispatcherProvider>
+        );
+      });
+
+      const headerButtons = Array.from(container.querySelectorAll("header button")).map((b) =>
+        b.textContent?.trim()
+      );
+      expect(headerButtons.some((t) => t?.includes("New"))).toBe(true);
+      expect(headerButtons.some((t) => t?.includes("Recall"))).toBe(true);
+      expect(headerButtons.some((t) => t?.includes("Return"))).toBe(true);
+      expect(headerButtons.some((t) => t?.includes("Exact Cash (F7)"))).toBe(true);
+      expect(headerButtons.some((t) => t?.includes("Void"))).toBe(true);
+
+      // Pinned Item Tags strip starts visible and can collapse / re-open cleanly
+      const strip = container.querySelector('[data-testid="billing-item-tags-strip"]');
+      expect(strip).not.toBeNull();
+      const hideBtn = Array.from(strip!.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Hide")
+      ) as HTMLButtonElement;
+      expect(hideBtn).toBeTruthy();
+
+      await act(async () => {
+        hideBtn.click();
+      });
+      expect(container.querySelector('[data-testid="billing-item-tags-strip"]')).toBeNull();
+
+      const showTagsBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Show Item Tags")
+      ) as HTMLButtonElement;
+      expect(showTagsBtn).toBeTruthy();
+
+      await act(async () => {
+        showTagsBtn.click();
+      });
+      expect(container.querySelector('[data-testid="billing-item-tags-strip"]')).not.toBeNull();
+
+      // F3 focuses the F11 Qty input; F2 on Qty stays a strict no-op (no F2 modal opened)
+      const qtyInput = container.querySelector('input[aria-label="Quantity (F3 to focus)"]') as HTMLInputElement;
+      expect(qtyInput).toBeTruthy();
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "F3", bubbles: true, cancelable: true }));
+      });
+      expect(document.activeElement).toBe(qtyInput);
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true, cancelable: true }));
+      });
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+      // Opening Recall displays quick Prefix/Slip/Customer filter input
+      const recallBtn = Array.from(container.querySelectorAll("header button")).find((b) =>
+        b.textContent?.includes("Recall")
+      ) as HTMLButtonElement;
+      await act(async () => {
+        recallBtn.click();
+      });
+
+      const recallFilterInput = container.querySelector('input[data-field-key="recall-doc-search"]') as HTMLInputElement;
+      expect(recallFilterInput).toBeTruthy();
+      expect(container.textContent).toContain("A01SS26-19064");
+      expect(container.textContent).toContain("A01SS26-19065");
+
+      // Filter by slip / customer and press F2 to expand inline items preview
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setter?.call(recallFilterInput, "9001");
+        recallFilterInput.dispatchEvent(new Event("input", { bubbles: true }));
+        recallFilterInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(container.textContent).toContain("A01SS26-19064");
+      expect(container.textContent).not.toContain("A01SS26-19065");
+
+      await act(async () => {
+        recallFilterInput.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true, cancelable: true }));
+      });
+      expect(container.textContent).toContain("NEOZ KIDS CROCKS");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+    }
+  });
+});

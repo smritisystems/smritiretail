@@ -648,6 +648,8 @@ const PremiumSalesOrderHeader: React.FC<{
               <div className="flex gap-0.5">
                 <input
                   type="text"
+                  data-f2-entity="customer"
+                  aria-label="Customer Code (F2 to browse)"
                   value={formData.customerCode || ""}
                   onChange={(e) => {
                     onFieldChange("customerCode", e.target.value);
@@ -997,10 +999,7 @@ const PremiumSalesOrderDetail: React.FC<{
                             if (!showStockModal) void handleStockNoBlur(index, e.currentTarget.value);
                           }}
                           onKeyDown={(e) => {
-                            if (e.key === "F2") {
-                              e.preventDefault();
-                              openStockLookup(index);
-                            } else if (e.key === "Enter") {
+                            if (e.key === "Enter") {
                               e.preventDefault();
                               e.currentTarget.blur();
                             }
@@ -1504,8 +1503,18 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
   // document.activeElement?.id is read at the time the adapter fires to route to the correct field.
   useF2Screen({
     screenId: "SalesOrderFormPremium",
-    defaultEntity: "variant",
+    defaultEntity: "general",
     adapter: (result: LookupResult) => {
+      if (result.entity === "customer") {
+        const rec = result.record as any;
+        setFormData((prev) => ({
+          ...prev,
+          customerId: result.id || rec?.id || prev.customerId,
+          customerCode: rec?.code || result.returnValue || prev.customerCode,
+          customerName: result.displayValue || rec?.name || prev.customerName,
+        }));
+        return;
+      }
       if (result.entity !== "variant" && result.entity !== "item" && result.entity !== "item_barcode") {
         if (process.env.NODE_ENV !== "production") {
           console.warn("[SalesOrderFormPremium][F2] FieldAdapter: unhandled entity:", result.entity);

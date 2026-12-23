@@ -1623,8 +1623,17 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
   // F2 Universal Lookup Architecture v2 Screen Registration
   useF2Screen({
     screenId: "PoGenerateTab",
-    defaultEntity: "variant",
+    defaultEntity: "general",
     adapter: (result: LookupResult) => {
+      if (result.entity === "supplier") {
+        const rec = result.record as any;
+        const supId = result.id || rec?.id || result.returnValue;
+        const supName = result.displayValue || rec?.name || header.supplierName;
+        if (supId) {
+          handleVendorChangeRequest(supId, supName, rec);
+        }
+        return;
+      }
       if (result.entity !== "variant" && result.entity !== "item" && result.entity !== "item_barcode") {
         return;
       }
@@ -3199,6 +3208,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                             <input
                               type="text"
                               id={`pogen-gen-stockno-${idx + 1}`}
+                              data-f2-entity="variant"
                               ref={idx === 0 ? firstArticleInputRef : undefined}
                               list="pogen-articles-datalist"
                               value={item.stockNo}
@@ -3458,6 +3468,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                             <input
                               type="text"
                               id={`pogen-gen-stockno-${idx + 1}`}
+                              data-f2-entity="variant"
                               ref={idx === 0 ? firstArticleInputRef : undefined}
                               list="pogen-articles-datalist"
                               value={item.stockNo}

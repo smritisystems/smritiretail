@@ -28,6 +28,8 @@ import { ProPosOfflineSyncEngine } from "../../sync/ProPosOfflineSyncEngine.ts";
 import { apiFetchV1, getTenantCompanyContext } from "../../lib/apiFetchV1.ts";
 import { recordAuditAction } from "../../lib/apiFetch";
 import { SmritiF2AdvancedItemSearch, SmritiF2SelectedItem } from "./SmritiF2AdvancedItemSearch.tsx";
+import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
+import type { LookupResult } from "../../context/F2DispatcherContext.tsx";
 import { BulkAddItemsModal } from "./modals/BulkAddItemsModal.tsx";
 import { BillingProfileSetupModal } from "./modals/BillingProfileSetupModal.tsx";
 import { BillingProfileConfigModal } from "./modals/BillingProfileConfigModal.tsx";
@@ -1265,17 +1267,58 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
     }
   };
 
+  // ─── F2 Universal Lookup Architecture v2 — Screen Registration ───────────
+  useF2Screen({
+    screenId: "SmritiBillingStudio",
+    defaultEntity: "general",
+    adapter: (result: LookupResult) => {
+      if (result.entity === "customer") {
+        const rec = result.record as any;
+        const cust: ProPosCustomer = {
+          id: result.id || rec.id || result.returnValue,
+          code: rec.code || result.returnValue || "",
+          name: result.displayValue || rec.name || "Customer",
+          phone: rec.phone || rec.mobile || "",
+          gstin: rec.gstin || undefined,
+          stateCode: rec.state_code || "27",
+          stateName: rec.state || "Maharashtra",
+          registrationType: rec.gstin ? "REGISTERED" : "UNREGISTERED",
+          creditLimit: Number(rec.credit_limit || 0),
+          currentBalance: Number(rec.current_balance || 0),
+          loyaltyPoints: Number(rec.loyalty_points || 0),
+        };
+        setCustomer(cust);
+        setShowCustomerDropdown(false);
+        return;
+      }
+      if (result.entity === "variant" || result.entity === "item" || result.entity === "item_barcode") {
+        const rec = result.record as any;
+        const stockNo = rec.sku || rec.stock_no || rec.code || result.returnValue || "";
+        const barcode = rec.barcode || rec.default_barcode || stockNo;
+        const matched = products.find((p) => p.sku === stockNo || p.barcode === barcode) || {
+          id: result.variantId || result.id || barcode || stockNo,
+          code: stockNo,
+          name: result.displayValue || rec.name || stockNo,
+          sku: stockNo,
+          barcode,
+          price: Number(rec.selling_price || rec.price || rec.mrp || 0),
+          stock: Number(rec.stock ?? rec.stock_quantity ?? 10),
+          category: rec.category || "General",
+          mrp: Number(rec.mrp || rec.selling_price || 0),
+          gstPercentage: Number(rec.gst_percentage ?? rec.tax_rate ?? 5),
+        };
+        addItemToCart(matched as Product, 1);
+        setTimeout(() => barcodeInputRef.current?.focus(), 50);
+      }
+    },
+  });
+
   // ── Keyboard Shortcuts (Cashier Productivity) ────────────────────────────
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "F1") {
         e.preventDefault();
         barcodeInputRef.current?.focus();
-        return;
-      }
-      if (e.key === "F2") {
-        e.preventDefault();
-        setShowF2Modal(true);
         return;
       }
       if (e.key === "F4" || (e.altKey && (e.key === "d" || e.key === "D"))) {
@@ -1472,6 +1515,8 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
             <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
             <input
               type="text"
+              data-f2-entity="customer"
+              aria-label="Search customer (F2 to browse)"
               value={customerSearchQuery}
               onChange={(e) => {
                 setCustomerSearchQuery(e.target.value);
@@ -2154,6 +2199,8 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
             <input
               ref={barcodeInputRef}
               type="text"
+              data-f2-entity="variant"
+              aria-label="Scan barcode or SKU (F2 to browse)"
               value={barcodeInput}
               onChange={(e) => setBarcodeInput(e.target.value)}
               placeholder="Scan Barcode / Enter SKU / Item Name (Press Enter)"

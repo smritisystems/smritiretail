@@ -52,6 +52,8 @@ import {
 import { GovernedLookupCombobox } from "./GovernedLookupCombobox.tsx";
 import { ArticleProfileControls } from "../purchase/ArticleProfileControls.tsx";
 import type { ArticleCreationProfile } from "../purchase/articleCreationProfiles.ts";
+import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
+import type { LookupResult } from "../../context/F2DispatcherContext.tsx";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -134,6 +136,39 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
   // ── Form State (Governed: ZERO Silent Hardcoding) ───────────────────────────
+  // F2 Universal Lookup Architecture v2 — Item Master Classification / Attribute Selection
+  useF2Screen({
+    screenId: "AddProductDrawer",
+    defaultEntity: "general",
+    adapter: (result: LookupResult) => {
+      const displayOrCode = result.displayValue || result.returnValue || "";
+      switch (result.entity) {
+        case "brand":
+          if (displayOrCode) setBrand(displayOrCode);
+          break;
+        case "category":
+          if (displayOrCode) setCategory(displayOrCode);
+          break;
+        case "department":
+          if (displayOrCode) setDepartment(displayOrCode);
+          break;
+        case "color":
+          if (displayOrCode) setSimpleColor(displayOrCode);
+          break;
+        case "size":
+          if (result.returnValue || result.displayValue) setSimpleSize(result.returnValue || result.displayValue);
+          break;
+        case "hsn":
+          if (result.returnValue) setHsnCode(result.returnValue);
+          break;
+        case "season":
+          if (displayOrCode) setSeason(displayOrCode);
+          break;
+        default:
+          break;
+      }
+    },
+  });
   // 1. Basic Information & SKU Identity Decision Tree
   const [autoGenerateArticleNumber, setAutoGenerateArticleNumber] = useState(false);
   const [sku, setSku] = useState("");
@@ -1400,6 +1435,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   </label>
                   <GovernedLookupCombobox
                     id="im-field-brand"
+                    dataF2Entity="brand"
                     value={brand}
                     onChange={(val) => setBrand(val)}
                     options={brandOptions}
@@ -1416,6 +1452,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   </label>
                   <GovernedLookupCombobox
                     id="im-field-category"
+                    dataF2Entity="category"
                     value={category}
                     onChange={(val) => setCategory(val)}
                     options={renderedCategoryOptions}
@@ -1450,6 +1487,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   </label>
                   <GovernedLookupCombobox
                     id="im-field-department"
+                    dataF2Entity="department"
                     value={department}
                     onChange={(val) => setDepartment(val)}
                     options={departmentOptions}
@@ -1553,6 +1591,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   </label>
                   <input
                     id="im-field-color"
+                    data-f2-entity="color"
                     type="text"
                     value={simpleColor}
                     onChange={(e) => setSimpleColor(e.target.value)}
@@ -1587,6 +1626,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   </label>
                   <input
                     id="im-field-size"
+                    data-f2-entity="size"
                     type="text"
                     value={simpleSize}
                     onChange={(e) => setSimpleSize(e.target.value)}
@@ -1644,6 +1684,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   </label>
                   <input
                     id="im-field-hsn_code"
+                    data-f2-entity="hsn"
                     type="text"
                     value={hsnCode}
                     onChange={(e) => setHsnCode(e.target.value)}
@@ -2413,6 +2454,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   </label>
                   <GovernedLookupCombobox
                     id="im-field-brand"
+                    dataF2Entity="brand"
                     value={brand}
                     onChange={(val) => setBrand(val)}
                     options={brandOptions}
@@ -2428,6 +2470,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   </label>
                   <GovernedLookupCombobox
                     id="im-field-category"
+                    dataF2Entity="category"
                     value={category}
                     onChange={(val) => setCategory(val)}
                     options={renderedCategoryOptions}
@@ -2460,6 +2503,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   </label>
                   <GovernedLookupCombobox
                     id="im-field-department"
+                    dataF2Entity="department"
                     value={department}
                     onChange={(val) => setDepartment(val)}
                     options={departmentOptions}
@@ -2739,6 +2783,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   </label>
                   <input
                     id="im-field-hsn_code"
+                    data-f2-entity="hsn"
                     type="text"
                     value={hsnCode}
                     onChange={(e) => setHsnCode(e.target.value)}
