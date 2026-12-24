@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { useDrillDown } from "../drilldown/drilldown_store.tsx";
 import { CompanySelector } from "../layout/CompanySelector.tsx";
+import { SmritiBrandLogo } from "./SmritiBrandLogo.tsx";
 import {
   EnterpriseMenuBar,
   ENTERPRISE_MENU_ITEMS,
@@ -161,13 +162,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
           onClick={onNavigateHome}
           aria-label="Go to Home Summary"
           title="SMRITI Retail OS — Go to Home Summary (Alt+D)"
-          className="flex items-center bg-white hover:bg-blue-50 px-2 py-0.5 rounded-md transition-colors shrink-0 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
+          className="flex items-center hover:bg-white/12 px-1.5 py-0.5 rounded-md transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
         >
-          <img
-            src="/smriti-retail-os-logo.png"
-            alt="SMRITI Retail OS"
-            className={`${isCompactTopBar ? "h-5" : "h-7"} w-auto object-contain select-none`}
-          />
+          <SmritiBrandLogo compact={isCompactTopBar} />
         </button>
       </div>
 
