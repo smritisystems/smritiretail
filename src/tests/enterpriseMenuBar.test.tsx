@@ -157,4 +157,35 @@ describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () 
     expect(modalHtml).toContain('Serial Number');
     expect(modalHtml).toContain('Edition');
   });
+
+  it('7. Exposes full 4-level Shoper 9 vaMenu tree parity (Cash, Reports Analysis, Catalogue Multiple Prices & Listings, Setup Tally Utilities)', () => {
+    const entries = flattenMenuSearchCatalog(ENTERPRISE_MENU_ITEMS);
+    expect(entries.length).toBeGreaterThanOrEqual(250);
+
+    // Level-4 Customer Offtake inside Reports -> MIS -> Customer Offtake
+    const coPeriod = entries.find((e) => e.category.includes('Reports › MIS › Customer Offtake') && e.label === 'Period-wise');
+    expect(coPeriod?.moduleId).toBe('customer-master');
+
+    // Level-4 Analysis Reports subtree inside Reports -> Analysis Reports -> Sales / Report Designer
+    const analysisBillWise = entries.find((e) => e.category === 'Reports › Analysis Reports › Sales' && e.label === 'Bill-wise');
+    expect(analysisBillWise?.moduleId).toBe('visual-reports');
+    const analysisDesigner = entries.find((e) => e.category === 'Reports › Analysis Reports › Report Designer' && e.label === 'Sales & Stock');
+    expect(analysisDesigner?.moduleId).toBe('report-designer');
+
+    // Level-4 Multiple Prices inside Catalogue -> Pricing -> Multiple Prices
+    const multiplePriceCombo = entries.find((e) => e.category === 'Catalogue › Pricing › Multiple Prices' && e.label === 'Product + Brand Combo Settings');
+    expect(multiplePriceCombo?.moduleId).toBe('price-revision');
+
+    // Level-4 Tally Interface Utilities inside Setup -> General -> Tally Interface Utilities
+    const tallyCompare = entries.find((e) => e.category === 'Setup › General › Tally Interface Utilities' && e.label === 'Voucher Comparison Utility');
+    expect(tallyCompare?.moduleId).toBe('accounting-sync');
+
+    // Restored Cash & Housekeeping submenus
+    expect(entries.some((e) => e.category === 'Cash › Credit Card Management' && e.label === 'Submission')).toBe(true);
+    expect(entries.some((e) => e.category === 'Cash › Franchisee / Store A/C' && e.label === 'Payments to HO')).toBe(true);
+    expect(entries.some((e) => e.category === 'Cash › Credit Sale Management' && e.label === 'Collect Payment')).toBe(true);
+    expect(entries.some((e) => e.category === 'Housekeeping › Data Import' && e.label === 'Replication Import (AST)')).toBe(true);
+    expect(entries.some((e) => e.category === 'Housekeeping › Data Export Masters' && e.label === 'GSTIN Offline Data Export')).toBe(true);
+    expect(entries.some((e) => e.category === 'Catalogue › Listings' && e.label === 'Price Listing - New')).toBe(true);
+  });
 });

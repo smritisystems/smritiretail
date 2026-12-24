@@ -207,4 +207,84 @@ describe("Progressive Disclosure Top-Bar Shell (Interactive DOM)", () => {
     expect(footer.textContent).toContain("Financial Date:");
     expect(footer.textContent).not.toContain("v6.99");
   });
+
+  it("navigates 4-level cascading flyouts via keyboard (Reports -> Analysis Reports -> Sales -> Bill-wise) and ArrowLeft unwinds", async () => {
+    const onSelectModule = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <ThemeProvider>
+          <NotificationProvider>
+            <DrillDownProvider>
+              <ActiveFieldProvider>
+                <LayoutEngineProvider initialActiveTab="dashboard">
+                  <WorkspaceProvider>
+                    <ShortcutProvider>
+                      <AppShell
+                        activeModuleId="dashboard"
+                        activeModuleTitle="Dashboard"
+                        onSelectModule={onSelectModule}
+                        onNavigateHome={vi.fn()}
+                        userName="Admin"
+                        userRole="ADMIN"
+                      >
+                        <div>Main</div>
+                      </AppShell>
+                    </ShortcutProvider>
+                  </WorkspaceProvider>
+                </LayoutEngineProvider>
+              </ActiveFieldProvider>
+            </DrillDownProvider>
+          </NotificationProvider>
+        </ThemeProvider>,
+      );
+    });
+
+    // Alt+R opens Reports dropdown (level 0)
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "r", altKey: true, bubbles: true, cancelable: true }));
+    });
+    const reportsPanel = document.body.querySelector('[data-testid="topbar-dropdown-reports-menu"]') as HTMLElement;
+    expect(reportsPanel).toBeTruthy();
+
+    // Reports items: [0=Sales, 1=Stock, 2=Stock Registers, 3=Cash, 4=MIS, 5=Analysis Reports]
+    for (let step = 0; step < 5; step += 1) {
+      await act(async () => {
+        reportsPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+      });
+    }
+    // ArrowRight opens Analysis Reports flyout (level 1)
+    await act(async () => {
+      reportsPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    });
+    const analysisPanel = document.body.querySelector('[data-testid="topbar-submenu-reports-analysis-group"]') as HTMLElement;
+    expect(analysisPanel).toBeTruthy();
+    expect(analysisPanel.textContent).toContain("Report Designer");
+
+    // ArrowRight again opens Analysis Reports -> Sales (level 2 flyout = 4th tree level!)
+    await act(async () => {
+      analysisPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    });
+    const analysisSalesPanel = document.body.querySelector('[data-testid="topbar-submenu-analysis-sales-group"]') as HTMLElement;
+    expect(analysisSalesPanel).toBeTruthy();
+    expect(analysisSalesPanel.textContent).toContain("Product + Brand-wise");
+
+    // ArrowLeft closes deepest flyout cleanly without closing parent Analysis Reports panel
+    await act(async () => {
+      analysisSalesPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+    });
+    expect(document.body.querySelector('[data-testid="topbar-submenu-analysis-sales-group"]')).toBeNull();
+    expect(document.body.querySelector('[data-testid="topbar-submenu-reports-analysis-group"]')).toBeTruthy();
+
+    // Re-open with ArrowRight and press Enter on Bill-wise -> opens visual-reports
+    await act(async () => {
+      analysisPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    });
+    const reopenedPanel = document.body.querySelector('[data-testid="topbar-submenu-analysis-sales-group"]') as HTMLElement;
+    await act(async () => {
+      reopenedPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(onSelectModule).toHaveBeenCalledWith("visual-reports");
+    expect(document.body.querySelector('[data-testid="topbar-dropdown-reports-menu"]')).toBeNull();
+  });
 });
