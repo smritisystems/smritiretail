@@ -135,7 +135,7 @@ export const LAUNCHPAD_CATALOG: TileData[] = [
   {
     id: "day-close",
     title: "Day End / Shift Close (EOD)",
-    subtitle: "Cashier shift settlement, cash drawer reconciliation & Z-Report generation (Shoper 9 MnuNo 502)",
+    subtitle: "Cashier shift settlement, cash drawer reconciliation & Z-Report generation",
     plainTitle: "Close cashier shift",
     plainSubtitle: "Count cash, reconcile payments, and finish the cashier's shift.",
     searchTerms: ["cash up", "cash count", "close counter", "shift close", "eod"],
@@ -658,7 +658,7 @@ export const LAUNCHPAD_CATALOG: TileData[] = [
   {
     id: "system-parameters",
     title: "System Parameters Studio",
-    subtitle: "828 governed architectural switches, Tally Shoper 9 parity & profile blueprint templates",
+    subtitle: "828 governed architectural switches, retail & distributor profile blueprint templates",
     plainTitle: "Advanced store switches",
     plainSubtitle: "Detailed configuration switches for advanced administrators.",
     icon: "tune",
@@ -748,10 +748,10 @@ export const LAUNCHPAD_CATALOG: TileData[] = [
   },
   {
     id: "legacy-migration",
-    title: "Shoper9 → SMRITI Migration",
-    subtitle: "Legacy vaMenu lineage registry: 265 entries classified, coverage tracking & workspace parity dashboard",
-    plainTitle: "Shoper 9 migration (Technical)",
-    plainSubtitle: "Track migration progress from legacy Shoper 9 screens.",
+    title: "Legacy Retail → SMRITI Migration",
+    subtitle: "Legacy menu lineage registry: 265 entries classified, coverage tracking & workspace parity dashboard",
+    plainTitle: "Legacy system migration (Technical)",
+    plainSubtitle: "Track migration progress from legacy retail POS screens.",
     icon: "alt_route",
     tag: "Migration",
     badgeType: "warning",

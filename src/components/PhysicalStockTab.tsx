@@ -839,7 +839,7 @@ export const PhysicalStockTab: React.FC = () => {
           <ClipboardList className="w-6 h-6 text-blue-400" />
           <div>
             <h1 className="text-base font-bold text-white leading-tight">Physical Stock Count</h1>
-            <p className="text-xs text-slate-400">Shoper9 SR323400 — MnuNo 350/351 • PHY-001..006</p>
+            <p className="text-xs text-slate-400">Physical Stock Management • PHY-001..006</p>
           </div>
         </div>
         <div className="flex items-center gap-2">

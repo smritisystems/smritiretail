@@ -97,7 +97,7 @@ export const BILLING_HELP_TOPICS: HelpTopic[] = [
   {
     id: "parameters",
     title: "Segment 5 — Negative Billing & Store Parameters",
-    subtitle: "Shoper 9 compatible switches configurable in System Parameters Studio",
+    subtitle: "Retail POS policy switches configurable in System Parameters Studio",
     items: [
       {
         label: "ItemStockCheckInBill & StockOutActionInBill",

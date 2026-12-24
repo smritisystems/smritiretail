@@ -346,7 +346,7 @@ export const LegacyMigDashTab: React.FC = () => {
           }}
         >
           <GitBranch size={14} />
-          <span>Shoper9 Menu Lineage</span>
+          <span>Legacy Menu Lineage</span>
         </button>
         <button
           type="button"
@@ -382,7 +382,7 @@ export const LegacyMigDashTab: React.FC = () => {
           </div>
           <div>
             <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: "#f1f5f9", fontFamily: "Space Grotesk, sans-serif" }}>
-              Shoper9 → SMRITI Migration
+              Legacy Retail → SMRITI Migration
             </h2>
             <p style={{ margin: 0, fontSize: 11, color: "rgba(255,255,255,0.4)" }}>
               Legacy vaMenu lineage registry · {stats.total} entries · Sprint 1–3
@@ -481,7 +481,7 @@ export const LegacyMigDashTab: React.FC = () => {
                   </span>
                 </div>
                 <p style={{ margin: 0, fontSize: 10, color: "rgba(255,255,255,0.45)", lineHeight: 1.6 }}>
-                  Shoper9 EE<br />
+                  Legacy Retail EE<br />
                   SH9_013_EE_0_12<br />
                   183 S9Q files<br />
                   283 raw → 265 active
@@ -519,7 +519,7 @@ export const LegacyMigDashTab: React.FC = () => {
                 (AST Replication, Secondary DB imports, Stock across Chain, HO Chain config).
                 These are non-transactional and do not block Sprint 4 functional parity.
                 The 9 SMRITI-new capabilities (Wiki, Loyalty, PSV, UFE, Formulas, Terms Engine,
-                Approval Matrix, Dev Tracker, About) have no Shoper predecessor and require no migration.
+                Approval Matrix, Dev Tracker, About) are native SMRITI capabilities and require no legacy migration.
               </p>
             </div>
           </div>

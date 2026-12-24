@@ -250,7 +250,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                   System Parameters Studio
                 </h2>
                 <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                  Tally Shoper 9 Parity
+                  Enterprise Retail Matrix
                 </span>
                 <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   5-Tier Governed
@@ -269,7 +269,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                 onClick={() => handleSeed("RETAIL")}
                 disabled={seeding}
                 className="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-500 dark:text-blue-300 border border-blue-500/30 transition-all flex items-center gap-1.5"
-                title="Seed Tally Shoper 9 POS Retail Defaults"
+                title="Seed POS Retail Defaults"
               >
                 <Store className="w-3.5 h-3.5" />
                 Seed Retail (POS)
@@ -278,7 +278,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                 onClick={() => handleSeed("DISTRIBUTOR")}
                 disabled={seeding}
                 className="px-3 py-1.5 text-xs font-medium rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-500 dark:text-purple-300 border border-purple-500/30 transition-all flex items-center gap-1.5"
-                title="Seed Tally Shoper 9 Distributor Defaults"
+                title="Seed Distributor Defaults"
               >
                 <Layers className="w-3.5 h-3.5" />
                 Seed Distributor

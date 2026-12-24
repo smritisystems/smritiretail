@@ -305,7 +305,7 @@ export const SalesFactorsStudioTab: React.FC<SalesFactorsStudioTabProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-bold tracking-tight">Sales Factors &amp; Price Modifiers Studio</h1>
-              <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-mono uppercase">Shoper 9 Parity + GST Sec 15</span>
+              <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-mono uppercase">Enterprise Pricing + GST Sec 15</span>
               <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-mono flex items-center gap-1">
                 <Database size={10} />
                 {syncStatus === "SYNCHRONIZED" ? "PostgreSQL Live" : syncStatus === "SYNCING" ? "Syncing..." : "Local Cache"}
@@ -895,7 +895,7 @@ export const SalesFactorsStudioTab: React.FC<SalesFactorsStudioTabProps> = ({
 
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-2xs font-mono text-xs">
               <h2 className="text-xs font-sans font-bold uppercase tracking-wider text-[#0B2D6B] dark:text-blue-300">
-                Computed GST Section 15 &amp; Shoper 9 Breakdown
+                Computed GST Section 15 &amp; Factor Breakdown
               </h2>
               <div className="space-y-1.5 bg-[#F5F7FA] dark:bg-slate-800 p-3 rounded-lg border border-slate-200 dark:border-slate-700">
                 <div className="flex justify-between"><span>Unit Price (After Retail Price Factors):</span><strong>₹{simResult.unitRes.roundedUnitRate.toFixed(2)}</strong></div>

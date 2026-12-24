@@ -525,7 +525,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                 Human-First Rule Engine
               </span>
               <span className="px-2 py-0.5 text-[11px] font-mono rounded bg-white/10 text-blue-100 border border-white/15">
-                Shoper 9 Parity (13 Types)
+                Enterprise Promotion Engine (13 Types)
               </span>
             </div>
             <p className="text-xs text-blue-100 mt-0.5">
@@ -886,7 +886,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                               <button
                                 onClick={() => handleCopyPromotion(p)}
                                 className="p-1.5 rounded hover:bg-blue-50 text-slate-400 hover:text-[#0B2D6B] transition-colors cursor-pointer"
-                                title="Copy From Scheme (Shoper 9 Clone)"
+                                title="Copy From Scheme (Clone Rule)"
                               >
                                 <Copy className="h-3.5 w-3.5" />
                               </button>
@@ -1313,7 +1313,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Billing Mode (Shoper 9 Fixed vs Variable):
+                      Billing Mode (Fixed vs Variable):
                     </label>
                     <select
                       value={formFixedOrVariable}

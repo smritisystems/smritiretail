@@ -73,7 +73,7 @@ export const SmritiProPosHotkeysDlg: React.FC<SmritiProPosHotkeysDlgProps> = ({ 
             </div>
             <div>
               <h3 className="text-base font-bold text-[#191c1d] dark:text-white">POS Hot Keys &amp; Shortcuts [Alt+H]</h3>
-              <p className="text-xs text-[#565e74] dark:text-[#bec6e0]">Standard Shoper 9 retail keyboard shortcuts &amp; quick action triggers.</p>
+              <p className="text-xs text-[#565e74] dark:text-[#bec6e0]">Standard SMRITI Retail OS keyboard shortcuts &amp; quick action triggers.</p>
             </div>
           </div>
           <button 

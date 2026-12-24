@@ -191,7 +191,7 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
             type="button"
             data-testid="footer-f9-dashboard-btn"
             onClick={() => window.dispatchEvent(new CustomEvent("smriti_open_f9_dashboard"))}
-            title="Open Shoper-Style Business Analysis Dashboard (F9)"
+            title="Open Business Analysis Dashboard (F9)"
             className="hidden md:inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-slate-700 hover:text-white cursor-pointer"
           >
             Dashboard (F9)

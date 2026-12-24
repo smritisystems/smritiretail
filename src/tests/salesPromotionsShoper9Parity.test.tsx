@@ -222,12 +222,12 @@ describe("Shoper 9 13-Type Sales Promotions Parity", () => {
       root.render(<SmritiSalesPromotionsStudio onNotification={onNotification} />);
     });
 
-    // Verify SMRITI #0B2D6B Navy header & Shoper 9 Parity badge
+    // Verify SMRITI #0B2D6B Navy header & 13 Promotion Types badge
     expect(container.innerHTML).toContain("bg-[#0B2D6B]");
-    expect(container.textContent).toContain("Shoper 9 Parity (13 Types)");
+    expect(container.textContent).toContain("Enterprise Promotion Engine (13 Types)");
 
-    // Find and click "Copy From Scheme (Shoper 9 Clone)" button
-    const copyBtn = container.querySelector('button[title="Copy From Scheme (Shoper 9 Clone)"]') as HTMLButtonElement | null;
+    // Find and click "Copy From Scheme (Clone Rule)" button
+    const copyBtn = container.querySelector('button[title="Copy From Scheme (Clone Rule)"]') as HTMLButtonElement | null;
     expect(copyBtn).not.toBeNull();
 
     await act(async () => {
