@@ -351,6 +351,7 @@ class ItemResolutionResponse(BaseModel):
     selling_price: Optional[float] = 0.00
     cost_price: Optional[float] = 0.00
     primary_uom: Optional[str] = None
+    least_saleable_qty: Optional[float] = 1.0000
     category: Optional[str] = None
     brand: Optional[str] = None
     color: Optional[str] = None

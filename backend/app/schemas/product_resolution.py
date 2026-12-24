@@ -48,7 +48,9 @@ class ProductResolutionResult(BaseModel):
     brand: Optional[str] = None
     category: Optional[str] = None
     category_code: Optional[str] = None
+    primary_uom: Optional[str] = None
     uom: str = "NOS"
+    least_saleable_qty: Decimal = Decimal("1.0000")
     article_no: Optional[str] = None
     color: Optional[str] = None
     size: Optional[str] = None

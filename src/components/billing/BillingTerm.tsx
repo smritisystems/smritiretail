@@ -27,8 +27,12 @@ import {
   DEFAULT_TRANSPORTER_ROWS,
   DEFAULT_ADDON_ROWS,
   evaluateBillingStockPolicy,
+  evaluateShoperSalesmanPolicy,
   mapSalesFactorsToAdjustmentRows,
+  parseShowAllDiscountsConfig,
   recomputeBillingCartForCustomer,
+  resolveShoperDefaultPaymentMode,
+  validateShoperLsqQty,
 } from "./billingCalculationAdapter.ts";
 export { DEFAULT_TRANSPORTER_ROWS, DEFAULT_ADDON_ROWS, mapSalesFactorsToAdjustmentRows };
 import {
@@ -1504,6 +1508,49 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     && (!configuredTransactionIsPermitted || configuredTransactionType !== permittedTransactionType)
   );
 
+  // Shoper 9 Billing System Parameters (11. Billing)
+  const shoperBillingFlags = useMemo(() => {
+    const clubDupInBill = smritiSystemParameterService.getBoolean("ClubDupInBill", true);
+    const allowRateAlterInBill = smritiSystemParameterService.getBoolean("AllowRateAlterInBill", false);
+    const cashierOverridePolicy = String(
+      (billingTransactionPolicy?.configuration as any)?.cashier_price_override || "DISABLED",
+    ).toUpperCase();
+    const canAlterRate = cashierOverridePolicy !== "DISABLED" || allowRateAlterInBill;
+    const applyLsqInBill = smritiSystemParameterService.getBoolean("ApplyLSQinBill", true);
+    const acceptSalesmanInBill = smritiSystemParameterService.getBoolean("AcceptSalemanInBill", true);
+    const activateItemwiseSalesman = smritiSystemParameterService.getNumber("ActivateItemwiseSalesman", 2);
+    const smSelectionCompulsary = smritiSystemParameterService.getValue<any>("SMSelectionCompulsary", "0");
+    const defaultPayMode = resolveShoperDefaultPaymentMode(
+      smritiSystemParameterService.getNumber("DefaultPayModeInBilling", 1),
+    );
+    const discountUiConfig = parseShowAllDiscountsConfig(
+      smritiSystemParameterService.getString("ShowAllDiscounts", "110"),
+    );
+    return {
+      clubDupInBill,
+      allowRateAlterInBill,
+      canAlterRate,
+      applyLsqInBill,
+      acceptSalesmanInBill,
+      activateItemwiseSalesman,
+      smSelectionCompulsary,
+      defaultPayMode,
+      discountUiConfig,
+    };
+  }, [systemParametersVersion, billingTransactionPolicy]);
+
+  const salesmanPolicy = useMemo(
+    () =>
+      evaluateShoperSalesmanPolicy({
+        acceptSalesmanInBill: shoperBillingFlags.acceptSalesmanInBill,
+        activateItemwiseSalesman: shoperBillingFlags.activateItemwiseSalesman,
+        smSelectionCompulsary: shoperBillingFlags.smSelectionCompulsary,
+        headerSalesStaff: headerState.salesStaff,
+        items,
+      }),
+    [shoperBillingFlags, headerState.salesStaff, items],
+  );
+
   const openSettlement = () => {
     if (isSalesOrderSourceBilling && !sourceOrderValidationEnabled) {
       onNotification?.("Sales Order Validation Required", "Turn on Sales Order validation before billing or posting these order lines.", "error");
@@ -1589,6 +1636,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     }
     if (requiresCustomerGstin && !hasGstProfile) {
       onNotification?.("GST profile pending", "Add a customer GSTIN before opening settlement.", "error");
+      return;
+    }
+    if (!salesmanPolicy.valid) {
+      onNotification?.("Salesperson Required", salesmanPolicy.message || "Assign a salesperson before settlement.", "error");
       return;
     }
     if (requiresCreditOverride) {
@@ -2692,7 +2743,12 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     const stockVal = (p as any).stockNo || (p as any).styleCode || (p as any).style_code || p.code || "";
     const barcodeVal = p.barcode || (p as any).code || "";
     const numRate = parseFloat(rateVal) || 0;
-    const numQty = parseFloat(directEntry.qty) || 1;
+    const resolvedLsq = Number((p as any).least_saleable_qty || (p as any).leastSaleableQty || 1);
+    const rawEntryQty = parseFloat(directEntry.qty) || 1;
+    const effectiveQty = shoperBillingFlags.applyLsqInBill && resolvedLsq > 1 && rawEntryQty < resolvedLsq
+      ? resolvedLsq
+      : rawEntryQty;
+    const numQty = effectiveQty;
 
     // Auto-evaluate promotional scheme on item auto-population
     const isRelCust = SmritiSalesPromotionService.isRelianceCustomer({
@@ -2726,12 +2782,13 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       color: p.color || (p as any).colour || (p as any).variant_color || (p as any).variantColor,
       size: p.size || (p as any).variant_size || (p as any).variantSize,
       rate: rateVal,
+      qty: String(effectiveQty),
       discountSelection: "AUTO" as const,
       discCode: bestPromo.promo ? bestPromo.promoCode : (directEntry.discCode || "ILD"),
       discPercent: bestPromo.promo ? bestPromo.discountPct.toFixed(2) : directEntry.discPercent,
       discAmt: nextPromoAmt > 0 ? nextPromoAmt.toFixed(2) : (bestPromo.promo ? "0.00" : directEntry.discAmt),
       discEditMode: "PERCENT",
-      discQty: directEntry.qty || "1"
+      discQty: String(effectiveQty)
     };
     setDirectEntry(nextEntry);
     setSelectedItemProductMeta(p as AutoPopulateProductResult);
@@ -2985,6 +3042,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             tax_rate: uniRes.tax_rate,
             hsn_code: uniRes.hsn_code,
             uom: uniRes.primary_uom || "PCS",
+            least_saleable_qty: Number(uniRes.least_saleable_qty || 1),
             current_stock: typeof uniRes.physical_on_hand === "number" ? uniRes.physical_on_hand : undefined,
             available_stock: typeof uniRes.available_to_promise === "number"
               ? uniRes.available_to_promise
@@ -3049,6 +3107,19 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     const matched = resolvedItem;
     const qty = entryQtyNum;
 
+    // Shoper 9 ApplyLSQinBill: enforce Least Saleable Quantity when LSQ > 1
+    const matchedLsq = Number(matched.least_saleable_qty || 1);
+    const lsqCheck = validateShoperLsqQty({
+      applyLsqInBill: shoperBillingFlags.applyLsqInBill,
+      lsq: matchedLsq,
+      qty,
+      itemName: matched.product_name || rawCode,
+    });
+    if (!lsqCheck.valid) {
+      onNotification?.("LSQ Validation Error", lsqCheck.message || "Quantity does not meet Least Saleable Quantity.", "error");
+      return false;
+    }
+
     // Shoper 9 Stock-Out Action Governance (00104B ItemStockCheckInBill + 00104C StockOutActionInBill)
     const itemStockCheckInBill = smritiSystemParameterService.getBoolean("ItemStockCheckInBill", true);
     const stockOutActionInBill = smritiSystemParameterService.getNumber("StockOutActionInBill", 3);
@@ -3105,8 +3176,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         resolvedSource = "CUSTOMER_PROFILE";
       }
     }
-    // Tier 3: Cashier direct entry — honoured when override is not DISABLED
-    const cashierOverridePermitted = cashierOverridePolicy !== "DISABLED";
+    // Tier 3: Cashier direct entry — honoured when override policy or AllowRateAlterInBill permits
+    const cashierOverridePermitted =
+      cashierOverridePolicy !== "DISABLED" || shoperBillingFlags.allowRateAlterInBill;
 
     // Resolve base rate from the matched item's price field for the effective level
     let baseRate: number;
@@ -3317,12 +3389,14 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       }
     }
 
-    // Duplicate scan aggregation: if identical item exists at same rate, increment its quantity and dynamically re-evaluate promotions
-    const existingIndex = options.forceAppend ? -1 : items.findIndex(it =>
-      ((it.barcode && computedLine.barcode && it.barcode === computedLine.barcode) ||
-       (it.stockNo && computedLine.stockNo && it.stockNo === computedLine.stockNo)) &&
-      it.rate === computedLine.rate
-    );
+    // Duplicate scan aggregation: honors Shoper 9 ClubDupInBill (00103A)
+    const existingIndex = (options.forceAppend || !shoperBillingFlags.clubDupInBill)
+      ? -1
+      : items.findIndex(it =>
+          ((it.barcode && computedLine.barcode && it.barcode === computedLine.barcode) ||
+           (it.stockNo && computedLine.stockNo && it.stockNo === computedLine.stockNo)) &&
+          it.rate === computedLine.rate
+        );
 
     if (existingIndex !== -1) {
       const existing = items[existingIndex];
@@ -3406,6 +3480,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         color: matched.color || matched.colour || matched.variant_color || matched.variantColor || entry.color,
         size: matched.size || matched.variant_size || matched.variantSize || entry.size,
         stockQty: typeof matched.available_stock === "number" ? matched.available_stock : (typeof matched.current_stock === "number" ? matched.current_stock : undefined),
+        lsq: matchedLsq,
         // Rec 7 — Price Level Badge: stamp the resolved level + source at scan time
         priceLevel: resolvedLevel as BillingLineItem["priceLevel"],
         priceLevelSource: resolvedSource as BillingLineItem["priceLevelSource"],
@@ -4333,6 +4408,11 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     if (!headerState.customer && smritiSystemParameterService.getBoolean("InBillingCustSelectionCompulsary", false)) {
       console.error("[SETTLEMENT BLOCKED] InBillingCustSelectionCompulsary");
       onNotification?.("Customer Required", "Customer selection is mandatory for billing per System Parameter [InBillingCustSelectionCompulsary].", "error");
+      return;
+    }
+
+    if (!salesmanPolicy.valid) {
+      onNotification?.("Salesperson Required", salesmanPolicy.message || "Assign a salesperson before saving invoice.", "error");
       return;
     }
 
@@ -5412,28 +5492,32 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   {headerState.docPrefix}{headerState.docNo || "0001"}
                 </span>
               </div>
-              <label className="min-w-0 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 dark:border-slate-700 dark:bg-slate-900 xl:col-span-2">
-                <span className="block text-[9px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Salesperson</span>
-                <select
-                  aria-label="Billing salesperson"
-                  data-testid="billing-salesperson-select"
-                  value={headerState.salesStaff}
-                  onChange={event => {
-                    const selectedStaff = event.target.value;
-                    setHeaderState(prev => ({ ...prev, salesStaff: selectedStaff }));
-                    setDirectEntry(prev => ({
-                      ...prev,
-                      staff: prev.staff === headerState.salesStaff ? selectedStaff : prev.staff
-                    }));
-                  }}
-                  className="h-5 w-full min-w-0 bg-transparent text-xs font-semibold text-slate-800 outline-none dark:text-slate-100"
-                >
-                  <option value="">Select staff</option>
-                  {salesStaffOptions.map(option => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
+              {salesmanPolicy.showHeaderSalesman && (
+                <label className="min-w-0 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 dark:border-slate-700 dark:bg-slate-900 xl:col-span-2">
+                  <span className="block text-[9px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Salesperson{salesmanPolicy.mandatory ? " *" : ""}
+                  </span>
+                  <select
+                    aria-label="Billing salesperson"
+                    data-testid="billing-salesperson-select"
+                    value={headerState.salesStaff}
+                    onChange={event => {
+                      const selectedStaff = event.target.value;
+                      setHeaderState(prev => ({ ...prev, salesStaff: selectedStaff }));
+                      setDirectEntry(prev => ({
+                        ...prev,
+                        staff: prev.staff === headerState.salesStaff ? selectedStaff : prev.staff
+                      }));
+                    }}
+                    className="h-5 w-full min-w-0 bg-transparent text-xs font-semibold text-slate-800 outline-none dark:text-slate-100"
+                  >
+                    <option value="">Select staff</option>
+                    {salesStaffOptions.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 type="button"
                 onClick={() => setShowBillingHeaderDetails(value => !value)}
@@ -5622,31 +5706,33 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
               {/* Compact Right Strip: Staff + PDT Import + Details + Hide/Show setup */}
               <div className="flex items-center gap-1.5 ml-auto shrink-0">
-                <div className="flex items-center gap-1.5">
-                  <label htmlFor="billing-salesperson" className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                    Staff
-                  </label>
-                  <select
-                    id="billing-salesperson"
-                    aria-label="Billing salesperson"
-                    data-testid="billing-salesperson-select"
-                    value={headerState.salesStaff}
-                    onChange={event => {
-                      const selectedStaff = event.target.value;
-                      setHeaderState(prev => ({ ...prev, salesStaff: selectedStaff }));
-                      setDirectEntry(prev => ({
-                        ...prev,
-                        staff: prev.staff === headerState.salesStaff ? selectedStaff : prev.staff
-                      }));
-                    }}
-                    className="min-w-0 max-w-[140px] h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-medium text-slate-700 dark:text-slate-200"
-                  >
-                    <option value="">Select staff</option>
-                    {salesStaffOptions.map(option => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </div>
+                {salesmanPolicy.showHeaderSalesman && (
+                  <div className="flex items-center gap-1.5">
+                    <label htmlFor="billing-salesperson" className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      Staff{salesmanPolicy.mandatory ? " *" : ""}
+                    </label>
+                    <select
+                      id="billing-salesperson"
+                      aria-label="Billing salesperson"
+                      data-testid="billing-salesperson-select"
+                      value={headerState.salesStaff}
+                      onChange={event => {
+                        const selectedStaff = event.target.value;
+                        setHeaderState(prev => ({ ...prev, salesStaff: selectedStaff }));
+                        setDirectEntry(prev => ({
+                          ...prev,
+                          staff: prev.staff === headerState.salesStaff ? selectedStaff : prev.staff
+                        }));
+                      }}
+                      className="min-w-0 max-w-[140px] h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+                    >
+                      <option value="">Select staff</option>
+                      {salesStaffOptions.map(option => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -6242,6 +6328,11 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                             CBQ={sel.stockQty}
                           </span>
                         )}
+                        {sel.lsq !== undefined && sel.lsq > 1 && (
+                          <span className="text-indigo-700 dark:text-indigo-300 bg-white/80 dark:bg-slate-700 px-1.5 py-0.5 rounded text-[10px] font-bold">
+                            LSQ={sel.lsq}
+                          </span>
+                        )}
                         {sel.hsnCode && (
                           <span className="text-slate-600 dark:text-slate-400 text-[10px]">
                             HSN={sel.hsnCode}
@@ -6414,6 +6505,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   step="0.01"
                   min="0"
                   max="9999999.99"
+                  readOnly={!shoperBillingFlags.canAlterRate}
                   value={directEntry.rate}
                   onChange={e => {
                     const val = e.target.value;
@@ -6421,7 +6513,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   }}
                   onKeyDown={e => e.key === "Enter" && void handleCommitDirectEntry()}
                   placeholder="Rate"
-                  className="w-[85px] md:w-[54px] xl:w-[70px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 md:px-1 xl:px-2 text-right bg-white dark:bg-slate-800 font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
+                  title={shoperBillingFlags.canAlterRate ? "Unit selling rate" : "Rate locked by AllowRateAlterInBill policy"}
+                  className={`w-[85px] md:w-[54px] xl:w-[70px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 md:px-1 xl:px-2 text-right font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0 ${
+                    shoperBillingFlags.canAlterRate ? "bg-white dark:bg-slate-800" : "bg-slate-100 dark:bg-slate-800/70"
+                  }`}
                 />
 
                 {/* Qty with Retail Barcode Scanner Guard */}
@@ -6507,65 +6602,71 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                 </select>
 
                 {/* Disc % (2-way synced with Disc.Amt) */}
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="any"
-                  aria-label="Line discount percentage"
-                  data-testid="direct-disc-pct-input"
-                  value={directEntry.discPercent}
-                  onChange={e => {
-                    const synced = syncDirectDiscountFromPercent(directGrossValue, e.target.value);
-                    setDirectEntry(prev => ({
-                      ...prev,
-                      ...synced,
-                      discCode: prev.discCode || "ILD",
-                      discountSelection: parseFloat(e.target.value) > 0 ? "AUTO" : prev.discountSelection,
-                    }));
-                  }}
-                  onKeyDown={e => e.key === "Enter" && void handleCommitDirectEntry()}
-                  placeholder="Disc %"
-                  title="Discount % (auto-calculates Disc ₹)"
-                  className="w-[66px] md:w-[54px] xl:w-[62px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 text-right bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
-                />
+                {shoperBillingFlags.discountUiConfig.showItemDiscount && (
+                  <>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="any"
+                      aria-label="Line discount percentage"
+                      data-testid="direct-disc-pct-input"
+                      value={directEntry.discPercent}
+                      onChange={e => {
+                        const synced = syncDirectDiscountFromPercent(directGrossValue, e.target.value);
+                        setDirectEntry(prev => ({
+                          ...prev,
+                          ...synced,
+                          discCode: prev.discCode || "ILD",
+                          discountSelection: parseFloat(e.target.value) > 0 ? "AUTO" : prev.discountSelection,
+                        }));
+                      }}
+                      onKeyDown={e => e.key === "Enter" && void handleCommitDirectEntry()}
+                      placeholder="Disc %"
+                      title="Discount % (auto-calculates Disc ₹)"
+                      className="w-[66px] md:w-[54px] xl:w-[62px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 text-right bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
+                    />
 
-                {/* Disc.Amt ₹ (Shoper 9 parity: typing ₹ auto-calculates Disc %) */}
-                <input
-                  type="number"
-                  min="0"
-                  max={directGrossValue > 0 ? directGrossValue : undefined}
-                  step="any"
-                  aria-label="Line discount amount"
-                  data-testid="direct-disc-amt-input"
-                  value={directEntry.discAmt}
-                  onChange={e => {
-                    const synced = syncDirectDiscountFromAmount(directGrossValue, e.target.value);
-                    setDirectEntry(prev => ({
-                      ...prev,
-                      ...synced,
-                      discCode: prev.discCode || "ILD",
-                      discountSelection: parseFloat(e.target.value) > 0 ? "AUTO" : prev.discountSelection,
-                    }));
-                  }}
-                  onKeyDown={e => e.key === "Enter" && void handleCommitDirectEntry()}
-                  placeholder="Disc ₹"
-                  title="Discount Amount ₹ (auto-calculates Disc %)"
-                  className="w-[72px] md:w-[62px] xl:w-[70px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 text-right bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
-                />
+                    {/* Disc.Amt ₹ (Shoper 9 parity: typing ₹ auto-calculates Disc %) */}
+                    <input
+                      type="number"
+                      min="0"
+                      max={directGrossValue > 0 ? directGrossValue : undefined}
+                      step="any"
+                      aria-label="Line discount amount"
+                      data-testid="direct-disc-amt-input"
+                      value={directEntry.discAmt}
+                      onChange={e => {
+                        const synced = syncDirectDiscountFromAmount(directGrossValue, e.target.value);
+                        setDirectEntry(prev => ({
+                          ...prev,
+                          ...synced,
+                          discCode: prev.discCode || "ILD",
+                          discountSelection: parseFloat(e.target.value) > 0 ? "AUTO" : prev.discountSelection,
+                        }));
+                      }}
+                      onKeyDown={e => e.key === "Enter" && void handleCommitDirectEntry()}
+                      placeholder="Disc ₹"
+                      title="Discount Amount ₹ (auto-calculates Disc %)"
+                      className="w-[72px] md:w-[62px] xl:w-[70px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 text-right bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
+                    />
+                  </>
+                )}
 
-                <select
-                  aria-label="Salesperson for new item"
-                  data-testid="item-salesperson-select"
-                  value={directEntry.staff}
-                  onChange={event => setDirectEntry(prev => ({ ...prev, staff: event.target.value }))}
-                  className="w-[130px] md:w-[104px] xl:w-[122px] border border-slate-300 dark:border-slate-700 h-8 rounded-lg px-1 text-[10px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
-                >
-                  <option value="">Unassigned</option>
-                  {salesStaffOptions.map(option => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
+                {salesmanPolicy.showItemSalesman && (
+                  <select
+                    aria-label="Salesperson for new item"
+                    data-testid="item-salesperson-select"
+                    value={directEntry.staff}
+                    onChange={event => setDirectEntry(prev => ({ ...prev, staff: event.target.value }))}
+                    className="w-[130px] md:w-[104px] xl:w-[122px] border border-slate-300 dark:border-slate-700 h-8 rounded-lg px-1 text-[10px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
+                  >
+                    <option value="">Unassigned</option>
+                    {salesStaffOptions.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                )}
 
                 {/* Total */}
                 <input
@@ -6718,7 +6819,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                 )}
 
                 {/* Bill Discount (Direct Editable / Alt+D / F6 Promo) */}
-                {sourceBillingSelection?.sourceType !== "SALES_ORDER" && (
+                {sourceBillingSelection?.sourceType !== "SALES_ORDER" && shoperBillingFlags.discountUiConfig.showBillDiscount && (
                   <div className="py-1.5 px-1.5 rounded bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 transition mb-1">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1 text-xs">
@@ -7326,6 +7427,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         customer={headerState.customer}
         netAmount={summaryTotals.netAmount}
         transaction={headerState.transaction === "Credit" ? "Credit" : "Cash"}
+        defaultPaymentMode={shoperBillingFlags.defaultPayMode}
         onCompleteSettlement={handleCompleteSettlement}
         onSuspendBill={handleSuspendInvoice}
         onClose={() => setShowSettlementModal(false)}

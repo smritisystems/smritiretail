@@ -15,7 +15,13 @@
 
 import { describe, it, expect, beforeEach } from "vitest";
 import { smritiSystemParameterService } from "../services/smritiSystemParameterService.ts";
-import { evaluateBillingStockPolicy } from "../components/billing/billingCalculationAdapter.ts";
+import {
+  evaluateBillingStockPolicy,
+  evaluateShoperSalesmanPolicy,
+  parseShowAllDiscountsConfig,
+  resolveShoperDefaultPaymentMode,
+  validateShoperLsqQty,
+} from "../components/billing/billingCalculationAdapter.ts";
 
 describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", () => {
   beforeEach(() => {
@@ -228,6 +234,53 @@ describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", ()
           requestedQty: 1,
         }).action,
       ).toBe("BLOCK_AT_SAVE");
+    });
+
+    it("resolves DefaultPayModeInBilling, Salesman policies, ApplyLSQinBill, and ShowAllDiscounts accurately", () => {
+      expect(resolveShoperDefaultPaymentMode(1)).toBe("Cash");
+      expect(resolveShoperDefaultPaymentMode(2)).toBe("Credit Card");
+      expect(resolveShoperDefaultPaymentMode(3)).toBe("Debit Card");
+      expect(resolveShoperDefaultPaymentMode(6)).toBe("Cheque");
+
+      const smHidden = evaluateShoperSalesmanPolicy({
+        acceptSalesmanInBill: false,
+        activateItemwiseSalesman: 2,
+        smSelectionCompulsary: "1",
+      });
+      expect(smHidden.showHeaderSalesman).toBe(false);
+      expect(smHidden.showItemSalesman).toBe(false);
+      expect(smHidden.valid).toBe(true);
+
+      const smMandatoryFail = evaluateShoperSalesmanPolicy({
+        acceptSalesmanInBill: true,
+        activateItemwiseSalesman: 2,
+        smSelectionCompulsary: "1",
+        headerSalesStaff: "",
+        items: [{ salesStaff: "", itemDescription: "Sandal" }],
+      });
+      expect(smMandatoryFail.showHeaderSalesman).toBe(true);
+      expect(smMandatoryFail.showItemSalesman).toBe(true);
+      expect(smMandatoryFail.valid).toBe(false);
+
+      const smMandatoryPass = evaluateShoperSalesmanPolicy({
+        acceptSalesmanInBill: true,
+        activateItemwiseSalesman: 1,
+        smSelectionCompulsary: "1",
+        headerSalesStaff: "",
+        items: [{ salesStaff: "SHANKAR", itemDescription: "Sandal" }],
+      });
+      expect(smMandatoryPass.showHeaderSalesman).toBe(false);
+      expect(smMandatoryPass.showItemSalesman).toBe(true);
+      expect(smMandatoryPass.valid).toBe(true);
+
+      expect(validateShoperLsqQty({ applyLsqInBill: true, lsq: 3, qty: 2 }).valid).toBe(false);
+      expect(validateShoperLsqQty({ applyLsqInBill: true, lsq: 3, qty: 4 }).valid).toBe(false);
+      expect(validateShoperLsqQty({ applyLsqInBill: true, lsq: 3, qty: 6 }).valid).toBe(true);
+      expect(validateShoperLsqQty({ applyLsqInBill: false, lsq: 3, qty: 2 }).valid).toBe(true);
+
+      expect(parseShowAllDiscountsConfig("110")).toEqual({ showItemDiscount: true, showBillDiscount: true });
+      expect(parseShowAllDiscountsConfig("000")).toEqual({ showItemDiscount: false, showBillDiscount: false });
+      expect(parseShowAllDiscountsConfig("100")).toEqual({ showItemDiscount: true, showBillDiscount: false });
     });
   });
 });

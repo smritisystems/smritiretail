@@ -36,6 +36,7 @@ interface SmritiInvoiceSettlementModalProps {
   customer: Customer | null;
   netAmount: number;
   transaction?: "Credit" | "Cash";
+  defaultPaymentMode?: PaymentMode;
   onCompleteSettlement: (payments: SettlementPaymentRow[], totalTendered: number, changeDue: number, denominations?: CashDenominationState) => void;
   onSuspendBill?: () => void;
   onClose: () => void;
@@ -48,6 +49,7 @@ export const SmritiInvoiceSettlementModal: React.FC<SmritiInvoiceSettlementModal
   customer,
   netAmount,
   transaction = "Cash",
+  defaultPaymentMode = "Cash",
   onCompleteSettlement,
   onSuspendBill,
   onClose
@@ -102,10 +104,14 @@ export const SmritiInvoiceSettlementModal: React.FC<SmritiInvoiceSettlementModal
           }
         ]);
       } else {
+        const initialMode: PaymentMode =
+          defaultPaymentMode && defaultPaymentMode !== "Credit" && defaultPaymentMode !== "On Account"
+            ? defaultPaymentMode
+            : "Cash";
         setPayments([
           {
             id: "pay-" + Date.now(),
-            mode: "Cash",
+            mode: initialMode,
             refNo: "",
             amount: netAmount,
             bankDetails: ""

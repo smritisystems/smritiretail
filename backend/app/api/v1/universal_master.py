@@ -418,6 +418,7 @@ async def resolve_item(
             selling_price=float(res.selling_price or Decimal("0.00")),
             cost_price=float(res.cost_price or Decimal("0.00")),
             primary_uom=res.uom or "NOS",
+            least_saleable_qty=float(res.least_saleable_qty or Decimal("1.0000")),
             category=res.category,
             brand=res.brand,
             color=res.color,

@@ -19,7 +19,7 @@ import { SmritiSalesFactor } from "../../services/smritiSalesFactorService.ts";
 import { SmritiSalesPromotionService } from "../../services/smritiSalesPromotionService.ts";
 import { calculateGST } from "../../utils/gstEngine.ts";
 import type { ProPosCartItem } from "./propos/types.ts";
-import type { AddonDeductionRow, BillingLineItem, TransporterRow } from "./types.ts";
+import type { AddonDeductionRow, BillingLineItem, PaymentMode, TransporterRow } from "./types.ts";
 
 export const DEFAULT_TRANSPORTER_ROWS: TransporterRow[] = [
   {
@@ -290,5 +290,136 @@ export function evaluateBillingStockPolicy(params: {
   return {
     action: "BLOCK_AT_SAVE",
     message: `${itemName}: Insufficient stock (Available: ${availText}, Requested: ${reqText}). Bill save blocked by 'Stop Bill Update' policy.`,
+  };
+}
+
+export const SHOPER_PAY_MODE_MAP: Record<number, PaymentMode> = {
+  1: "Cash",
+  2: "Credit Card",
+  3: "Debit Card",
+  4: "Credit Card",
+  5: "Credit Note",
+  6: "Cheque",
+  7: "Cash",
+  8: "Credit Note",
+  9: "Cash",
+  10: "Credit",
+};
+
+/** Maps Shoper 9 `DefaultPayModeInBilling` (1..10) to SMRITI Settlement `PaymentMode`. */
+export function resolveShoperDefaultPaymentMode(code?: number | string | null): PaymentMode {
+  const num = Number(code);
+  return SHOPER_PAY_MODE_MAP[num] || "Cash";
+}
+
+export interface ShoperSalesmanPolicyResult {
+  acceptSalesman: boolean;
+  showHeaderSalesman: boolean;
+  showItemSalesman: boolean;
+  mandatory: boolean;
+  valid: boolean;
+  message?: string;
+}
+
+/**
+ * Evaluates Shoper 9 Salesman Billing Parameters:
+ * - AcceptSalemanInBill (bool)
+ * - ActivateItemwiseSalesman (0=None, 1=Item Only, 2=Bill & Item)
+ * - SMSelectionCompulsary (0/false=No, 1/true=Yes)
+ */
+export function evaluateShoperSalesmanPolicy(params: {
+  acceptSalesmanInBill: boolean;
+  activateItemwiseSalesman: number;
+  smSelectionCompulsary: boolean | number | string;
+  headerSalesStaff?: string;
+  items?: Array<{ salesStaff?: string; itemDescription?: string; stockNo?: string }>;
+}): ShoperSalesmanPolicyResult {
+  const acceptSalesman = Boolean(params.acceptSalesmanInBill);
+  const mode = Number(params.activateItemwiseSalesman ?? 2);
+  const compStr = String(params.smSelectionCompulsary ?? "0").trim().toLowerCase();
+  const mandatory = acceptSalesman && (compStr === "1" || compStr === "true" || compStr === "yes");
+
+  const showHeaderSalesman = acceptSalesman && mode !== 1;
+  const showItemSalesman = acceptSalesman && (mode === 1 || mode === 2);
+
+  if (!mandatory) {
+    return { acceptSalesman, showHeaderSalesman, showItemSalesman, mandatory: false, valid: true };
+  }
+
+  const headerStaff = String(params.headerSalesStaff || "").trim();
+  if (showHeaderSalesman && !headerStaff) {
+    return {
+      acceptSalesman,
+      showHeaderSalesman,
+      showItemSalesman,
+      mandatory: true,
+      valid: false,
+      message: "Salesperson selection is mandatory in Billing [SMSelectionCompulsary].",
+    };
+  }
+
+  if (showItemSalesman && params.items?.length) {
+    const missingLine = params.items.find((it) => !String(it.salesStaff || "").trim());
+    if (missingLine && (mode === 1 || !headerStaff)) {
+      return {
+        acceptSalesman,
+        showHeaderSalesman,
+        showItemSalesman,
+        mandatory: true,
+        valid: false,
+        message: `Assign a salesperson for '${missingLine.itemDescription || missingLine.stockNo || "line item"}' [SMSelectionCompulsary].`,
+      };
+    }
+  }
+
+  return { acceptSalesman, showHeaderSalesman, showItemSalesman, mandatory: true, valid: true };
+}
+
+/**
+ * Enforces Shoper 9 `ApplyLSQinBill`: quantity must be >= LSQ and a multiple of LSQ when LSQ > 1.
+ */
+export function validateShoperLsqQty(params: {
+  applyLsqInBill: boolean;
+  lsq?: number;
+  qty: number;
+  itemName?: string;
+}): { valid: boolean; message?: string } {
+  const { applyLsqInBill, lsq = 1, qty, itemName = "Item" } = params;
+  if (!applyLsqInBill || !Number.isFinite(lsq) || lsq <= 1) {
+    return { valid: true };
+  }
+  const eps = 1e-4;
+  if (qty + eps < lsq) {
+    return {
+      valid: false,
+      message: `${itemName}: Minimum saleable quantity (LSQ) is ${lsq} [ApplyLSQinBill].`,
+    };
+  }
+  const remainder = qty % lsq;
+  if (remainder > eps && Math.abs(remainder - lsq) > eps) {
+    return {
+      valid: false,
+      message: `${itemName}: Quantity ${qty} must be a multiple of LSQ ${lsq} [ApplyLSQinBill].`,
+    };
+  }
+  return { valid: true };
+}
+
+/**
+ * Parses Shoper 9 `ShowAllDiscounts` config flag (e.g. '110', '100', '000'):
+ * - digit 1: item-level manual discount inputs enabled ('1')
+ * - digit 2: bill-level discount / F6 promos enabled ('1')
+ */
+export function parseShowAllDiscountsConfig(rawValue?: string | null): {
+  showItemDiscount: boolean;
+  showBillDiscount: boolean;
+} {
+  const clean = String(rawValue ?? "110").trim();
+  if (!/^[01]{2,}$/.test(clean)) {
+    return { showItemDiscount: true, showBillDiscount: true };
+  }
+  return {
+    showItemDiscount: clean[0] !== "0",
+    showBillDiscount: clean[1] !== "0",
   };
 }

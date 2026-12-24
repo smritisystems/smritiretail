@@ -49,6 +49,36 @@ const INTEGER_PARAM_OPTIONS: Record<string, Array<{ value: number; label: string
     { value: 2, label: "2 — Disallow Billing" },
     { value: 3, label: "3 — Stop Bill Update" },
   ],
+  ActivateItemwiseSalesman: [
+    { value: 0, label: "0 — Do not activate Itemwise Salesman" },
+    { value: 1, label: "1 — Activate Only Itemwise Salesman" },
+    { value: 2, label: "2 — Activate Bill & Item Level Salesman" },
+  ],
+  DefaultPayModeInBilling: [
+    { value: 1, label: "1 — Cash" },
+    { value: 2, label: "2 — Credit Card" },
+    { value: 3, label: "3 — Debit Card" },
+    { value: 4, label: "4 — Discount Card" },
+    { value: 5, label: "5 — Gift Coupon" },
+    { value: 6, label: "6 — Cheques" },
+    { value: 7, label: "7 — Advance Receipts" },
+    { value: 8, label: "8 — Credit Note" },
+    { value: 9, label: "9 — Reward Points" },
+    { value: 10, label: "10 — ON-ACC" },
+  ],
+  CustomerInsertionsOnTheFly: [
+    { value: 1, label: "1 — Never Allow Insertions" },
+    { value: 2, label: "2 — Always Allow Insertions" },
+    { value: 3, label: "3 — Only through Max Swipe" },
+    { value: 4, label: "4 — Permit Entry in Name Field Only" },
+  ],
+};
+
+const TEXT_PARAM_OPTIONS: Record<string, Array<{ value: string; label: string }>> = {
+  SMSelectionCompulsary: [
+    { value: "0", label: "0 — No (Optional)" },
+    { value: "1", label: "1 — Yes (Mandatory)" },
+  ],
 };
 
 export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, onClose }) => {
@@ -585,6 +615,25 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                                     : "border-slate-300 dark:border-slate-700 focus:border-indigo-500"
                                 }`}
                               />
+                            ) : param.data_type === "Text" && TEXT_PARAM_OPTIONS[param.param_code] ? (
+                              <select
+                                disabled={isLocked}
+                                value={String(currentValue ?? TEXT_PARAM_OPTIONS[param.param_code][0].value)}
+                                onChange={(e) =>
+                                  handleValueChange(param.param_code, e.target.value)
+                                }
+                                className={`w-64 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border rounded-xl font-medium text-slate-900 dark:text-slate-100 shadow-sm ${
+                                  isLocked
+                                    ? "opacity-50 cursor-not-allowed border-slate-200 dark:border-slate-800"
+                                    : "border-slate-300 dark:border-slate-700 focus:border-indigo-500"
+                                }`}
+                              >
+                                {TEXT_PARAM_OPTIONS[param.param_code].map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
                             ) : (
                               <input
                                 type="text"
