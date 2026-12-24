@@ -109,14 +109,14 @@ describe("Progressive Disclosure Top-Bar Shell (Interactive DOM)", () => {
     expect(dropdown).toBeTruthy();
     expect(dropdown.textContent).toContain("Billing & Sales");
 
-    // ArrowDown moves to Sales Orders, Enter opens it and closes menu
+    // ArrowDown moves to Credit Billing, Enter opens it and closes menu
     await act(async () => {
       dropdown.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
     });
     await act(async () => {
       dropdown.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
-    expect(onSelectModule).toHaveBeenCalledWith("sales-orders");
+    expect(onSelectModule).toHaveBeenCalledWith("credit-billing");
     expect(document.body.querySelector('[data-testid="topbar-dropdown-sales-menu"]')).toBeNull();
   });
 
@@ -166,13 +166,22 @@ describe("Progressive Disclosure Top-Bar Shell (Interactive DOM)", () => {
       searchInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const resultsBox = container.querySelector('[data-testid="topbar-command-search-results"]') as HTMLElement;
-    expect(resultsBox.textContent).toContain("Goods Receipt (GRN)");
+    expect(resultsBox.textContent).toContain("Goods Inwards (GRN)");
 
     // Select first result with Enter -> navigates to grn-studio
     await act(async () => {
       searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
     expect(onSelectModule).toHaveBeenCalledWith("grn-studio");
+
+    // Open Housekeeping menu (Alt+K)
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", altKey: true, bubbles: true, cancelable: true }));
+    });
+    const hkDropdown = document.body.querySelector('[data-testid="topbar-dropdown-housekeeping-menu"]') as HTMLElement;
+    expect(hkDropdown).toBeTruthy();
+    expect(hkDropdown.textContent).toContain("Open Day / Close Day");
+    expect(hkDropdown.textContent).toContain("Backup, Restore & Archive");
 
     // Open Setup menu (Alt+U) and click About / System Info
     await act(async () => {

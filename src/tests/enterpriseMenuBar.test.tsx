@@ -36,21 +36,22 @@ function getAllNavigationIds(): string[] {
 }
 
 describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () => {
-  it('1. ENTERPRISE_MENU_ITEMS contains 8 concise core top-level retail modules with unique Alt accelerators', () => {
+  it('1. ENTERPRISE_MENU_ITEMS contains Dashboard plus all 8 Shoper 9 topbar modules with unique Alt accelerators', () => {
     const expectedTopLevelIds = [
       'home',
       'sales-menu',
       'cash-menu',
       'stock-menu',
-      'catalogue-menu',
       'reports-menu',
+      'housekeeping-menu',
+      'catalogue-menu',
       'setup-menu',
       'help-menu',
     ];
 
     const actualIds = ENTERPRISE_MENU_ITEMS.map((item) => item.id);
     expect(actualIds).toEqual(expectedTopLevelIds);
-    expect(ENTERPRISE_MENU_ITEMS.length).toBe(8);
+    expect(ENTERPRISE_MENU_ITEMS.length).toBe(9);
 
     const shortcutKeys = ENTERPRISE_MENU_ITEMS.map((item) => item.shortcutKey).filter(Boolean);
     expect(new Set(shortcutKeys).size).toBe(shortcutKeys.length);
@@ -88,11 +89,13 @@ describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () 
     expect(html).toContain('Sales');
     expect(html).toContain('Cash');
     expect(html).toContain('Stock');
-    expect(html).toContain('Catalogue');
     expect(html).toContain('Reports');
+    expect(html).toContain('Housekeeping');
+    expect(html).toContain('Catalogue');
     expect(html).toContain('Setup');
     expect(html).toContain('Help');
     expect(html).toContain('aria-keyshortcuts="Alt+S"');
+    expect(html).toContain('aria-keyshortcuts="Alt+K"');
   });
 
   it('4. TopBarCommandSearch exposes clean "Search Menu Item..." input with Ctrl+K cue', () => {
