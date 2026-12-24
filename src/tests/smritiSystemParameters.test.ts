@@ -15,6 +15,7 @@
 
 import { describe, it, expect, beforeEach } from "vitest";
 import { smritiSystemParameterService } from "../services/smritiSystemParameterService.ts";
+import { evaluateBillingStockPolicy } from "../components/billing/billingCalculationAdapter.ts";
 
 describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", () => {
   beforeEach(() => {
@@ -183,6 +184,50 @@ describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", ()
       expect(byCanonical).toBeDefined();
       expect(byLegacy?.param_code).toBe(byCanonical?.param_code);
       expect(byCanonical?.canonical_code).toBe("SMRITI.BILLING.ALLOW_CREDIT_BILLING");
+    });
+  });
+
+  describe("Shoper 9 Negative Stock Billing Policy (ItemStockCheckInBill + StockOutActionInBill)", () => {
+    it("evaluates all 3 StockOutActionInBill modes and ItemStockCheckInBill bypass accurately", () => {
+      expect(
+        evaluateBillingStockPolicy({
+          itemStockCheckInBill: false,
+          stockOutActionInBill: 3,
+          itemName: "Test Sandal",
+          availableStock: 0,
+          requestedQty: 1,
+        }).action,
+      ).toBe("ALLOW");
+
+      expect(
+        evaluateBillingStockPolicy({
+          itemStockCheckInBill: true,
+          stockOutActionInBill: 1,
+          itemName: "Test Sandal",
+          availableStock: 0,
+          requestedQty: 1,
+        }).action,
+      ).toBe("WARN_AND_ALLOW");
+
+      expect(
+        evaluateBillingStockPolicy({
+          itemStockCheckInBill: true,
+          stockOutActionInBill: 2,
+          itemName: "Test Sandal",
+          availableStock: 0,
+          requestedQty: 1,
+        }).action,
+      ).toBe("DISALLOW_AT_ENTRY");
+
+      expect(
+        evaluateBillingStockPolicy({
+          itemStockCheckInBill: true,
+          stockOutActionInBill: 3,
+          itemName: "Test Sandal",
+          availableStock: 0,
+          requestedQty: 1,
+        }).action,
+      ).toBe("BLOCK_AT_SAVE");
     });
   });
 });

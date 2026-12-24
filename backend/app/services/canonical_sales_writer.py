@@ -1671,16 +1671,26 @@ class CanonicalSalesPostingWriter:
             )
             wms_svc = InventoryWmsService(session, tenant_ctx)
 
-            # Resolve server-authoritative negative stock policy via SystemParameterService (P0-2)
-            # Scope hierarchy: TERMINAL > BRANCH > COMPANY > GLOBAL
+            # Resolve server-authoritative negative stock policy via SystemParameterService (P0-2 + Shoper 9 parity)
+            # Precedence: explicit SMRITI.STOCK.ALLOW_NEGATIVE_STOCK override > Shoper 9 ItemStockCheckInBill + StockOutActionInBill
+            term_id = getattr(req.context, "terminal_id", "COMMON") or "COMMON"
             allow_neg_param = await SystemParameterService.resolve_parameter(
                 db=session,
                 param_code="SMRITI.STOCK.ALLOW_NEGATIVE_STOCK",
                 company_id=company_id,
-                terminal_id=getattr(req.context, "terminal_id", "COMMON") or "COMMON",
+                terminal_id=term_id,
                 branch_id=branch_id,
             )
-            server_allows_negative = bool(allow_neg_param.effective_value) if allow_neg_param else False
+            if allow_neg_param is not None:
+                server_allows_negative = bool(allow_neg_param.effective_value)
+            else:
+                stock_policy = await SystemParameterService.resolve_billing_stock_policy(
+                    db=session,
+                    company_id=company_id,
+                    terminal_id=term_id,
+                    branch_id=branch_id,
+                )
+                server_allows_negative = bool(stock_policy["allow_negative_stock"])
 
             for ded in batch_deductions:
                 allocations = [
@@ -1730,11 +1740,16 @@ class CanonicalSalesPostingWriter:
                             if not server_allows_negative:
                                 raise
                             logger.warning(
-                                "Negative stock override permitted by SMRITI.STOCK.ALLOW_NEGATIVE_STOCK on line %d: %s",
+                                "Negative stock override permitted on line %d via policy (%s); falling back to DEFAULT batch",
                                 ded["line_no"],
                                 he.detail,
                             )
-                            allocations = []
+                            allocations = [
+                                {
+                                    "batch_no": "DEFAULT",
+                                    "quantity": Decimal(str(ded["quantity"])),
+                                }
+                            ]
 
                 for allocation in allocations:
                     try:
@@ -1784,6 +1799,7 @@ class CanonicalSalesPostingWriter:
                                 if allocation.get("sale_rate") is not None
                                 else None
                             ),
+                            allow_negative_stock=server_allows_negative,
                         )
                     except HTTPException as he:
                         if server_allows_negative:

@@ -43,6 +43,14 @@ interface Props {
   onClose?: () => void;
 }
 
+const INTEGER_PARAM_OPTIONS: Record<string, Array<{ value: number; label: string }>> = {
+  StockOutActionInBill: [
+    { value: 1, label: "1 — Allow Billing With Warning" },
+    { value: 2, label: "2 — Disallow Billing" },
+    { value: 3, label: "3 — Stop Bill Update" },
+  ],
+};
+
 export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, onClose }) => {
   const [parameters, setParameters] = useState<SystemParameterDefinition[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -515,6 +523,25 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                                   }`}
                                 />
                               </button>
+                            ) : param.data_type === "Integer" && INTEGER_PARAM_OPTIONS[param.param_code] ? (
+                              <select
+                                disabled={isLocked}
+                                value={Number(currentValue ?? INTEGER_PARAM_OPTIONS[param.param_code][0].value)}
+                                onChange={(e) =>
+                                  handleValueChange(param.param_code, parseInt(e.target.value, 10))
+                                }
+                                className={`w-64 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border rounded-xl font-medium text-slate-900 dark:text-slate-100 shadow-sm ${
+                                  isLocked
+                                    ? "opacity-50 cursor-not-allowed border-slate-200 dark:border-slate-800"
+                                    : "border-slate-300 dark:border-slate-700 focus:border-indigo-500"
+                                }`}
+                              >
+                                {INTEGER_PARAM_OPTIONS[param.param_code].map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
                             ) : param.data_type === "Integer" ? (
                               <input
                                 type="number"

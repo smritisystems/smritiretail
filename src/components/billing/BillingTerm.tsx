@@ -26,6 +26,7 @@ import { calculateLineTotal, recomputeTransaction } from "../../services/sales/t
 import {
   DEFAULT_TRANSPORTER_ROWS,
   DEFAULT_ADDON_ROWS,
+  evaluateBillingStockPolicy,
   mapSalesFactorsToAdjustmentRows,
   recomputeBillingCartForCustomer,
 } from "./billingCalculationAdapter.ts";
@@ -836,7 +837,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
   useEffect(() => {
     let active = true;
-    void smritiSystemParameterService.load().then(() => {
+    void smritiSystemParameterService.load(true).then(() => {
       if (active) setSystemParametersVersion(version => version + 1);
     });
     return () => {
@@ -2984,8 +2985,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             tax_rate: uniRes.tax_rate,
             hsn_code: uniRes.hsn_code,
             uom: uniRes.primary_uom || "PCS",
-            current_stock: uniRes.physical_on_hand ?? 1,
-            available_stock: uniRes.available_to_promise ?? 1,
+            current_stock: typeof uniRes.physical_on_hand === "number" ? uniRes.physical_on_hand : undefined,
+            available_stock: typeof uniRes.available_to_promise === "number"
+              ? uniRes.available_to_promise
+              : (typeof uniRes.physical_on_hand === "number" ? uniRes.physical_on_hand : undefined),
           };
         }
       } catch {
@@ -3045,6 +3048,42 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
     const matched = resolvedItem;
     const qty = entryQtyNum;
+
+    // Shoper 9 Stock-Out Action Governance (00104B ItemStockCheckInBill + 00104C StockOutActionInBill)
+    const itemStockCheckInBill = smritiSystemParameterService.getBoolean("ItemStockCheckInBill", true);
+    const stockOutActionInBill = smritiSystemParameterService.getNumber("StockOutActionInBill", 3);
+    const allowNegStockOverride = smritiSystemParameterService.getBoolean("SMRITI.STOCK.ALLOW_NEGATIVE_STOCK", false);
+    const resolvedAvailStock =
+      typeof matched.available_stock === "number"
+        ? matched.available_stock
+        : (typeof matched.current_stock === "number" ? matched.current_stock : undefined);
+    const existingQtyInCart = items
+      .filter((it) => {
+        if (editingLineId && !options.forceAppend && it.id === editingLineId) return false;
+        const mSku = (matched.sku || rawCode || "").toLowerCase();
+        return (
+          (it.productId && matched.product_id && it.productId === matched.product_id) ||
+          (mSku && (it.stockNo || "").toLowerCase() === mSku)
+        );
+      })
+      .reduce((sum, it) => sum + Number(it.qty || 0), 0);
+    const stockDecision = evaluateBillingStockPolicy({
+      itemStockCheckInBill,
+      stockOutActionInBill,
+      allowNegativeStockOverride: allowNegStockOverride,
+      itemName: matched.product_name || rawCode,
+      availableStock: resolvedAvailStock,
+      requestedQty: existingQtyInCart + qty,
+    });
+    if (stockDecision.action === "DISALLOW_AT_ENTRY") {
+      onNotification?.("Disallow Billing — Stock Out", stockDecision.message || "Insufficient stock for billing.", "error");
+      return false;
+    }
+    if (stockDecision.action === "WARN_AND_ALLOW" && !options.suppressSuccessNotice) {
+      onNotification?.("Negative Stock Warning", stockDecision.message || "Billing with insufficient stock.", "info");
+    } else if (stockDecision.action === "BLOCK_AT_SAVE" && !options.suppressSuccessNotice) {
+      onNotification?.("Stock Short — Stop Bill Update", stockDecision.message || "Item added; stock replenishment needed before saving.", "info");
+    }
 
     // ─── Billing Price Level Resolution (3-tier) ───────────────────────────
     // Tier 1: Company policy from loaded billing configuration
@@ -4295,6 +4334,38 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       console.error("[SETTLEMENT BLOCKED] InBillingCustSelectionCompulsary");
       onNotification?.("Customer Required", "Customer selection is mandatory for billing per System Parameter [InBillingCustSelectionCompulsary].", "error");
       return;
+    }
+
+    // Shoper 9 Negative Billing Guard (00104B ItemStockCheckInBill + 00104C StockOutActionInBill)
+    const itemStockCheckInBill = smritiSystemParameterService.getBoolean("ItemStockCheckInBill", true);
+    const stockOutActionInBill = smritiSystemParameterService.getNumber("StockOutActionInBill", 3);
+    const allowNegOverride = smritiSystemParameterService.getBoolean("SMRITI.STOCK.ALLOW_NEGATIVE_STOCK", false);
+    if (!allowNegOverride && itemStockCheckInBill && stockOutActionInBill !== 1) {
+      const qtyByItemKey = new Map<string, { name: string; totalQty: number; availableStock?: number }>();
+      for (const it of items) {
+        const key = it.productId || it.variantId || it.stockNo;
+        const prev = qtyByItemKey.get(key);
+        const avail = typeof it.stockQty === "number" ? it.stockQty : prev?.availableStock;
+        qtyByItemKey.set(key, {
+          name: it.itemDescription || it.stockNo,
+          totalQty: (prev?.totalQty || 0) + Number(it.qty || 0),
+          availableStock: avail,
+        });
+      }
+      for (const entryStock of qtyByItemKey.values()) {
+        const decision = evaluateBillingStockPolicy({
+          itemStockCheckInBill,
+          stockOutActionInBill,
+          allowNegativeStockOverride: allowNegOverride,
+          itemName: entryStock.name,
+          availableStock: entryStock.availableStock,
+          requestedQty: entryStock.totalQty,
+        });
+        if (decision.action === "DISALLOW_AT_ENTRY" || decision.action === "BLOCK_AT_SAVE") {
+          onNotification?.("Stock Out — Settlement Blocked", decision.message || "Insufficient stock to save invoice.", "error");
+          return;
+        }
+      }
     }
 
     if (headerState.customer?.isDependant && !headerState.deliveryLocationId) {

@@ -315,3 +315,31 @@ async def test_canonical_sales_writer_real_posting_path_negative_stock():
         # Proves transaction was rolled back because server policy disallows negative stock
         mock_db.rollback.assert_awaited()
 
+
+@pytest.mark.asyncio
+async def test_shoper9_stock_out_action_in_bill_modes():
+    """
+    Shoper 9 Parity (00104B ItemStockCheckInBill + 00104C StockOutActionInBill):
+      - Mode 1 (Allow Billing With Warning) -> allow_negative_stock=True
+      - Mode 2 (Disallow Billing) & Mode 3 (Stop Bill Update) -> allow_negative_stock=False
+      - ItemStockCheckInBill=False -> allow_negative_stock=True
+    """
+    mock_db = AsyncMock()
+    with patch.object(SystemParameterService, "resolve_parameters_map", new_callable=AsyncMock) as mock_map:
+        mock_map.return_value = {"values": {"ItemStockCheckInBill": True, "StockOutActionInBill": 1}}
+        res_warn = await SystemParameterService.resolve_billing_stock_policy(mock_db, company_id="COMP-001")
+        assert res_warn["allow_negative_stock"] is True
+        assert res_warn["stock_out_action_in_bill"] == 1
+
+        mock_map.return_value = {"values": {"ItemStockCheckInBill": True, "StockOutActionInBill": 2}}
+        res_disallow = await SystemParameterService.resolve_billing_stock_policy(mock_db, company_id="COMP-001")
+        assert res_disallow["allow_negative_stock"] is False
+
+        mock_map.return_value = {"values": {"ItemStockCheckInBill": True, "StockOutActionInBill": 3}}
+        res_stop = await SystemParameterService.resolve_billing_stock_policy(mock_db, company_id="COMP-001")
+        assert res_stop["allow_negative_stock"] is False
+
+        mock_map.return_value = {"values": {"ItemStockCheckInBill": False, "StockOutActionInBill": 3}}
+        res_bypass = await SystemParameterService.resolve_billing_stock_policy(mock_db, company_id="COMP-001")
+        assert res_bypass["allow_negative_stock"] is True
+

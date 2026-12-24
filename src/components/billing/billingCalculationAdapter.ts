@@ -230,3 +230,65 @@ export function computeBillingTotals(
     isInterstate,
   };
 }
+
+export type StockOutActionMode = 1 | 2 | 3;
+
+export interface BillingStockPolicyDecision {
+  action: "ALLOW" | "WARN_AND_ALLOW" | "DISALLOW_AT_ENTRY" | "BLOCK_AT_SAVE";
+  message?: string;
+}
+
+/**
+ * Evaluates Shoper 9 negative-stock billing controls:
+ * - ItemStockCheckInBill (00104B): master switch to check stock during billing.
+ * - StockOutActionInBill (00104C): 1=Allow Billing With Warning, 2=Disallow Billing, 3=Stop Bill Update.
+ */
+export function evaluateBillingStockPolicy(params: {
+  itemStockCheckInBill: boolean;
+  stockOutActionInBill: number;
+  allowNegativeStockOverride?: boolean;
+  itemName?: string;
+  availableStock?: number;
+  requestedQty: number;
+}): BillingStockPolicyDecision {
+  const {
+    itemStockCheckInBill,
+    stockOutActionInBill,
+    allowNegativeStockOverride = false,
+    itemName = "Item",
+    availableStock,
+    requestedQty,
+  } = params;
+
+  if (
+    allowNegativeStockOverride ||
+    !itemStockCheckInBill ||
+    availableStock === undefined ||
+    !Number.isFinite(availableStock) ||
+    requestedQty <= availableStock
+  ) {
+    return { action: "ALLOW" };
+  }
+
+  const availText = Number.isInteger(availableStock) ? String(availableStock) : availableStock.toFixed(2);
+  const reqText = Number.isInteger(requestedQty) ? String(requestedQty) : requestedQty.toFixed(2);
+
+  if (stockOutActionInBill === 1) {
+    return {
+      action: "WARN_AND_ALLOW",
+      message: `${itemName}: Insufficient stock (Available: ${availText}, Billing Qty: ${reqText}). Negative billing allowed with warning per policy.`,
+    };
+  }
+
+  if (stockOutActionInBill === 2) {
+    return {
+      action: "DISALLOW_AT_ENTRY",
+      message: `${itemName}: Insufficient stock (Available: ${availText}, Requested: ${reqText}). Item entry blocked by 'Disallow Billing' policy.`,
+    };
+  }
+
+  return {
+    action: "BLOCK_AT_SAVE",
+    message: `${itemName}: Insufficient stock (Available: ${availText}, Requested: ${reqText}). Bill save blocked by 'Stop Bill Update' policy.`,
+  };
+}

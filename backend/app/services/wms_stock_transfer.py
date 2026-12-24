@@ -233,6 +233,7 @@ class WmsStockTransferMixin:
         location_id: Optional[str] = None,
         item_id: Optional[str] = None,
         variant_id: Optional[str] = None,
+        allow_negative_stock: bool = False,
     ) -> ProductBatchStock:
         """
         Atomically updates batch inventory, writes an audit StockMovement,
@@ -306,34 +307,47 @@ class WmsStockTransferMixin:
             if qty_delta_dec < 0:
                 # If product has aggregate stock >= requested deduction, initialize opening batch
                 agg_stock = Decimal(str(product.stock or 0))
-                if agg_stock >= abs(qty_delta_dec):
-                    pbs_id = IdentityEngine.generate_technical_id()
-                    batch_stock = ProductBatchStock(
-                        id=pbs_id,
-                        uuid=pbs_id,
-                        company_id=self.tenant_ctx.company_id,
-                        branch_id=self.tenant_ctx.branch_id,
-                        product_id=product_id,
-                        warehouse_id=warehouse_id,
-                        batch_no=batch_no or "BATCH-OPENING",
-                        mfg_date=mfg_date,
-                        expiry_date=expiry_date,
-                        mrp=mrp or product.mrp,
-                        purchase_rate=purchase_rate or unit_cost or product.buying_price,
-                        sale_rate=sale_rate or product.price,
-                        quantity=agg_stock,
-                        reserved_quantity=Decimal("0.0000"),
-                        damaged_quantity=Decimal("0.0000"),
-                        last_counted_date=datetime.now(timezone.utc),
-                    )
-                    self.db.add(batch_stock)
+                if agg_stock >= abs(qty_delta_dec) or allow_negative_stock:
+                    # DB check constraint chk_batch_stock_positive permits negative balance only on batch 'DEFAULT'
+                    if allow_negative_stock and agg_stock < abs(qty_delta_dec) and batch_no != "DEFAULT":
+                        batch_no = "DEFAULT"
+                        res_def = await self.db.execute(
+                            select(ProductBatchStock).where(
+                                ProductBatchStock.company_id == self.tenant_ctx.company_id,
+                                ProductBatchStock.warehouse_id == warehouse_id,
+                                ProductBatchStock.product_id == product_id,
+                                ProductBatchStock.batch_no == "DEFAULT",
+                                ProductBatchStock.is_deleted.is_(False),
+                            ).with_for_update()
+                        )
+                        batch_stock = res_def.scalars().first()
+                    if not batch_stock:
+                        pbs_id = IdentityEngine.generate_technical_id()
+                        batch_stock = ProductBatchStock(
+                            id=pbs_id,
+                            uuid=pbs_id,
+                            company_id=self.tenant_ctx.company_id,
+                            branch_id=self.tenant_ctx.branch_id,
+                            product_id=product_id,
+                            warehouse_id=warehouse_id,
+                            batch_no=batch_no or "BATCH-OPENING",
+                            mfg_date=mfg_date,
+                            expiry_date=expiry_date,
+                            mrp=mrp or product.mrp,
+                            purchase_rate=purchase_rate or unit_cost or product.buying_price,
+                            sale_rate=sale_rate or product.price,
+                            quantity=agg_stock,
+                            reserved_quantity=Decimal("0.0000"),
+                            damaged_quantity=Decimal("0.0000"),
+                            last_counted_date=datetime.now(timezone.utc),
+                        )
+                        self.db.add(batch_stock)
                 else:
                     raise HTTPException(
                         status_code=400,
                         detail=(
-                            f"SMRITI-STOCK-001: Insufficient stock available for product {product_id} "
-                            f"in warehouse {warehouse_id}. Available: {agg_stock}, "
-                            f"requested: {abs(qty_delta_dec)}."
+                            f"SMRITI-STOCK-001: Insufficient stock available for {product.name or product.sku or product_id} "
+                            f"(Available: {agg_stock}, Requested: {abs(qty_delta_dec)})."
                         )
                     )
             else:
@@ -362,10 +376,46 @@ class WmsStockTransferMixin:
             if qty_delta_dec < 0:
                 available = Decimal(str(batch_stock.quantity)) - Decimal(str(batch_stock.reserved_quantity)) - Decimal(str(batch_stock.damaged_quantity))
                 if available < abs(qty_delta_dec):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"SMRITI-STOCK-001: Insufficient available stock in batch {batch_no}. Available: {available}, Requested: {abs(qty_delta_dec)}."
-                    )
+                    if not allow_negative_stock:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"SMRITI-STOCK-001: Insufficient available stock in batch {batch_no}. Available: {available}, Requested: {abs(qty_delta_dec)}."
+                        )
+                    # Route negative-stock deduction through DEFAULT batch so chk_batch_stock_positive holds
+                    if batch_no != "DEFAULT":
+                        batch_no = "DEFAULT"
+                        res_def = await self.db.execute(
+                            select(ProductBatchStock).where(
+                                ProductBatchStock.company_id == self.tenant_ctx.company_id,
+                                ProductBatchStock.warehouse_id == warehouse_id,
+                                ProductBatchStock.product_id == product_id,
+                                ProductBatchStock.batch_no == "DEFAULT",
+                                ProductBatchStock.is_deleted.is_(False),
+                            ).with_for_update()
+                        )
+                        def_batch = res_def.scalars().first()
+                        if not def_batch:
+                            pbs_id = IdentityEngine.generate_technical_id()
+                            def_batch = ProductBatchStock(
+                                id=pbs_id,
+                                uuid=pbs_id,
+                                company_id=self.tenant_ctx.company_id,
+                                branch_id=self.tenant_ctx.branch_id,
+                                product_id=product_id,
+                                warehouse_id=warehouse_id,
+                                batch_no="DEFAULT",
+                                mfg_date=mfg_date,
+                                expiry_date=expiry_date,
+                                mrp=mrp or product.mrp,
+                                purchase_rate=purchase_rate or unit_cost or product.buying_price,
+                                sale_rate=sale_rate or product.price,
+                                quantity=Decimal("0.0000"),
+                                reserved_quantity=Decimal("0.0000"),
+                                damaged_quantity=Decimal("0.0000"),
+                                last_counted_date=datetime.now(timezone.utc),
+                            )
+                            self.db.add(def_batch)
+                        batch_stock = def_batch
             if mfg_date:
                 batch_stock.mfg_date = mfg_date
             if expiry_date:
@@ -401,6 +451,7 @@ class WmsStockTransferMixin:
             remarks=remarks,
             source_module="WMS",
             user=user,
+            allow_negative_stock=allow_negative_stock,
         )
         await StockLedger.post(self.db, post_req)
         await self.db.flush()

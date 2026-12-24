@@ -454,6 +454,45 @@ class SystemParameterService:
         }
 
     @classmethod
+    async def resolve_billing_stock_policy(
+        cls,
+        db: AsyncSession,
+        company_id: Optional[str] = None,
+        terminal_id: str = "COMMON",
+        branch_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Resolves Shoper 9 billing stock-out controls with 4-tier scope precedence:
+          - ItemStockCheckInBill (bool, default True)
+          - StockOutActionInBill (int: 1=Allow With Warning, 2=Disallow Billing, 3=Stop Bill Update; default 3)
+        """
+        resolved_map = await cls.resolve_parameters_map(
+            db=db,
+            company_id=company_id,
+            terminal_id=terminal_id,
+            branch_id=branch_id,
+        )
+        values = resolved_map.get("values", {})
+        raw_check = values.get("ItemStockCheckInBill", True)
+        if isinstance(raw_check, str):
+            check_enabled = raw_check.strip().lower() in {"1", "true", "yes", "t"}
+        else:
+            check_enabled = bool(raw_check)
+
+        raw_action = values.get("StockOutActionInBill", 3)
+        try:
+            stock_out_action = int(raw_action)
+        except (TypeError, ValueError):
+            stock_out_action = 3
+
+        allow_negative_stock = (not check_enabled) or (stock_out_action == 1)
+        return {
+            "item_stock_check_in_bill": check_enabled,
+            "stock_out_action_in_bill": stock_out_action,
+            "allow_negative_stock": allow_negative_stock,
+        }
+
+    @classmethod
     async def update_parameter(
         cls,
         db: AsyncSession,
