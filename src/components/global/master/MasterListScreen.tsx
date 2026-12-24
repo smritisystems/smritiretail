@@ -168,6 +168,7 @@ export function MasterListScreen<T extends Record<string, any>>({
 
   // Request ID sequence for stale response cancellation in server mode
   const latestRequestId = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Store callbacks and transforms in refs so identity changes never re-trigger data fetches
   const onNotificationRef = useRef(onNotification);
@@ -195,6 +196,25 @@ export function MasterListScreen<T extends Record<string, any>>({
   useEffect(() => {
     setPage(1);
   }, [debouncedSearch, filterValues, sortState.key, sortState.direction, pageSize]);
+
+  // Ctrl+F focuses the master search input directly; Escape clears or blurs when focused
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      } else if (e.key === "Escape" && document.activeElement === searchInputRef.current) {
+        if (searchQuery) {
+          setSearchQuery("");
+        } else {
+          searchInputRef.current?.blur();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [searchQuery]);
 
   // Filter serialized key for stable dependency checking
   const filterKey = useMemo(() => JSON.stringify(filterValues), [filterValues]);
@@ -667,10 +687,11 @@ export function MasterListScreen<T extends Record<string, any>>({
                 className="absolute left-3.5 top-1/2 -translate-y-1/2 text-theme-muted"
               />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={config.searchPlaceholder || `Search ${config.entityNamePlural || config.entityName}...`}
+                placeholder={`${config.searchPlaceholder || `Search ${config.entityNamePlural || config.entityName}...`} (Ctrl+F)`}
                 className="w-full pl-9 pr-4 py-2 bg-theme-surface-2 border border-theme-divider rounded-xl text-xs text-theme-primary placeholder:text-theme-muted focus:outline-none focus:border-blue-500 font-sans"
               />
               {searchQuery && (

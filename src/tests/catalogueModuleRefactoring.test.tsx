@@ -240,9 +240,11 @@ describe("Catalogue Module Progressive Disclosure & GST/Hierarchy Refactoring", 
     expect(mapModuleId("duties-taxes")).toBe("gst-tax-master");
     expect(mapModuleId("merchandise-hierarchy")).toBe("merchandise-hierarchy");
     expect(mapModuleId("item-classification")).toBe("merchandise-hierarchy");
+    expect(mapModuleId("size-management")).toBe("size-management");
 
     const catalogEntries = flattenMenuSearchCatalog(ENTERPRISE_MENU_ITEMS);
     expect(catalogEntries.some((e) => e.moduleId === "gst-tax-master" && e.label === "GST Tax Slabs & HSN Mapping")).toBe(true);
     expect(catalogEntries.some((e) => e.moduleId === "merchandise-hierarchy" && e.label === "Merchandise Hierarchy")).toBe(true);
+    expect(catalogEntries.some((e) => e.label === "Size Management" && e.moduleId === "size-management")).toBe(true);
   });
 });

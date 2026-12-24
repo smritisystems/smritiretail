@@ -493,7 +493,7 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
         ],
       },
       { id: "cat-item-classification", label: "Item Classification", moduleId: "merchandise-hierarchy", icon: "category" },
-      { id: "cat-size-mgmt", label: "Size Management", moduleId: "masters", icon: "straighten" },
+      { id: "cat-size-mgmt", label: "Size Management", moduleId: "size-management", icon: "straighten" },
       { id: "item-master", label: "Item Master", moduleId: "item-master", icon: "inventory" },
       { id: "item-create-grid", label: "Quick Item Entry Grid", moduleId: "item-create-grid", icon: "grid_on" },
       {

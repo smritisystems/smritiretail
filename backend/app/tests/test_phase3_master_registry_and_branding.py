@@ -173,3 +173,19 @@ async def test_get_master_lookup_presets_endpoint_handler():
     desig_codes = [d["code"] for d in res]
     assert "STORE_MANAGER" in desig_codes
     assert "CASHIER" in desig_codes
+
+
+def test_retail_reason_and_operational_presets():
+    """Verify General Lookup reason and operational preset categories added for v1614."""
+    expected_codes = {
+        "discount_reason": "01",
+        "sales_return_reason": "SIZE_DIFF",
+        "cash_receipt_reason": "GEN",
+        "cash_payout_reason": "PETTY_EXP",
+        "vendor_type": "OEM",
+        "stock_take_mode": "SCAN",
+    }
+    for category, required_code in expected_codes.items():
+        presets = get_standard_lookup_presets(category)
+        assert len(presets) >= 3, f"Expected presets for {category}"
+        assert any(p["code"] == required_code for p in presets), f"Missing {required_code} in {category}"

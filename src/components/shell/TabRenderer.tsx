@@ -224,6 +224,9 @@ export const mapModuleId = (id: string): string => {
     "purchase-visual-reports": "procurement-visual-reports",
     "menu-procurement-visual-reports": "procurement-visual-reports",
     "menu-masters": "masters",
+    "size-management": "size-management",
+    "size-mgmt": "size-management",
+    size_management: "size-management",
     "gst-tax-master": "gst-tax-master",
     "tax-master": "gst-tax-master",
     "duties-taxes": "gst-tax-master",
@@ -619,7 +622,10 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
     case "barcode-management":
       return <BarcodeManagementTab />;
     case "masters":
-      return <MasterManagementTab onNotification={addNotification} currentUser={currentUser} />;
+      return <MasterManagementTab key="masters-default" initialType="department" onNotification={addNotification} currentUser={currentUser} />;
+    case "size-management":
+    case "size-mgmt":
+      return <MasterManagementTab key="masters-size-mgmt" initialType="size_group_registry" onNotification={addNotification} currentUser={currentUser} />;
     case "gst-tax-master":
     case "tax-master":
     case "duties-taxes":

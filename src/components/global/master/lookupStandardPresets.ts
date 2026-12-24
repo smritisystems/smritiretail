@@ -355,6 +355,49 @@ export const STANDARD_LOOKUP_PRESETS: Record<string, StandardLookupPreset[]> = {
     { code: "AUTHORIZED_OEM_DIRECT", name: "Direct Brand Allocation", description: "Purchasing direct from OEM distributor rather than regional broker" },
     { code: "STOCK_OUT_EMERGENCY", name: "Critical Stock-out Replacement", description: "Emergency stock fulfillment to avert retail stock-out during campaign" },
   ],
+
+  discount_reason: [
+    { code: "01", name: "Generally Allowed Discount", description: "Standard POS discretionary discount within staff limit" },
+    { code: "02", name: "Festival Discount", description: "Seasonal festive campaign markdown" },
+    { code: "03", name: "Stock Clearance Discount", description: "End-of-season or slow-moving clearance markdown" },
+    { code: "04", name: "Damaged / Display Piece Discount", description: "Minor defect, soiled, or display sample concession" },
+    { code: "05", name: "VIP / Loyalty Courtesy", description: "Privilege discount for repeat or VIP tier customers" },
+  ],
+
+  sales_return_reason: [
+    { code: "SIZE_DIFF", name: "Size Difference", description: "Customer exchanging or returning due to size fit issue" },
+    { code: "COLOR_CHG", name: "Color / Style Change", description: "Customer swapping shade or preferred article" },
+    { code: "DEFECTIVE", name: "Manufacturing Defect", description: "Stitching, sole, or fabric defect noticed after sale" },
+    { code: "DAMAGED", name: "Damaged Piece", description: "Physical damage reported on product inspection" },
+    { code: "OTHER", name: "Customer Preference / Others", description: "Other authorized sales return reason" },
+  ],
+
+  cash_receipt_reason: [
+    { code: "GEN", name: "General Cash Receipt", description: "Standard miscellaneous cash inflow at counter" },
+    { code: "ADV_RCPT", name: "Customer Advance Receipt", description: "Advance booking deposit for order or alteration" },
+    { code: "CR_SETTLE", name: "Credit Bill Settlement", description: "Cash received against outstanding customer credit bill" },
+  ],
+
+  cash_payout_reason: [
+    { code: "GEN", name: "General Cash Payout", description: "Standard miscellaneous counter payout" },
+    { code: "PETTY_EXP", name: "Petty Store Expense", description: "Authorized petty cash store disbursement" },
+    { code: "CR_REFUND", name: "Credit Note Cash Refund", description: "Cash refund issued against settled credit note" },
+    { code: "ADV_REFUND", name: "Customer Advance Refund", description: "Refund of unadjusted booking advance" },
+  ],
+
+  vendor_type: [
+    { code: "OEM", name: "Manufacturer / Brand OEM", description: "Direct brand factory or national brand supplier" },
+    { code: "DISTRIBUTOR", name: "Authorized Distributor", description: "Regional authorized wholesale distributor" },
+    { code: "WHOLESALER", name: "Wholesale Trader", description: "Open-market multi-brand wholesale supplier" },
+    { code: "JOB_WORK", name: "Job Work / Agent", description: "Contract manufacturing or commission sourcing agent" },
+  ],
+
+  stock_take_mode: [
+    { code: "SCAN", name: "Live Barcode Scan", description: "Direct continuous USB/Bluetooth barcode gun audit" },
+    { code: "PDT", name: "PDT Batch File Import", description: "Offline portable data terminal batch upload" },
+    { code: "MANUAL", name: "Manual Count Sheet", description: "Physical count entry by style, size, and shelf" },
+    { code: "CYCLE", name: "Targeted Cycle Count", description: "Department, brand, or bin-scoped periodic verification" },
+  ],
 };
 
 /**

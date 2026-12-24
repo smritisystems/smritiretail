@@ -30,13 +30,21 @@ import { apiFetchV1 } from "../lib/apiFetchV1.ts";
 export interface MasterManagementTabProps {
   onNotification?: (title: string, message: string, type?: "success" | "error") => void;
   currentUser?: { role: string; name: string } | null;
+  initialType?: string;
 }
 
 export const MasterManagementTab: React.FC<MasterManagementTabProps> = ({
   onNotification,
-  currentUser
+  currentUser,
+  initialType = "department",
 }) => {
-  const [selectedType, setSelectedType] = useState<string>("department");
+  const [selectedType, setSelectedType] = useState<string>(initialType);
+
+  useEffect(() => {
+    if (initialType) {
+      setSelectedType(initialType);
+    }
+  }, [initialType]);
   const [lookupTypes, setLookupTypes] = useState<{ code: string; label: string }[]>([]);
   const [showTypeAudit, setShowTypeAudit] = useState<boolean>(false);
   const [showGridImport, setShowGridImport] = useState<boolean>(false);
@@ -188,7 +196,8 @@ export const MasterManagementTab: React.FC<MasterManagementTabProps> = ({
           skip_existing: true,
         };
 
-        const res = await apiFetchV1(`/masters/lookup/${selectedType}/bulk-values`, {
+        const targetType = selectedType === "size_group_registry" ? "size_group" : selectedType;
+        const res = await apiFetchV1(`/masters/lookup/${targetType}/bulk-values`, {
           method: "POST",
           body: JSON.stringify(bulkPayload),
         });
@@ -225,7 +234,8 @@ export const MasterManagementTab: React.FC<MasterManagementTabProps> = ({
                   : {}),
               },
             };
-            await apiFetchV1(`/masters/lookup/${selectedType}/values`, {
+            const targetType = selectedType === "size_group_registry" ? "size_group" : selectedType;
+            await apiFetchV1(`/masters/lookup/${targetType}/values`, {
               method: "POST",
               body: JSON.stringify(singlePayload),
             });
@@ -525,7 +535,7 @@ export const MasterManagementTab: React.FC<MasterManagementTabProps> = ({
         <LookupRecommendModal
           isOpen={showRecommendModal}
           onClose={() => setShowRecommendModal(false)}
-          typeCode={selectedType}
+          typeCode={selectedType === "size_group_registry" ? "size_group" : selectedType}
           typeLabel={selectedTypeLabel}
           existingItems={currentTableItems}
           onCommit={handleRecommendCommit}

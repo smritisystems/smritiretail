@@ -310,7 +310,7 @@ async def unassign_style_article_vendor(
     q_val = select(MasterValue).where(
         MasterValue.id == id,
         MasterValue.master_type_id == master_type.id,
-        MasterValue.is_deleted.is_(False),
+        _master_value_not_deleted(),
     ).with_for_update()
     item = (await db.execute(q_val)).scalar_one_or_none()
     if not item:
@@ -374,6 +374,11 @@ async def _master_value_reference_reason(
     if blocker:
         return blocker.get("message")
     return None
+
+
+def _master_value_not_deleted():
+    """Return SQLAlchemy clause matching active non-deleted MasterValue rows (including NULL flags)."""
+    return or_(MasterValue.is_deleted.is_(False), MasterValue.is_deleted.is_(None))
 
 
 def _is_sysadmin(current_user: User) -> bool:
@@ -618,7 +623,7 @@ async def list_lookup_values(
 
     q = select(MasterValue).where(
         MasterValue.master_type_id == master_type.id,
-        MasterValue.is_deleted.is_(False),
+        _master_value_not_deleted(),
     )
     company_id = getattr(current_user, "company_id", None)
     branch_id = getattr(current_user, "branch_id", None)
@@ -660,7 +665,7 @@ async def list_lookup_values(
         if grp_type:
             q_grp = select(MasterValue).where(
                 MasterValue.master_type_id == grp_type.id,
-                MasterValue.is_deleted.is_(False),
+                _master_value_not_deleted(),
                 MasterValue.active.is_(True),
             )
             if company_id:
@@ -963,7 +968,7 @@ async def create_lookup_value(
     q_val = select(MasterValue).where(
         MasterValue.master_type_id == master_type.id,
         MasterValue.code == payload.code,
-        MasterValue.is_deleted.is_(False),
+        _master_value_not_deleted(),
     )
     company_id = getattr(current_user, "company_id", None)
     branch_id = getattr(current_user, "branch_id", None)
@@ -1051,7 +1056,7 @@ async def bulk_create_lookup_values(
     # Preload existing codes for this master type to detect duplicates efficiently
     q_existing = select(MasterValue.code).where(
         MasterValue.master_type_id == master_type.id,
-        MasterValue.is_deleted.is_(False),
+        _master_value_not_deleted(),
     )
     if not _is_sysadmin(current_user):
         q_existing = q_existing.where(MasterValue.company_id == company_id)
@@ -1182,7 +1187,7 @@ async def update_lookup_value(
     q_val = select(MasterValue).where(
         MasterValue.id == id,
         MasterValue.master_type_id == master_type.id,
-        MasterValue.is_deleted.is_(False),
+        _master_value_not_deleted(),
     ).with_for_update()
     q_val = _scope_value_query(q_val, current_user, for_mutation=True)
     res_val = await db.execute(q_val)
@@ -1330,7 +1335,7 @@ async def delete_lookup_value(
     q_val = select(MasterValue).where(
         MasterValue.id == id,
         MasterValue.master_type_id == master_type.id,
-        MasterValue.is_deleted.is_(False),
+        _master_value_not_deleted(),
     )
     q_val = _scope_value_query(q_val, current_user, for_mutation=True)
     res_val = await db.execute(q_val)
