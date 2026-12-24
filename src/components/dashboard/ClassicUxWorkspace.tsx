@@ -16,6 +16,7 @@ const treeCategories = [
       { label: "Billing Workspace", tab: "billing-workspace" },
       { label: "Sales Documents", tab: "sales" },
       { label: "Customer", tab: "customer-master" },
+      { label: "Customer Price Group", tab: "customer-price-group" },
       { label: "Price List", tab: "price-revision" },
     ],
   },

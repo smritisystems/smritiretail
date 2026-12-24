@@ -280,6 +280,7 @@ export function getGlobalNavigationCategories(): GlobalNavigationCategory[] {
         { id: 'databridge', title: 'SMRITI DataBridge', icon: 'dataset', isNextBestAction: true },
         { id: 'sales-promotions', title: 'Promotions Studio', icon: 'percent' },
         { id: 'customer-master', title: 'Customer Master', icon: 'person_search' },
+        { id: 'customer-price-group', title: 'Customer Price Group', icon: 'price_change' },
         { id: 'supplier-mgmt', title: 'Vendor 360 Workspace', icon: 'local_shipping' },
         { id: 'masters', title: 'Master Registry', icon: 'tune' },
         { id: 'document-series', title: 'Document Series Prefix', icon: 'tag' },

@@ -53,6 +53,7 @@ const PARENT_OVERRIDES: Record<string, string> = {
 
   // CRM
   "customer-master": "crm",
+  "customer-price-group": "customer-master",
   "corporate-customer-360": "customer-master",
   "customer-profile": "customer-master",
   "customer-360": "customer-master",

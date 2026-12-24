@@ -72,6 +72,7 @@ vi.mock("../lib/apiFetchV1", () => ({
 }));
 
 import { ENTERPRISE_MENU_ITEMS } from "../components/shell/EnterpriseMenuBar.tsx";
+import { filterNavigationTree } from "../components/shell/navigationAccess.ts";
 import { mapModuleId } from "../components/shell/TabRenderer.tsx";
 import { SmritiCustomerPriceGroupWorkspace } from "../components/customer/CustPriceGroupDlg.tsx";
 import { EnterpriseCustomerMasterView } from "../components/customer/corporateWorkspace/EnterpriseCustomerMasterView.tsx";
@@ -108,6 +109,14 @@ describe("Customer Price Group Master & Routing", () => {
     expect(cpgItem?.moduleId).toBe("customer-price-group");
     expect(mapModuleId("customer-price-group")).toBe("customer-price-group");
     expect(mapModuleId("cust-price-group")).toBe("customer-price-group");
+
+    // Verify deny-by-default resolvedNavigationIds retains Customer Price Group in Top Bar & Search
+    const filteredTree = filterNavigationTree(ENTERPRISE_MENU_ITEMS, ["customer-master", "price-revision"]);
+    const filteredCat = filteredTree.find(m => m.id === "catalogue-menu");
+    const filteredCust = filteredCat?.children?.find(c => c.id === "cat-customer-group");
+    expect(filteredCust?.children?.some(c => c.id === "cat-cust-price-group")).toBe(true);
+    const filteredPricing = filteredCat?.children?.find(c => c.id === "cat-pricing-group");
+    expect(filteredPricing?.children?.some(c => c.id === "cat-pricing-cust-group")).toBe(true);
   });
 
   it("2. renders Customer Price Group Studio with zero legacy brand text, supports F2 Browse, and persists via POST API on F10", async () => {

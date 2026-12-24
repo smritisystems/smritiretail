@@ -496,6 +496,13 @@ export const ClassicWorkspaceDirectory: React.FC<ClassicWorkspaceDirectoryProps>
                     <span>Customers</span>
                   </div>
                   <div
+                    onClick={() => onSelectModule("customer-price-group")}
+                    className="py-1 px-2 rounded hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">price_change</span>
+                    <span>Customer Price Group</span>
+                  </div>
+                  <div
                     onClick={() => onSelectModule("vendor-360")}
                     className="py-1 px-2 rounded hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 cursor-pointer flex items-center gap-1.5"
                   >

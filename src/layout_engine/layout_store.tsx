@@ -262,6 +262,12 @@ export const LayoutEngineProvider: React.FC<ProviderProps> = ({
       category: "Sales & POS",
     },
     {
+      id: "customer-price-group",
+      label: "Customer Price Groups",
+      icon: "price_change",
+      category: "Sales & POS",
+    },
+    {
       id: "customer-profile",
       label: "Customer Profile",
       icon: "account_circle",

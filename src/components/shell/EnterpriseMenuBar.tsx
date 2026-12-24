@@ -553,6 +553,7 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
           },
           { id: "cat-price-revision", label: "Price Revisions", moduleId: "price-revision", icon: "trending_up" },
           { id: "cat-mop", label: "Market Operating Price", moduleId: "price-revision", icon: "currency_rupee" },
+          { id: "cat-pricing-cust-group", label: "Customer Price Group", moduleId: "customer-price-group", icon: "price_change" },
         ],
       },
       {
