@@ -140,6 +140,12 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
         shortcutCtx?.setPaletteOpen(true);
         return;
       }
+      if (entry.actionId === "open-f9-dashboard") {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("smriti_open_f9_dashboard"));
+        }
+        return;
+      }
       if (entry.moduleId === "dashboard" || entry.moduleId === "launchpad") {
         onNavigateHome();
         return;

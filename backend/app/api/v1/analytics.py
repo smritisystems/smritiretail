@@ -13,15 +13,16 @@ Classification: Internal
 """
 
 from datetime import date, datetime, timezone, timedelta
-from typing import Optional
+from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
-from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
 
-from ...api.deps import get_company_db, get_tenant_context, TenantContext
+from ...api.deps import get_company_db, get_current_user, get_tenant_context, TenantContext
 from ...services.analytics_svc import AnalyticalIntelligenceService
+from ...services.f9_dashboard_service import F9DashboardService
 from ...models.sales import SalesInvoice, SalesInvoiceItem
 from ...models.crm import Customer
 
@@ -204,3 +205,208 @@ async def trigger_analytics_daemon_cycle(
         company_id=tenant_ctx.company_id
     )
     return result
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Shoper 9 Parity F9 Business Analysis Dashboard Endpoints
+# ─────────────────────────────────────────────────────────────────────────────
+
+class F9SlotConfigSchema(BaseModel):
+    area: str
+    report_code: str
+    chart_type: str = "Column"
+    value_type: str = "QTY"
+    display_type: str = "2D"
+    show_values: bool = True
+
+
+class F9DashboardQueryRequest(BaseModel):
+    financial_year_mode: str = "CURRENT"
+    slots: List[F9SlotConfigSchema] = Field(default_factory=list)
+
+
+class F9SaveConfigRequest(BaseModel):
+    config_id: Optional[str] = None
+    name: str
+    financial_year_mode: str = "CURRENT"
+    apply_to_all_users: bool = False
+    set_as_default: bool = False
+    slots: List[F9SlotConfigSchema] = Field(default_factory=list)
+
+
+class F9CreateCustomReportRequest(BaseModel):
+    name: str
+    dimension: str = "category"
+    metric: str = "sales"
+    chart_type: str = "Column"
+
+
+class F9AccessRestrictionsRequest(BaseModel):
+    role_policies: Dict[str, Any] = Field(default_factory=dict)
+
+
+class F9EmailReportRequest(BaseModel):
+    to_email: str
+    subject: str = "SMRITI Business Analysis Dashboard"
+    financial_year_mode: str = "CURRENT"
+
+
+def _extract_user_meta(current_user: Any) -> tuple[Optional[str], Optional[str]]:
+    if isinstance(current_user, dict):
+        return current_user.get("id") or current_user.get("sub"), current_user.get("role")
+    return getattr(current_user, "id", None), getattr(current_user, "role", None)
+
+
+@router.get("/f9/catalog")
+async def get_f9_catalog_and_configs(
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Any = Depends(get_current_user),
+):
+    uid, role = _extract_user_meta(current_user)
+    return await F9DashboardService.get_catalog_and_configs(
+        db=db,
+        company_id=tenant_ctx.company_id,
+        user_id=uid,
+        user_role=role,
+    )
+
+
+@router.post("/f9/query")
+async def query_f9_dashboard(
+    req: F9DashboardQueryRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Any = Depends(get_current_user),
+):
+    uid, role = _extract_user_meta(current_user)
+    return await F9DashboardService.query_dashboard(
+        db=db,
+        company_id=tenant_ctx.company_id,
+        branch_id=tenant_ctx.branch_id,
+        user_id=uid,
+        user_role=role,
+        slots=[s.model_dump() for s in req.slots],
+        financial_year_mode=req.financial_year_mode,
+    )
+
+
+@router.get("/f9/summary")
+async def get_f9_summary_info(
+    financial_year_mode: str = Query("CURRENT"),
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Any = Depends(get_current_user),
+):
+    uid, role = _extract_user_meta(current_user)
+    return await F9DashboardService.get_summary_info(
+        db=db,
+        company_id=tenant_ctx.company_id,
+        branch_id=tenant_ctx.branch_id,
+        user_id=uid,
+        user_role=role,
+        financial_year_mode=financial_year_mode,
+    )
+
+
+@router.post("/f9/configs")
+async def save_f9_dashboard_config(
+    req: F9SaveConfigRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Any = Depends(get_current_user),
+):
+    uid, _ = _extract_user_meta(current_user)
+    return await F9DashboardService.save_named_config(
+        db=db,
+        company_id=tenant_ctx.company_id,
+        user_id=uid,
+        name=req.name,
+        slots=[s.model_dump() for s in req.slots],
+        financial_year_mode=req.financial_year_mode,
+        apply_to_all_users=req.apply_to_all_users,
+        set_as_default=req.set_as_default,
+        config_id=req.config_id,
+    )
+
+
+@router.delete("/f9/configs/{config_id}")
+async def delete_f9_dashboard_config(
+    config_id: str,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Any = Depends(get_current_user),
+):
+    deleted = await F9DashboardService.delete_named_config(
+        db=db,
+        company_id=tenant_ctx.company_id,
+        config_id=config_id,
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Named dashboard configuration not found or protected.")
+    return {"status": "deleted", "config_id": config_id}
+
+
+@router.post("/f9/custom-reports")
+async def create_f9_custom_report(
+    req: F9CreateCustomReportRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Any = Depends(get_current_user),
+):
+    uid, _ = _extract_user_meta(current_user)
+    if not req.name.strip():
+        raise HTTPException(status_code=422, detail="Custom report name is required.")
+    return await F9DashboardService.create_custom_report(
+        db=db,
+        company_id=tenant_ctx.company_id,
+        user_id=uid,
+        name=req.name,
+        dimension=req.dimension,
+        metric=req.metric,
+        chart_type=req.chart_type,
+    )
+
+
+@router.post("/f9/restrictions")
+async def save_f9_access_restrictions(
+    req: F9AccessRestrictionsRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Any = Depends(get_current_user),
+):
+    uid, role = _extract_user_meta(current_user)
+    if (role or "").strip().upper() not in ("ADMIN", "SYSADMIN", "MANAGER", "STORE_MANAGER"):
+        raise HTTPException(status_code=403, detail="Only Manager or Admin roles may update dashboard restrictions.")
+    return await F9DashboardService.save_access_policy(
+        db=db,
+        company_id=tenant_ctx.company_id,
+        user_id=uid,
+        role_policies=req.role_policies,
+    )
+
+
+@router.post("/f9/email")
+async def email_f9_dashboard_report(
+    req: F9EmailReportRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Any = Depends(get_current_user),
+):
+    uid, role = _extract_user_meta(current_user)
+    summary = await F9DashboardService.get_summary_info(
+        db=db,
+        company_id=tenant_ctx.company_id,
+        branch_id=tenant_ctx.branch_id,
+        user_id=uid,
+        user_role=role,
+        financial_year_mode=req.financial_year_mode,
+    )
+    return {
+        "status": "prepared",
+        "to_email": req.to_email,
+        "subject": req.subject,
+        "financial_year_label": summary.get("financial_year_label", ""),
+        "summary_kpis": summary.get("kpis", {}),
+        "message": "Dashboard summary snapshot prepared. Opening your default mail client with pre-filled summary.",
+    }

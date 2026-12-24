@@ -187,7 +187,16 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-3 text-slate-300">
-          <span className="hidden lg:inline text-[11px] text-slate-300">
+          <button
+            type="button"
+            data-testid="footer-f9-dashboard-btn"
+            onClick={() => window.dispatchEvent(new CustomEvent("smriti_open_f9_dashboard"))}
+            title="Open Shoper-Style Business Analysis Dashboard (F9)"
+            className="hidden md:inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-slate-700 hover:text-white cursor-pointer"
+          >
+            Dashboard (F9)
+          </button>
+          <span className="hidden xl:inline text-[11px] text-slate-300">
             Press <span className="font-mono text-amber-200">Alt + [Key]</span> for Menu
           </span>
           <span className="hidden sm:inline font-mono text-slate-200">{clockLabel}</span>

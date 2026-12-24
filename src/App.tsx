@@ -82,6 +82,7 @@ const VendorReturnModal = lazy(() => import("./components/procurement/VendorRetu
 const SupplierAdvanceKnockoffVisualizer = lazy(() => import("./components/procurement/SupplierAdvanceKnockoffVisualizer.tsx").then(m => ({ default: m.SupplierAdvanceKnockoffVisualizer })));
 const StandaloneVendorPayablesPreview = lazy(() => import("./components/vendor/StandaloneVendorPayablesPreview.tsx").then(m => ({ default: m.StandaloneVendorPayablesPreview })));
 const StandaloneWindowView = lazy(() => import("./components/standalone/StandaloneWindowView.tsx").then(m => ({ default: m.StandaloneWindowView })));
+const F9BusinessDashboardModal = lazy(() => import("./components/reports/F9BusinessDashboardModal.tsx").then(m => ({ default: m.F9BusinessDashboardModal })));
 
 interface AppNotification {
   id: string;
@@ -404,11 +405,15 @@ const AppContent: React.FC = () => {
       return false;
     }
   });
+  const [isF9DashboardOpen, setIsF9DashboardOpen] = useState(false);
 
-  // Custom global event and keyboard shortcuts listeners for print preview
+  // Custom global event and keyboard shortcuts listeners for print preview and F9 Dashboard
   useEffect(() => {
     const handleOpenPrintPreview = () => {
       setIsPrintPreviewOpen(true);
+    };
+    const handleOpenF9Dashboard = () => {
+      setIsF9DashboardOpen(true);
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -417,14 +422,19 @@ const AppContent: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         setIsPrintPreviewOpen(true);
+      } else if (e.key === "F9" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        setIsF9DashboardOpen((prev) => !prev);
       }
     };
 
     window.addEventListener("smriti_open_print_preview", handleOpenPrintPreview);
+    window.addEventListener("smriti_open_f9_dashboard", handleOpenF9Dashboard);
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
       window.removeEventListener("smriti_open_print_preview", handleOpenPrintPreview);
+      window.removeEventListener("smriti_open_f9_dashboard", handleOpenF9Dashboard);
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
@@ -810,6 +820,17 @@ const AppContent: React.FC = () => {
           onClose={() => setIsPrintPreviewOpen(false)}
           activeTabId={activeTab}
         />
+      )}
+
+      {isF9DashboardOpen && (
+        <Suspense fallback={null}>
+          <F9BusinessDashboardModal
+            isOpen={isF9DashboardOpen}
+            onClose={() => setIsF9DashboardOpen(false)}
+            userRole={currentUser?.role}
+            onNotification={addNotification}
+          />
+        </Suspense>
       )}
     </div>
     </AppShell>

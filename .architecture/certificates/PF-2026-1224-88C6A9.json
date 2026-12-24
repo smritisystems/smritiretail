@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1224-88C6A9",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "service",
+  "proposed_name": "f9_dashboard_service",
+  "target_file_path": "backend/app/services/f9_dashboard_service.py",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "fef3cf078785d5fa27a5b756ac1eac0460878e7fe5f16197738006dc1d6f1aad",
+  "git_commit": "97fea70fe9523b2df15085350c0243f7da8f6a03",
+  "issued_at": "2026-12-24T09:40:45.101402+00:00",
+  "expires_at": "2026-12-31T09:40:45.101402+00:00",
+  "status": "ISSUED"
+}

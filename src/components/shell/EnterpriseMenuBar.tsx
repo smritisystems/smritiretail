@@ -22,7 +22,7 @@ export interface MenuItemDef {
   label: string;
   icon?: string;
   moduleId?: string;
-  actionId?: "open-about-modal" | "open-shortcuts";
+  actionId?: "open-about-modal" | "open-shortcuts" | "open-f9-dashboard";
   shortcutKey?: string;
   shortcutBadge?: string;
   children?: MenuItemDef[];
@@ -186,6 +186,7 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
         ],
       },
       { id: "report-designer", label: "BI Report Designer (Custom)", moduleId: "report-designer", icon: "design_services" },
+      { id: "f9-business-dashboard", label: "Business Analysis Dashboard (F9)", actionId: "open-f9-dashboard", icon: "bar_chart", shortcutBadge: "F9" },
     ],
   },
   {
@@ -419,6 +420,12 @@ export const EnterpriseMenuBar: React.FC<EnterpriseMenuBarProps> = ({
       }
       if (item.actionId === "open-shortcuts") {
         onOpenShortcuts?.();
+        return;
+      }
+      if (item.actionId === "open-f9-dashboard") {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("smriti_open_f9_dashboard"));
+        }
         return;
       }
       if (item.moduleId === "dashboard" || item.moduleId === "launchpad") {

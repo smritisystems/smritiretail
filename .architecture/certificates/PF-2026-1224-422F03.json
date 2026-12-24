@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1224-422F03",
+  "entity": "report",
+  "capability": "report.prepared_service",
+  "asset_type": "component",
+  "proposed_name": "F9ConfigureModal",
+  "target_file_path": "src/components/reports/F9ConfigureModal.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "backend/app/services/prepared_report_service.py",
+  "content_hash": "92ea95742c05133c56aa2dc155b7fed0263f50188b9c91a862e40fa4e9ea81ae",
+  "git_commit": "97fea70fe9523b2df15085350c0243f7da8f6a03",
+  "issued_at": "2026-12-24T09:40:49.982065+00:00",
+  "expires_at": "2026-12-31T09:40:49.982065+00:00",
+  "status": "ISSUED"
+}
