@@ -35,6 +35,7 @@ import {
   Sliders,
   RefreshCw,
   FolderTree,
+  HelpCircle,
 } from "lucide-react";
 import { ConfirmDialog } from "../ui/index.ts";
 
@@ -92,6 +93,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
   const [profileFilter, setProfileFilter] = useState<string>("ALL");
   const [dirtyValues, setDirtyValues] = useState<Record<string, any>>({});
   const [confirmSeedProfile, setConfirmSeedProfile] = useState<"RETAIL" | "DISTRIBUTOR" | null>(null);
+  const [showBillingHelp, setShowBillingHelp] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const fetchParameters = useCallback(async () => {
@@ -295,6 +297,21 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
               </button>
             )}
 
+            <button
+              onClick={() => setShowBillingHelp(prev => !prev)}
+              type="button"
+              data-testid="sysparam-help-toggle"
+              className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all flex items-center gap-1.5 ${
+                showBillingHelp
+                  ? "bg-indigo-600 text-white border-indigo-600"
+                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700"
+              }`}
+              title="Open Billing & Stock Parameter Guide"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span>Help Guide</span>
+            </button>
+
             {onClose && (
               <button
                 onClick={onClose}
@@ -386,6 +403,37 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
             >
               Dismiss
             </button>
+          </div>
+        )}
+
+        {showBillingHelp && (
+          <div
+            data-testid="sysparam-help-panel"
+            className="px-6 py-3 border-b border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 text-xs space-y-2"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-indigo-900 dark:text-indigo-200">
+                Billing &amp; Negative Stock Parameter Reference (Category 11. Billing)
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowBillingHelp(false)}
+                className="text-indigo-700 dark:text-indigo-300 hover:underline font-semibold"
+              >
+                Close Guide
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px] text-slate-700 dark:text-slate-300">
+              <div className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-indigo-100 dark:border-indigo-900/60 p-2">
+                <strong>ItemStockCheckInBill &amp; StockOutActionInBill:</strong> Check stock when ON. Mode 1 allows negative billing with warning; Mode 2 blocks at item entry; Mode 3 allows staging but blocks Save.
+              </div>
+              <div className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-indigo-100 dark:border-indigo-900/60 p-2">
+                <strong>ClubDupInBill / AllowRateAlterInBill / ApplyLSQinBill:</strong> Control merging duplicate SKU scans, locking vs unlocking Rate input, and enforcing item LSQ multiples.
+              </div>
+              <div className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-indigo-100 dark:border-indigo-900/60 p-2">
+                <strong>Salesman &amp; DefaultPayModeInBilling:</strong> Configure Bill/Item salesperson pickers, mandatory checks (SMSelectionCompulsary), and default tender on Settlement open.
+              </div>
+            </div>
           </div>
         )}
 

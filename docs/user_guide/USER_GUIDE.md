@@ -58,6 +58,7 @@ This section is auto-generated from `docs/user_guide/*.md`. Run this script afte
 - [End-User Training — Authors & Product Metadata](docs/user_guide/ENDUSER_TRAINING__3.md)
 - [End-User Training — Company & Demo Details](docs/user_guide/ENDUSER_TRAINING.md)
 - [End-User Training — Sales Studio](docs/user_guide/ENDUSER_TRAINING_2.md)
+- [POS Billing Desk, Segments & Store Policy Help](docs/user_guide/POS_BILLING_HELP.md)
 - [Sales, Quotation and Order Help](docs/user_guide/SALES_ORDER_QUOTATION_HELP.md)
 - [User Training Blueprint — 7-Day Business Transaction Lifecycle](docs/user_guide/USER_TRAINING.md)
 
@@ -73,14 +74,21 @@ This section is auto-generated from `docs/user_guide/*.md`. Run this script afte
 
 ### 2. POS Terminal Keyboard Shortcuts
 Cashiers can run desk operations using keyboard shortcuts without touch or mouse interactions:
-- `Escape`: Clear/void the active shopping basket immediately.
-- `F2`: Place the active bill on temporary hold (parks up to 5 bills simultaneously).
-- `F3`: Launch the **Advanced GST Invoicing** wizard.
-- `F12`: Trigger the **Quick Pay / Standard Checkout** standard drawer collection.
+- `F2`: Browse Customers, Items/Stock, Held Slip Lines, or Posted Bills contextually.
+- `F3`: Focus Qty in F11 Direct Entry or edit selected row Quantity.
+- `F6`: Open Bill-Level Promotions selector.
+- `F7`: Exact Cash instant settlement.
+- `F8`: Open Multi-Tender Settlement & Save dialog.
+- `F11`: Focus Barcode / Stock No direct entry box.
+- `F12`: Park / Hold active bill for later recall (`Ctrl+R`).
+- `Alt+1` / `Alt+2` / `Alt+3`: New Bill / Void Bill / Sales Return.
+- `Escape`: Close open F2/Help/Modal overlays cleanly.
+
+See the complete segment-by-segment manual in [POS Billing Desk, Segments & Store Policy Help](docs/user_guide/POS_BILLING_HELP.md).
 
 ### 3. Hold & Recall Parking Slots
-- If a customer needs to fetch more items, press `F2` to hold the basket.
-- Held baskets display under **Temporary Hold Slots**. Click **Recall [Slot ID]** or select the recalled slot to restore it to the cashier terminal.
+- If a customer needs to fetch more items, press `F12` to hold the basket with a Hold Slip.
+- Press `Ctrl+R` or click **Recall** to filter by Hold Slip / Prefix / Customer, press `F2` to inspect items inline, and resume onto the counter.
 
 ### 4. Split-Payment Processing
 - Standard checkout allows paying the full balance via the primary payment mode.

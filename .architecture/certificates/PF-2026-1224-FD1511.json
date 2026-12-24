@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1224-FD1511",
+  "entity": "sales_invoice",
+  "capability": "sales_invoice.transaction_browser",
+  "asset_type": "component",
+  "proposed_name": "BillingHelpModal",
+  "target_file_path": "src/components/billing/BillingHelpModal.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/billing/InvoicingTransactionBrowserModal.tsx",
+  "content_hash": "775c8c834b15472be452d0650bd051b936d9174d57239641547d8d234d642a68",
+  "git_commit": "31b1f61ab24f2f2e0d2b749f097c546c7d4ed711",
+  "issued_at": "2026-12-24T09:02:20.371436+00:00",
+  "expires_at": "2026-12-31T09:02:20.371436+00:00",
+  "status": "ISSUED"
+}

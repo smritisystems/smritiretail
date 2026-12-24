@@ -82,6 +82,7 @@ import {
   BillPrefixResolveResult
 } from "../../services/smritiBillPrefixService.ts";
 import { SmritiInvoiceSettlementModal } from "./InvoiceSettlementD.tsx";
+import { BillingHelpModal, type BillingHelpSectionId } from "./BillingHelpModal.tsx";
 import type { ResolvedCartItem } from "./BarcodeCSVImportModal.tsx";
 import type { SelectedSourceBilling } from "./modals/SourceBillingSelectionModal.tsx";
 
@@ -188,7 +189,7 @@ interface SmritiBillingTerminalProps {
   onOpenShiftReports?: () => void;
   onOpenEodReport?: () => void;
   onOpenShiftManager?: () => void;
-  onOpenHotkeys?: () => void;
+  onOpenHotkeys?: (section?: BillingHelpSectionId) => void;
 }
 
 interface BillingSalespersonOption {
@@ -1180,6 +1181,19 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     }
     return Array.from(options, ([value, label]) => ({ value, label }));
   }, [salespeople, currentUser?.name, headerState.salesStaff, directEntry.staff, items]);
+
+  const [localHelpState, setLocalHelpState] = useState<{ open: boolean; section: BillingHelpSectionId }>({
+    open: false,
+    section: "all",
+  });
+
+  const openSegmentHelp = useCallback((section: BillingHelpSectionId = "all") => {
+    if (onOpenHotkeys) {
+      onOpenHotkeys(section);
+      return;
+    }
+    setLocalHelpState({ open: true, section });
+  }, [onOpenHotkeys]);
 
   const directEntryIsRelianceCustomer = SmritiSalesPromotionService.isRelianceCustomer({
     name: headerState.customer?.name,
@@ -5087,6 +5101,17 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             <span>Void</span>
           </button>
 
+          <button
+            type="button"
+            data-testid="billing-toolbar-help-btn"
+            onClick={() => openSegmentHelp("all")}
+            className="hidden lg:flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer shadow-2xs"
+            title="POS Billing User Guide & Segment Help"
+          >
+            <HelpCircle size={14} className="text-blue-600 dark:text-blue-400" />
+            <span>Help</span>
+          </button>
+
           {/* More Actions Dropdown */}
           <div className="relative">
             <button
@@ -5188,7 +5213,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => { if (onOpenHotkeys) onOpenHotkeys(); else setShowSmritiItemSearchModal(true); setShowMoreMenu(false); }}
+                    onClick={() => { openSegmentHelp("shortcuts"); setShowMoreMenu(false); }}
                     className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
                   >
                     <HelpCircle size={14} className="text-blue-600" />
@@ -5539,6 +5564,16 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                 <Users size={14} className="text-blue-600 dark:text-blue-400" />
                 <span>Customer</span>
                 <span className="text-rose-500 font-bold" title="Customer selection is required">*</span>
+                <button
+                  type="button"
+                  data-testid="billing-help-customer-btn"
+                  onClick={() => openSegmentHelp("customer")}
+                  title="Customer & Sales Staff segment help"
+                  aria-label="Customer & Sales Staff segment help"
+                  className="ml-0.5 inline-flex items-center justify-center rounded-full text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                >
+                  <HelpCircle size={12} />
+                </button>
               </label>
 
               {/* Customer Search Bar + Quick Add Button */}
@@ -6126,9 +6161,21 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           <section className="relative flex-1 min-w-0 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col overflow-hidden shadow-xs min-h-0">
             {sourceBillingSelection?.sourceType !== "SALES_ORDER" && (
               <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-200 dark:border-slate-700 shrink-0">
-                <span className="text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
-                  Item Details
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                    Item Details
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="billing-help-entry-btn"
+                    onClick={() => openSegmentHelp("entry")}
+                    title="Item Entry, F2 Browse, Discount & LSQ help"
+                    aria-label="Item Entry, F2 Browse, Discount & LSQ help"
+                    className="inline-flex items-center justify-center rounded-full text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                  >
+                    <HelpCircle size={12} />
+                  </button>
+                </div>
                 <BillingGridColumnSettings
                   view={activeBillingGridView}
                   layout={billingGridLayout}
@@ -6698,9 +6745,19 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             {/* Header & Stats */}
             <div className={`flex min-w-0 flex-col gap-1.5 ${sourceBillingSelection?.sourceType === "SALES_ORDER" && !showBillSummaryBreakdown ? "xl:flex-1" : ""}`}>
               <div className="flex items-center justify-between gap-1 border-b border-slate-200 dark:border-slate-700 pb-1.5">
-              <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 tracking-wide flex items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 tracking-wide flex items-center gap-1.5">
                   <Receipt size={14} className="text-blue-600" />
                   <span>Bill Summary</span>
+                  <button
+                    type="button"
+                    data-testid="billing-help-summary-btn"
+                    onClick={() => openSegmentHelp("summary")}
+                    title="Bill Summary, Auto-Discount & Payment Mode help"
+                    aria-label="Bill Summary, Auto-Discount & Payment Mode help"
+                    className="inline-flex items-center justify-center rounded-full text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                  >
+                    <HelpCircle size={12} />
+                  </button>
                 </span>
                 <div className="flex items-center gap-1">
                   <span className="text-[10px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.5 rounded-full border border-blue-200 dark:border-blue-800">
@@ -8021,6 +8078,14 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         }}
         onCancel={() => setBillingConfirm(null)}
       />
+
+      {!onOpenHotkeys && (
+        <BillingHelpModal
+          isOpen={localHelpState.open}
+          initialSection={localHelpState.section}
+          onClose={() => setLocalHelpState((prev) => ({ ...prev, open: false }))}
+        />
+      )}
     </div>
   );
 };

@@ -17,6 +17,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { BillingTerm } from "../components/billing/BillingTerm";
+import { SmritiSystemParametersStudio } from "../components/setup/SmritiSystemParametersStudio";
+import { smritiSystemParameterService } from "../services/smritiSystemParameterService";
 import { F2DispatcherProvider } from "../context/F2DispatcherContext";
 import { ActiveFieldProvider } from "../context/ActiveFieldContext";
 import { UniversalBrowseEngine } from "../components/drilldown/UniversalBrowseEngine";
@@ -392,6 +394,107 @@ describe("BillingTerm — Shoper 9 Counter UI Refinements", () => {
         root.unmount();
       });
       localContainer.remove();
+    }
+  });
+
+  it("opens segment-wise Billing Help modal from toolbar and section buttons and filters via search", async () => {
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <F2DispatcherProvider>
+            <ActiveFieldProvider>
+              <UniversalBrowseEngine userRole="Cashier" />
+              <BillingTerm
+                initialTransaction="Cash"
+                initialSalesChannel="COUNTER_POS"
+                currentUser={{ id: "u1", username: "cashier", name: "Cashier", role: "CASHIER" } as any}
+              />
+            </ActiveFieldProvider>
+          </F2DispatcherProvider>
+        );
+      });
+
+      const helpBtn = container.querySelector('[data-testid="billing-toolbar-help-btn"]') as HTMLButtonElement;
+      expect(helpBtn).toBeTruthy();
+
+      await act(async () => {
+        helpBtn.click();
+      });
+
+      const modal = container.querySelector('[data-testid="billing-help-modal"]') as HTMLElement;
+      expect(modal).toBeTruthy();
+      expect(modal.textContent).toContain("SMRITI Billing Workspace Shortcuts & User Guide");
+
+      const searchInput = modal.querySelector('[data-testid="billing-help-search"]') as HTMLInputElement;
+      expect(searchInput).toBeTruthy();
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      await act(async () => {
+        setter?.call(searchInput, "LSQ");
+        searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(modal.textContent).toContain("ApplyLSQinBill");
+      expect(modal.textContent).not.toContain("Exact Cash Quick Settlement");
+
+      // Close modal via Esc and open Customer segment help directly
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(container.querySelector('[data-testid="billing-help-modal"]')).toBeNull();
+
+      const customerHelpBtn = container.querySelector('[data-testid="billing-help-customer-btn"]') as HTMLButtonElement;
+      const entryHelpBtn = container.querySelector('[data-testid="billing-help-entry-btn"]') as HTMLButtonElement;
+      const summaryHelpBtn = container.querySelector('[data-testid="billing-help-summary-btn"]') as HTMLButtonElement;
+      expect(customerHelpBtn).toBeTruthy();
+      expect(entryHelpBtn).toBeTruthy();
+      expect(summaryHelpBtn).toBeTruthy();
+
+      await act(async () => {
+        customerHelpBtn.click();
+      });
+      expect(container.querySelector('[data-testid="billing-help-modal"]')?.textContent).toContain("Segment 2 — Customer, Channel & Salesperson");
+
+      await act(async () => {
+        entryHelpBtn.click();
+      });
+      expect(container.querySelector('[data-testid="billing-help-modal"]')?.textContent).toContain("Segment 3 — F11 Item Entry, LSQ & Pinned Tags");
+
+      await act(async () => {
+        summaryHelpBtn.click();
+      });
+      expect(container.querySelector('[data-testid="billing-help-modal"]')?.textContent).toContain("Segment 4 — Bill Summary, GST & Settlement");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+    }
+  });
+
+  it("toggles System Parameters Studio inline Billing & Negative Stock Help Guide panel", async () => {
+    vi.spyOn(smritiSystemParameterService, "listParameters").mockResolvedValue([] as any);
+
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(<SmritiSystemParametersStudio isOpen={true} />);
+      });
+
+      expect(container.querySelector('[data-testid="sysparam-help-panel"]')).toBeNull();
+      const toggleBtn = container.querySelector('[data-testid="sysparam-help-toggle"]') as HTMLButtonElement;
+      expect(toggleBtn).toBeTruthy();
+
+      await act(async () => {
+        toggleBtn.click();
+      });
+
+      const panel = container.querySelector('[data-testid="sysparam-help-panel"]') as HTMLElement;
+      expect(panel).toBeTruthy();
+      expect(panel.textContent).toContain("ItemStockCheckInBill");
+      expect(panel.textContent).toContain("StockOutActionInBill");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
     }
   });
 });

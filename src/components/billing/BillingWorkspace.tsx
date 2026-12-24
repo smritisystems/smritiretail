@@ -16,6 +16,7 @@
 import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { Product, POSProfile, Shift, Customer } from "../../types.ts";
 import { BillingTerm } from "./BillingTerm.tsx";
+import { BillingHelpModal, BillingHelpSectionId } from "./BillingHelpModal.tsx";
 import { resolveLiveShiftRegisterState } from "../../layout_engine/shellTelemetry.ts";
 
 const SmritiProPosEodReport = React.lazy(() =>
@@ -128,6 +129,11 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
     setSalesOrderWorkspaceOpen(active);
   }, []);
   const [showHotkeysModal, setShowHotkeysModal] = useState<boolean>(false);
+  const [helpSection, setHelpSection] = useState<BillingHelpSectionId>("all");
+  const openBillingHelp = useCallback((section: BillingHelpSectionId = "all") => {
+    setHelpSection(section);
+    setShowHotkeysModal(true);
+  }, []);
   const [clockNow, setClockNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -443,81 +449,17 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
               onOpenShiftReports={() => setAuxView("SHIFT_REPORTS")}
               onOpenEodReport={() => setAuxView("EOD_Z_REPORT")}
               onOpenShiftManager={() => setAuxView("SHIFT_REPORTS")}
-              onOpenHotkeys={() => setShowHotkeysModal(true)}
+              onOpenHotkeys={(section) => openBillingHelp(section || "all")}
             />
           </div>
         )}
       </div>
 
-      {/* ── Hotkeys Cheatsheet Modal ── */}
-      {showHotkeysModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-[#191c1e] text-[#191c1e] dark:text-[#eff1f3] rounded-2xl shadow-2xl border border-[#c4c5d5] dark:border-[#444653] max-w-xl w-full p-6 relative">
-            <div className="flex items-center justify-between pb-3 border-b border-[#c4c5d5] dark:border-[#444653]">
-              <div className="flex items-center gap-2">
-                <Keyboard size={18} className="text-[#00288e] dark:text-[#a8b8ff]" />
-                <h3 className="font-bold text-sm">SMRITI Billing Workspace Shortcuts</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowHotkeysModal(false)}
-                className="p-1 rounded-lg hover:bg-[#f3f4f5] dark:hover:bg-[#2d3133] transition"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 py-4 text-xs">
-              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
-                <span>Billing Workspace Focus</span>
-                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">F1</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
-                <span>Universal Item / SKU Lookup</span>
-                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">F2</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
-                <span>Direct Item Entry Focus</span>
-                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">F11</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
-                <span>Promotional Discounts</span>
-                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">F6</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
-                <span>Hold / Park Active Cart</span>
-                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">F12</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
-                <span>Tender Settlement Modal</span>
-                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">F8</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
-                <span>Exact Cash Settlement</span>
-                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">F7</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
-                <span>Edit Quantity / Focus Customer</span>
-                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">F3 / Alt+M</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2 rounded-lg bg-[#f3f4f5] dark:bg-[#25292e]">
-                <span>New / Void / Return</span>
-                <kbd className="px-2 py-0.5 rounded bg-white dark:bg-black/40 font-mono font-bold shadow-2xs">Alt+1 / 2 / 3</kbd>
-              </div>
-            </div>
-
-            <div className="pt-2 text-right">
-              <button
-                type="button"
-                onClick={() => setShowHotkeysModal(false)}
-                className="px-4 py-1.5 bg-[#00288e] text-white rounded-lg text-xs font-bold shadow-xs hover:bg-[#002075] transition"
-              >
-                Close (Esc)
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <BillingHelpModal
+        isOpen={showHotkeysModal}
+        initialSection={helpSection}
+        onClose={() => setShowHotkeysModal(false)}
+      />
 
       {/* ── Toast Notification Container ── */}
       {toast && (
