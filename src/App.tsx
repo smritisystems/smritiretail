@@ -766,7 +766,6 @@ const AppContent: React.FC = () => {
       userName={currentUser?.name}
       userRole={currentUser?.role}
       zeroChromeFocus={activeZeroChromeFocus}
-      hideDesktopSidebar={true}
     >
       <div className="relative w-full h-full">
       {toastStack}

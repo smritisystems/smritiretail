@@ -202,9 +202,9 @@ describe("Phase 1 Session 1: AppShell zeroChromeFocus remount & focus-loss chara
 
     renderRealShell(false);
 
-    // Real unmocked chrome elements must exist in DOM
+    // Real unmocked chrome elements must exist in DOM (with sidebar permanently removed)
     expect(container.querySelector("header")).not.toBeNull();
-    expect(container.querySelector('aside[aria-label="Contextual navigation"]')).not.toBeNull();
+    expect(container.querySelector('aside[aria-label="Contextual navigation"]')).toBeNull();
     expect(container.querySelector("footer")).not.toBeNull();
 
     const scanInput = container.querySelector<HTMLInputElement>("#directStockNo");
@@ -228,7 +228,7 @@ describe("Phase 1 Session 1: AppShell zeroChromeFocus remount & focus-loss chara
     // Toggle zeroChromeFocus OFF -> chrome remounts around <main>, child never remounted, scan input still focused
     renderRealShell(false);
     expect(container.querySelector("header")).not.toBeNull();
-    expect(container.querySelector('aside[aria-label="Contextual navigation"]')).not.toBeNull();
+    expect(container.querySelector('aside[aria-label="Contextual navigation"]')).toBeNull();
     expect(container.querySelector("footer")).not.toBeNull();
     expect(mountCount).toBe(1);
     expect(unmountCount).toBe(0);

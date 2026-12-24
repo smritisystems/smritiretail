@@ -14,9 +14,6 @@
 
 import React, { useState, useCallback, useEffect, useMemo } from "react";
 import {
-  Menu,
-  PanelLeftOpen,
-  PanelLeftClose,
   Moon,
   Sun,
   Maximize2,
@@ -58,11 +55,9 @@ interface GlobalHeaderProps {
   onNavigateHome: () => void;
   onNavigateBack?: () => void;
   canNavigateBack?: boolean;
-  onToggleNavRail: () => void;
-  isNavRailCollapsed: boolean;
-  showNavigationToggle?: boolean;
+  onToggleNavRail?: () => void;
+  isNavRailCollapsed?: boolean;
   isMobileViewport?: boolean;
-  isMobileNavOpen?: boolean;
   isFocusMode: boolean;
   onToggleFocusMode: () => void;
   onSelectModule?: (moduleId: string) => void;
@@ -78,11 +73,6 @@ interface GlobalHeaderProps {
 export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   activeModuleId,
   onNavigateHome,
-  onToggleNavRail,
-  isNavRailCollapsed,
-  showNavigationToggle = false,
-  isMobileViewport = false,
-  isMobileNavOpen = false,
   isFocusMode,
   onToggleFocusMode,
   onSelectModule,
@@ -160,52 +150,12 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   return (
     <header
       data-topbar-state={topBarState}
-      aria-hidden={isMobileViewport && isMobileNavOpen ? true : undefined}
       className={`bg-theme-primary-active text-white ${
         isCompactTopBar ? "h-9" : "h-12"
-      } px-3 flex items-center justify-between gap-2 border-b border-white/15 select-none shadow-sm z-30 relative shrink-0 transition-[height] duration-150 motion-reduce:transition-none motion-reduce:duration-0 ${
-        isMobileViewport && isMobileNavOpen ? "pointer-events-none" : ""
-      }`}
+      } px-3 flex items-center justify-between gap-2 border-b border-white/15 select-none shadow-sm z-30 relative shrink-0 transition-[height] duration-150 motion-reduce:transition-none motion-reduce:duration-0`}
     >
       {/* Left Brand Mark */}
       <div className="flex items-center gap-2 shrink-0">
-        {showNavigationToggle && (
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={onToggleNavRail}
-            title={
-              isMobileViewport
-                ? isMobileNavOpen
-                  ? "Close navigation menu"
-                  : "Open navigation menu"
-                : isNavRailCollapsed
-                ? "Expand Navigation Rail"
-                : "Collapse Navigation Rail"
-            }
-            aria-label={
-              isMobileViewport
-                ? isMobileNavOpen
-                  ? "Close navigation menu"
-                  : "Open navigation menu"
-                : isNavRailCollapsed
-                ? "Expand navigation rail"
-                : "Collapse navigation rail"
-            }
-            aria-controls="workspace-navigation"
-            aria-expanded={isMobileViewport ? isMobileNavOpen : !isNavRailCollapsed}
-            className="p-1.5 hover:bg-white/15 rounded-md transition-colors text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-          >
-            {isMobileViewport ? (
-              <Menu size={18} />
-            ) : isNavRailCollapsed ? (
-              <PanelLeftOpen size={18} />
-            ) : (
-              <PanelLeftClose size={18} />
-            )}
-          </button>
-        )}
-
         <button
           type="button"
           onClick={onNavigateHome}

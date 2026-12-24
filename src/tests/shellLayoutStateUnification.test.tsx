@@ -137,19 +137,17 @@ describe("Phase 1 Session 3b: Unified Shell Layout State, Scoped Persistence & K
     });
 
     const topRegion = container.querySelector<HTMLElement>('[data-shell-region="topBar"]');
-    const railRegion = container.querySelector<HTMLElement>('[data-shell-region="rail"]');
     const bottomRegion = container.querySelector<HTMLElement>('[data-shell-region="bottomBar"]');
 
+    expect(container.querySelector('[data-shell-region="rail"]')).toBeNull();
     expect(topRegion?.hasAttribute("inert")).toBe(true);
-    expect(railRegion?.hasAttribute("inert")).toBe(true);
     expect(bottomRegion?.hasAttribute("inert")).toBe(true);
     expect(topRegion?.getAttribute("aria-hidden")).toBe("true");
-    expect(railRegion?.getAttribute("aria-hidden")).toBe("true");
     expect(bottomRegion?.getAttribute("aria-hidden")).toBe("true");
 
-    // Outside edge reveal handles exist with aria-expanded=false
+    // Outside edge reveal handles exist with aria-expanded=false (sidebar permanently removed)
     expect(container.querySelector('[data-shell-reveal="topBar"]')?.getAttribute("aria-expanded")).toBe("false");
-    expect(container.querySelector('[data-shell-reveal="sidebar"]')?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector('[data-shell-reveal="sidebar"]')).toBeNull();
     expect(container.querySelector('[data-shell-reveal="bottomBar"]')?.getAttribute("aria-expanded")).toBe("false");
 
     // Child remained mounted once and kept focus
@@ -164,7 +162,6 @@ describe("Phase 1 Session 3b: Unified Shell Layout State, Scoped Persistence & K
     expect(latestWorkspace.focusMode).toBe(false);
     expect(latestLayoutEngine.shellLayout).toEqual(STANDARD_DEFAULT_LAYOUT);
     expect(topRegion?.hasAttribute("inert")).toBe(false);
-    expect(railRegion?.hasAttribute("inert")).toBe(false);
     expect(bottomRegion?.hasAttribute("inert")).toBe(false);
 
     // Cycle topBar expanded -> collapsed -> hidden -> expanded via header button without losing scan focus
@@ -317,7 +314,7 @@ describe("Phase 1 Session 3b: Unified Shell Layout State, Scoped Persistence & K
 
     const shellRoot = container.querySelector<HTMLElement>('[data-shell-root="true"]');
     expect(shellRoot?.getAttribute("data-kiosk-locked")).toBe("true");
-    expect(container.querySelector('[data-shell-region="rail"]')?.hasAttribute("inert")).toBe(true);
+    expect(container.querySelector('[data-shell-region="rail"]')).toBeNull();
     expect(container.querySelector('[data-shell-region="bottomBar"]')?.hasAttribute("inert")).toBe(true);
 
     // Reveal handles & lockable toggles must NOT render when regions are kiosk-locked
@@ -341,10 +338,10 @@ describe("Phase 1 Session 3b: Unified Shell Layout State, Scoped Persistence & K
       bottomBar: "hidden",
       statusStrip: "collapsed",
     });
-    expect(container.querySelector('[data-shell-region="rail"]')?.hasAttribute("inert")).toBe(true);
+    expect(container.querySelector('[data-shell-region="rail"]')).toBeNull();
   });
 
-  it("switches sidebar into an overlay dialog drawer at tablet breakpoint (<= 1024px) and closes on Escape", () => {
+  it("keeps Progressive Disclosure Top-Bar active without mounting any sidebar at tablet breakpoint (<= 1024px)", () => {
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       writable: true,
@@ -376,28 +373,9 @@ describe("Phase 1 Session 3b: Unified Shell Layout State, Scoped Persistence & K
 
     const shellRoot = container.querySelector<HTMLElement>('[data-shell-root="true"]');
     expect(shellRoot?.getAttribute("data-viewport-mode")).toBe("compact");
-
-    const menuButton = container.querySelector<HTMLButtonElement>('button[aria-controls="workspace-navigation"]');
-    expect(menuButton?.getAttribute("aria-label")).toBe("Open navigation menu");
-    expect(menuButton?.getAttribute("aria-expanded")).toBe("false");
-
-    const navDrawer = container.querySelector<HTMLElement>("#workspace-navigation");
-    expect(navDrawer?.getAttribute("role")).toBeNull();
-
-    act(() => {
-      menuButton?.click();
-    });
-
-    expect(menuButton?.getAttribute("aria-expanded")).toBe("true");
-    expect(navDrawer?.getAttribute("role")).toBe("dialog");
-    expect(navDrawer?.getAttribute("aria-modal")).toBe("true");
-
-    act(() => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    });
-
-    expect(menuButton?.getAttribute("aria-expanded")).toBe("false");
-    expect(navDrawer?.getAttribute("role")).toBeNull();
+    expect(container.querySelector('[data-shell-region="rail"]')).toBeNull();
+    expect(container.querySelector("#workspace-navigation")).toBeNull();
+    expect(container.querySelector('header nav[aria-label="Enterprise Main Menu"]')).not.toBeNull();
   });
 
   it("includes prefers-reduced-motion styles and reduced-motion classes for shell transitions", () => {
@@ -428,9 +406,6 @@ describe("Phase 1 Session 3b: Unified Shell Layout State, Scoped Persistence & K
     });
 
     expect(container.querySelector("header")?.className).toContain("motion-reduce:transition-none");
-    expect(container.querySelector('aside[aria-label="Contextual navigation"]')?.className).toContain(
-      "motion-reduce:transition-none",
-    );
     expect(container.querySelector("footer")?.className).toContain("motion-reduce:transition-none");
   });
 });

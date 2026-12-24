@@ -75,7 +75,6 @@ describe("Progressive Disclosure Top-Bar Shell (Interactive DOM)", () => {
                         activeModuleTitle="Dashboard"
                         onSelectModule={onSelectModule}
                         onNavigateHome={onNavigateHome}
-                        hideDesktopSidebar={true}
                         userName="Admin"
                         userRole="ADMIN"
                       >
@@ -94,9 +93,9 @@ describe("Progressive Disclosure Top-Bar Shell (Interactive DOM)", () => {
       );
     });
 
-    // Desktop sidebar is hidden for 100% full-width canvas
-    const railRegion = container.querySelector('[data-shell-region="rail"]');
-    expect(railRegion?.className).toContain("hidden");
+    // Sidebar is permanently removed across the shell for 100% full-width canvas
+    expect(container.querySelector('[data-shell-region="rail"]')).toBeNull();
+    expect(container.querySelector('aside[aria-label="Contextual navigation"]')).toBeNull();
 
     // Submenu hidden by default
     expect(document.body.querySelector('[data-testid="topbar-dropdown-sales-menu"]')).toBeNull();
@@ -137,7 +136,6 @@ describe("Progressive Disclosure Top-Bar Shell (Interactive DOM)", () => {
                         activeModuleTitle="Dashboard"
                         onSelectModule={onSelectModule}
                         onNavigateHome={vi.fn()}
-                        hideDesktopSidebar={true}
                         userName="Admin"
                         userRole="ADMIN"
                       >
