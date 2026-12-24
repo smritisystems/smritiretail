@@ -706,6 +706,65 @@ function renderAcceleratorLabel(label: string, shortcutKey?: string): React.Reac
   );
 }
 
+export function resolveActiveMenuNodeIds(
+  items: readonly MenuItemDef[],
+  activeModuleId: string,
+  preferredLeafId?: string | null,
+): Set<string> {
+  const isHomeModule = ["dashboard", "launchpad", "workspaces"].includes(activeModuleId);
+
+  const findPath = (
+    nodes: readonly MenuItemDef[],
+    predicate: (node: MenuItemDef) => boolean,
+  ): string[] | null => {
+    for (const node of nodes) {
+      if (predicate(node)) {
+        return [node.id];
+      }
+      if (node.children?.length) {
+        const sub = findPath(node.children, predicate);
+        if (sub) return [node.id, ...sub];
+      }
+    }
+    return null;
+  };
+
+  if (preferredLeafId) {
+    const preferredPath = findPath(
+      items,
+      (node) =>
+        !node.children?.length &&
+        node.id === preferredLeafId &&
+        (node.moduleId === activeModuleId || (node.id === "home" && isHomeModule)),
+    );
+    if (preferredPath) return new Set(preferredPath);
+  }
+
+  if (isHomeModule && items.some((node) => node.id === "home")) {
+    return new Set(["home"]);
+  }
+
+  const rootOwner = items.find((node) => node.moduleId === activeModuleId);
+  if (rootOwner) {
+    if (rootOwner.children?.length) {
+      const leafInOwner =
+        findPath(rootOwner.children, (n) => !n.children?.length && n.id === activeModuleId) ||
+        findPath(rootOwner.children, (n) => !n.children?.length && n.moduleId === activeModuleId);
+      if (leafInOwner) return new Set([rootOwner.id, ...leafInOwner]);
+    }
+    return new Set([rootOwner.id]);
+  }
+
+  const exactIdPath = findPath(items, (node) => !node.children?.length && node.id === activeModuleId);
+  if (exactIdPath) return new Set(exactIdPath);
+
+  const firstModulePath = findPath(
+    items,
+    (node) => !node.children?.length && node.moduleId === activeModuleId,
+  );
+  return new Set(firstModulePath || []);
+}
+
 interface EnterpriseMenuBarProps {
   activeModuleId: string;
   onNavigateHome: () => void;
@@ -734,6 +793,7 @@ export const EnterpriseMenuBar: React.FC<EnterpriseMenuBarProps> = ({
   // Recursive cascading path stack: [rootMenuId, level1GroupId, level2GroupId, ...]
   const [openPath, setOpenPath] = useState<string[]>([]);
   const [focusPath, setFocusPath] = useState<number[]>([]);
+  const [selectedLeafId, setSelectedLeafId] = useState<string | null>(null);
   const [availableWidth, setAvailableWidth] = useState(0);
   const [visibleCount, setVisibleCount] = useState(ENTERPRISE_MENU_ITEMS.length);
 
@@ -777,6 +837,7 @@ export const EnterpriseMenuBar: React.FC<EnterpriseMenuBarProps> = ({
   const executeLeaf = useCallback(
     (item: MenuItemDef) => {
       closeMenus();
+      setSelectedLeafId(item.id);
       if (item.actionId === "open-about-modal") {
         if (onOpenAboutModal) onOpenAboutModal();
         else if (typeof window !== "undefined") {
@@ -964,15 +1025,9 @@ export const EnterpriseMenuBar: React.FC<EnterpriseMenuBarProps> = ({
     };
   }, [activeTopId, activeModuleId, menuItems, overflowItems, closeMenus, clearHoverCloseTimer, executeLeaf]);
 
-  const isNodeOrDescendantActive = useCallback(
-    (node: MenuItemDef): boolean => {
-      if (node.moduleId === activeModuleId) return true;
-      if (node.id === "home" && (activeModuleId === "dashboard" || activeModuleId === "launchpad" || activeModuleId === "workspaces")) {
-        return true;
-      }
-      return Boolean(node.children?.some((c) => isNodeOrDescendantActive(c)));
-    },
-    [activeModuleId],
+  const activeNodeIdSet = useMemo(
+    () => resolveActiveMenuNodeIds(menuItems, activeModuleId, selectedLeafId),
+    [menuItems, activeModuleId, selectedLeafId],
   );
 
   const openMenuAtTopIndex = useCallback(
@@ -1147,7 +1202,7 @@ export const EnterpriseMenuBar: React.FC<EnterpriseMenuBarProps> = ({
           className="flex min-w-0 items-center gap-1 overflow-visible py-0.5 select-none"
         >
           {visibleItems.map((item, idx) => {
-            const isActive = isNodeOrDescendantActive(item);
+            const isActive = activeNodeIdSet.has(item.id);
             const isOpen = activeTopId === item.id;
             const hasChildren = Boolean(item.children && item.children.length > 0);
 
@@ -1198,7 +1253,7 @@ export const EnterpriseMenuBar: React.FC<EnterpriseMenuBarProps> = ({
                 setFocusPath([]);
               }}
               className={`px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
-                activeTopId === "overflow" || overflowItems.some(isNodeOrDescendantActive)
+                activeTopId === "overflow" || overflowItems.some((o) => activeNodeIdSet.has(o.id))
                   ? "bg-white/20 text-white font-semibold shadow-2xs"
                   : "text-blue-100 hover:text-white hover:bg-white/12"
               }`}
@@ -1283,9 +1338,7 @@ export const EnterpriseMenuBar: React.FC<EnterpriseMenuBarProps> = ({
 
               {panel.items.map((node, nodeIdx) => {
                 const hasChildren = Boolean(node.children && node.children.length > 0);
-                const isNodeActive = !hasChildren
-                  ? activeModuleId === node.moduleId
-                  : isNodeOrDescendantActive(node);
+                const isNodeActive = activeNodeIdSet.has(node.id);
                 const isSubOpen = openChildId === node.id;
                 const isKeyboardHighlighted = focusedItemIdx === nodeIdx;
 

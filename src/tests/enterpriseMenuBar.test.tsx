@@ -19,6 +19,7 @@ import {
   EnterpriseMenuBar,
   ENTERPRISE_MENU_ITEMS,
   flattenMenuSearchCatalog,
+  resolveActiveMenuNodeIds,
   type MenuItemDef,
 } from '../components/shell/EnterpriseMenuBar.tsx';
 import { TopBarCommandSearch } from '../components/shell/TopBarCommandSearch.tsx';
@@ -187,5 +188,28 @@ describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () 
     expect(entries.some((e) => e.category === 'Housekeeping › Data Import' && e.label === 'Replication Import (AST)')).toBe(true);
     expect(entries.some((e) => e.category === 'Housekeeping › Data Export Masters' && e.label === 'GSTIN Offline Data Export')).toBe(true);
     expect(entries.some((e) => e.category === 'Catalogue › Listings' && e.label === 'Price Listing - New')).toBe(true);
+  });
+
+  it('8. Highlights at most one top-level bar menu even when a moduleId appears under multiple menus', () => {
+    const sharedModules = ['bulk-import-sheet', 'masters', 'day-close', 'item-master', 'price-revision'];
+    for (const mod of sharedModules) {
+      const html = renderToStaticMarkup(
+        <EnterpriseMenuBar
+          activeModuleId={mod}
+          onNavigateHome={() => {}}
+          onSelectModule={() => {}}
+          resolvedNavigationIds={getAllNavigationIds()}
+        />
+      );
+      const activeTriggerMatches = html.match(/bg-white\/20 text-white font-semibold/g) || [];
+      expect(activeTriggerMatches).toHaveLength(1);
+    }
+
+    // Explicit clicked leaf routes highlight only its own branch (e.g., Catalogue vs Stock)
+    const cataloguePath = resolveActiveMenuNodeIds(ENTERPRISE_MENU_ITEMS, 'bulk-import-sheet', 'cat-bulk-import-export');
+    expect(cataloguePath.has('catalogue-menu')).toBe(true);
+    expect(cataloguePath.has('stock-menu')).toBe(false);
+    expect(cataloguePath.has('housekeeping-menu')).toBe(false);
+    expect(cataloguePath.has('setup-menu')).toBe(false);
   });
 });
