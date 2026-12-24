@@ -1415,8 +1415,6 @@ def map_customer_to_response_dict(customer: Any, company_id: Optional[str] = Non
         "allow_misc_receipts": getattr(policy, "allow_misc_receipts", None) if policy else None,
         "price_group_code": getattr(policy, "price_group_code", None) if policy else None,
         "price_group": getattr(policy, "price_group_code", None) if policy else None,
-        "price_group_code": getattr(policy, "price_group_code", None) if policy else None,
-        "price_group": getattr(policy, "price_group_code", None) if policy else None,
         "dependants": dependant_rows,
         "loyalty_pgm_id": getattr(loyalty_member, "loyalty_program_id", None) if loyalty_member else None,
         "loyalty_pgm_code": getattr(loyalty_member, "loyalty_program_code", None) if loyalty_member else None,
