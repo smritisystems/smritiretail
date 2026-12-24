@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1224-015068",
+  "entity": "tax_rate",
+  "capability": "tax.gst_calculation",
+  "asset_type": "component",
+  "proposed_name": "SalesFactorsStudioTab",
+  "target_file_path": "src/components/pricing/SalesFactorsStudioTab.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/utils/gstEngine.ts",
+  "content_hash": "91f7ef1c0726c6c75230f43a38d7ee94d6a71c3c776a942e44c6a5723dd274b0",
+  "git_commit": "50c38662249cc708f73bec3d1a7966514930eda8",
+  "issued_at": "2026-12-24T10:52:27.110142+00:00",
+  "expires_at": "2026-12-31T10:52:27.110142+00:00",
+  "status": "ISSUED"
+}

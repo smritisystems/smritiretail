@@ -53,6 +53,7 @@ const MODULE_ALIASES: Record<string, string[]> = {
   "company-setup": ["company-profile"],
   "gst-tax-master": ["duties-taxes", "tax-master", "hsn-master", "item-master", "masters"],
   "merchandise-hierarchy": ["item-classification", "masters", "item-master"],
+  "sales-factors": ["price-revision", "terms-engine", "billing-workspace", "item-master"],
 };
 
 export function normalizeNavigationId(value: string): string {

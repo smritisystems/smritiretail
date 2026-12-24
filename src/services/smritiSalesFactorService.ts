@@ -36,12 +36,15 @@ export type ComputedOn =
 
 export type RateOrAmount = "RATE" | "AMOUNT";
 
+export type FactorTaxMode = "COMPOSITE" | "EXPLICIT_SLAB" | "EXEMPT";
+
 export interface SmritiSalesFactor {
   id: string;
   code: string;
   description: string;
   factorType: SalesFactorType;
   factorCategory: SalesFactorCategory;
+  priorityNo?: number;
   customerId?: string;
   priceGroupCode?: string;
   applicableCategories: string[];
@@ -56,6 +59,9 @@ export interface SmritiSalesFactor {
   validFrom?: string;
   validTo?: string;
   applicableDays: string[];
+  sacHsnCode?: string;
+  gstRateOverride?: number;
+  taxMode?: FactorTaxMode;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -67,6 +73,7 @@ export interface BackendSalesFactorDTO {
   description: string;
   factor_type: SalesFactorType;
   factor_category: SalesFactorCategory;
+  priority_no?: number;
   customer_id?: string;
   price_group_code?: string;
   applicable_categories?: string[];
@@ -81,6 +88,9 @@ export interface BackendSalesFactorDTO {
   valid_from?: string;
   valid_to?: string;
   applicable_days?: string[];
+  sac_hsn_code?: string;
+  gst_rate_override?: number;
+  tax_mode?: FactorTaxMode;
   is_active: boolean;
   created_at?: string;
   updated_at?: string;
@@ -210,6 +220,7 @@ export function mapBackendFactorToLocal(dto: BackendSalesFactorDTO): SmritiSales
     description: dto.description || "",
     factorType: dto.factor_type,
     factorCategory: dto.factor_category,
+    priorityNo: dto.priority_no ?? 100,
     customerId: dto.customer_id,
     priceGroupCode: dto.price_group_code,
     applicableCategories: dto.applicable_categories || [],
@@ -224,6 +235,9 @@ export function mapBackendFactorToLocal(dto: BackendSalesFactorDTO): SmritiSales
     validFrom: dto.valid_from,
     validTo: dto.valid_to,
     applicableDays: dto.applicable_days || ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+    sacHsnCode: dto.sac_hsn_code,
+    gstRateOverride: dto.gst_rate_override,
+    taxMode: dto.tax_mode,
     isActive: dto.is_active !== false,
     createdAt: dto.created_at || new Date().toISOString(),
     updatedAt: dto.updated_at || new Date().toISOString()
@@ -237,6 +251,7 @@ export function mapLocalFactorToBackend(factor: SmritiSalesFactor): BackendSales
     description: factor.description,
     factor_type: factor.factorType,
     factor_category: factor.factorCategory,
+    priority_no: factor.priorityNo,
     customer_id: factor.customerId,
     price_group_code: factor.priceGroupCode,
     applicable_categories: factor.applicableCategories || [],
@@ -251,10 +266,90 @@ export function mapLocalFactorToBackend(factor: SmritiSalesFactor): BackendSales
     valid_from: factor.validFrom,
     valid_to: factor.validTo,
     applicable_days: factor.applicableDays || [],
+    sac_hsn_code: factor.sacHsnCode,
+    gst_rate_override: factor.gstRateOverride,
+    tax_mode: factor.taxMode,
     is_active: factor.isActive,
     created_at: factor.createdAt,
     updated_at: factor.updatedAt
   };
+}
+
+export interface FactorEligibilityOptions {
+  evaluationDate?: Date;
+  categories?: string[];
+  brands?: string[];
+}
+
+const WEEKDAY_CODES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
+
+export function isFactorEligibleForContext(
+  factor: SmritiSalesFactor,
+  opts?: FactorEligibilityOptions
+): boolean {
+  if (!factor.isActive) return false;
+
+  const evalDate = opts?.evaluationDate ?? new Date();
+
+  // Validity Period check (Shoper 9 ValidityStDt..ValidityEndDt)
+  if (factor.validFrom) {
+    const start = new Date(factor.validFrom);
+    if (!Number.isNaN(start.getTime()) && evalDate < start) {
+      return false;
+    }
+  }
+  if (factor.validTo) {
+    const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(factor.validTo.trim());
+    const end = new Date(isDateOnly ? `${factor.validTo.trim()}T23:59:59.999` : factor.validTo);
+    if (!Number.isNaN(end.getTime()) && evalDate > end) {
+      return false;
+    }
+  }
+
+  // Applicable Weekdays check (Shoper 9 AppWkDays)
+  if (Array.isArray(factor.applicableDays) && factor.applicableDays.length > 0 && factor.applicableDays.length < 7) {
+    const dayCode = WEEKDAY_CODES[evalDate.getDay()];
+    const normalizedDays = factor.applicableDays.map(d => d.trim().toUpperCase());
+    if (!normalizedDays.includes(dayCode)) {
+      return false;
+    }
+  }
+
+  // Merchandise Category filter (if cart categories passed)
+  if (opts?.categories && Array.isArray(factor.applicableCategories) && factor.applicableCategories.length > 0) {
+    const allowedCats = new Set(factor.applicableCategories.map(c => c.trim().toLowerCase()).filter(Boolean));
+    if (allowedCats.size > 0 && !opts.categories.some(c => allowedCats.has(c.trim().toLowerCase()))) {
+      return false;
+    }
+  }
+
+  // Merchandise Brand filter (if cart brands passed)
+  if (opts?.brands && Array.isArray(factor.applicableBrands) && factor.applicableBrands.length > 0) {
+    const allowedBrands = new Set(factor.applicableBrands.map(b => b.trim().toLowerCase()).filter(Boolean));
+    if (allowedBrands.size > 0 && !opts.brands.some(b => allowedBrands.has(b.trim().toLowerCase()))) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export interface UnitPriceFactorInput {
+  baseUnitRate: number;
+  unitMrp?: number;
+  category?: string;
+  brand?: string;
+  customerId?: string;
+  priceGroupCode?: string;
+  evaluationDate?: Date;
+  factors?: SmritiSalesFactor[];
+}
+
+export interface UnitPriceFactorResult {
+  baseUnitRate: number;
+  adjustedUnitRate: number;
+  roundedUnitRate: number;
+  appliedPriceFactors: string[];
 }
 
 export interface FactorCalculationInput {
@@ -263,6 +358,9 @@ export interface FactorCalculationInput {
   billDiscount?: number;
   taxRatePercent?: number;
   isTaxInclusive?: boolean;
+  evaluationDate?: Date;
+  cartCategories?: string[];
+  cartBrands?: string[];
   factors?: SmritiSalesFactor[];
 }
 
@@ -323,19 +421,91 @@ export class SmritiSalesFactorService {
 
   public static getFactorsForCustomerAndPriceGroup(
     priceGroupCode?: string,
-    customerId?: string
+    customerId?: string,
+    opts?: FactorEligibilityOptions
   ): SmritiSalesFactor[] {
     const active = this.getActiveSalesFactors();
-    return active.filter(f => {
-      if (f.factorCategory === "ALL_CUSTOMERS") return true;
-      if (f.factorCategory === "PRICE_GROUP_SPECIFIC" && priceGroupCode) {
-        return f.priceGroupCode?.toUpperCase() === priceGroupCode.toUpperCase();
+    return active
+      .filter(f => {
+        if (!isFactorEligibleForContext(f, opts)) return false;
+        if (f.factorCategory === "ALL_CUSTOMERS") return true;
+        if (f.factorCategory === "PRICE_GROUP_SPECIFIC" && priceGroupCode) {
+          return f.priceGroupCode?.toUpperCase() === priceGroupCode.toUpperCase();
+        }
+        if (f.factorCategory === "CUSTOMER_SPECIFIC" && customerId) {
+          return f.customerId === customerId;
+        }
+        return false;
+      })
+      .sort((a, b) => (a.priorityNo ?? 100) - (b.priorityNo ?? 100));
+  }
+
+  /**
+   * Shoper 9 Retail Price Factor & Retail Price Round-off Unit Pricing Engine.
+   * Evaluates RETAIL_PRICE_FACTOR and PRICE_ROUND_OFF ordered by priorityNo,
+   * clamped by statutory MRP when unitMrp is provided.
+   */
+  public static evaluateUnitPriceFactors(input: UnitPriceFactorInput): UnitPriceFactorResult {
+    const pool = input.factors ?? this.getActiveSalesFactors();
+    const eligible = pool
+      .filter(f => {
+        if (f.factorType !== "RETAIL_PRICE_FACTOR" && f.factorType !== "PRICE_ROUND_OFF") return false;
+        if (
+          !isFactorEligibleForContext(f, {
+            evaluationDate: input.evaluationDate,
+            categories: input.category ? [input.category] : undefined,
+            brands: input.brand ? [input.brand] : undefined,
+          })
+        ) {
+          return false;
+        }
+        if (f.factorCategory === "ALL_CUSTOMERS") return true;
+        if (f.factorCategory === "PRICE_GROUP_SPECIFIC" && input.priceGroupCode) {
+          return f.priceGroupCode?.toUpperCase() === input.priceGroupCode.toUpperCase();
+        }
+        if (f.factorCategory === "CUSTOMER_SPECIFIC" && input.customerId) {
+          return f.customerId === input.customerId;
+        }
+        return false;
+      })
+      .sort((a, b) => (a.priorityNo ?? 100) - (b.priorityNo ?? 100));
+
+    let rate = Math.max(0, input.baseUnitRate);
+    const appliedPriceFactors: string[] = [];
+
+    for (const f of eligible) {
+      if (f.factorType === "RETAIL_PRICE_FACTOR") {
+        if (f.rateOrAmount === "RATE") {
+          rate = rate * (1 + f.value / 100);
+        } else {
+          rate = rate + f.value;
+        }
+        appliedPriceFactors.push(f.code);
       }
-      if (f.factorCategory === "CUSTOMER_SPECIFIC" && customerId) {
-        return f.customerId === customerId;
+    }
+
+    rate = Math.max(0, Math.round(rate * 100) / 100);
+    let roundedRate = rate;
+
+    for (const f of eligible) {
+      if (f.factorType === "PRICE_ROUND_OFF" && f.value > 0) {
+        const step = f.value;
+        roundedRate = Math.round(roundedRate / step) * step;
+        appliedPriceFactors.push(f.code);
       }
-      return false;
-    });
+    }
+
+    if (input.unitMrp != null && input.unitMrp > 0) {
+      rate = Math.min(rate, input.unitMrp);
+      roundedRate = Math.min(roundedRate, input.unitMrp);
+    }
+
+    return {
+      baseUnitRate: input.baseUnitRate,
+      adjustedUnitRate: Math.round(rate * 100) / 100,
+      roundedUnitRate: Math.round(roundedRate * 100) / 100,
+      appliedPriceFactors,
+    };
   }
 
   public static saveSalesFactorLocally(factor: SmritiSalesFactor): void {
@@ -483,6 +653,9 @@ export class SmritiSalesFactorService {
       billDiscount = 0,
       taxRatePercent = 0,
       isTaxInclusive = false,
+      evaluationDate,
+      cartCategories,
+      cartBrands,
       factors = this.getAllSalesFactors()
     } = input;
 
@@ -500,15 +673,32 @@ export class SmritiSalesFactorService {
     let aboveTaxDeductions = 0;
     let belowTaxAddons = 0;
     let belowTaxDeductions = 0;
+    let explicitAddonTax = 0;
+    let aboveTaxCompositeBaseDelta = 0;
     let hasBillRoundOff = false;
 
     const appliedDetails: FactorCalculationResult["appliedFactorDetails"] = [];
 
-    for (const factor of factors) {
-      if (!factor.isActive) continue;
+    const orderedFactors = [...factors].sort((a, b) => (a.priorityNo ?? 100) - (b.priorityNo ?? 100));
+
+    for (const factor of orderedFactors) {
+      if (
+        !isFactorEligibleForContext(factor, {
+          evaluationDate,
+          categories: cartCategories,
+          brands: cartBrands,
+        })
+      ) {
+        continue;
+      }
 
       // Ancillary statutory sales factors only apply when an eligible sales base exists
       if (discountedSaleValue <= 0 && baseSaleAmount <= 0) {
+        continue;
+      }
+
+      // Skip unit price factors here (handled at unit-rate resolution stage)
+      if (factor.factorType === "RETAIL_PRICE_FACTOR" || factor.factorType === "PRICE_ROUND_OFF") {
         continue;
       }
 
@@ -539,12 +729,18 @@ export class SmritiSalesFactorService {
       if (factor.factorType === "ADD_ON") {
         if (factor.computationTiming === "ABOVE_TAX") {
           aboveTaxAddons += computedAmount;
+          if (factor.taxMode === "EXPLICIT_SLAB" && factor.gstRateOverride != null) {
+            explicitAddonTax += computedAmount * (factor.gstRateOverride / 100);
+          } else if (factor.taxMode !== "EXEMPT") {
+            aboveTaxCompositeBaseDelta += computedAmount;
+          }
         } else {
           belowTaxAddons += computedAmount;
         }
       } else if (factor.factorType === "DEDUCTION") {
         if (factor.computationTiming === "ABOVE_TAX") {
           aboveTaxDeductions += computedAmount;
+          aboveTaxCompositeBaseDelta -= computedAmount;
         } else {
           belowTaxDeductions += computedAmount;
         }
@@ -567,8 +763,10 @@ export class SmritiSalesFactorService {
     const rawTaxable = Math.max(0, effectiveBaseForRate - billDiscount + aboveTaxAddons - aboveTaxDeductions);
     const adjustedTaxableValue = Math.round(rawTaxable * 100) / 100;
 
-    // 3. Compute GST Tax on Adjusted Taxable Base
-    const taxAmount = Math.round(adjustedTaxableValue * (taxRatePercent / 100) * 100) / 100;
+    // 3. Compute GST Tax (supporting composite supply default + explicit SAC slab overrides)
+    const compositeTaxBase = Math.max(0, effectiveBaseForRate - billDiscount + aboveTaxCompositeBaseDelta);
+    const compositeTax = compositeTaxBase * (taxRatePercent / 100);
+    const taxAmount = Math.round((compositeTax + explicitAddonTax) * 100) / 100;
 
     // 4. Apply Below Sales Tax Adjustments
     const unroundedNet = Math.max(0, adjustedTaxableValue + taxAmount + belowTaxAddons - belowTaxDeductions);
@@ -576,7 +774,7 @@ export class SmritiSalesFactorService {
     // 5. Bill Round-Off
     let netPayable = unroundedNet;
     let billRoundOff = 0;
-    if (hasBillRoundOff || factors.some(f => f.factorType === "BILL_ROUND_OFF")) {
+    if (hasBillRoundOff || orderedFactors.some(f => f.isActive && f.factorType === "BILL_ROUND_OFF")) {
       netPayable = Math.round(unroundedNet);
       billRoundOff = Math.round((netPayable - unroundedNet) * 100) / 100;
     } else {

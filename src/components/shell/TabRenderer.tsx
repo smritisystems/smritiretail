@@ -91,6 +91,7 @@ const AttendanceWorkspaceTab = lazy(() => import("../hr/AttendanceWorkspaceTab.t
 const LeaveManagementTab = lazy(() => import("../hr/LeaveManagementTab.tsx").then(m => ({ default: m.LeaveManagementTab })));
 const CommissionWorkspaceTab = lazy(() => import("../hr/CommissionWorkspaceTab.tsx").then(m => ({ default: m.CommissionWorkspaceTab })));
 const PriceRevisionStudioWorkspace = lazy(() => import("../pricing/PriceRevisionStudioWorkspace.tsx").then(m => ({ default: m.PriceRevisionStudioWorkspace })));
+const SalesFactorsStudioTab = lazy(() => import("../pricing/SalesFactorsStudioTab.tsx").then(m => ({ default: m.SalesFactorsStudioTab })));
 const CostTruthDashboardTab = lazy(() => import("../finance/CostTruthDashboardTab.tsx").then(m => ({ default: m.CostTruthDashboardTab })));
 const GstTaxMappingStudio = lazy(() => import("../catalogue/GstTaxMappingStudio.tsx").then(m => ({ default: m.GstTaxMappingStudio })));
 const MerchandiseHierarchyTab = lazy(() => import("../catalogue/MerchandiseHierarchyTab.tsx").then(m => ({ default: m.MerchandiseHierarchyTab })));
@@ -231,6 +232,10 @@ export const mapModuleId = (id: string): string => {
     "menu-print-studio": "print-studio",
     "menu-print-history": "print-history",
     "menu-terms-engine": "terms-engine",
+    "sales-factors": "sales-factors",
+    "sales_factors": "sales-factors",
+    "factors": "sales-factors",
+    "menu-sales-factors": "sales-factors",
     "menu-data-exchange": "data-exchange",
     "menu-staff-management": "staff-management",
     "menu-attendance": "attendance-workspace",
@@ -656,6 +661,16 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
       return <AuditLogsTab />;
     case "terms-engine":
       return <TermsEngineTab />;
+    case "sales-factors":
+    case "sales_factors":
+    case "factors":
+      return (
+        <SalesFactorsStudioTab
+          currentUser={currentUser}
+          onNotification={addNotification}
+          onClose={() => setActiveTab("dashboard")}
+        />
+      );
     case "data-exchange":
       return <DataExchangeTab onNotification={addNotification} />;
     case "database-manager":
