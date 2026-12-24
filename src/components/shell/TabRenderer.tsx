@@ -24,6 +24,7 @@ import { SmritiErrorBoundary } from "../ErrorBoundary.tsx";
 import { WorkspaceLoadingSkeleton } from "../ui/index.ts";
 import { useLayoutEngine, UXMode } from "../../layout_engine/layout_store.tsx";
 import { RegularUxDashboard } from "../dashboard/RegularUxDashboard.tsx";
+import { FocusedHomeWorkspace } from "../dashboard/FocusedHomeWorkspace.tsx";
 const ClassicUxWorkspace = lazy(() => import("../dashboard/ClassicUxWorkspace.tsx").then(m => ({ default: m.ClassicUxWorkspace })));
 
 // Synchronously imported (lightweight or frequently used)
@@ -343,18 +344,8 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
 
   switch (tabId) {
     case "dashboard":
-      if (uxMode === "classic") {
-        return (
-          <ClassicUxWorkspace
-            products={products}
-            currentUser={currentUser}
-            onNavigateTab={(tab) => setActiveTab(mapModuleId(tab))}
-            onNotification={addNotification}
-          />
-        );
-      }
       return (
-        <GuidedHome
+        <FocusedHomeWorkspace
           currentUser={currentUser}
           onNavigateTab={(tab) => setActiveTab(mapModuleId(tab))}
         />

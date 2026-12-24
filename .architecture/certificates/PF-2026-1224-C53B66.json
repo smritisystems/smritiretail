@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1224-C53B66",
+  "entity": "sales_invoice",
+  "capability": "sales_invoice.transaction_browser",
+  "asset_type": "component",
+  "proposed_name": "TopBarCommandSearch",
+  "target_file_path": "src/components/shell/TopBarCommandSearch.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/billing/InvoicingTransactionBrowserModal.tsx",
+  "content_hash": "ffb4df8fd3a392814243467d6c3ba72c6c72949e790f8abe4aff697141f70c36",
+  "git_commit": "8a1dd486a76f46193cf96085b791b6d4c5fe45b0",
+  "issued_at": "2026-12-24T09:10:07.244158+00:00",
+  "expires_at": "2026-12-31T09:10:07.244158+00:00",
+  "status": "ISSUED"
+}

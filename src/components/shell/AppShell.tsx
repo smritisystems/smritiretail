@@ -48,6 +48,7 @@ interface AppShellProps {
   userName?: string;
   userRole?: string;
   zeroChromeFocus?: boolean;
+  hideDesktopSidebar?: boolean;
   children: React.ReactNode;
 }
 
@@ -88,6 +89,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   userName,
   userRole,
   zeroChromeFocus = false,
+  hideDesktopSidebar = false,
   children,
 }) => {
   const {
@@ -265,7 +267,10 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const isTopBarHidden = !zeroChromeFocus && topBarState === 'hidden';
   const isRailHidden = !zeroChromeFocus && (
-    hideNavRailForClassic || (!isMobileViewport && sidebarState === 'hidden') || (isMobileViewport && !sidebarAllowed && sidebarState === 'hidden')
+    (hideDesktopSidebar && !isMobileViewport) ||
+    hideNavRailForClassic ||
+    (!isMobileViewport && sidebarState === 'hidden') ||
+    (isMobileViewport && !sidebarAllowed && sidebarState === 'hidden')
   );
   const isBottomBarHidden = !zeroChromeFocus && bottomBarState === 'hidden';
 
@@ -312,7 +317,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               canNavigateBack={canNavigateBack}
               onToggleNavRail={handleToggleNavRail}
               isNavRailCollapsed={sidebarState === 'collapsed' || sidebarState === 'hidden'}
-              showNavigationToggle={!hideNavRailForClassic && sidebarAllowed}
+              showNavigationToggle={(!hideDesktopSidebar || isMobileViewport) && !hideNavRailForClassic && sidebarAllowed}
               isMobileViewport={isMobileViewport}
               isMobileNavOpen={isMobileNavOpen}
               isFocusMode={isFocusMode}
@@ -373,7 +378,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {/* Main Content Body — single invariant wrapper keeping rail slot + <main> fixed */}
         <div className="flex-1 flex min-h-0 overflow-hidden relative">
           {/* Edge Reveal Trigger for hidden sidebar (outside inert wrapper) */}
-          {!zeroChromeFocus && !hideNavRailForClassic && isRailHidden && sidebarAllowed && (
+          {!zeroChromeFocus && !hideDesktopSidebar && !hideNavRailForClassic && isRailHidden && sidebarAllowed && (
             <button
               type="button"
               data-shell-reveal="sidebar"

@@ -183,6 +183,11 @@ export const SharedStatusStrip: React.FC<SharedStatusStripProps> = ({
   else if (sessionExpiringSoon) alerts.push(`Session expiring in ${remainingSeconds}s`);
   if (shiftRegister.isUnavailable) alerts.push("Shift / register state unknown");
 
+  const hideSecondaryStrip =
+    source === "shell" &&
+    !criticalLock &&
+    !BILLING_LAYOUT_MODULE_IDS.has(activeModuleId);
+
   return (
     <div
       role="region"
@@ -191,7 +196,9 @@ export const SharedStatusStrip: React.FC<SharedStatusStripProps> = ({
       data-strip-source={source}
       data-strip-state={resolvedMode}
       data-critical-lock={criticalLock ? "true" : "false"}
-      className={`shrink-0 border-t px-3 font-mono text-[11px] select-none transition-colors motion-reduce:transition-none ${
+      className={`${
+        hideSecondaryStrip ? "hidden " : ""
+      }shrink-0 border-t px-3 font-mono text-[11px] select-none transition-colors motion-reduce:transition-none ${
         criticalLock
           ? "border-amber-400 bg-amber-50 text-amber-950 dark:border-amber-700 dark:bg-amber-950/90 dark:text-amber-100"
           : "border-[#c7d2e4] bg-[#f4f7fc] text-[#334155] dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"

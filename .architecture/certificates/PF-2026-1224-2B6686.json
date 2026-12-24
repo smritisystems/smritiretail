@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1224-2B6686",
+  "entity": "sales_invoice",
+  "capability": "sales_invoice.transaction_browser",
+  "asset_type": "component",
+  "proposed_name": "FocusedHomeWorkspace",
+  "target_file_path": "src/components/dashboard/FocusedHomeWorkspace.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/billing/InvoicingTransactionBrowserModal.tsx",
+  "content_hash": "0ba7ec5995c6db3a30185a1e1cc83f0a63eb30f784bdb66114d7479d2bfbdf6a",
+  "git_commit": "8a1dd486a76f46193cf96085b791b6d4c5fe45b0",
+  "issued_at": "2026-12-24T09:10:11.996746+00:00",
+  "expires_at": "2026-12-31T09:10:11.996746+00:00",
+  "status": "ISSUED"
+}

@@ -247,22 +247,20 @@ describe('SMRITI Retail OS — Premium UX Switcher & Presentation Verification',
       </ThemeProvider>
     );
 
-    // Enterprise Top Menu in Classic Mode
+    // Enterprise Progressive Disclosure Top Menu (8 core modules) + Command Search
     expect(classicHtml).toContain('aria-label="Enterprise Main Menu"');
-    expect(classicHtml).toContain('Home');
-    expect(classicHtml).toContain('Master');
-    expect(classicHtml).toContain('Transactions');
-    expect(classicHtml).toContain('Inventory');
-    expect(classicHtml).toContain('Purchase');
-    expect(classicHtml).toContain('Accounts');
-    expect(classicHtml).toContain('CRM');
+    expect(classicHtml).toContain('Dashboard');
+    expect(classicHtml).toContain('Sales');
+    expect(classicHtml).toContain('Cash');
+    expect(classicHtml).toContain('Stock');
+    expect(classicHtml).toContain('Catalogue');
     expect(classicHtml).toContain('Reports');
-    expect(classicHtml).toContain('Tools');
-    expect(classicHtml).toContain('Settings');
+    expect(classicHtml).toContain('Setup');
     expect(classicHtml).toContain('Help');
+    expect(classicHtml).toContain('Search Menu Item...');
     expect(classicHtml).not.toContain('Omni-Search');
 
-    // Mode: regular
+    // Mode: regular now also uses the Progressive Disclosure Top-Bar Architecture + Top Command Search (Ctrl+K)
     localStorage.setItem('smriti_ux_mode', 'regular');
     const regularHtml = renderToStaticMarkup(
       <ThemeProvider>
@@ -284,8 +282,9 @@ describe('SMRITI Retail OS — Premium UX Switcher & Presentation Verification',
       </ThemeProvider>
     );
 
-    // Omni-Search in Regular Mode
-    expect(regularHtml).toContain('Omni-Search');
+    // Progressive Disclosure Top Menu + Command Search (Ctrl+K) in Regular Mode too
+    expect(regularHtml).toContain('aria-label="Enterprise Main Menu"');
+    expect(regularHtml).toContain('Search Menu Item...');
     expect(regularHtml).toContain('Ctrl+K');
   });
 

@@ -4,17 +4,18 @@
  * Designation  : Chief Systems Architect & Creator
  * Email        : support@smritibooks.com
  * Websites     : smritibooks.com | erpnbook.com | aitdl.com
- * Version      : 6.99.1
+ * Version      : 7.3.0
  * Created      : 2026-08-26
- * Modified     : 2026-10-24
+ * Modified     : 2026-12-24
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
+ * Classification: Compact Single-Line System Status Footer
  */
 
 import React, { useEffect, useState } from "react";
-import { Building2, ChevronDown, ChevronUp, GitBranch, Globe2, UserRound } from "lucide-react";
-import { APP_VERSION_LABEL } from "../../config/version.ts";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { apiFetchV1, hasAuthSession } from "../../lib/apiFetchV1.ts";
+import { useOfflineSyncStatus } from "../../sync/ProPosOfflineSyncEngine.ts";
 
 interface WorkspaceStatusBarProps {
   activeModuleTitle: string;
@@ -30,8 +31,17 @@ const readWorkspaceValue = (key: string) => {
   return localStorage.getItem(key) || "";
 };
 
+function formatFinancialDate(): string {
+  const stored = readWorkspaceValue("smriti_financial_date").trim();
+  if (stored) return stored;
+  const now = new Date();
+  const day = String(now.getDate()).padStart(2, "0");
+  const month = now.toLocaleString("en-US", { month: "short" });
+  const year = now.getFullYear();
+  return `${day}-${month}-${year}`;
+}
+
 export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
-  activeModuleTitle,
   userName,
   userRole,
   isCompact = false,
@@ -39,23 +49,29 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
   isBottomBarLocked = false,
 }) => {
   const [connectionStatus, setConnectionStatus] = useState<"checking" | "connected" | "unavailable">("checking");
-  const [companyName, setCompanyName] = useState("");
-  const [companyCode, setCompanyCode] = useState("");
-  const [branchName, setBranchName] = useState("");
   const [branchCode, setBranchCode] = useState("");
-  const displayUserName = userName?.trim() || "Account";
+  const [branchName, setBranchName] = useState("");
+  const [terminalId, setTerminalId] = useState("");
+  const [financialDate, setFinancialDate] = useState(() => formatFinancialDate());
+  const [clockLabel, setClockLabel] = useState(() =>
+    new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }),
+  );
+  const syncStats = useOfflineSyncStatus();
+
+  const displayUserName = userName?.trim() || "Admin";
   const displayUserRole = userRole?.trim();
 
   useEffect(() => {
     const syncWorkspace = () => {
-      setCompanyName(readWorkspaceValue("smriti_company_name"));
-      setCompanyCode(readWorkspaceValue("smriti_company_code"));
-      setBranchName(readWorkspaceValue("smriti_branch_name"));
       setBranchCode(readWorkspaceValue("smriti_branch_code"));
+      setBranchName(readWorkspaceValue("smriti_branch_name"));
+      setTerminalId(readWorkspaceValue("smriti_terminal_id"));
+      setFinancialDate(formatFinancialDate());
     };
     let isMounted = true;
     let checkInFlight = false;
     let retryAfterCurrentCheck = false;
+
     const checkApplicationConnection = async () => {
       if (checkInFlight) {
         retryAfterCurrentCheck = true;
@@ -85,11 +101,16 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
         }
       }
     };
+
     const updateOffline = () => setConnectionStatus("unavailable");
 
     syncWorkspace();
     void checkApplicationConnection();
     const connectionInterval = window.setInterval(() => void checkApplicationConnection(), 60_000);
+    const clockInterval = window.setInterval(() => {
+      setClockLabel(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }));
+    }, 30_000);
+
     window.addEventListener("online", checkApplicationConnection);
     window.addEventListener("offline", updateOffline);
     window.addEventListener("smriti_company_context_updated", syncWorkspace);
@@ -98,6 +119,7 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
     return () => {
       isMounted = false;
       window.clearInterval(connectionInterval);
+      window.clearInterval(clockInterval);
       window.removeEventListener("online", checkApplicationConnection);
       window.removeEventListener("offline", updateOffline);
       window.removeEventListener("smriti_company_context_updated", syncWorkspace);
@@ -106,38 +128,69 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
     };
   }, []);
 
+  const terminalBranchDisplay = terminalId || branchCode || branchName || "001";
+  const pendingCount = syncStats.queued + syncStats.failed + syncStats.needs_review;
+  const statusLabel =
+    connectionStatus === "connected"
+      ? pendingCount > 0
+        ? `Online (${pendingCount} queued)`
+        : "Online (Synced)"
+      : connectionStatus === "checking"
+      ? "Checking Server..."
+      : pendingCount > 0
+      ? `Offline (${pendingCount} queued)`
+      : "Offline";
+
   return (
     <footer
       data-bottombar-compact={isCompact ? "true" : "false"}
-      className={`relative inset-x-0 z-30 w-full ${isCompact ? "h-6" : "h-8"} border-t border-[#c7d2e4] dark:border-slate-800 bg-[#eef3fa]/95 dark:bg-slate-900/95 px-3 text-[11px] text-[#475569] dark:text-slate-400 shadow-[0_-4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md transition-[height] duration-150 motion-reduce:transition-none motion-reduce:duration-0`}
+      data-testid="compact-system-status-footer"
+      className={`relative inset-x-0 z-30 w-full ${
+        isCompact ? "h-6" : "h-7"
+      } border-t border-slate-700 bg-[#2b374b] dark:bg-slate-950 px-4 text-[11px] text-slate-200 select-none transition-[height] duration-150 motion-reduce:transition-none motion-reduce:duration-0`}
     >
-      <div className="mx-auto flex h-full max-w-[1800px] items-center gap-3 overflow-hidden whitespace-nowrap font-mono">
-        <div className="flex min-w-0 items-center gap-1.5 text-[#172554] dark:text-slate-200" title={companyName ? `${companyName}${companyCode ? ` (${companyCode})` : ""}` : "Company context unavailable"}>
-          <Building2 size={13} className="shrink-0 text-[#2563eb]" />
-          <span className="max-w-[96px] sm:max-w-[180px] truncate font-bold">{companyName || "Company context unavailable"}</span>
-          {companyCode && <span className="hidden sm:inline-flex rounded border border-[#b8c7dd] dark:border-slate-700 bg-white/70 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-[#1d4ed8] dark:text-blue-400">{companyCode}</span>}
-        </div>
-        <span className="h-3.5 w-px shrink-0 bg-[#c7d2e4] dark:bg-slate-800" />
-        <div className="flex min-w-0 items-center gap-1.5 text-slate-700 dark:text-slate-300" title={branchName ? `${branchName}${branchCode ? ` (${branchCode})` : ""}` : "Branch context unavailable"}>
-          <GitBranch size={12} className="shrink-0 text-[#0f766e] dark:text-teal-400" />
-          <span className="max-w-[64px] sm:max-w-[150px] truncate">{branchName || "Branch context unavailable"}</span>
-          {branchCode && <span className="hidden sm:inline text-[10px] text-[#64748b] dark:text-slate-400">{branchCode}</span>}
-        </div>
-        <span className="h-3.5 w-px shrink-0 bg-[#c7d2e4] dark:bg-slate-800" />
-        <span className="hidden min-w-0 truncate sm:inline text-slate-700 dark:text-slate-300"><span className="text-[#64748b] dark:text-slate-500">VIEW</span> {activeModuleTitle}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          <UserRound size={12} className="text-[#64748b] dark:text-slate-400" />
-          <span className="hidden max-w-[110px] truncate md:inline text-slate-700 dark:text-slate-300">{displayUserName}</span>
-          {displayUserRole && <span className="hidden sm:inline rounded bg-[#e0e7ff] dark:bg-indigo-950 px-1.5 py-0.5 text-[10px] font-bold text-[#3730a3] dark:text-indigo-300">{displayUserRole}</span>}
-          <span
-            className={`flex items-center gap-1 ${connectionStatus === "connected" ? "text-emerald-700 dark:text-emerald-400" : connectionStatus === "checking" ? "text-amber-700 dark:text-amber-400" : "text-rose-700 dark:text-rose-400"}`}
-            title={connectionStatus === "connected" ? "The authenticated /auth/me request succeeded." : connectionStatus === "checking" ? "Checking the authenticated application connection." : "The authenticated application request failed or the browser is offline."}
-            aria-label={connectionStatus === "connected" ? "Application connection confirmed by authenticated session check" : connectionStatus === "checking" ? "Checking authenticated application connection" : "Application connection or session unavailable"}
-          >
-            <Globe2 size={12} />
-            <span className="hidden sm:inline">{connectionStatus === "connected" ? "APP CONNECTED" : connectionStatus === "checking" ? "CHECKING APP" : "APP UNAVAILABLE"}</span>
+      <div className="flex h-full w-full items-center justify-between gap-3 overflow-hidden whitespace-nowrap font-sans">
+        <div className="flex min-w-0 items-center gap-3 overflow-hidden">
+          <span className="truncate" title={branchName ? `${branchName} (${terminalBranchDisplay})` : terminalBranchDisplay}>
+            <span className="text-slate-400">Terminal:</span>{" "}
+            <span className="font-semibold text-white">{terminalBranchDisplay}</span>
           </span>
-          <span className="hidden text-[#64748b] dark:text-slate-500 lg:inline">{APP_VERSION_LABEL}</span>
+
+          <span className="h-3 w-px shrink-0 bg-slate-600" aria-hidden="true" />
+
+          <span className="truncate">
+            <span className="text-slate-400">User:</span>{" "}
+            <span className="font-semibold text-white">{displayUserName}</span>
+            {displayUserRole && <span className="hidden md:inline text-slate-400"> ({displayUserRole})</span>}
+          </span>
+
+          <span className="hidden sm:inline-block h-3 w-px shrink-0 bg-slate-600" aria-hidden="true" />
+
+          <span className="hidden sm:inline truncate">
+            <span className="text-slate-400">Financial Date:</span>{" "}
+            <span className="font-semibold text-white">{financialDate}</span>
+          </span>
+
+          <span className="h-3 w-px shrink-0 bg-slate-600" aria-hidden="true" />
+
+          <span
+            className={`truncate font-medium ${
+              connectionStatus === "connected"
+                ? "text-emerald-300"
+                : connectionStatus === "checking"
+                ? "text-amber-300"
+                : "text-rose-300"
+            }`}
+          >
+            <span className="text-slate-400 font-normal">Status:</span> {statusLabel}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3 text-slate-300">
+          <span className="hidden lg:inline text-[11px] text-slate-300">
+            Press <span className="font-mono text-amber-200">Alt + [Key]</span> for Menu
+          </span>
+          <span className="hidden sm:inline font-mono text-slate-200">{clockLabel}</span>
           {onCycleBottomBar && !isBottomBarLocked && (
             <button
               type="button"
@@ -148,12 +201,12 @@ export const WorkspaceStatusBar: React.FC<WorkspaceStatusBarProps> = ({
               aria-expanded={!isCompact}
               aria-label={isCompact ? "Hide bottom bar" : "Collapse bottom bar"}
               title={isCompact ? "Hide bottom bar" : "Collapse bottom bar"}
-              className="ml-1 rounded p-0.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white cursor-pointer"
             >
               {isCompact ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
             </button>
           )}
-        </span>
+        </div>
       </div>
     </footer>
   );

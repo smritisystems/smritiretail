@@ -4,64 +4,76 @@
  * Designation  : Chief Systems Architect & Creator
  * Email        : support@smritibooks.com
  * Websites     : smritibooks.com | erpnbook.com | aitdl.com
- * Version      : 6.99.12
+ * Version      : 7.3.0
  * Created      : 2026-10-22
- * Modified     : 2026-10-22
+ * Modified     : 2026-12-24
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Enterprise Menu Bar Component & Regression Tests
+ * Classification: Progressive Disclosure Top Menu Bar & Home Shell Regression Tests
  */
 
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { EnterpriseMenuBar, ENTERPRISE_MENU_ITEMS, type MenuItemDef } from '../components/shell/EnterpriseMenuBar.tsx';
+import {
+  EnterpriseMenuBar,
+  ENTERPRISE_MENU_ITEMS,
+  flattenMenuSearchCatalog,
+  type MenuItemDef,
+} from '../components/shell/EnterpriseMenuBar.tsx';
+import { TopBarCommandSearch } from '../components/shell/TopBarCommandSearch.tsx';
+import { FocusedHomeWorkspace } from '../components/dashboard/FocusedHomeWorkspace.tsx';
+import { WorkspaceStatusBar } from '../components/shell/WorkspaceStatusBar.tsx';
+import { AboutSystemInfoModal } from '../components/shell/AboutSystemInfoModal.tsx';
 
-describe('SMRITI Retail OS — Classic UX Enterprise Menu Bar Verification', () => {
-  it('1. ENTERPRISE_MENU_ITEMS contains all 12 core enterprise ERP menu definitions', () => {
+function getAllNavigationIds(): string[] {
+  const collect = (items: MenuItemDef[]): string[] => items.flatMap((item) => [
+    item.id,
+    ...(item.moduleId ? [item.moduleId] : []),
+    ...collect(item.children || []),
+  ]);
+  return collect(ENTERPRISE_MENU_ITEMS);
+}
+
+describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () => {
+  it('1. ENTERPRISE_MENU_ITEMS contains 8 concise core top-level retail modules with unique Alt accelerators', () => {
     const expectedTopLevelIds = [
       'home',
-      'master',
-      'transactions',
-      'inventory',
-      'purchase',
-      'accounts',
-      'crm',
-      'reports',
-      'tools',
-      'settings',
-      'help',
+      'sales-menu',
+      'cash-menu',
+      'stock-menu',
+      'catalogue-menu',
+      'reports-menu',
+      'setup-menu',
+      'help-menu',
     ];
 
     const actualIds = ENTERPRISE_MENU_ITEMS.map((item) => item.id);
     expect(actualIds).toEqual(expectedTopLevelIds);
-    expect(ENTERPRISE_MENU_ITEMS.length).toBe(11);
+    expect(ENTERPRISE_MENU_ITEMS.length).toBe(8);
+
+    const shortcutKeys = ENTERPRISE_MENU_ITEMS.map((item) => item.shortcutKey).filter(Boolean);
+    expect(new Set(shortcutKeys).size).toBe(shortcutKeys.length);
   });
 
-  it('2. Multi-tier nested submenu hierarchies exist for Master and Transactions', () => {
-    const master = ENTERPRISE_MENU_ITEMS.find((i) => i.id === 'master');
-    expect(master).toBeDefined();
-    expect(master?.children).toBeDefined();
-    expect(master?.children?.length).toBeGreaterThan(0);
-
-    const itemsGroup = master?.children?.find((c) => c.id === 'items-group');
-    expect(itemsGroup).toBeDefined();
-    expect(itemsGroup?.label).toBe('Items & Catalog');
-    expect(itemsGroup?.children).toBeDefined();
-    expect(itemsGroup?.children?.some((leaf) => leaf.moduleId === 'item-master')).toBe(true);
-
-    const transactions = ENTERPRISE_MENU_ITEMS.find((i) => i.id === 'transactions');
-    expect(transactions).toBeDefined();
-    expect(transactions?.children).toBeDefined();
-
-    const salesDesk = transactions?.children?.find((c) => c.id === 'sales-desk');
-    expect(salesDesk).toBeDefined();
-    expect(salesDesk?.children?.some((leaf) => leaf.moduleId === 'billing-workspace')).toBe(true);
-    expect(salesDesk?.children?.filter((leaf) => leaf.moduleId === 'billing-workspace')).toHaveLength(1);
+  it('2. Submenus are hidden by default and Sales exposes canonical Billing & Sales route', () => {
+    const sales = ENTERPRISE_MENU_ITEMS.find((i) => i.id === 'sales-menu');
+    expect(sales).toBeDefined();
+    expect(sales?.children?.some((leaf) => leaf.moduleId === 'billing-workspace' && leaf.label === 'Billing & Sales')).toBe(true);
     expect(ENTERPRISE_MENU_ITEMS.some((item) => item.id === 'sales')).toBe(false);
+
+    const html = renderToStaticMarkup(
+      <EnterpriseMenuBar
+        activeModuleId="dashboard"
+        onNavigateHome={() => {}}
+        onSelectModule={() => {}}
+        resolvedNavigationIds={getAllNavigationIds()}
+      />
+    );
+    expect(html).not.toContain('topbar-dropdown-sales-menu');
   });
 
-  it('3. EnterpriseMenuBar renders fully accessible navigation landmark and buttons', () => {
+  it('3. EnterpriseMenuBar renders accessible navigation landmark and all 8 module triggers', () => {
     const html = renderToStaticMarkup(
       <EnterpriseMenuBar
         activeModuleId="billing-workspace"
@@ -72,61 +84,74 @@ describe('SMRITI Retail OS — Classic UX Enterprise Menu Bar Verification', () 
     );
 
     expect(html).toContain('aria-label="Enterprise Main Menu"');
-    expect(html).toContain('Home');
-    expect(html).toContain('Master');
-    expect(html).toContain('Transactions');
-    expect(html).toContain('Inventory');
-    expect(html).toContain('Purchase');
-    expect(html).toContain('Accounts');
-    expect(html).toContain('CRM');
+    expect(html).toContain('Dashboard');
+    expect(html).toContain('Sales');
+    expect(html).toContain('Cash');
+    expect(html).toContain('Stock');
+    expect(html).toContain('Catalogue');
     expect(html).toContain('Reports');
-    expect(html).toContain('Tools');
-    expect(html).toContain('Settings');
+    expect(html).toContain('Setup');
     expect(html).toContain('Help');
+    expect(html).toContain('aria-keyshortcuts="Alt+S"');
   });
 
-  it('4. Billing & Sales category indicates active styling for the canonical workspace', () => {
+  it('4. TopBarCommandSearch exposes clean "Search Menu Item..." input with Ctrl+K cue', () => {
+    const entries = flattenMenuSearchCatalog(ENTERPRISE_MENU_ITEMS);
+    expect(entries.some((e) => e.label === 'Billing & Sales')).toBe(true);
+    expect(entries.some((e) => e.label === 'About / System Info')).toBe(true);
+
     const html = renderToStaticMarkup(
-      <EnterpriseMenuBar
-        activeModuleId="billing-workspace"
-        onNavigateHome={() => {}}
-        onSelectModule={() => {}}
-        resolvedNavigationIds={getAllNavigationIds()}
+      <TopBarCommandSearch
+        entries={entries}
+        onSelectEntry={vi.fn()}
       />
     );
-
-    expect(html).toContain('Transactions');
-    expect(html).toContain('bg-[#1a2b7b] text-white font-bold');
+    expect(html).toContain('Search Menu Item...');
+    expect(html).toContain('Ctrl+K');
   });
 
-  it('5. Home category indicates active styling when activeModuleId is launchpad or workspaces', () => {
-    const htmlLaunchpad = renderToStaticMarkup(
-      <EnterpriseMenuBar
-        activeModuleId="launchpad"
-        onNavigateHome={() => {}}
-        onSelectModule={() => {}}
-        resolvedNavigationIds={getAllNavigationIds()}
+  it('5. FocusedHomeWorkspace renders de-cluttered canvas with 4–5 daily quick-action cards and shortcuts', () => {
+    const html = renderToStaticMarkup(
+      <FocusedHomeWorkspace
+        currentUser={{ role: 'ADMIN', name: 'Admin' }}
+        onNavigateTab={vi.fn()}
       />
     );
-    expect(htmlLaunchpad).toContain('Home');
+    expect(html).toContain('Welcome back, Admin');
+    expect(html).toContain('Quick Access Dashboard');
+    expect(html).toContain('New Bill');
+    expect(html).toContain('Day Close');
+    expect(html).toContain('Pending Dues');
+    expect(html).toContain('Quick Stock');
+    expect(html).toContain('Alt+1');
+  });
 
-    const htmlWorkspaces = renderToStaticMarkup(
-      <EnterpriseMenuBar
-        activeModuleId="workspaces"
-        onNavigateHome={() => {}}
-        onSelectModule={() => {}}
-        resolvedNavigationIds={getAllNavigationIds()}
+  it('6. WorkspaceStatusBar hides version/serial/license metadata and AboutSystemInfoModal shows it under Setup', () => {
+    const footerHtml = renderToStaticMarkup(
+      <WorkspaceStatusBar
+        activeModuleTitle="Dashboard"
+        userName="Admin"
+        userRole="ADMIN"
       />
     );
-    expect(htmlWorkspaces).toContain('Home');
+    expect(footerHtml).toContain('Terminal:');
+    expect(footerHtml).toContain('User:');
+    expect(footerHtml).toContain('Financial Date:');
+    expect(footerHtml).toContain('Status:');
+    expect(footerHtml).not.toContain('v6.99');
+    expect(footerHtml).not.toContain('Serial Number');
+
+    const modalHtml = renderToStaticMarkup(
+      <AboutSystemInfoModal
+        isOpen={true}
+        onClose={vi.fn()}
+        userName="Admin"
+        userRole="ADMIN"
+      />
+    );
+    expect(modalHtml).toContain('About &amp; System Info');
+    expect(modalHtml).toContain('Release Version');
+    expect(modalHtml).toContain('Serial Number');
+    expect(modalHtml).toContain('Edition');
   });
 });
-
-function getAllNavigationIds(): string[] {
-  const collect = (items: MenuItemDef[]): string[] => items.flatMap((item) => [
-    item.id,
-    ...(item.moduleId ? [item.moduleId] : []),
-    ...collect(item.children || []),
-  ]);
-  return collect(ENTERPRISE_MENU_ITEMS);
-}

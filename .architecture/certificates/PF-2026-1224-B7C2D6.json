@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1224-B7C2D6",
+  "entity": "company",
+  "capability": "company.profile_studio",
+  "asset_type": "component",
+  "proposed_name": "AboutSystemInfoModal",
+  "target_file_path": "src/components/shell/AboutSystemInfoModal.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/setup/CompanyProfileStudio.tsx",
+  "content_hash": "3a133d445ecd04be7cdb282b7b612532b4f0efa2df26b52f874f557af8d3ff41",
+  "git_commit": "8a1dd486a76f46193cf96085b791b6d4c5fe45b0",
+  "issued_at": "2026-12-24T09:10:02.112547+00:00",
+  "expires_at": "2026-12-31T09:10:02.112547+00:00",
+  "status": "ISSUED"
+}

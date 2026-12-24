@@ -756,6 +756,7 @@ const AppContent: React.FC = () => {
       userName={currentUser?.name}
       userRole={currentUser?.role}
       zeroChromeFocus={activeZeroChromeFocus}
+      hideDesktopSidebar={true}
     >
       <div className="relative w-full h-full">
       {toastStack}
@@ -765,13 +766,13 @@ const AppContent: React.FC = () => {
 
       {/* Authoritative Single Application Workspace Canvas */}
       <div className="flex-1 flex flex-col h-full w-full min-w-0 max-w-full overflow-hidden relative">
-        {!activeZeroChromeFocus && <DrillDownBreadcrumbs />}
-        <div className={`flex-1 min-w-0 max-w-full relative ${
-          activeZeroChromeFocus || activeTab === "grn-studio" || activeTab === "billing-workspace" || activeTab === "pos" || activeTab === "grn" || (uxMode === "classic" && (activeTab === "dashboard" || activeTab === "billing-workspace" || activeTab === "launchpad" || activeTab === "workspaces" || activeTab === "sales" || activeTab === "purchase" || activeTab === "item-master" || activeTab === "stock-ledger" || activeTab === "report-designer"))
+        {!activeZeroChromeFocus && activeTab !== "dashboard" && <DrillDownBreadcrumbs />}
+        <div className={`flex-1 min-w-0 w-full max-w-full relative ${
+          activeZeroChromeFocus || activeTab === "grn-studio" || activeTab === "billing-workspace" || activeTab === "pos" || activeTab === "grn" || activeTab === "launchpad" || activeTab === "workspaces" || activeTab === "sales" || activeTab === "purchase" || activeTab === "item-master" || activeTab === "stock-ledger" || activeTab === "report-designer"
             ? "p-0 overflow-hidden"
-            : uxMode === "classic"
-            ? "overflow-y-auto overflow-x-hidden p-1.5 text-xs"
-            : "overflow-y-auto overflow-x-hidden p-3"
+            : activeTab === "dashboard"
+            ? "p-0 overflow-y-auto overflow-x-hidden"
+            : "overflow-y-auto overflow-x-hidden p-2"
         }`}>
           <AnimatePresence mode="wait">
             <motion.div

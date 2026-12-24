@@ -49,7 +49,7 @@ describe("Phase 1 P0 UI & UX Quick Wins Suite", () => {
     );
   });
 
-  it("2. separates Home Summary and Fiori Launchpad actions in GlobalHeader", () => {
+  it("2. exposes Home Summary and Progressive Disclosure Top Menu + Command Search in GlobalHeader", () => {
     const html = renderToStaticMarkup(
       <ThemeProvider>
         <NotificationProvider>
@@ -72,7 +72,8 @@ describe("Phase 1 P0 UI & UX Quick Wins Suite", () => {
       </ThemeProvider>
     );
     expect(html).toContain("Go to Home Summary");
-    expect(html).toContain("Open Fiori Launchpad");
+    expect(html).toContain('aria-label="Enterprise Main Menu"');
+    expect(html).toContain("Search Menu Item...");
   });
 
   it("3. removes developer telemetry text from ClassicUxWorkspace and keeps expected ERP menu", () => {
