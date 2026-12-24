@@ -234,22 +234,24 @@ export const useF2Dispatcher = (): F2DispatcherState => {
  * });
  */
 export function useF2Screen(ctx: F2ScreenContext): void {
-  const dispatcher = useF2Dispatcher();
+  const dispatcher = useContext(F2DispatcherContext);
 
   useEffect(() => {
+    if (!dispatcher) return;
     dispatcher.registerScreen(ctx);
     return () => {
       dispatcher.unregisterScreen(ctx.screenId);
     };
     // ctx.adapter is a closure that may change on every render; do NOT include in deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx.screenId]);
+  }, [dispatcher, ctx.screenId]);
 
   // Always keep the latest adapter reference without re-registering
   useEffect(() => {
+    if (!dispatcher) return;
     dispatcher.registerScreen(ctx);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx.adapter, ctx.defaultEntity]);
+  }, [dispatcher, ctx.adapter, ctx.defaultEntity]);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

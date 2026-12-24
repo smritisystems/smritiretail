@@ -479,20 +479,21 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
     moduleId: "item-master",
     shortcutKey: "g",
     children: [
-      { id: "cat-general-lookup", label: "General Lookup", moduleId: "ufe", icon: "manage_search" },
+      { id: "cat-general-lookup", label: "General Lookup & Size Masters", moduleId: "masters", icon: "manage_search" },
+      { id: "merchandise-hierarchy", label: "Merchandise Hierarchy", moduleId: "merchandise-hierarchy", icon: "account_tree" },
       { id: "vendor-360", label: "Vendor", moduleId: "vendor-360", icon: "store" },
       {
         id: "cat-duties-taxes-group",
-        label: "Duties & Taxes",
+        label: "Duties & Taxes (GST / HSN)",
         icon: "percent",
         children: [
-          { id: "cat-tax-sales", label: "Sales Tax / GST Slabs", moduleId: "ufe", icon: "percent" },
-          { id: "cat-tax-purchase", label: "Purchase Tax / ITC", moduleId: "ufe", icon: "receipt" },
-          { id: "cat-tax-excise", label: "Excise / Cess Duty", moduleId: "ufe", icon: "gavel" },
+          { id: "cat-tax-sales", label: "GST Tax Slabs & HSN Mapping", moduleId: "gst-tax-master", icon: "percent" },
+          { id: "cat-tax-purchase", label: "Purchase GST / ITC Rules", moduleId: "gst-tax-master", icon: "receipt" },
+          { id: "cat-tax-excise", label: "Compensation Cess & Statutory Rates", moduleId: "gst-tax-master", icon: "gavel" },
         ],
       },
-      { id: "cat-item-classification", label: "Item Classification", moduleId: "item-master", icon: "category" },
-      { id: "cat-size-mgmt", label: "Size Management", moduleId: "item-master", icon: "straighten" },
+      { id: "cat-item-classification", label: "Item Classification", moduleId: "merchandise-hierarchy", icon: "category" },
+      { id: "cat-size-mgmt", label: "Size Management", moduleId: "masters", icon: "straighten" },
       { id: "item-master", label: "Item Master", moduleId: "item-master", icon: "inventory" },
       { id: "item-create-grid", label: "Quick Item Entry Grid", moduleId: "item-create-grid", icon: "grid_on" },
       {
@@ -584,6 +585,8 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
       },
       { id: "cat-serial-config", label: "Serial No. Configuration", moduleId: "barcode-management", icon: "qr_code_2" },
       { id: "cat-vendor-schemes", label: "Vendor Schemes", moduleId: "vendor-360", icon: "redeem" },
+      { id: "cat-barcode-labels", label: "Barcode & Label Printing", moduleId: "barcode", icon: "barcode" },
+      { id: "cat-bulk-import-export", label: "Bulk Import / Export (CSV / Excel)", moduleId: "bulk-import-sheet", icon: "upload_file" },
     ],
   },
   {

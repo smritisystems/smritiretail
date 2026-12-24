@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1224-86BA96",
+  "entity": "tax_rate",
+  "capability": "tax.gst_calculation",
+  "asset_type": "component",
+  "proposed_name": "GstTaxMappingStudio",
+  "target_file_path": "src/components/catalogue/GstTaxMappingStudio.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/utils/gstEngine.ts",
+  "content_hash": "a05eef9661ad6f9387ee4374434f1f2fedcccfa82e764287e9755f5e0fcc12a0",
+  "git_commit": "f359e19b9819d5d1d0488d518bb7db095afcb4f4",
+  "issued_at": "2026-12-24T10:27:48.760514+00:00",
+  "expires_at": "2026-12-31T10:27:48.760514+00:00",
+  "status": "ISSUED"
+}

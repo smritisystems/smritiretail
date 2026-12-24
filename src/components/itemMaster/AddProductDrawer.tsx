@@ -222,6 +222,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
   // 4. Statutory Tax Profile (Zero silent hardcoded HSN/GST — user/master input)
   const [hsnCode, setHsnCode] = useState("");
   const [gstRate, setGstRate] = useState("5");
+  const [cessRate, setCessRate] = useState("0");
   const [taxCategory, setTaxCategory] = useState("GOODS");
   const [taxInclusive, setTaxInclusive] = useState(true);
   const [taxExempt, setTaxExempt] = useState(false);
@@ -945,6 +946,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
         tax: {
           hsn_sac_code: hsnCode.trim() || null,
           gst_rate: parsedGst,
+          cess_rate: cessRate ? parseFloat(cessRate) : 0,
           tax_category: taxCategory || null,
           tax_inclusive: taxInclusive,
           tax_exempt: taxExempt,
@@ -1065,6 +1067,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
     setSizeGroup("");
     setTaxCategory("GOODS");
     setGstRate("5");
+    setCessRate("0");
     setBaseMrp("");
     setBaseSellingPrice("");
     setBaseCostPrice("");
@@ -1109,6 +1112,62 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
     }
   }, [baseCostPrice, simpleSize]);
 
+  // Keyboard-First Progression (Enter -> Next Field, F10 -> Save)
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleDrawerKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F10") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (activeMode === "SIMPLE" || step === 3) {
+          void handleSaveArticle();
+        } else if (step === 1) {
+          handleNextToStep2();
+        } else if (step === 2) {
+          handleNextToStep3();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleDrawerKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", handleDrawerKeyDown, { capture: true });
+  });
+
+  const handleFormEnterAdvance = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const tag = target.tagName.toUpperCase();
+    if (tag === "TEXTAREA" || tag === "BUTTON") return;
+    if (tag !== "INPUT" && tag !== "SELECT") return;
+    // Allow F2 dispatcher modal to claim Enter if open
+    if (document.querySelector('[data-f2-open="true"]')) return;
+
+    const container = e.currentTarget;
+    const focusables = Array.from(
+      container.querySelectorAll<HTMLElement>(
+        'input:not([type="hidden"]):not([disabled]), select:not([disabled]), button:not([disabled])',
+      ),
+    ).filter((el) => el.offsetParent !== null && !el.closest("[data-skip-enter-nav]"));
+
+    const idx = focusables.indexOf(target);
+    if (idx >= 0 && idx < focusables.length - 1) {
+      e.preventDefault();
+      focusables[idx + 1].focus();
+    }
+  };
+
+  // Live Automated Markup & Gross Margin Readout
+  const pricingMargins = useMemo(() => {
+    const cost = parseFloat(baseCostPrice) || 0;
+    const sp = parseFloat(baseSellingPrice) || parseFloat(baseMrp) || 0;
+    if (cost <= 0 || sp <= 0) return { markupPct: 0, marginPct: 0, landingMarginRs: 0 };
+    return {
+      markupPct: ((sp - cost) / cost) * 100,
+      marginPct: ((sp - cost) / sp) * 100,
+      landingMarginRs: sp - cost,
+    };
+  }, [baseCostPrice, baseSellingPrice, baseMrp]);
+
   if (!isOpen) return null;
 
   return (
@@ -1118,28 +1177,29 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
 
       {/* Main Drawer Canvas */}
       <div
+        onKeyDown={handleFormEnterAdvance}
         style={{ width: "min(960px, calc(100vw - 16px))" }}
         className="fixed inset-y-2 right-2 z-50 flex flex-col bg-white dark:bg-[#1a2234] rounded-2xl shadow-2xl overflow-hidden border border-[#c3c6d6] dark:border-[#434654] font-sans select-none antialiased"
       >
-        {/* Header with Mode Switcher */}
-        <div className="flex items-center justify-between px-6 py-3.5 border-b border-[#e2e8f0] dark:border-[#2d3748] shrink-0 bg-[#f8fafc] dark:bg-[#131b2e]">
+        {/* Header with Mode Switcher (Smriti Retail OS Navy) */}
+        <div className="flex items-center justify-between px-6 py-3.5 border-b border-white/15 shrink-0 bg-[#0B2D6B] text-white">
           <div className="flex items-center gap-3">
-            <h2 className="text-base font-bold text-[#0f172a] dark:text-white flex items-center gap-2">
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
               <span>{actionType === "EDIT" ? "Edit Product / Item" : actionType === "DUPLICATE" ? "Duplicate Product / Item" : "Add Product / Item"}</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-semibold uppercase tracking-wide">
+              <span className="text-xs px-2.5 py-0.5 rounded-full bg-white/15 text-amber-200 font-semibold uppercase tracking-wide">
                 {activeMode} Mode
               </span>
             </h2>
 
             {/* Mode Selector Buttons */}
-            <div className="flex items-center bg-slate-200 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-semibold">
+            <div className="flex items-center bg-white/10 p-0.5 rounded-lg text-[11px] font-semibold">
               <button
                 type="button"
                 onClick={() => setActiveMode("SIMPLE")}
-                className={`px-2.5 py-1 rounded-md transition ${
+                className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
                   activeMode === "SIMPLE"
-                    ? "bg-white dark:bg-slate-700 text-blue-600 dark:text-white shadow-xs"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                    ? "bg-[#F16906] text-white shadow-xs"
+                    : "text-blue-100 hover:text-white"
                 }`}
               >
                 Simple
@@ -1147,10 +1207,10 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveMode("HYBRID")}
-                className={`px-2.5 py-1 rounded-md transition ${
+                className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
                   activeMode === "HYBRID"
-                    ? "bg-white dark:bg-slate-700 text-blue-600 dark:text-white shadow-xs"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                    ? "bg-[#F16906] text-white shadow-xs"
+                    : "text-blue-100 hover:text-white"
                 }`}
               >
                 Hybrid
@@ -1158,10 +1218,10 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveMode("ADVANCED")}
-                className={`px-2.5 py-1 rounded-md transition ${
+                className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
                   activeMode === "ADVANCED"
-                    ? "bg-white dark:bg-slate-700 text-blue-600 dark:text-white shadow-xs"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                    ? "bg-[#F16906] text-white shadow-xs"
+                    : "text-blue-100 hover:text-white"
                 }`}
               >
                 Advanced
@@ -1169,13 +1229,18 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleClose}
-            className="p-1 rounded-lg text-[#64748b] hover:text-[#0f172a] hover:bg-[#f1f5f9] dark:hover:bg-[#2d3748] dark:hover:text-white transition"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-2">
+            <span className="hidden sm:inline-block text-[10px] font-mono text-blue-100 bg-white/10 px-2 py-0.5 rounded">
+              Enter: Next Field • F10: Save
+            </span>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="p-1 rounded-lg text-blue-100 hover:text-white hover:bg-white/15 transition cursor-pointer"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Stepper Navigation (Only shown for Hybrid & Advanced modes) */}
@@ -2641,10 +2706,25 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
 
             {/* Section 3: Commercial Pricing Policy */}
             <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
-                <DollarSign size={14} className="text-emerald-600" />
-                <span>3. Pricing &amp; Commercial</span>
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <DollarSign size={14} className="text-emerald-600" />
+                  <span>3. Pricing &amp; Commercial</span>
+                </h3>
+                {pricingMargins.landingMarginRs !== 0 && (
+                  <div className="inline-flex items-center gap-3 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[11px] font-mono">
+                    <span className="text-emerald-800 dark:text-emerald-300 font-bold">
+                      Markup: {pricingMargins.markupPct.toFixed(1)}%
+                    </span>
+                    <span className="text-blue-800 dark:text-blue-300 font-bold">
+                      Margin: {pricingMargins.marginPct.toFixed(1)}%
+                    </span>
+                    <span className="text-slate-600 dark:text-slate-300">
+                      Net Profit: ₹{pricingMargins.landingMarginRs.toFixed(2)}
+                    </span>
+                  </div>
+                )}
+              </div>
 
               <div className="grid grid-cols-4 gap-4">
                 <div>
@@ -2809,6 +2889,22 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                   >
                     {GST_RATES.map((g) => <option key={g.rate} value={g.rate}>{g.label}</option>)}
                   </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Compensation Cess %
+                  </label>
+                  <input
+                    id="im-field-cess_rate"
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={cessRate}
+                    onChange={(e) => setCessRate(e.target.value)}
+                    placeholder="0"
+                    className="w-full text-xs font-mono px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#1a2234] text-slate-900 dark:text-white"
+                  />
                 </div>
 
                 <div>
@@ -3501,7 +3597,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                 type="button"
                 onClick={handleSaveArticle}
                 disabled={isSaving}
-                className="px-6 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg shadow-sm transition flex items-center gap-2"
+                className="px-6 py-2 text-xs font-bold text-white bg-[#F16906] hover:bg-[#d95b00] disabled:opacity-50 rounded-lg shadow-sm transition flex items-center gap-2 cursor-pointer"
               >
                 {isSaving ? (
                   <>
@@ -3511,7 +3607,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                 ) : (
                   <>
                     <Check size={14} />
-                    <span>Save Article</span>
+                    <span>Save Article (F10)</span>
                   </>
                 )}
               </button>
@@ -3522,7 +3618,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setStep((s) => (s - 1) as any)}
-                className="px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5"
+                className="px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5 cursor-pointer"
               >
                 <ChevronLeft size={14} />
                 <span>Back</span>
@@ -3533,7 +3629,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
               <button
                 type="button"
                 onClick={handleNextToStep2}
-                className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition flex items-center gap-1.5"
+                className="px-5 py-2 text-xs font-bold text-white bg-[#0B2D6B] hover:bg-[#082252] rounded-lg shadow-sm transition flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Next: Variant Matrix</span>
                 <ChevronRight size={14} />
@@ -3544,7 +3640,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
               <button
                 type="button"
                 onClick={handleNextToStep3}
-                className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition flex items-center gap-1.5"
+                className="px-5 py-2 text-xs font-bold text-white bg-[#0B2D6B] hover:bg-[#082252] rounded-lg shadow-sm transition flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Review Variants ({activeVariantsList.length})</span>
                 <ChevronRight size={14} />
@@ -3556,7 +3652,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                 type="button"
                 onClick={handleSaveArticle}
                 disabled={isSaving}
-                className="px-6 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg shadow-sm transition flex items-center gap-2"
+                className="px-6 py-2 text-xs font-bold text-white bg-[#F16906] hover:bg-[#d95b00] disabled:opacity-50 rounded-lg shadow-sm transition flex items-center gap-2 cursor-pointer"
               >
                 {isSaving ? (
                   <>
@@ -3566,7 +3662,7 @@ export const AddProductDrawer: React.FC<AddProductDrawerProps> = ({
                 ) : (
                   <>
                     <Check size={14} />
-                    <span>Confirm &amp; Create Article</span>
+                    <span>Confirm &amp; Create Article (F10)</span>
                   </>
                 )}
               </button>

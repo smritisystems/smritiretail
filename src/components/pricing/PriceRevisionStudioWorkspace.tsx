@@ -274,7 +274,8 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
 
   const spDelta = curSp > 0 ? ((newSpNum - curSp) / curSp) * 100 : 0;
   const mrpDelta = curMrp > 0 ? ((newMrpNum - curMrp) / curMrp) * 100 : 0;
-  const newMarginPct = newSpNum > 0 ? ((newSpNum - newCpNum) / newSpNum) * 100 : 0;
+  const newMarginPct = newSpNum > 0 && newCpNum > 0 ? ((newSpNum - newCpNum) / newSpNum) * 100 : 0;
+  const newMarkupPct = newCpNum > 0 && newSpNum > 0 ? ((newSpNum - newCpNum) / newCpNum) * 100 : 0;
   const isCeilingViolation = newSpNum > newMrpNum;
 
   // Submit Single Revision
@@ -562,22 +563,22 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
     <div className="flex flex-col h-full w-full bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans select-none overflow-hidden">
       
       {/* ── TOP HEADER & ACTIONS ── */}
-      <div className="bg-white dark:bg-[#0f172a] border-b border-slate-200 dark:border-slate-800 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#0B2D6B] text-white border-b border-white/10 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-blue-600/10 text-blue-600 dark:text-blue-400 rounded-xl">
+          <div className="p-2.5 bg-white/10 text-amber-300 rounded-xl border border-white/15">
             <TrendingUp className="w-6 h-6" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                Price Revision Studio
+              <h1 className="text-xl font-bold tracking-tight text-white">
+                Price Revision &amp; Margin Studio
               </h1>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-semibold border border-blue-200 dark:border-blue-800">
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/15 text-amber-200 font-semibold border border-white/15">
                 Authoritative Temporal Engine
               </span>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Live MRP, Commercial Selling Price & Inward Cost Price Revisions with Statutory Ceiling Protection
+            <p className="text-xs text-blue-100">
+              Live MRP, Base Selling Rate, Landing Cost, Wholesale/Tiered Pricing &amp; Automated Markup / Margin Protection
             </p>
           </div>
         </div>
@@ -587,7 +588,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
             type="button"
             onClick={handleActivateScheduled}
             disabled={isActivatingScheduled}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800 rounded-lg transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/15 rounded-lg transition-colors cursor-pointer"
             title="Check and activate future revisions whose effective date/time is reached"
           >
             <PlayCircle className={`w-3.5 h-3.5 ${isActivatingScheduled ? "animate-spin" : ""}`} />
@@ -598,7 +599,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
             type="button"
             onClick={fetchRevisions}
             disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#F16906] hover:bg-[#d95b00] rounded-lg transition-colors cursor-pointer"
             title="Reload live revisions"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -1135,9 +1136,10 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
                         className="w-full pl-7 pr-3 py-1.5 text-sm font-semibold font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
                       />
                     </div>
-                    {newMarginPct !== 0 && (
-                      <div className="text-[11px] text-slate-500 font-medium">
-                        Margin: <span className="font-bold text-slate-800 dark:text-slate-200">{newMarginPct.toFixed(1)}%</span>
+                    {(newMarginPct !== 0 || newMarkupPct !== 0) && (
+                      <div className="flex items-center gap-3 text-[11px] text-slate-500 font-medium">
+                        <span>Margin: <span className="font-bold text-slate-800 dark:text-slate-200">{newMarginPct.toFixed(1)}%</span></span>
+                        <span>Markup: <span className="font-bold text-emerald-700 dark:text-emerald-300">{newMarkupPct.toFixed(1)}%</span></span>
                       </div>
                     )}
                   </div>
@@ -1240,7 +1242,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
                   <button
                     type="submit"
                     disabled={isSubmitting || isCeilingViolation}
-                    className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-lg transition-all"
+                    className="px-6 py-2.5 bg-[#F16906] hover:bg-[#d95b00] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-lg transition-all cursor-pointer"
                   >
                     {isSubmitting ? "Creating Revision..." : "Submit Price Revision"}
                   </button>

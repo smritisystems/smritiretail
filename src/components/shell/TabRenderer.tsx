@@ -92,6 +92,8 @@ const LeaveManagementTab = lazy(() => import("../hr/LeaveManagementTab.tsx").the
 const CommissionWorkspaceTab = lazy(() => import("../hr/CommissionWorkspaceTab.tsx").then(m => ({ default: m.CommissionWorkspaceTab })));
 const PriceRevisionStudioWorkspace = lazy(() => import("../pricing/PriceRevisionStudioWorkspace.tsx").then(m => ({ default: m.PriceRevisionStudioWorkspace })));
 const CostTruthDashboardTab = lazy(() => import("../finance/CostTruthDashboardTab.tsx").then(m => ({ default: m.CostTruthDashboardTab })));
+const GstTaxMappingStudio = lazy(() => import("../catalogue/GstTaxMappingStudio.tsx").then(m => ({ default: m.GstTaxMappingStudio })));
+const MerchandiseHierarchyTab = lazy(() => import("../catalogue/MerchandiseHierarchyTab.tsx").then(m => ({ default: m.MerchandiseHierarchyTab })));
 const VisualReportsDashboardTab = lazy(() => import("../reports/VisualReportsDashboardTab.tsx").then(m => ({ default: m.VisualReportsDashboardTab })));
 const ProcurementVisualReportsTab = lazy(() => import("../procurement/ProcurementVisualReportsTab.tsx").then(m => ({ default: m.ProcurementVisualReportsTab })));
 const StoreDirectoryWs = lazy(() => import("../store/StoreDirectoryWs.tsx").then(m => ({ default: m.StoreDirectoryWs })));
@@ -216,6 +218,12 @@ export const mapModuleId = (id: string): string => {
     "purchase-visual-reports": "procurement-visual-reports",
     "menu-procurement-visual-reports": "procurement-visual-reports",
     "menu-masters": "masters",
+    "gst-tax-master": "gst-tax-master",
+    "tax-master": "gst-tax-master",
+    "duties-taxes": "gst-tax-master",
+    "hsn-master": "gst-tax-master",
+    "merchandise-hierarchy": "merchandise-hierarchy",
+    "item-classification": "merchandise-hierarchy",
     "menu-ufe": "ufe",
     "menu-formulas": "formulas",
     "menu-psv": "psv",
@@ -595,6 +603,27 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
       return <BarcodeManagementTab />;
     case "masters":
       return <MasterManagementTab onNotification={addNotification} currentUser={currentUser} />;
+    case "gst-tax-master":
+    case "tax-master":
+    case "duties-taxes":
+    case "hsn-master":
+      return (
+        <GstTaxMappingStudio
+          products={products}
+          onRefreshProducts={fetchSystemState}
+          onNotification={addNotification}
+        />
+      );
+    case "merchandise-hierarchy":
+    case "item-classification":
+      return (
+        <MerchandiseHierarchyTab
+          products={products}
+          onRefreshProducts={fetchSystemState}
+          onNotification={addNotification}
+          onNavigateModule={(modId) => setActiveTab(mapModuleId(modId))}
+        />
+      );
     case "document-series":
       return <DocumentSeriesTab />;
     case "approval-matrix":

@@ -298,6 +298,8 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
 
   const [filterCategory, setFilterCategory] = useState("All");
   const [filterBrand, setFilterBrand] = useState("All");
+  const [filterStockStatus, setFilterStockStatus] = useState("All");
+  const [filterGst, setFilterGst] = useState("All");
   const [filterGender, setFilterGender] = useState("All");
   const [filterProductType, setFilterProductType] = useState("All");
   const [filterStatus, setFilterStatus] = useState("All");
@@ -333,7 +335,7 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
   // Reset page when filters change
   useEffect(() => { 
     setPageIndex(0); 
-  }, [searchQuery, quickFilter, dateFilter, customStartDate, customEndDate, selectedBatchId, filterCategory, filterBrand, filterGender, filterProductType, filterStatus]);
+  }, [searchQuery, quickFilter, dateFilter, customStartDate, customEndDate, selectedBatchId, filterCategory, filterBrand, filterStockStatus, filterGst, filterGender, filterProductType, filterStatus]);
 
   // Recent import batches from storage
   const recentBatches = useMemo(() => ImportBatchManager.getRecentBatches(), [activeImportBatch, isBatchHistoryOpen]);
@@ -377,13 +379,15 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
       dateFilter !== "ALL" ||
       filterCategory !== "All" ||
       filterBrand !== "All" ||
+      filterStockStatus !== "All" ||
+      filterGst !== "All" ||
       filterGender !== "All" ||
       filterProductType !== "All" ||
       filterStatus !== "All" ||
       searchQuery.trim() !== "" ||
       selectedBatchId !== null
     );
-  }, [quickFilter, dateFilter, filterCategory, filterBrand, filterGender, filterProductType, filterStatus, searchQuery, selectedBatchId]);
+  }, [quickFilter, dateFilter, filterCategory, filterBrand, filterStockStatus, filterGst, filterGender, filterProductType, filterStatus, searchQuery, selectedBatchId]);
 
   const handleClearAllFilters = () => {
     setQuickFilter("ALL");
@@ -393,6 +397,8 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
     setSelectedBatchId(null);
     setFilterCategory("All");
     setFilterBrand("All");
+    setFilterStockStatus("All");
+    setFilterGst("All");
     setFilterGender("All");
     setFilterProductType("All");
     setFilterStatus("All");
@@ -468,6 +474,21 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
       // 3. Structured dropdown filters
       if (filterCategory !== "All" && p.category !== filterCategory) return false;
       if (filterBrand !== "All" && p.brand !== filterBrand) return false;
+      if (filterStockStatus !== "All") {
+        const qty = Number((p as any).current_stock ?? (p as any).stock_qty ?? p.stock ?? 0);
+        if (filterStockStatus === "In Stock (>0)" && qty <= 0) return false;
+        if (filterStockStatus === "Low Stock (1-5)" && (qty <= 0 || qty > 5)) return false;
+        if (filterStockStatus === "Out of Stock (0)" && qty > 0) return false;
+      }
+      if (filterGst !== "All") {
+        const g = getProductGstVal(p);
+        if (filterGst === "Blank / Unset") {
+          if (g !== null) return false;
+        } else {
+          const targetGst = Number(filterGst.replace("%", ""));
+          if (g === null || Math.round(g) !== targetGst) return false;
+        }
+      }
       if (filterGender !== "All" && resolveProductGender(p) !== filterGender) return false;
       if (filterProductType !== "All" && resolveProductType(p) !== filterProductType) return false;
       if (filterStatus !== "All") {
@@ -491,7 +512,7 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
       }
       return true;
     });
-  }, [products, quickFilter, selectedBatchId, currentBatch, dateFilter, dateFilterField, customStartDate, customEndDate, filterCategory, filterBrand, filterGender, filterProductType, filterStatus, searchQuery]);
+  }, [products, quickFilter, selectedBatchId, currentBatch, dateFilter, dateFilterField, customStartDate, customEndDate, filterCategory, filterBrand, filterStockStatus, filterGst, filterGender, filterProductType, filterStatus, searchQuery]);
 
   // Pagination
   const totalPages = Math.ceil(filtered.length / pageSize) || 1;
@@ -702,19 +723,19 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#f7f9fb] dark:bg-[#191c1e] font-sans overflow-hidden relative">
+    <div className="h-full flex flex-col bg-[#F5F7FA] dark:bg-[#191c1e] font-sans overflow-hidden relative">
 
       {/* ── Top Header ──────────────────────────────────────────────────── */}
       <div className="shrink-0 px-5 pt-4 pb-2.5">
         <div className="flex items-center justify-between gap-4">
           {/* Title Area */}
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#eff6ff] dark:bg-[#1d3054] flex items-center justify-center shrink-0 shadow-xs">
-              <span className="text-xl">👟</span>
+            <div className="w-9 h-9 rounded-xl bg-[#0B2D6B] text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Package size={18} />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold text-[#0f172a] dark:text-white truncate">
+                <h1 className="text-base font-bold text-[#0B2D6B] dark:text-white truncate">
                   {productCategory} Products
                 </h1>
                 
@@ -728,7 +749,7 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
                         onClick={() => onSelectMode(m)}
                         className={`px-2 py-0.5 rounded-md font-bold transition cursor-pointer ${
                           mode === m
-                            ? "bg-blue-600 text-white shadow-xs"
+                            ? "bg-[#0B2D6B] text-white shadow-xs"
                             : "text-[#64748b] dark:text-[#94a3b8] hover:text-[#0f172a] dark:hover:text-white"
                         }`}
                         title={`Switch grid to ${m.toLowerCase()} view`}
@@ -754,7 +775,7 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
             <button
               type="button"
               onClick={onAddNew || (() => setIsDrawerOpen(true))}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563eb] text-white text-xs font-bold hover:bg-[#1d4ed8] transition shadow-xs cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#F16906] text-white text-xs font-bold hover:bg-[#d95b00] transition shadow-xs cursor-pointer"
             >
               <Plus size={14} />
               <span>Add Article</span>
@@ -1001,6 +1022,12 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
           {filterBrand !== "All" && (
             <FilterChip label={`Brand: ${filterBrand}`} onClear={() => setFilterBrand("All")} />
           )}
+          {filterStockStatus !== "All" && (
+            <FilterChip label={`Stock: ${filterStockStatus}`} onClear={() => setFilterStockStatus("All")} />
+          )}
+          {filterGst !== "All" && (
+            <FilterChip label={`GST: ${filterGst}`} onClear={() => setFilterGst("All")} />
+          )}
           {filterGender !== "All" && (
             <FilterChip label={`Gender: ${filterGender}`} onClear={() => setFilterGender("All")} />
           )}
@@ -1039,9 +1066,21 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
             />
           </div>
 
-          {/* Primary Filters: Category, Brand */}
+          {/* Primary Filters: Category, Brand, Stock Status, GST % */}
           <FilterSelect label="Category" value={filterCategory} onChange={setFilterCategory} options={["All", ...categories as string[]]} />
           <FilterSelect label="Brand" value={filterBrand} onChange={setFilterBrand} options={["All", ...brands as string[]]} />
+          <FilterSelect
+            label="Stock"
+            value={filterStockStatus}
+            onChange={setFilterStockStatus}
+            options={["All", "In Stock (>0)", "Low Stock (1-5)", "Out of Stock (0)"]}
+          />
+          <FilterSelect
+            label="GST %"
+            value={filterGst}
+            onChange={setFilterGst}
+            options={["All", "0%", "5%", "12%", "18%", "28%", "40%", "Blank / Unset"]}
+          />
 
           {/* Date Range Selector */}
           <div className="relative">
@@ -1230,6 +1269,7 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
                 )}
 
                 <Th className="text-center whitespace-nowrap">Date Added</Th>
+                <Th className="text-center">Stock</Th>
                 <Th className="text-center">Status</Th>
                 <Th className="text-center w-14">Actions</Th>
               </tr>
@@ -1434,6 +1474,24 @@ export const ItemCatalogGrid: React.FC<SmritiItemCatalogGridProps> = ({
                       {/* Date Added */}
                       <Td className="text-center font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                         {formatDateTime(p.createdAt || p.created_at)}
+                      </Td>
+
+                      {/* Stock Quantity Badge */}
+                      <Td className="text-center font-mono text-xs">
+                        {(() => {
+                          const qty = Number((p as any).current_stock ?? (p as any).stock_qty ?? p.stock ?? 0);
+                          return (
+                            <span className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
+                              qty <= 0
+                                ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+                                : qty <= 5
+                                  ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                                  : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            }`}>
+                              {qty}
+                            </span>
+                          );
+                        })()}
                       </Td>
 
                       {/* Status */}

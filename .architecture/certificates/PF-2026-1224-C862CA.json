@@ -1,0 +1,15 @@
+{
+  "certificate_id": "PF-2026-1224-C862CA",
+  "entity": "item",
+  "capability": "item.catalog",
+  "asset_type": "component",
+  "proposed_name": "MerchandiseHierarchyTab",
+  "target_file_path": "src/components/catalogue/MerchandiseHierarchyTab.tsx",
+  "decision": "REUSE_EXISTING",
+  "canonical_owner": "src/components/itemMaster/ItemMasterWs.tsx",
+  "content_hash": "912ef88680477e8af88c9d45c86ae8815044614605c6fd864c47d87ccebbd820",
+  "git_commit": "f359e19b9819d5d1d0488d518bb7db095afcb4f4",
+  "issued_at": "2026-12-24T10:27:53.348896+00:00",
+  "expires_at": "2026-12-31T10:27:53.348896+00:00",
+  "status": "ISSUED"
+}
