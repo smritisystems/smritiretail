@@ -929,6 +929,11 @@ class CrmService:
                 )
 
         cust_dict = customer_in.model_dump(exclude={"parent_customer_id"})
+        raw_pg = cust_dict.pop("price_group", None)
+        if not cust_dict.get("price_group_code") and raw_pg:
+            cust_dict["price_group_code"] = str(raw_pg).split("#")[0].strip().upper()
+        elif cust_dict.get("price_group_code"):
+            cust_dict["price_group_code"] = str(cust_dict["price_group_code"]).split("#")[0].strip().upper()
         if parent_customer_id:
             cust_dict["is_dependant"] = True
         policy_fields = {
@@ -936,6 +941,7 @@ class CrmService:
             "transport_mode", "transport_code", "transit_days",
             "bank_code", "bank_location", "retail_factor", "dealer_factor", "destination_tax_type",
             "allow_cash_bill", "allow_dc_gen", "allow_credit_invoice", "allow_misc_issue", "allow_misc_receipts",
+            "price_group_code",
         }
         policy_dict = {key: cust_dict.pop(key) for key in policy_fields if key in cust_dict}
 
@@ -1224,11 +1230,18 @@ class CrmService:
                         }
                     )
 
+        raw_pg = data_dict.pop("price_group", None)
+        if not data_dict.get("price_group_code") and raw_pg:
+            data_dict["price_group_code"] = str(raw_pg).split("#")[0].strip().upper()
+        elif data_dict.get("price_group_code"):
+            data_dict["price_group_code"] = str(data_dict["price_group_code"]).split("#")[0].strip().upper()
+
         policy_fields = {
             "payment_category", "payment_term", "default_sales_channel", "require_po_number",
             "transport_mode", "transport_code", "transit_days",
             "bank_code", "bank_location", "retail_factor", "dealer_factor", "destination_tax_type",
             "allow_cash_bill", "allow_dc_gen", "allow_credit_invoice", "allow_misc_issue", "allow_misc_receipts",
+            "price_group_code",
         }
         policy_dict = {key: data_dict.pop(key) for key in policy_fields if key in data_dict}
 

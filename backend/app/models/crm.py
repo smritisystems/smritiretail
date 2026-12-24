@@ -487,8 +487,40 @@ class CustomerPolicy(BaseEntity):
     allow_credit_invoice = Column(Boolean, nullable=True)
     allow_misc_issue = Column(Boolean, nullable=True)
     allow_misc_receipts = Column(Boolean, nullable=True)
+    price_group_code = Column(String(50), nullable=True, index=True)
 
     customer = relationship("Customer", back_populates="policy")
+
+
+class CustomerPriceGroup(BaseEntity):
+    """
+    Customer Price Group Master governing tier commercial terms, credit ceiling,
+    destination GST classification, price factor applicability, and billing permissions.
+    """
+    __tablename__ = "customer_price_groups"
+    __table_args__ = (
+        Index(
+            "uq_customer_price_groups_company_code_active",
+            "company_id",
+            "code",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
+    )
+
+    code = Column(String(20), nullable=False, index=True)
+    description = Column(String(120), nullable=False)
+    payment_terms = Column(String(50), nullable=False, default="PT", server_default="PT")
+    credit_days = Column(Integer, nullable=False, default=0, server_default="0")
+    credit_limit = Column(Numeric(15, 2), nullable=False, default=0.00, server_default="0.00")
+    dest_tax_type = Column(String(50), nullable=False, default="Local", server_default="Local")
+    is_factor_by_class = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    allow_credit_invoice = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    allow_cash_invoice = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    tax_exclusive_invoice = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    is_tax_inclusive = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    allow_misc_issue = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    status = Column(String(20), nullable=False, default="Active", server_default="Active")
 
 
 class CustomerRelationship(BaseEntity):

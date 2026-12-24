@@ -1383,6 +1383,8 @@ export interface CustomerPriceGroup {
   is_tax_inclusive?: boolean;
   allowMiscIssue: boolean;
   status?: "Active" | "Inactive";
+  linkedCustomerCount?: number;
+  linkedFactorCount?: number;
   createdAt?: string;
   modifiedAt?: string;
 }

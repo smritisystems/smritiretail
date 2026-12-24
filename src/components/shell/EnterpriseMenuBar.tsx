@@ -531,7 +531,7 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
         label: "Customer",
         icon: "groups",
         children: [
-          { id: "cat-cust-price-group", label: "Customer Price Group", moduleId: "corporate-customer-360", icon: "domain" },
+          { id: "cat-cust-price-group", label: "Customer Price Group", moduleId: "customer-price-group", icon: "price_change" },
           { id: "cat-customers", label: "Customer Catalogue", moduleId: "customer-master", icon: "contacts" },
           { id: "cat-cust-mailer", label: "Customer Mailer", moduleId: "communicator", icon: "mail" },
           { id: "cat-cust-labels", label: "Print Address Labels", moduleId: "print-studio", icon: "label" },

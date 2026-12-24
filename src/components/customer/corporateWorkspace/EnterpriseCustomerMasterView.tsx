@@ -16,7 +16,7 @@
  * Capability    : withCapability("customer.crud", "CRM")
  */
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Building2,
   FileText,
@@ -52,6 +52,9 @@ import { CustomerHierarchyTree, HierarchyChildNode } from "./CustomerHierarchyTr
 import { CustomerTaxInvoicePreview } from "./CustomerTaxInvoicePreview.tsx";
 import { GstRegistrationEntry } from "./AddEditGstModal.tsx";
 import { CustomerLifecycleMode } from "../lifecycle/types.ts";
+import { CustomerPriceGroup } from "../types.ts";
+import { getCustomerPriceGroups, syncCustomerPriceGroupsFromBackend } from "../../../services/customerStore.ts";
+import { SmritiCustomerPriceGroupModal } from "../CustPriceGroupDlg.tsx";
 
 export interface EnterpriseCustomerMasterViewProps {
   customer: RetailCustomerRecord;
@@ -124,6 +127,15 @@ export const EnterpriseCustomerMasterView: React.FC<EnterpriseCustomerMasterView
   const [addressSubTab, setAddressSubTab] = useState<"billing" | "delivery" | "registered">("billing");
   const [storeSearch, setStoreSearch] = useState<string>("");
   const [childSearch, setChildSearch] = useState<string>("");
+  const [priceGroups, setPriceGroups] = useState<CustomerPriceGroup[]>(() => getCustomerPriceGroups());
+  const [showPriceGroupModal, setShowPriceGroupModal] = useState<boolean>(false);
+
+  useEffect(() => {
+    void syncCustomerPriceGroupsFromBackend().then(res => setPriceGroups(res.groups));
+    const onRefresh = () => setPriceGroups(getCustomerPriceGroups());
+    window.addEventListener("smriti_customer_price_groups_updated", onRefresh);
+    return () => window.removeEventListener("smriti_customer_price_groups_updated", onRefresh);
+  }, []);
 
   // Dynamic Stores derived from customer delivery locations / addresses / dependants
   const storeNetwork = useMemo(() => {
@@ -884,22 +896,66 @@ export const EnterpriseCustomerMasterView: React.FC<EnterpriseCustomerMasterView
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 text-xs">
-                {/* Default Price List */}
+                {/* Customer Price Group */}
                 <div className="sm:col-span-2">
-                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                    Default Price List
-                  </label>
-                  <select
-                    disabled={isReadOnly}
-                    value={customer.priceGroup || "Standard Retail"}
-                    onChange={(e) => onChange("priceGroup", e.target.value)}
-                    className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold outline-none focus:border-purple-500"
-                  >
-                    <option value="Standard Retail">Standard Retail</option>
-                    <option value="Reliance Corporate">Reliance Corporate</option>
-                    <option value="Wholesale Tier 1">Wholesale Tier 1</option>
-                    <option value="Distributor Price">Distributor Price</option>
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                      Customer Price Group
+                    </label>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPriceGroupModal(true)}
+                        className="text-[10px] font-bold text-[#0B2D6B] dark:text-blue-400 hover:underline cursor-pointer"
+                      >
+                        Manage Groups
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex gap-1">
+                    <select
+                      disabled={isReadOnly}
+                      value={(customer.priceGroup || "").split("#")[0] || ""}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        const grp = priceGroups.find(p => p.code.toUpperCase() === code.toUpperCase());
+                        onChange("priceGroup", grp ? `${grp.code}#${grp.description}` : code);
+                        if (grp) {
+                          onChange("paymentTerm", grp.paymentTerms);
+                          onChange("creditDays", grp.creditDays);
+                          onChange("creditLimit", grp.creditLimit);
+                          onChange("destinationTaxType", grp.destTaxType);
+                          onChange("allowCreditInvoice", grp.allowCreditInvoice);
+                          onChange("allowCashBill", grp.allowCashInvoice);
+                          onChange("allowMiscIssue", grp.allowMiscIssue);
+                          onChange("isTaxInclusive", !grp.taxExclusiveInvoice);
+                        }
+                      }}
+                      className="flex-1 min-w-0 p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold outline-none focus:border-purple-500"
+                    >
+                      <option value="">Select Price Group...</option>
+                      {priceGroups.map(pg => (
+                        <option key={pg.code} value={pg.code}>
+                          {pg.code} - {pg.description} ({pg.paymentTerms}, {pg.creditDays}d)
+                        </option>
+                      ))}
+                      {Boolean(customer.priceGroup) && !priceGroups.some(pg => pg.code.toUpperCase() === (customer.priceGroup || "").split("#")[0].toUpperCase()) && (
+                        <option value={(customer.priceGroup || "").split("#")[0]}>
+                          {customer.priceGroup}
+                        </option>
+                      )}
+                    </select>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPriceGroupModal(true)}
+                        title="Configure Customer Price Groups"
+                        className="px-2 py-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold text-[#0B2D6B] dark:text-blue-300 cursor-pointer"
+                      >
+                        ...
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Payment Terms */}
@@ -1544,6 +1600,24 @@ export const EnterpriseCustomerMasterView: React.FC<EnterpriseCustomerMasterView
         </div>
 
       </div>
+
+      <SmritiCustomerPriceGroupModal
+        isOpen={showPriceGroupModal}
+        onClose={() => setShowPriceGroupModal(false)}
+        selectedGroupCode={(customer.priceGroup || "").split("#")[0] || "CPP"}
+        onSelectGroup={(grp) => {
+          onChange("priceGroup", `${grp.code}#${grp.description}`);
+          onChange("paymentTerm", grp.paymentTerms);
+          onChange("creditDays", grp.creditDays);
+          onChange("creditLimit", grp.creditLimit);
+          onChange("destinationTaxType", grp.destTaxType);
+          onChange("allowCreditInvoice", grp.allowCreditInvoice);
+          onChange("allowCashBill", grp.allowCashInvoice);
+          onChange("allowMiscIssue", grp.allowMiscIssue);
+          onChange("isTaxInclusive", !grp.taxExclusiveInvoice);
+        }}
+        onNotification={onNotification}
+      />
 
     </div>
   );

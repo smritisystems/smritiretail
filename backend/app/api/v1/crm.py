@@ -22,6 +22,7 @@ from ...schemas.crm import (
     CustomerCreate, CustomerUpdate, CustomerResponse,
     CustomerDirectoryResponse,
     CustomerGroupCreate, CustomerGroupUpdate, CustomerGroupResponse,
+    CustomerPriceGroupPayload,
     CustomerGSTRegistrationCreate, CustomerGSTRegistrationUpdate, CustomerGSTRegistrationResponse,
     CustomerDeliveryLocationCreate, CustomerDeliveryLocationUpdate, CustomerDeliveryLocationResponse,
     CustomerBillingLocationCreate, CustomerBillingLocationUpdate, CustomerBillingLocationResponse,
@@ -849,11 +850,60 @@ async def list_customer_price_groups(
 ):
     """
     Returns all customer price groups available for the tenant.
-    Used by the Customer Catalogue form to populate the Price Group dropdown.
-    Each group includes code, description, credit terms, and allowed transactions.
+    Used by Customer Price Group Master and Customer Catalogue dropdowns.
     """
     service = CrmSegmentsExportService(db, tenant_ctx)
     return await service.list_customer_price_groups(skip=skip, limit=limit)
+
+
+@router.post(
+    "/customer-price-groups",
+    summary="Create or Upsert Customer Price Group",
+    tags=["Customer Catalogue"],
+    status_code=201,
+    dependencies=[Depends(require_role(UserRole.MANAGER, UserRole.SYSADMIN))],
+)
+async def upsert_customer_price_group(
+    payload: CustomerPriceGroupPayload,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Creates or updates a Customer Price Group (credit terms, tax type, and transaction permissions)."""
+    service = CrmSegmentsExportService(db, tenant_ctx)
+    return await service.upsert_customer_price_group(payload)
+
+
+@router.put(
+    "/customer-price-groups/{group_code}",
+    summary="Update Customer Price Group",
+    tags=["Customer Catalogue"],
+    dependencies=[Depends(require_role(UserRole.MANAGER, UserRole.SYSADMIN))],
+)
+async def update_customer_price_group(
+    group_code: str,
+    payload: CustomerPriceGroupPayload,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Updates a Customer Price Group identified by code."""
+    service = CrmSegmentsExportService(db, tenant_ctx)
+    return await service.upsert_customer_price_group(payload, target_code=group_code)
+
+
+@router.delete(
+    "/customer-price-groups/{group_code}",
+    summary="Delete Customer Price Group",
+    tags=["Customer Catalogue"],
+    dependencies=[Depends(require_role(UserRole.MANAGER, UserRole.SYSADMIN))],
+)
+async def delete_customer_price_group(
+    group_code: str,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Soft-deletes a Customer Price Group by code."""
+    service = CrmSegmentsExportService(db, tenant_ctx)
+    return await service.delete_customer_price_group(group_code)
 
 
 # ---------------------------------------------------------------------------

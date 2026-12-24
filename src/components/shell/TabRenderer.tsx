@@ -99,6 +99,7 @@ const VisualReportsDashboardTab = lazy(() => import("../reports/VisualReportsDas
 const ProcurementVisualReportsTab = lazy(() => import("../procurement/ProcurementVisualReportsTab.tsx").then(m => ({ default: m.ProcurementVisualReportsTab })));
 const StoreDirectoryWs = lazy(() => import("../store/StoreDirectoryWs.tsx").then(m => ({ default: m.StoreDirectoryWs })));
 const CorporateCustomer360 = lazy(() => import("../customer/corporate360/CorporateCustomer360.tsx").then(m => ({ default: m.CorporateCustomer360 })));
+const SmritiCustomerPriceGroupWorkspace = lazy(() => import("../customer/CustPriceGroupDlg.tsx").then(m => ({ default: m.SmritiCustomerPriceGroupWorkspace })));
 const BackupRestoreWorkspace = lazy(() => import("../backup/BackupRestoreWorkspace.tsx").then(m => ({ default: m.BackupRestoreWorkspace })));
 
 export const TabLoadingFallback: React.FC = () => (
@@ -182,6 +183,10 @@ export const mapModuleId = (id: string): string => {
     "eway-bill-management": "ewaybill-management",
     "menu-sales": "sales",
     "menu-customer-master": "customer-master",
+    "customer-price-group": "customer-price-group",
+    "customer_price_group": "customer-price-group",
+    "cust-price-group": "customer-price-group",
+    "menu-customer-price-group": "customer-price-group",
     "menu-crm": "crm",
     "menu-loyalty": "loyalty",
     "menu-inventory": "inventory",
@@ -407,6 +412,13 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
       return <CrmStudioTab currentUser={currentUser} />;
     case "customer-master":
       return <CustomerMasterTab currentUser={currentUser} onNotification={addNotification} />;
+    case "customer-price-group":
+      return (
+        <SmritiCustomerPriceGroupWorkspace
+          onNavigateModule={(modId) => setActiveTab(mapModuleId(modId))}
+          onNotification={addNotification}
+        />
+      );
     case "loyalty":
       return <LoyaltyStudioTab currentUser={currentUser} />;
     case "staff-management":

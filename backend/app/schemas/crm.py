@@ -741,6 +741,25 @@ class CustomerDuplicateCheckResponse(BaseModel):
     allow_override: bool = False
 
 
+class CustomerPriceGroupPayload(BaseModel):
+    """Unified payload schema for creating/updating Customer Price Groups."""
+    code: str = Field(..., min_length=1, max_length=20)
+    description: str = Field(..., min_length=1, max_length=120)
+    payment_terms: Optional[str] = Field("PT", alias="paymentTerms")
+    credit_days: Optional[int] = Field(0, ge=0, alias="creditDays")
+    credit_limit: Optional[Decimal] = Field(Decimal("0.00"), ge=0, alias="creditLimit")
+    dest_tax_type: Optional[str] = Field("Local", alias="destTaxType")
+    is_factor_by_class: Optional[bool] = Field(False, alias="itemClassificationPriceFactorApplicable")
+    allow_credit_invoice: Optional[bool] = Field(True, alias="allowCreditInvoice")
+    allow_cash_invoice: Optional[bool] = Field(True, alias="allowCashInvoice")
+    tax_exclusive_invoice: Optional[bool] = Field(False, alias="taxExclusiveInvoice")
+    is_tax_inclusive: Optional[bool] = Field(None, alias="isTaxInclusive")
+    allow_misc_issue: Optional[bool] = Field(False, alias="allowMiscIssue")
+    status: Optional[str] = "Active"
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 # Base schema for CustomerGroup
 class CustomerGroupBase(BaseModel):
     name: str = Field(..., max_length=100)
@@ -877,6 +896,8 @@ class CustomerBase(BaseModel):
     allow_credit_invoice: Optional[bool] = Field(None, alias="allowCreditInvoice")
     allow_misc_issue: Optional[bool] = Field(None, alias="allowMiscIssue")
     allow_misc_receipts: Optional[bool] = Field(None, alias="allowMiscReceipts")
+    price_group_code: Optional[str] = Field(None, alias="priceGroupCode")
+    price_group: Optional[str] = Field(None, alias="priceGroup")
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
@@ -976,6 +997,8 @@ class CustomerUpdate(BaseModel):
     allow_credit_invoice: Optional[bool] = Field(None, alias="allowCreditInvoice")
     allow_misc_issue: Optional[bool] = Field(None, alias="allowMiscIssue")
     allow_misc_receipts: Optional[bool] = Field(None, alias="allowMiscReceipts")
+    price_group_code: Optional[str] = Field(None, alias="priceGroupCode")
+    price_group: Optional[str] = Field(None, alias="priceGroup")
     outstanding: Optional[Decimal] = None
     status: Optional[str] = None
     tags: Optional[List[str]] = None
@@ -1390,6 +1413,10 @@ def map_customer_to_response_dict(customer: Any, company_id: Optional[str] = Non
         "allow_credit_invoice": getattr(policy, "allow_credit_invoice", None) if policy else None,
         "allow_misc_issue": getattr(policy, "allow_misc_issue", None) if policy else None,
         "allow_misc_receipts": getattr(policy, "allow_misc_receipts", None) if policy else None,
+        "price_group_code": getattr(policy, "price_group_code", None) if policy else None,
+        "price_group": getattr(policy, "price_group_code", None) if policy else None,
+        "price_group_code": getattr(policy, "price_group_code", None) if policy else None,
+        "price_group": getattr(policy, "price_group_code", None) if policy else None,
         "dependants": dependant_rows,
         "loyalty_pgm_id": getattr(loyalty_member, "loyalty_program_id", None) if loyalty_member else None,
         "loyalty_pgm_code": getattr(loyalty_member, "loyalty_program_code", None) if loyalty_member else None,

@@ -732,6 +732,106 @@ export function deleteCustomerPriceGroup(code: string): CustomerPriceGroup[] {
   return getCustomerPriceGroups();
 }
 
+export function normalizeCustomerPriceGroup(raw: any): CustomerPriceGroup {
+  const code = String(raw?.code || raw?.id || "").trim().toUpperCase();
+  const taxExclusive = raw?.taxExclusiveInvoice ?? raw?.tax_exclusive_invoice ?? (
+    raw?.isTaxInclusive !== undefined ? !Boolean(raw.isTaxInclusive) : (
+      raw?.is_tax_inclusive !== undefined ? !Boolean(raw.is_tax_inclusive) : false
+    )
+  );
+  return {
+    id: code || String(raw?.id || ""),
+    code,
+    description: String(raw?.description || raw?.name || code),
+    paymentTerms: String(raw?.paymentTerms || raw?.payment_terms || "PT"),
+    creditDays: Number(raw?.creditDays ?? raw?.credit_days ?? 0) || 0,
+    destTaxType: String(raw?.destTaxType || raw?.dest_tax_type || "Local"),
+    creditLimit: Number(raw?.creditLimit ?? raw?.credit_limit ?? 0) || 0,
+    itemClassificationPriceFactorApplicable: Boolean(
+      raw?.itemClassificationPriceFactorApplicable ?? raw?.is_factor_by_class ?? false
+    ),
+    allowCreditInvoice: raw?.allowCreditInvoice ?? raw?.allow_credit_invoice ?? raw?.can_purchase_on_credit ?? true,
+    allowCashInvoice: raw?.allowCashInvoice ?? raw?.allow_cash_invoice ?? true,
+    taxExclusiveInvoice: Boolean(taxExclusive),
+    isTaxInclusive: !Boolean(taxExclusive),
+    allowMiscIssue: Boolean(raw?.allowMiscIssue ?? raw?.allow_misc_issue ?? false),
+    status: (raw?.status === "Inactive" || raw?.is_active === false) ? "Inactive" : "Active",
+    linkedCustomerCount: Number(raw?.linkedCustomerCount ?? raw?.linked_customer_count ?? 0) || 0,
+    linkedFactorCount: Number(raw?.linkedFactorCount ?? raw?.linked_factor_count ?? 0) || 0,
+    createdAt: raw?.createdAt || raw?.created_at,
+    modifiedAt: raw?.modifiedAt || raw?.modified_at,
+  };
+}
+
+export async function syncCustomerPriceGroupsFromBackend(): Promise<{
+  groups: CustomerPriceGroup[];
+  source: "DATABASE" | "LOCAL_CACHE";
+}> {
+  try {
+    const res = await apiFetchV1<any[]>("/crm/customer-price-groups");
+    if (Array.isArray(res) && res.length > 0) {
+      const normalized = res.map(normalizeCustomerPriceGroup).filter(g => g.code);
+      if (normalized.length > 0) {
+        saveCustomerPriceGroups(normalized);
+        return { groups: normalized, source: "DATABASE" };
+      }
+    }
+  } catch (e) {
+    console.warn("[CRM] Customer Price Groups backend sync failed, using local cache.", e);
+  }
+  return { groups: getCustomerPriceGroups(), source: "LOCAL_CACHE" };
+}
+
+export async function upsertCustomerPriceGroupWithSync(
+  group: CustomerPriceGroup
+): Promise<{ groups: CustomerPriceGroup[]; source: "DATABASE" | "LOCAL_CACHE" }> {
+  const cleanCode = group.code.trim().toUpperCase();
+  const payload = {
+    code: cleanCode,
+    description: group.description.trim(),
+    payment_terms: group.paymentTerms || "PT",
+    credit_days: Number(group.creditDays) || 0,
+    credit_limit: Number(group.creditLimit) || 0,
+    dest_tax_type: group.destTaxType || "Local",
+    is_factor_by_class: Boolean(group.itemClassificationPriceFactorApplicable),
+    allow_credit_invoice: Boolean(group.allowCreditInvoice),
+    allow_cash_invoice: Boolean(group.allowCashInvoice),
+    tax_exclusive_invoice: Boolean(group.taxExclusiveInvoice),
+    is_tax_inclusive: !Boolean(group.taxExclusiveInvoice),
+    allow_misc_issue: Boolean(group.allowMiscIssue),
+    status: group.status || "Active",
+  };
+  const updatedLocal = addCustomerPriceGroup({ ...group, id: cleanCode, code: cleanCode });
+  try {
+    await apiFetchV1("/crm/customer-price-groups", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    const refreshed = await syncCustomerPriceGroupsFromBackend();
+    return refreshed;
+  } catch (e) {
+    console.warn("[CRM] Failed to persist Customer Price Group to backend; saved locally.", e);
+    return { groups: updatedLocal, source: "LOCAL_CACHE" };
+  }
+}
+
+export async function deleteCustomerPriceGroupWithSync(
+  code: string
+): Promise<{ groups: CustomerPriceGroup[]; source: "DATABASE" | "LOCAL_CACHE" }> {
+  const cleanCode = code.trim().toUpperCase();
+  const updatedLocal = deleteCustomerPriceGroup(cleanCode);
+  try {
+    await apiFetchV1(`/crm/customer-price-groups/${encodeURIComponent(cleanCode)}`, {
+      method: "DELETE",
+    });
+    const refreshed = await syncCustomerPriceGroupsFromBackend();
+    return refreshed;
+  } catch (e) {
+    console.warn("[CRM] Failed to delete Customer Price Group on backend; deleted locally.", e);
+    return { groups: updatedLocal, source: "LOCAL_CACHE" };
+  }
+}
+
 
 export function updateCustomerStatus(
   customerId: string,
@@ -764,6 +864,8 @@ export function updateCustomerTags(
 }
 
 function formatCustomerForApi(c: Customer) {
+  const rawPriceGroup = (c as any).priceGroup || (c as any).priceGroupCode || "";
+  const cleanPriceGroupCode = rawPriceGroup ? String(rawPriceGroup).split("#")[0].trim().toUpperCase() : undefined;
   return {
     id: c.id,
     name: c.name,
@@ -771,6 +873,7 @@ function formatCustomerForApi(c: Customer) {
     email: c.email || undefined,
     gst_number: c.gstNumber || undefined,
     customer_group_id: c.customerGroupId || undefined,
+    price_group_code: cleanPriceGroupCode,
     code: c.code || undefined,
     outstanding: c.outstanding || 0,
     status: c.status || "Active",
@@ -854,7 +957,7 @@ export async function refreshCustomerCache(): Promise<void> {
     console.warn("[CRM] refreshCustomerCache: backend unreachable, serving cached data.", e);
   }
 
-  // 3. Hydrate customer groups from backend
+  // 3. Hydrate customer groups & customer price groups from backend
   try {
     const serverGroups = await apiFetchV1("/crm/customer-groups");
     if (Array.isArray(serverGroups) && serverGroups.length > 0) {
@@ -863,6 +966,7 @@ export async function refreshCustomerCache(): Promise<void> {
   } catch (e) {
     console.warn("[CRM] refreshCustomerCache: customer-groups fetch failed.", e);
   }
+  await syncCustomerPriceGroupsFromBackend();
 }
 
 /** @deprecated Use refreshCustomerCache() instead. Kept for backward compatibility. */

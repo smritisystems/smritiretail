@@ -887,6 +887,8 @@ export const CustMasterWs: React.FC<SmritiCustomerMasterWorkspaceProps> = ({
         email: cleanEmail,
         gst_number: cleanGstin,
         customer_group_id: resolvedCustomerGroupId,
+        price_group: currentCustomer.priceGroup || undefined,
+        price_group_code: currentCustomer.priceGroup ? currentCustomer.priceGroup.split("#")[0].trim().toUpperCase() : undefined,
         payment_category: currentCustomer.paymentCategory || null,
         payment_term: currentCustomer.paymentTerm && currentCustomer.paymentTerm !== "Policy Not Configured"
           ? currentCustomer.paymentTerm

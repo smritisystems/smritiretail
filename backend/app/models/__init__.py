@@ -14,7 +14,7 @@ License      : Proprietary Commercial Software
 # SMRITI database models init
 from .crm import (
     CustomerGroup, Customer, CustomerGSTRegistration, CustomerDeliveryLocation,
-    CustomerCreditLedgerEntry, CustomerPolicy, CustomerRelationship,
+    CustomerCreditLedgerEntry, CustomerPolicy, CustomerPriceGroup, CustomerRelationship,
     CustomerCompanyRelationship,
 )
 from .inventory import Product, StockMovement, WarehouseLocation

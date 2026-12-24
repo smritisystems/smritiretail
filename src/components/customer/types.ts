@@ -439,6 +439,8 @@ export interface CustomerPriceGroup {
 
   // Status & Audit
   status?: "Active" | "Inactive";
+  linkedCustomerCount?: number;
+  linkedFactorCount?: number;
   createdAt?: string;
   modifiedAt?: string;
 }

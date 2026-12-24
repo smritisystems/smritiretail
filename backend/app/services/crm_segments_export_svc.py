@@ -24,9 +24,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..api.deps import TenantContext
-from ..models.crm import CrmSegment, CrmSegmentMembership, Customer, CustomerGroup
+from ..models.crm import CrmSegment, CrmSegmentMembership, Customer, CustomerGroup, CustomerPolicy, CustomerPriceGroup
+from ..models.pricing import SalesFactor
 from ..models.loyalty import LoyaltyMember, LoyaltyPointsLedger, LoyaltyTier
-from ..schemas.crm import CustomerGroupUpdate
+from ..schemas.crm import CustomerGroupUpdate, CustomerPriceGroupPayload
 from .sales_hook import write_loyalty_bonus, write_loyalty_expiry
 
 
@@ -200,37 +201,216 @@ class CrmSegmentsExportService:
         await self.db.refresh(group)
         return group
 
+    @staticmethod
+    def _serialize_price_group(
+        g: CustomerPriceGroup,
+        customer_counts: Dict[str, int],
+        factor_counts: Dict[str, int],
+    ) -> Dict[str, Any]:
+        code_upper = (g.code or "").strip().upper()
+        tax_exclusive = bool(g.tax_exclusive_invoice)
+        return {
+            "id": g.code,
+            "uuid": g.uuid,
+            "code": code_upper,
+            "name": g.description,
+            "description": g.description,
+            "payment_terms": g.payment_terms or "PT",
+            "paymentTerms": g.payment_terms or "PT",
+            "credit_days": int(g.credit_days or 0),
+            "creditDays": int(g.credit_days or 0),
+            "dest_tax_type": g.dest_tax_type or "Local",
+            "destTaxType": g.dest_tax_type or "Local",
+            "credit_limit": float(g.credit_limit or 0),
+            "creditLimit": float(g.credit_limit or 0),
+            "unlimited_credit": False,
+            "is_factor_by_class": bool(g.is_factor_by_class),
+            "itemClassificationPriceFactorApplicable": bool(g.is_factor_by_class),
+            "allow_credit_invoice": bool(g.allow_credit_invoice),
+            "allowCreditInvoice": bool(g.allow_credit_invoice),
+            "can_purchase_on_credit": bool(g.allow_credit_invoice),
+            "allow_cash_invoice": bool(g.allow_cash_invoice),
+            "allowCashInvoice": bool(g.allow_cash_invoice),
+            "tax_exclusive_invoice": tax_exclusive,
+            "taxExclusiveInvoice": tax_exclusive,
+            "tax_inclusive": not tax_exclusive,
+            "is_tax_inclusive": not tax_exclusive,
+            "isTaxInclusive": not tax_exclusive,
+            "allow_misc_issue": bool(g.allow_misc_issue),
+            "allowMiscIssue": bool(g.allow_misc_issue),
+            "status": g.status or ("Active" if g.is_active else "Inactive"),
+            "is_active": bool(g.is_active),
+            "linked_customer_count": customer_counts.get(code_upper, 0),
+            "linkedCustomerCount": customer_counts.get(code_upper, 0),
+            "linked_factor_count": factor_counts.get(code_upper, 0),
+            "linkedFactorCount": factor_counts.get(code_upper, 0),
+            "created_at": g.created_at.isoformat() if g.created_at else None,
+            "modified_at": g.modified_at.isoformat() if g.modified_at else None,
+        }
+
     async def list_customer_price_groups(self, skip: int = 0, limit: int = 100) -> List[Dict[str, Any]]:
-        """List active customer price groups for dropdowns and billing rules."""
+        """List active customer price groups (tenant overrides merged over global baseline)."""
+        company_id = self.tenant_ctx.company_id
         stmt = (
-            select(CustomerGroup)
+            select(CustomerPriceGroup)
             .where(
-                CustomerGroup.company_id == self.tenant_ctx.company_id,
-                CustomerGroup.is_deleted.is_(False),
-                CustomerGroup.is_active.is_(True),
+                CustomerPriceGroup.is_deleted.is_(False),
+                (CustomerPriceGroup.company_id == company_id) | (CustomerPriceGroup.company_id.is_(None)),
             )
-            .order_by(CustomerGroup.name)
-            .offset(skip)
-            .limit(limit)
+            .order_by(CustomerPriceGroup.code)
         )
-        groups = (await self.db.execute(stmt)).scalars().all()
-        return [
-            {
-                "id": g.id,
-                "name": g.name,
-                "credit_limit": float(g.credit_limit or 0),
-                "unlimited_credit": bool(g.unlimited_credit),
-                "credit_days": int(g.credit_days or 0),
-                "tax_inclusive": bool(g.tax_inclusive),
-                "default_pricing_basis": getattr(g, "default_pricing_basis", "MRP") or "MRP",
-                "can_purchase_on_credit": bool(g.can_purchase_on_credit),
-                "can_receive_discount": bool(g.can_receive_discount),
-                "max_discount_percent": float(g.max_discount_percent or 0),
-                "rounding_rule": g.rounding_rule or "Nearest1",
-                "allowed_payment_methods": g.allowed_payment_methods or [],
-            }
-            for g in groups
-        ]
+        rows = (await self.db.execute(stmt)).scalars().all()
+
+        # Merge global baselines with tenant-specific overrides keyed by uppercase code
+        merged: Dict[str, CustomerPriceGroup] = {}
+        for row in rows:
+            c = (row.code or "").strip().upper()
+            if not c:
+                continue
+            if c not in merged or row.company_id == company_id:
+                merged[c] = row
+
+        # Live assignment counts per price_group_code for the current company
+        cust_counts: Dict[str, int] = {}
+        cp_stmt = (
+            select(func.upper(CustomerPolicy.price_group_code), func.count(CustomerPolicy.id))
+            .where(
+                CustomerPolicy.company_id == company_id,
+                CustomerPolicy.is_deleted.is_(False),
+                CustomerPolicy.price_group_code.is_not(None),
+            )
+            .group_by(func.upper(CustomerPolicy.price_group_code))
+        )
+        for pg_code, cnt in (await self.db.execute(cp_stmt)).all():
+            if pg_code:
+                cust_counts[str(pg_code).strip().upper()] = int(cnt or 0)
+
+        factor_counts: Dict[str, int] = {}
+        sf_stmt = (
+            select(func.upper(SalesFactor.price_group_code), func.count(SalesFactor.id))
+            .where(
+                (SalesFactor.company_id == company_id) | (SalesFactor.company_id.is_(None)),
+                SalesFactor.is_deleted.is_(False),
+                SalesFactor.is_active.is_(True),
+                SalesFactor.price_group_code.is_not(None),
+            )
+            .group_by(func.upper(SalesFactor.price_group_code))
+        )
+        for sf_code, cnt in (await self.db.execute(sf_stmt)).all():
+            if sf_code:
+                factor_counts[str(sf_code).strip().upper()] = int(cnt or 0)
+
+        ordered = sorted(merged.values(), key=lambda r: (r.code or "").upper())
+        sliced = ordered[skip : skip + limit]
+        return [self._serialize_price_group(g, cust_counts, factor_counts) for g in sliced]
+
+    async def upsert_customer_price_group(
+        self, payload: CustomerPriceGroupPayload, target_code: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Create or update a tenant-scoped Customer Price Group."""
+        company_id = self.tenant_ctx.company_id
+        code_upper = (target_code or payload.code or "").strip().upper()
+        if not code_upper:
+            raise HTTPException(status_code=422, detail="Customer Price Group code is required.")
+        desc = (payload.description or "").strip()
+        if not desc:
+            raise HTTPException(status_code=422, detail="Customer Price Group description is required.")
+
+        tax_exclusive = bool(payload.tax_exclusive_invoice)
+        if payload.is_tax_inclusive is not None:
+            tax_exclusive = not bool(payload.is_tax_inclusive)
+
+        stmt = select(CustomerPriceGroup).where(
+            CustomerPriceGroup.company_id == company_id,
+            func.upper(CustomerPriceGroup.code) == code_upper,
+            CustomerPriceGroup.is_deleted.is_(False),
+        )
+        existing = (await self.db.execute(stmt)).scalars().first()
+
+        if existing:
+            existing.description = desc
+            existing.payment_terms = payload.payment_terms or "PT"
+            existing.credit_days = int(payload.credit_days or 0)
+            existing.credit_limit = payload.credit_limit or 0
+            existing.dest_tax_type = payload.dest_tax_type or "Local"
+            existing.is_factor_by_class = bool(payload.is_factor_by_class)
+            existing.allow_credit_invoice = bool(payload.allow_credit_invoice)
+            existing.allow_cash_invoice = bool(payload.allow_cash_invoice)
+            existing.tax_exclusive_invoice = tax_exclusive
+            existing.is_tax_inclusive = not tax_exclusive
+            existing.allow_misc_issue = bool(payload.allow_misc_issue)
+            existing.status = payload.status or "Active"
+            existing.is_active = (existing.status == "Active")
+            record = existing
+        else:
+            record = CustomerPriceGroup(
+                id=f"cpg-{company_id[:8]}-{code_upper.lower()}-{uuid.uuid4().hex[:6]}",
+                company_id=company_id,
+                branch_id=self.tenant_ctx.branch_id,
+                code=code_upper,
+                description=desc,
+                payment_terms=payload.payment_terms or "PT",
+                credit_days=int(payload.credit_days or 0),
+                credit_limit=payload.credit_limit or 0,
+                dest_tax_type=payload.dest_tax_type or "Local",
+                is_factor_by_class=bool(payload.is_factor_by_class),
+                allow_credit_invoice=bool(payload.allow_credit_invoice),
+                allow_cash_invoice=bool(payload.allow_cash_invoice),
+                tax_exclusive_invoice=tax_exclusive,
+                is_tax_inclusive=not tax_exclusive,
+                allow_misc_issue=bool(payload.allow_misc_issue),
+                status=payload.status or "Active",
+                is_active=((payload.status or "Active") == "Active"),
+            )
+            self.db.add(record)
+
+        await self.db.commit()
+        await self.db.refresh(record)
+        return self._serialize_price_group(record, {}, {})
+
+    async def delete_customer_price_group(self, group_code: str) -> Dict[str, Any]:
+        """Soft-delete a tenant-scoped Customer Price Group (or create tenant tombstone for global seed)."""
+        company_id = self.tenant_ctx.company_id
+        code_upper = (group_code or "").strip().upper()
+        if not code_upper:
+            raise HTTPException(status_code=422, detail="Price Group code is required.")
+
+        stmt = select(CustomerPriceGroup).where(
+            CustomerPriceGroup.company_id == company_id,
+            func.upper(CustomerPriceGroup.code) == code_upper,
+            CustomerPriceGroup.is_deleted.is_(False),
+        )
+        existing = (await self.db.execute(stmt)).scalars().first()
+        if existing:
+            existing.is_deleted = True
+            existing.is_active = False
+            existing.status = "Inactive"
+            await self.db.commit()
+            return {"code": code_upper, "status": "deleted"}
+
+        # Check if deleting a global baseline template -> tombstone in tenant scope
+        global_stmt = select(CustomerPriceGroup).where(
+            CustomerPriceGroup.company_id.is_(None),
+            func.upper(CustomerPriceGroup.code) == code_upper,
+            CustomerPriceGroup.is_deleted.is_(False),
+        )
+        global_row = (await self.db.execute(global_stmt)).scalars().first()
+        if not global_row:
+            raise HTTPException(status_code=404, detail=f"Customer Price Group '{code_upper}' not found.")
+
+        tombstone = CustomerPriceGroup(
+            id=f"cpg-{company_id[:8]}-{code_upper.lower()}-del-{uuid.uuid4().hex[:6]}",
+            company_id=company_id,
+            branch_id=self.tenant_ctx.branch_id,
+            code=code_upper,
+            description=global_row.description,
+            is_active=False,
+            is_deleted=True,
+            status="Inactive",
+        )
+        self.db.add(tombstone)
+        await self.db.commit()
+        return {"code": code_upper, "status": "deleted"}
 
     async def set_customer_group_code(self, group_id: str, payload: dict) -> Dict[str, Any]:
         """Set or update the short code for a CustomerGroup."""
