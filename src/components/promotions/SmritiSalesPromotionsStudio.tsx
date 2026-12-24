@@ -42,6 +42,7 @@ import {
   Tag,
   Percent,
   Plus,
+  Copy,
   Trash2,
   Edit2,
   Calendar,
@@ -124,6 +125,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
   const [formAppliedOn, setFormAppliedOn] = useState<"LOWEST_PRICE" | "HIGHEST_PRICE" | "MRP" | "SELLING_PRICE">("LOWEST_PRICE");
   const [formCategories, setFormCategories] = useState<string[]>(["Apparel"]);
   const [formBrands, setFormBrands] = useState<string[]>([]);
+  const [formSkusInput, setFormSkusInput] = useState<string>("");
+  const [formFreeItemCategory, setFormFreeItemCategory] = useState<string>("Accessories");
+  const [formFixedOrVariable, setFormFixedOrVariable] = useState<"FIXED" | "VARIABLE">("FIXED");
   const [formCustomerGroups, setFormCustomerGroups] = useState<string[]>(["ALL"]);
   const [formValidFrom, setFormValidFrom] = useState<string>("2026-01-01");
   const [formValidTo, setFormValidTo] = useState<string>("2026-12-31");
@@ -215,6 +219,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     setFormAppliedOn(s.appliedOn || "LOWEST_PRICE");
     setFormCategories(s.applicableCategories || ["Apparel"]);
     setFormBrands(s.applicableBrands || []);
+    setFormSkusInput((s.applicableSkus || []).join(", "));
+    setFormFreeItemCategory(s.freeItemCategory || "Accessories");
+    setFormFixedOrVariable(s.fixedOrVariable || "FIXED");
     setFormCustomerGroups(s.applicableCustomerGroups || ["ALL"]);
     setFormIsHappyHours(Boolean(s.isHappyHours));
     setFormHappyHoursStart(s.happyHoursStart || "14:00");
@@ -246,6 +253,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     setFormAppliedOn("LOWEST_PRICE");
     setFormCategories(["Apparel"]);
     setFormBrands([]);
+    setFormSkusInput("");
+    setFormFreeItemCategory("Accessories");
+    setFormFixedOrVariable("FIXED");
     setFormCustomerGroups(["ALL"]);
     setFormValidFrom("2026-01-01");
     setFormValidTo("2026-12-31");
@@ -275,6 +285,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     setFormAppliedOn(p.appliedOn || "LOWEST_PRICE");
     setFormCategories(p.applicableCategories || []);
     setFormBrands(p.applicableBrands || []);
+    setFormSkusInput([...(p.applicableSkus || []), ...(p.applicableBarcodes || [])].join(", "));
+    setFormFreeItemCategory(p.freeItemCategory || "Accessories");
+    setFormFixedOrVariable(p.fixedOrVariable || "FIXED");
     setFormCustomerGroups(p.applicableCustomerGroups || ["ALL"]);
     setFormValidFrom(p.validFrom);
     setFormValidTo(p.validTo);
@@ -288,8 +301,43 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     setBuilderStep(1);
   };
 
+  // Shoper 9 "Copy From" Promotion Workflow
+  const handleCopyPromotion = (p: SmritiDefinedSalesPromotion) => {
+    setEditingPromo(null);
+    setSelectedRecipe(p.recipeId || null);
+    setFormCode(`${p.code}_COPY`);
+    setFormName(`${p.name} (Copy)`);
+    setFormDescription(p.description);
+    setFormLevel(p.level);
+    setFormCategory(p.category);
+    setFormDiscountValue(p.discountValue);
+    setFormBuyQty(p.buyQty ?? 1);
+    setFormFreeQty(p.freeQty ?? 0);
+    setFormMinBillValue(p.minBillValue ?? 0);
+    setFormMaxDiscount(p.maxDiscount ?? 0);
+    setFormFixedComboPrice(p.fixedComboPrice ?? 0);
+    setFormAppliedOn(p.appliedOn || "LOWEST_PRICE");
+    setFormCategories(p.applicableCategories || []);
+    setFormBrands(p.applicableBrands || []);
+    setFormSkusInput([...(p.applicableSkus || []), ...(p.applicableBarcodes || [])].join(", "));
+    setFormFreeItemCategory(p.freeItemCategory || "Accessories");
+    setFormFixedOrVariable(p.fixedOrVariable || "FIXED");
+    setFormCustomerGroups(p.applicableCustomerGroups || ["ALL"]);
+    setFormValidFrom(p.validFrom);
+    setFormValidTo(p.validTo);
+    setFormIsHappyHours(Boolean(p.isHappyHours));
+    setFormHappyHoursStart(p.happyHoursStart || "14:00");
+    setFormHappyHoursEnd(p.happyHoursEnd || "17:00");
+    setFormDaysOfWeek(p.daysOfWeek || ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]);
+    setFormPriority(promotions.length + 1);
+    setActiveTab("BUILDER");
+    setBuilderStep(1);
+    onNotification?.("Copied Scheme", `Cloned "${p.code}" into Builder — set a new code and save (F10).`, "info");
+  };
+
   // Construct current draft object for preview & saving
   const currentDraftPromo = useMemo<SmritiDefinedSalesPromotion>(() => {
+    const parsedSkus = formSkusInput.split(",").map(s => s.trim()).filter(Boolean);
     return {
       id: editingPromo?.id || `sp-${formCode.toLowerCase().replace(/[^a-z0-9]/g, "-")}`,
       code: formCode.trim().toUpperCase(),
@@ -300,14 +348,18 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
       priority: formPriority,
       discountValue: Number(formDiscountValue) || 0,
       minBillValue: Number(formMinBillValue) || undefined,
-      buyQty: formCategory === "ITEM_OFFER_B2G1" ? Number(formBuyQty) : undefined,
-      freeQty: formCategory === "ITEM_OFFER_B2G1" ? Number(formFreeQty) : undefined,
+      buyQty: (formCategory === "ITEM_OFFER_B2G1" || formCategory === "ITEM_ADDITIONAL_ITEM" || formCategory === "ITEM_OFFER_DIFFERENT_ITEM") ? Number(formBuyQty) : undefined,
+      freeQty: (formCategory === "ITEM_OFFER_B2G1" || formCategory === "ITEM_OFFER_DIFFERENT_ITEM") ? Number(formFreeQty) : undefined,
       minQty: formCategory === "ITEM_OFFER_B2G1" ? Number(formBuyQty) + Number(formFreeQty) : undefined,
       maxDiscount: Number(formMaxDiscount) || undefined,
       fixedComboPrice: formCategory === "ITEM_BUNDLE_COMBO" ? Number(formFixedComboPrice) : undefined,
       appliedOn: formAppliedOn,
       applicableCategories: formCategories,
       applicableBrands: formBrands,
+      applicableSkus: parsedSkus,
+      applicableBarcodes: parsedSkus,
+      fixedOrVariable: formFixedOrVariable,
+      freeItemCategory: formCategory === "ITEM_OFFER_DIFFERENT_ITEM" ? formFreeItemCategory : undefined,
       applicableCustomerGroups: formCustomerGroups,
       validFrom: formValidFrom,
       validTo: formValidTo,
@@ -337,6 +389,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     formAppliedOn,
     formCategories,
     formBrands,
+    formSkusInput,
+    formFreeItemCategory,
+    formFixedOrVariable,
     formCustomerGroups,
     formValidFrom,
     formValidTo,
@@ -448,43 +503,51 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
   const billLevelCount = promotions.filter(p => p.isActive && p.level === "BILL_LEVEL").length;
 
   return (
-    <div className="flex flex-col h-full bg-slate-50 text-slate-900 overflow-hidden select-none font-sans">
-      {/* ─── TOP WORKSPACE HEADER ────────────────────────────────────────── */}
-      <div className="border-b border-slate-200 bg-white px-6 py-4 flex items-center justify-between shadow-xs">
+    <div
+      onKeyDown={(e) => {
+        if (e.key === "F10" && activeTab === "BUILDER") {
+          e.preventDefault();
+          void handleSavePromotion();
+        }
+      }}
+      className="flex flex-col h-full bg-[#F5F7FA] text-slate-900 overflow-hidden select-none font-sans"
+    >
+      {/* ─── TOP WORKSPACE HEADER (Smriti Navy #0B2D6B) ───────────────────── */}
+      <div className="border-b border-white/10 bg-[#0B2D6B] text-white px-6 py-3.5 flex items-center justify-between shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-rose-500 to-amber-600 flex items-center justify-center shadow-md shadow-rose-200">
-            <Percent className="h-6 w-6 text-white" />
+          <div className="h-10 w-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center">
+            <Percent className="h-5 w-5 text-amber-300" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight text-slate-900">Sales Promotions Studio</h1>
-              <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+              <h1 className="text-lg font-bold tracking-tight text-white">Sales Promotions Studio</h1>
+              <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-white/15 text-amber-200 border border-white/15">
                 Human-First Rule Engine
               </span>
-              <span className="px-2 py-0.5 text-xs font-mono rounded bg-slate-100 text-slate-600 border border-slate-200">
+              <span className="px-2 py-0.5 text-[11px] font-mono rounded bg-white/10 text-blue-100 border border-white/15">
                 Shoper 9 Parity (13 Types)
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Define customer concessions, BOGO offers, happy hours & bill slabs in plain business language
+            <p className="text-xs text-blue-100 mt-0.5">
+              Define customer concessions, BOGO offers, additional-item deals, happy hours &amp; bill slabs in plain business language
             </p>
           </div>
         </div>
 
         {/* Header Telemetry & Quick Action Badges */}
         <div className="flex items-center gap-3">
-          <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-            <div className="flex items-center gap-1.5 text-emerald-700">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+          <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/10 border border-white/15 text-xs text-blue-100">
+            <div className="flex items-center gap-1.5 text-emerald-300">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
               <span className="font-semibold">{activeCount}</span> Active Deals
             </div>
-            <span className="text-slate-300">|</span>
-            <div className="flex items-center gap-1.5 text-amber-700">
+            <span className="text-white/25">|</span>
+            <div className="flex items-center gap-1.5 text-amber-300">
               <Clock className="h-3.5 w-3.5" />
               <span>{happyHourCount}</span> Happy Hours
             </div>
-            <span className="text-slate-300">|</span>
-            <div className="flex items-center gap-1.5 text-blue-700">
+            <span className="text-white/25">|</span>
+            <div className="flex items-center gap-1.5 text-blue-200">
               <Layers className="h-3.5 w-3.5" />
               <span>{billLevelCount}</span> Bill Slabs
             </div>
@@ -493,16 +556,16 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
           <button
             onClick={() => void syncWithBackend()}
             title="Synchronize with POS & PostgreSQL"
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white transition-colors cursor-pointer"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncStatus === "SYNCING" ? "animate-spin text-amber-600" : "text-slate-500"}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${syncStatus === "SYNCING" ? "animate-spin text-amber-300" : "text-blue-200"}`} />
             <span>{syncStatus === "SYNCHRONIZED" ? "Synced" : syncStatus === "SYNCING" ? "Syncing..." : "Sync POS"}</span>
           </button>
 
           {onClose && (
             <button
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors"
+              className="p-2 text-blue-100 hover:text-white rounded-lg hover:bg-white/15 transition-colors cursor-pointer"
               title="Close Promotions Studio"
             >
               <X className="h-5 w-5" />
@@ -614,7 +677,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
               onClick={handleStartNewCustom}
               title="Create new promotion rule"
               aria-label="Create new promotion rule"
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-rose-500 to-amber-600 hover:from-rose-600 hover:to-amber-700 text-white font-medium text-xs rounded-lg shadow-sm hover:shadow transition-all"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#F16906] hover:bg-[#d95b00] text-white font-bold text-xs rounded-lg shadow-sm hover:shadow transition-all cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Create New Promotion</span>
@@ -821,15 +884,22 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                           <td className="py-3.5 px-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               <button
+                                onClick={() => handleCopyPromotion(p)}
+                                className="p-1.5 rounded hover:bg-blue-50 text-slate-400 hover:text-[#0B2D6B] transition-colors cursor-pointer"
+                                title="Copy From Scheme (Shoper 9 Clone)"
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                              </button>
+                              <button
                                 onClick={() => handleEditPromotion(p)}
-                                className="p-1.5 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-800 transition-colors"
+                                className="p-1.5 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-800 transition-colors cursor-pointer"
                                 title="Edit Scheme"
                               >
                                 <Edit2 className="h-3.5 w-3.5" />
                               </button>
                               <button
                                 onClick={() => void handleDeletePromotion(p.id, p.name)}
-                                className="p-1.5 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors"
+                                className="p-1.5 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
                                 title="Delete Scheme"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -923,10 +993,31 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                       icon: Tag
                     },
                     {
+                      category: "ITEM_DISCOUNTED_RATE",
+                      level: "ITEM_LEVEL",
+                      title: "Discounted Offer Rate (₹)",
+                      desc: "Fixed promotional selling price per unit (e.g. Offer ₹499)",
+                      icon: Tag
+                    },
+                    {
+                      category: "ITEM_ADDITIONAL_ITEM",
+                      level: "ITEM_LEVEL",
+                      title: "On Additional Item (2nd at % Off)",
+                      desc: "Buy 1st at full MRP, get additional pieces at X% discount",
+                      icon: Layers
+                    },
+                    {
                       category: "ITEM_OFFER_B2G1",
                       level: "ITEM_LEVEL",
-                      title: "Buy X Get Y Free (BOGO)",
+                      title: "Buy X Get Y Free (Same Item)",
                       desc: "Buy qualifying units and get 1 or more pieces free",
+                      icon: Gift
+                    },
+                    {
+                      category: "ITEM_OFFER_DIFFERENT_ITEM",
+                      level: "ITEM_LEVEL",
+                      title: "Offer on Different Item (Cross-Item)",
+                      desc: "Buy items from Category A, get an item from Category B free",
                       icon: Gift
                     },
                     {
@@ -939,9 +1030,23 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                     {
                       category: "BILL_DISCOUNT_FLAT",
                       level: "BILL_LEVEL",
-                      title: "Cart Value Spend Milestone",
+                      title: "Cart Value Spend Milestone (₹)",
                       desc: "Flat ₹ discount when total bill crosses amount (e.g. ₹500 off on ₹3,000)",
                       icon: ShoppingCart
+                    },
+                    {
+                      category: "BILL_DISCOUNT_PERCENT",
+                      level: "BILL_LEVEL",
+                      title: "Bill Level % Discount",
+                      desc: "Percentage concession applied across total bill value",
+                      icon: Percent
+                    },
+                    {
+                      category: "BILL_FREE_GIFT",
+                      level: "BILL_LEVEL",
+                      title: "Free Gift on Bill Milestone",
+                      desc: "Award a free gift item when bill value or qty qualifies",
+                      icon: Gift
                     },
                     {
                       category: "ITEM_LAST_PIECE",
@@ -1074,13 +1179,15 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                   </p>
                   <input
                     type="text"
+                    value={formSkusInput}
+                    onChange={e => setFormSkusInput(e.target.value)}
                     placeholder="e.g. SKU-10024, BARCODE-89010308, 64041990"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 font-mono"
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0B2D6B] focus:ring-1 focus:ring-[#0B2D6B] font-mono"
                   />
                 </div>
 
-                {/* Quantity & BOGO Controls */}
-                {formCategory === "ITEM_OFFER_B2G1" && (
+                {/* Additional Item & Cross-Item BOGO Controls */}
+                {(formCategory === "ITEM_OFFER_B2G1" || formCategory === "ITEM_ADDITIONAL_ITEM" || formCategory === "ITEM_OFFER_DIFFERENT_ITEM") && (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1091,34 +1198,51 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                         min={1}
                         value={formBuyQty}
                         onChange={e => setFormBuyQty(Math.max(1, Number(e.target.value)))}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-rose-500"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0B2D6B]"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Customer Gets Free (Qty):
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        value={formFreeQty}
-                        onChange={e => setFormFreeQty(Math.max(1, Number(e.target.value)))}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-rose-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Which Piece is Discounted?
-                      </label>
-                      <select
-                        value={formAppliedOn}
-                        onChange={e => setFormAppliedOn(e.target.value as any)}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-rose-500"
-                      >
-                        <option value="LOWEST_PRICE">Cheapest Item (Recommended)</option>
-                        <option value="HIGHEST_PRICE">Highest Priced Item</option>
-                      </select>
-                    </div>
+                    {formCategory !== "ITEM_ADDITIONAL_ITEM" && (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Customer Gets Free (Qty):
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={formFreeQty}
+                          onChange={e => setFormFreeQty(Math.max(1, Number(e.target.value)))}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0B2D6B]"
+                        />
+                      </div>
+                    )}
+                    {formCategory === "ITEM_OFFER_DIFFERENT_ITEM" ? (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Reward Free Category:
+                        </label>
+                        <input
+                          type="text"
+                          value={formFreeItemCategory}
+                          onChange={e => setFormFreeItemCategory(e.target.value)}
+                          placeholder="e.g. Accessories"
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0B2D6B]"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Which Piece is Discounted?
+                        </label>
+                        <select
+                          value={formAppliedOn}
+                          onChange={e => setFormAppliedOn(e.target.value as any)}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0B2D6B]"
+                        >
+                          <option value="LOWEST_PRICE">Cheapest Item (Recommended)</option>
+                          <option value="HIGHEST_PRICE">Highest Priced Item</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1153,10 +1277,10 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                 </h3>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {formCategory.includes("PERCENT") && (
+                  {(formCategory.includes("PERCENT") || formCategory === "ITEM_ADDITIONAL_ITEM") && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Discount Percentage (%):
+                        {formCategory === "ITEM_ADDITIONAL_ITEM" ? "Additional Unit Discount Percentage (%):" : "Discount Percentage (%):"}
                       </label>
                       <div className="relative">
                         <input
@@ -1165,12 +1289,41 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                           max={100}
                           value={formDiscountValue}
                           onChange={e => setFormDiscountValue(Math.min(100, Math.max(1, Number(e.target.value))))}
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 font-mono focus:outline-none focus:border-rose-500"
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 font-mono focus:outline-none focus:border-[#0B2D6B]"
                         />
                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">%</span>
                       </div>
                     </div>
                   )}
+
+                  {formCategory === "ITEM_DISCOUNTED_RATE" && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Promotional Offer Selling Rate (₹):
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={formDiscountValue}
+                        onChange={e => setFormDiscountValue(Math.max(1, Number(e.target.value)))}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 font-mono focus:outline-none focus:border-[#0B2D6B]"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Billing Mode (Shoper 9 Fixed vs Variable):
+                    </label>
+                    <select
+                      value={formFixedOrVariable}
+                      onChange={e => setFormFixedOrVariable(e.target.value as "FIXED" | "VARIABLE")}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-[#0B2D6B]"
+                    >
+                      <option value="FIXED">Fixed (Auto / Locked Rule)</option>
+                      <option value="VARIABLE">Variable (Cashier Adjustable up to Max Cap)</option>
+                    </select>
+                  </div>
 
                   {formCategory === "ITEM_DISCOUNT_FLAT" && (
                     <div>
@@ -1425,10 +1578,10 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                   <button
                     type="button"
                     onClick={() => void handleSavePromotion()}
-                    className="px-6 py-2 bg-gradient-to-r from-rose-500 to-amber-600 hover:from-rose-600 hover:to-amber-700 text-white text-xs font-bold rounded-lg transition-all shadow-md flex items-center gap-2"
+                    className="px-6 py-2 bg-[#F16906] hover:bg-[#d95b00] text-white text-xs font-bold rounded-lg transition-all shadow-md flex items-center gap-2 cursor-pointer"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    <span>Save & Deploy Scheme to POS</span>
+                    <span>Save &amp; Deploy Scheme to POS (F10)</span>
                   </button>
                 )}
               </div>

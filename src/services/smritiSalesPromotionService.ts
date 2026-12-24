@@ -42,7 +42,10 @@ export type SmritiPromoLevel = "ITEM_LEVEL" | "BILL_LEVEL";
 export type SmritiPromoCategory =
   | "ITEM_DISCOUNT_PERCENT"
   | "ITEM_DISCOUNT_FLAT"
+  | "ITEM_DISCOUNTED_RATE"
+  | "ITEM_ADDITIONAL_ITEM"
   | "ITEM_OFFER_B2G1"
+  | "ITEM_OFFER_DIFFERENT_ITEM"
   | "ITEM_BUNDLE_COMBO"
   | "ITEM_LAST_PIECE"
   | "BILL_DISCOUNT_FLAT"
@@ -186,7 +189,11 @@ export function mapBackendSchemeToLocal(dto: BackendPromotionSchemeDTO): SmritiD
     maxDiscount: dto.max_discount ?? undefined,
     applicableCategories: dto.applicable_categories || [],
     applicableBrands: dto.applicable_brands || [],
+    applicableSkus: dto.applicable_skus || [],
+    applicableBarcodes: dto.applicable_barcodes || [],
     applicableCustomerGroups: dto.applicable_customer_groups || ["ALL"],
+    fixedOrVariable: dto.fixed_or_variable || "FIXED",
+    freeItemCategory: dto.free_item_category,
     validFrom: dto.valid_from,
     validTo: dto.valid_to,
     isHappyHours: Boolean(dto.is_happy_hours),
@@ -221,7 +228,11 @@ export function mapLocalSchemeToBackend(promo: SmritiDefinedSalesPromotion): Bac
     max_discount: promo.maxDiscount,
     applicable_categories: promo.applicableCategories || [],
     applicable_brands: promo.applicableBrands || [],
+    applicable_skus: promo.applicableSkus || [],
+    applicable_barcodes: promo.applicableBarcodes || [],
     applicable_customer_groups: promo.applicableCustomerGroups || ["ALL"],
+    fixed_or_variable: promo.fixedOrVariable || "FIXED",
+    free_item_category: promo.freeItemCategory,
     valid_from: promo.validFrom,
     valid_to: promo.validTo,
     is_happy_hours: promo.isHappyHours,
@@ -255,7 +266,11 @@ export interface SmritiDefinedSalesPromotion {
   maxDiscount?: number; // Cap
   applicableCategories?: string[]; // e.g. ["Apparel", "Footwear"]
   applicableBrands?: string[];
+  applicableSkus?: string[];
+  applicableBarcodes?: string[];
   applicableCustomerGroups?: string[]; // ["ALL", "VIP", "WHOLESALE", "STAFF"]
+  fixedOrVariable?: "FIXED" | "VARIABLE";
+  freeItemCategory?: string;
   validFrom: string; // YYYY-MM-DD
   validTo: string; // YYYY-MM-DD
   startDate?: string;
@@ -844,6 +859,24 @@ export class SmritiSalesPromotionService {
         parts.push(`gives flat ₹${amt} OFF per piece on ${targetCats}${targetBrands}`);
         break;
       }
+      case "ITEM_DISCOUNTED_RATE": {
+        const rate = promo.discountValue || 499;
+        parts.push(`sets a special discounted selling rate of ₹${rate.toLocaleString("en-IN")} per piece on ${targetCats}${targetBrands}`);
+        break;
+      }
+      case "ITEM_ADDITIONAL_ITEM": {
+        const buy = promo.buyQty || 1;
+        const pct = promo.discountValue || 50;
+        parts.push(`buying ${buy} of ${targetCats}${targetBrands} gives ${pct}% OFF on each additional unit`);
+        break;
+      }
+      case "ITEM_OFFER_DIFFERENT_ITEM": {
+        const buy = promo.buyQty || 1;
+        const free = promo.freeQty || 1;
+        const rewardCat = promo.freeItemCategory || "selected accessory";
+        parts.push(`buying ${buy} of ${targetCats}${targetBrands} awards ${free} FREE item from ${rewardCat}`);
+        break;
+      }
       case "ITEM_BUNDLE_COMBO": {
         const price = promo.fixedComboPrice || 1999;
         const minQ = promo.minQty || 3;
@@ -884,6 +917,9 @@ export class SmritiSalesPromotionService {
 
     if (promo.maxDiscount) {
       parts.push(`(max discount capped at ₹${promo.maxDiscount.toLocaleString("en-IN")})`);
+    }
+    if (promo.fixedOrVariable === "VARIABLE") {
+      parts.push(`[Cashier Editable]`);
     }
 
     return parts.join(", ").replace(/, for/, " for");
@@ -1050,6 +1086,11 @@ export class SmritiSalesPromotionService {
           return false;
         }
       }
+      if (promo.applicableSkus && promo.applicableSkus.length > 0) {
+        if (!promo.applicableSkus.some(s => s.toLowerCase() === l.sku.toLowerCase())) {
+          return false;
+        }
+      }
       return true;
     };
 
@@ -1187,6 +1228,194 @@ export class SmritiSalesPromotionService {
         discountTotal: totalDiscount,
         finalTotal: originalTotal - totalDiscount,
         lines: resultLines
+      };
+    }
+
+    // Flat discount per piece OR Fixed Discounted Rate override
+    if (promo.category === "ITEM_DISCOUNT_FLAT" || promo.category === "ITEM_DISCOUNTED_RATE") {
+      let totalDiscount = 0;
+      const resultLines = cartLines.map(l => {
+        const orig = l.qty * l.unitPrice;
+        if (matchesItem(l)) {
+          const perUnitDisc =
+            promo.category === "ITEM_DISCOUNTED_RATE"
+              ? Math.max(0, l.unitPrice - (promo.discountValue || 0))
+              : Math.min(l.unitPrice, promo.discountValue || 0);
+          const disc = Math.round(perUnitDisc * l.qty * 100) / 100;
+          totalDiscount += disc;
+          return {
+            sku: l.sku,
+            name: l.name,
+            qty: l.qty,
+            unitPrice: l.unitPrice,
+            originalLineTotal: orig,
+            discountAmount: disc,
+            finalLineTotal: Math.round((orig - disc) * 100) / 100,
+            appliedRule:
+              promo.category === "ITEM_DISCOUNTED_RATE"
+                ? `${promo.name} (Offer Rate ₹${promo.discountValue})`
+                : `${promo.name} (Flat ₹${promo.discountValue}/pc Off)`
+          };
+        }
+        return {
+          sku: l.sku,
+          name: l.name,
+          qty: l.qty,
+          unitPrice: l.unitPrice,
+          originalLineTotal: orig,
+          discountAmount: 0,
+          finalLineTotal: orig,
+          appliedRule: "None"
+        };
+      });
+
+      if (promo.maxDiscount && totalDiscount > promo.maxDiscount) {
+        totalDiscount = promo.maxDiscount;
+      }
+
+      return {
+        isEligible: totalDiscount > 0,
+        reason: totalDiscount > 0 ? `✅ Saved ₹${totalDiscount.toLocaleString("en-IN")} on qualifying lines!` : "No qualifying items in cart",
+        originalTotal,
+        discountTotal: totalDiscount,
+        finalTotal: originalTotal - totalDiscount,
+        lines: resultLines
+      };
+    }
+
+    // On Additional Item (e.g., Buy 1, Get 2nd at X% off)
+    if (promo.category === "ITEM_ADDITIONAL_ITEM") {
+      const triggerBuy = promo.buyQty || 1;
+      const groupSize = triggerBuy + 1;
+      if (qualifyingQty < groupSize) {
+        return {
+          isEligible: false,
+          reason: `Need at least ${groupSize} qualifying items to discount the additional unit (Current: ${qualifyingQty})`,
+          originalTotal,
+          discountTotal: 0,
+          finalTotal: originalTotal,
+          lines: cartLines.map(l => ({
+            sku: l.sku,
+            name: l.name,
+            qty: l.qty,
+            unitPrice: l.unitPrice,
+            originalLineTotal: l.qty * l.unitPrice,
+            discountAmount: 0,
+            finalLineTotal: l.qty * l.unitPrice,
+            appliedRule: "None (Need additional item)"
+          }))
+        };
+      }
+
+      const tokens: { lineIndex: number; unitPrice: number }[] = [];
+      cartLines.forEach((l, idx) => {
+        if (matchesItem(l)) {
+          for (let q = 0; q < l.qty; q++) tokens.push({ lineIndex: idx, unitPrice: l.unitPrice });
+        }
+      });
+      tokens.sort((a, b) => a.unitPrice - b.unitPrice);
+      const discountedCount = Math.floor(qualifyingQty / groupSize);
+      const discPerLine: Record<number, number> = {};
+      let totalDiscount = 0;
+      for (const tok of tokens.slice(0, discountedCount)) {
+        const d = Math.round(((tok.unitPrice * (promo.discountValue || 50)) / 100) * 100) / 100;
+        discPerLine[tok.lineIndex] = (discPerLine[tok.lineIndex] || 0) + d;
+        totalDiscount += d;
+      }
+      if (promo.maxDiscount && totalDiscount > promo.maxDiscount) {
+        totalDiscount = promo.maxDiscount;
+      }
+
+      return {
+        isEligible: totalDiscount > 0,
+        reason: `✅ Applied Additional Item discount (${promo.discountValue}% Off on ${discountedCount} extra piece(s)), saving ₹${totalDiscount.toLocaleString("en-IN")}!`,
+        originalTotal,
+        discountTotal: Math.round(totalDiscount * 100) / 100,
+        finalTotal: Math.round((originalTotal - totalDiscount) * 100) / 100,
+        lines: cartLines.map((l, idx) => {
+          const orig = l.qty * l.unitPrice;
+          const disc = discPerLine[idx] || 0;
+          return {
+            sku: l.sku,
+            name: l.name,
+            qty: l.qty,
+            unitPrice: l.unitPrice,
+            originalLineTotal: orig,
+            discountAmount: disc,
+            finalLineTotal: Math.round((orig - disc) * 100) / 100,
+            appliedRule: disc > 0 ? `${promo.name} (Additional Item ${promo.discountValue}% Off)` : matchesItem(l) ? `${promo.name} (Trigger Line)` : "None"
+          };
+        })
+      };
+    }
+
+    // Cross-Item Offer (Buy Trigger Category -> Free Item from Target Free Category)
+    if (promo.category === "ITEM_OFFER_DIFFERENT_ITEM") {
+      const reqBuy = promo.buyQty || 1;
+      const freeQty = promo.freeQty || 1;
+      if (qualifyingQty < reqBuy) {
+        return {
+          isEligible: false,
+          reason: `Need at least ${reqBuy} qualifying item(s) to unlock free gift item`,
+          originalTotal,
+          discountTotal: 0,
+          finalTotal: originalTotal,
+          lines: cartLines.map(l => ({
+            sku: l.sku,
+            name: l.name,
+            qty: l.qty,
+            unitPrice: l.unitPrice,
+            originalLineTotal: l.qty * l.unitPrice,
+            discountAmount: 0,
+            finalLineTotal: l.qty * l.unitPrice,
+            appliedRule: "None"
+          }))
+        };
+      }
+      const rewardCat = (promo.freeItemCategory || "").trim().toLowerCase();
+      const rewardCandidates = cartLines
+        .map((l, idx) => ({ l, idx }))
+        .filter(({ l }) => !rewardCat || l.category.toLowerCase() === rewardCat);
+
+      let totalDiscount = 0;
+      const discPerLine: Record<number, number> = {};
+      if (rewardCandidates.length > 0) {
+        const sorted = [...rewardCandidates].sort((a, b) => a.l.unitPrice - b.l.unitPrice);
+        const freeUnitsAllowed = Math.floor(qualifyingQty / reqBuy) * freeQty;
+        let rem = freeUnitsAllowed;
+        for (const rc of sorted) {
+          if (rem <= 0) break;
+          const take = Math.min(rem, rc.l.qty);
+          const d = take * rc.l.unitPrice;
+          discPerLine[rc.idx] = (discPerLine[rc.idx] || 0) + d;
+          totalDiscount += d;
+          rem -= take;
+        }
+      }
+
+      return {
+        isEligible: true,
+        reason: totalDiscount > 0
+          ? `✅ Cross-Item Offer unlocked: Saved ₹${totalDiscount.toLocaleString("en-IN")} on free ${promo.freeItemCategory || "reward"} item!`
+          : `✅ Trigger met! Scan ${freeQty} ${promo.freeItemCategory || "gift"} item(s) to claim FREE offer.`,
+        originalTotal,
+        discountTotal: totalDiscount,
+        finalTotal: originalTotal - totalDiscount,
+        lines: cartLines.map((l, idx) => {
+          const orig = l.qty * l.unitPrice;
+          const disc = discPerLine[idx] || 0;
+          return {
+            sku: l.sku,
+            name: l.name,
+            qty: l.qty,
+            unitPrice: l.unitPrice,
+            originalLineTotal: orig,
+            discountAmount: disc,
+            finalLineTotal: orig - disc,
+            appliedRule: disc > 0 ? `${promo.name} (Free Reward Item)` : matchesItem(l) ? `${promo.name} (Trigger Line)` : "None",
+            isFreeItem: disc > 0
+          };
+        })
       };
     }
 
@@ -1479,6 +1708,13 @@ export class SmritiSalesPromotionService {
           if (!brandMatch && itemBrand) matchesTarget = false;
           if (promoBrands.length > 0 && !itemBrand) matchesTarget = false;
         }
+        const promoSkus = (promo.applicableSkus || []).map(s => s.trim().toLowerCase()).filter(Boolean);
+        const promoBarcodes = (promo.applicableBarcodes || []).map(b => b.trim().toLowerCase()).filter(Boolean);
+        if (promoSkus.length > 0 || promoBarcodes.length > 0) {
+          const skuMatched = itemSku && promoSkus.includes(itemSku);
+          const bcMatched = itemBarcode && (promoBarcodes.includes(itemBarcode) || promoSkus.includes(itemBarcode));
+          if (!skuMatched && !bcMatched) matchesTarget = false;
+        }
       }
 
       if (!matchesTarget) continue;
@@ -1520,6 +1756,21 @@ export class SmritiSalesPromotionService {
           discAmt = freePieces * rate;
           discPct = lineGross > 0 ? (discAmt / lineGross) * 100 : 0;
           appliedQty = freePieces;
+        } else {
+          continue;
+        }
+      } else if (promo.category === "ITEM_DISCOUNTED_RATE") {
+        const promoRate = promo.discountValue || 0;
+        const perUnitSave = Math.max(0, rate - promoRate);
+        discAmt = Math.round(perUnitSave * qty * 100) / 100;
+        discPct = lineGross > 0 ? (discAmt / lineGross) * 100 : 0;
+      } else if (promo.category === "ITEM_ADDITIONAL_ITEM") {
+        const buy = promo.buyQty || 1;
+        const extraUnits = Math.floor(qty / (buy + 1));
+        if (extraUnits > 0) {
+          discAmt = Math.round(((extraUnits * rate * (promo.discountValue || 50)) / 100) * 100) / 100;
+          discPct = lineGross > 0 ? (discAmt / lineGross) * 100 : 0;
+          appliedQty = extraUnits;
         } else {
           continue;
         }
