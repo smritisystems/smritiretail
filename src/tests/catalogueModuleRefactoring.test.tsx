@@ -23,6 +23,7 @@ import { GstTaxMappingStudio } from "../components/catalogue/GstTaxMappingStudio
 import { MerchandiseHierarchyTab } from "../components/catalogue/MerchandiseHierarchyTab.tsx";
 import { ENTERPRISE_MENU_ITEMS, flattenMenuSearchCatalog } from "../components/shell/EnterpriseMenuBar.tsx";
 import { mapModuleId } from "../components/shell/TabRenderer.tsx";
+import { filterNavigationTree } from "../components/shell/navigationAccess.ts";
 import * as apiFetchV1Module from "../lib/apiFetchV1.ts";
 import type { Product } from "../types.ts";
 
@@ -246,5 +247,15 @@ describe("Catalogue Module Progressive Disclosure & GST/Hierarchy Refactoring", 
     expect(catalogEntries.some((e) => e.moduleId === "gst-tax-master" && e.label === "GST Tax Slabs & HSN Mapping")).toBe(true);
     expect(catalogEntries.some((e) => e.moduleId === "merchandise-hierarchy" && e.label === "Merchandise Hierarchy")).toBe(true);
     expect(catalogEntries.some((e) => e.label === "Size Management" && e.moduleId === "size-management")).toBe(true);
+
+    // Verify deny-by-default resolvedNavigationIds retains ALL Catalogue items (including Size Management) for Manager/Admin
+    const adminResolved = ["masters", "item-master", "vendor-360", "sales-promotions", "profiles", "staff-management", "customer-master", "price-revision", "barcode", "crm", "terms-engine", "data-exchange", "company-setup"];
+    const filteredTree = filterNavigationTree(ENTERPRISE_MENU_ITEMS, adminResolved);
+    const filteredCatalogue = filteredTree.find((m) => m.id === "catalogue-menu");
+    const visibleCatLabels = flattenMenuSearchCatalog(filteredCatalogue ? [filteredCatalogue] : []).map((e) => e.label);
+    expect(visibleCatLabels).toContain("Size Management");
+    expect(visibleCatLabels).toContain("Quick Item Entry Grid");
+    expect(visibleCatLabels).toContain("Bulk Import / Export (CSV / Excel)");
+    expect(visibleCatLabels).toContain("Serial No. Configuration");
   });
 });

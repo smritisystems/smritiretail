@@ -43,9 +43,9 @@ interface HierarchyLevelDef {
 const HIERARCHY_LEVELS: HierarchyLevelDef[] = [
   { key: "department", lookupType: "department", label: "1. Department", subtitle: "Men / Women / Kids / Sports" },
   { key: "category", lookupType: "category", label: "2. Category", subtitle: "Footwear / Apparel / Accessories" },
-  { key: "sub_category", lookupType: "sub_category", label: "3. Sub-Category", subtitle: "Sneakers / Sandals / Formal" },
+  { key: "sub_category", lookupType: "subcategory", label: "3. Sub-Category", subtitle: "Sneakers / Sandals / Formal" },
   { key: "brand", lookupType: "brand", label: "4. Brand", subtitle: "Campus / Woodland / Puma" },
-  { key: "season", lookupType: "season", label: "5. Season / Collection", subtitle: "SS26 / AW26 / Core All-Season" },
+  { key: "season", lookupType: "collection_type", label: "5. Season / Collection", subtitle: "SS26 / AW26 / Core All-Season" },
 ];
 
 function extractHierarchyValue(p: Product, key: HierarchyLevelDef["key"]): string {
@@ -54,7 +54,7 @@ function extractHierarchyValue(p: Product, key: HierarchyLevelDef["key"]): strin
   if (key === "category") return String(p.category ?? attrs.category ?? "").trim();
   if (key === "sub_category") return String((p as any).sub_category ?? (p as any).subcategory ?? attrs.sub_category ?? attrs.subCategory ?? "").trim();
   if (key === "brand") return String(p.brand ?? attrs.brand ?? "").trim();
-  return String((p as any).season ?? (p as any).collection ?? attrs.season ?? attrs.collection ?? "").trim();
+  return String((p as any).season ?? (p as any).collection ?? (p as any).collection_type ?? attrs.season ?? attrs.collection ?? attrs.collection_type ?? "").trim();
 }
 
 export const MerchandiseHierarchyTab: React.FC<MerchandiseHierarchyTabProps> = ({
@@ -181,7 +181,8 @@ export const MerchandiseHierarchyTab: React.FC<MerchandiseHierarchyTabProps> = (
         body: JSON.stringify({
           code: cleanCode,
           name: cleanName,
-          is_active: true,
+          active: true,
+          data: { description: cleanName },
         }),
       });
       onNotification?.("Hierarchy Updated", `Added "${cleanName}" to ${def.label}.`, "success");
