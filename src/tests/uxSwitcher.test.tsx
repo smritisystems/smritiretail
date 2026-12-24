@@ -287,6 +287,8 @@ describe('SMRITI Retail OS — Premium UX Switcher & Presentation Verification',
     expect(regularHtml).toContain('aria-label="Enterprise Main Menu"');
     expect(regularHtml).toContain('Search Menu Item...');
     expect(regularHtml).toContain('Ctrl+K');
+    expect(regularHtml).toContain('/smriti-retail-os-logo.png');
+    expect(regularHtml).toContain('alt="SMRITI Retail OS"');
   });
 
   it('8. FioriLaunchpad presents plain-language tasks, personal workspaces, and expandable shortcuts', () => {

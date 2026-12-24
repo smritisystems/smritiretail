@@ -155,21 +155,19 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
       } px-3 flex items-center justify-between gap-2 border-b border-white/15 select-none shadow-sm z-30 relative shrink-0 transition-[height] duration-150 motion-reduce:transition-none motion-reduce:duration-0`}
     >
       {/* Left Brand Mark */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-2 shrink-0 pr-1.5 border-r border-white/20">
         <button
           type="button"
           onClick={onNavigateHome}
           aria-label="Go to Home Summary"
-          title="Go to Home Summary (Alt+D)"
-          className="flex items-center gap-2 px-1.5 py-1 hover:bg-white/12 rounded-md transition-colors text-left shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
+          title="SMRITI Retail OS — Go to Home Summary (Alt+D)"
+          className="flex items-center bg-white hover:bg-blue-50 px-2 py-0.5 rounded-md transition-colors shrink-0 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
         >
-          <div className="w-7 h-7 bg-white text-theme-primary-active font-black text-xs flex items-center justify-center rounded-md tracking-tighter shadow-xs">
-            S
-          </div>
-          <div className="hidden sm:block leading-none pr-1 border-r border-white/20">
-            <span className="font-bold text-sm tracking-wide block">Smriti</span>
-            <span className="text-[9px] text-blue-200 tracking-wider font-medium">Retail OS</span>
-          </div>
+          <img
+            src="/smriti-retail-os-logo.png"
+            alt="SMRITI Retail OS"
+            className={`${isCompactTopBar ? "h-5" : "h-7"} w-auto object-contain select-none`}
+          />
         </button>
       </div>
 
