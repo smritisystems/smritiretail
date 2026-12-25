@@ -1302,7 +1302,7 @@ class CanonicalSalesPostingWriter:
             sp_id
             for sp_id in (
                 [getattr(req, "salesperson_id", None), req.context.cashier_id]
-                + [getattr(l, "salesperson_id", None) for l in calc_result.lines]
+                + [getattr(calc_line, "salesperson_id", None) for calc_line in calc_result.lines]
             )
             if sp_id
         }
@@ -1317,7 +1317,7 @@ class CanonicalSalesPostingWriter:
                         CommissionParticipant.person_name,
                     ).where(
                         CommissionParticipant.company_id == company_id,
-                        CommissionParticipant.is_deleted == False,
+                        CommissionParticipant.is_deleted.is_(False),
                         (CommissionParticipant.id.in_(sp_lookup_ids) | CommissionParticipant.user_id.in_(sp_lookup_ids)),
                     )
                 )

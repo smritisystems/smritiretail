@@ -700,6 +700,7 @@ export const F9BusinessDashboardModal: React.FC<F9BusinessDashboardModalProps> =
                 <label className="block font-semibold mb-1">Recipient Email</label>
                 <input
                   type="email"
+                  data-field-key="recipient_email"
                   value={mailTo}
                   onChange={(e) => setMailTo(e.target.value)}
                   placeholder="owner@company.com"
@@ -710,6 +711,7 @@ export const F9BusinessDashboardModal: React.FC<F9BusinessDashboardModalProps> =
                 <label className="block font-semibold mb-1">Subject</label>
                 <input
                   type="text"
+                  data-field-key="email_subject"
                   value={mailSubject}
                   onChange={(e) => setMailSubject(e.target.value)}
                   className="w-full h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"

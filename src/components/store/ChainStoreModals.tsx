@@ -234,6 +234,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
               <label className="mb-1 block font-semibold">Store / Branch Code *</label>
               <input
                 type="text"
+                data-field-key="branch_code"
                 required
                 disabled={!isBranchEditable}
                 value={code}
@@ -246,6 +247,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
               <label className="mb-1 block font-semibold">Store / Branch Name *</label>
               <input
                 type="text"
+                data-field-key="branch_name"
                 required
                 disabled={!isBranchEditable}
                 value={name}
@@ -274,6 +276,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
               <label className="mb-1 block font-semibold">Stock Visibility Group</label>
               <input
                 list="visibility-groups-list"
+                data-field-key="visibility_group_code"
                 value={visGroup}
                 onChange={(e) => setVisGroup(e.target.value.toUpperCase())}
                 placeholder="e.g. MUMBAI_SOUTH"
@@ -308,6 +311,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
                 <label className="mb-1 block font-semibold">City</label>
                 <input
                   type="text"
+                  data-field-key="city"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
@@ -317,6 +321,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
                 <label className="mb-1 block font-semibold">State</label>
                 <input
                   type="text"
+                  data-field-key="state"
                   value={stateName}
                   onChange={(e) => setStateName(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
@@ -326,6 +331,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
                 <label className="mb-1 block font-semibold">GSTIN</label>
                 <input
                   type="text"
+                  data-field-key="gstin"
                   value={gstin}
                   onChange={(e) => setGstin(e.target.value.toUpperCase())}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs uppercase"
@@ -335,6 +341,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
                 <label className="mb-1 block font-semibold">Mailing Address</label>
                 <input
                   type="text"
+                  data-field-key="address_line1"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
@@ -344,6 +351,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
                 <label className="mb-1 block font-semibold">Phone</label>
                 <input
                   type="text"
+                  data-field-key="phone"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
@@ -401,6 +409,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
                 <label className="mb-1 block font-semibold">Partner Comp Code</label>
                 <input
                   type="text"
+                  data-field-key="shoper_comp_code"
                   value={compCode}
                   onChange={(e) => setCompCode(e.target.value.toUpperCase())}
                   placeholder="e.g. A01"
@@ -422,6 +431,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
                 <label className="mb-1 block font-semibold">Buying Factor</label>
                 <input
                   type="number"
+                  data-field-key="buying_factor"
                   step="0.0001"
                   min="0.0001"
                   value={buyingFactor}
@@ -433,6 +443,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
                 <label className="mb-1 block font-semibold">Selling Factor</label>
                 <input
                   type="number"
+                  data-field-key="selling_factor"
                   step="0.0001"
                   min="0.0001"
                   value={sellingFactor}
@@ -491,6 +502,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
               <label className="mb-1 block font-semibold">Franchise Credit Limit (₹)</label>
               <input
                 type="number"
+                data-field-key="credit_limit"
                 step="0.01"
                 value={creditLimit}
                 onChange={(e) => setCreditLimit(e.target.value)}
@@ -502,6 +514,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
               <label className="mb-1 block font-semibold">Franchise / SIS Margin %</label>
               <input
                 type="number"
+                data-field-key="franchise_margin_pct"
                 step="0.01"
                 value={franchiseMargin}
                 onChange={(e) => setFranchiseMargin(e.target.value)}
@@ -513,6 +526,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
               <label className="mb-1 block font-semibold">Settlement Bank / Account Ref</label>
               <input
                 type="text"
+                data-field-key="settlement_bank_ref"
                 value={bankName ? `${bankName}${bankAcct ? ` · ${bankAcct}` : ""}` : bankAcct}
                 onChange={(e) => {
                   const parts = e.target.value.split("·");
@@ -690,6 +704,7 @@ export const VisibilityProfileModal: React.FC<VisibilityProfileModalProps> = ({
               <label className="mb-1 block font-semibold">Profile Code *</label>
               <input
                 type="text"
+                data-field-key="visibility_profile_code"
                 required
                 value={profileCode}
                 onChange={(e) => setProfileCode(e.target.value.toUpperCase())}
@@ -701,6 +716,7 @@ export const VisibilityProfileModal: React.FC<VisibilityProfileModalProps> = ({
               <label className="mb-1 block font-semibold">Policy Name *</label>
               <input
                 type="text"
+                data-field-key="visibility_profile_name"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -740,6 +756,7 @@ export const VisibilityProfileModal: React.FC<VisibilityProfileModalProps> = ({
               ) : (
                 <input
                   type="text"
+                  data-field-key="visibility_subject_id"
                   value={subjectId}
                   onChange={(e) => setSubjectId(e.target.value)}
                   placeholder="e.g. CASHIER, MANAGER, PROMOTER"

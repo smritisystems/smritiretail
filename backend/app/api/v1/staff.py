@@ -595,7 +595,7 @@ async def list_staff_f2_lookup(
 
     participants = (await company_db.execute(select(CommissionParticipant).where(
         CommissionParticipant.company_id == cid,
-        CommissionParticipant.is_deleted == False,
+        CommissionParticipant.is_deleted.is_(False),
     ).order_by(CommissionParticipant.person_name.asc()))).scalars().all()
     participants_by_user = {p.user_id: p for p in participants if p.user_id}
 
@@ -1131,11 +1131,11 @@ async def list_personnel(
     """
     stmt = select(CommissionParticipant).where(
         CommissionParticipant.company_id == tenant.company_id,
-        CommissionParticipant.is_deleted == False,
+        CommissionParticipant.is_deleted.is_(False),
     )
     if active_only:
         stmt = stmt.where(
-            CommissionParticipant.is_active == True,
+            CommissionParticipant.is_active.is_(True),
             func.upper(func.coalesce(CommissionParticipant.status, "Active")) == "ACTIVE",
         )
     stmt = stmt.order_by(CommissionParticipant.person_name)
@@ -1168,7 +1168,7 @@ async def create_personnel(
     if clean_code:
         existing_code = (await db.execute(select(CommissionParticipant.id).where(
             CommissionParticipant.company_id == tenant.company_id,
-            CommissionParticipant.is_deleted == False,
+            CommissionParticipant.is_deleted.is_(False),
             func.upper(CommissionParticipant.code) == clean_code,
         ).limit(1))).scalar_one_or_none()
         if existing_code:
@@ -1209,7 +1209,7 @@ async def update_personnel(
     participant = (await db.execute(select(CommissionParticipant).where(
         CommissionParticipant.id == participant_id,
         CommissionParticipant.company_id == tenant.company_id,
-        CommissionParticipant.is_deleted == False,
+        CommissionParticipant.is_deleted.is_(False),
     ))).scalar_one_or_none()
     if not participant:
         raise HTTPException(status_code=404, detail="We couldn't find that salesperson record.")
@@ -1225,7 +1225,7 @@ async def update_personnel(
         if clean_code:
             conflict = (await db.execute(select(CommissionParticipant.id).where(
                 CommissionParticipant.company_id == tenant.company_id,
-                CommissionParticipant.is_deleted == False,
+                CommissionParticipant.is_deleted.is_(False),
                 CommissionParticipant.id != participant.id,
                 func.upper(CommissionParticipant.code) == clean_code,
             ).limit(1))).scalar_one_or_none()
@@ -3036,7 +3036,7 @@ async def create_staff_placement(
     control_user = (await control_db.execute(select(User).where(
         User.id == user_id,
         User.company_id == tenant.company_id,
-        User.is_deleted == False,
+        User.is_deleted.is_(False),
     ))).scalar_one_or_none()
     if not control_user:
         raise HTTPException(status_code=404, detail="Staff identity was not found in the active company.")
@@ -3064,7 +3064,7 @@ async def create_personnel_placement(
     participant = (await db.execute(select(CommissionParticipant).where(
         CommissionParticipant.id == participant_id,
         CommissionParticipant.company_id == tenant.company_id,
-        CommissionParticipant.is_deleted == False,
+        CommissionParticipant.is_deleted.is_(False),
     ))).scalar_one_or_none()
     if not participant:
         raise HTTPException(status_code=404, detail="Salesperson record was not found in the active company.")
@@ -3121,7 +3121,7 @@ async def reassign_staff_placement(
     control_user = (await control_db.execute(select(User).where(
         User.id == user_id,
         User.company_id == tenant.company_id,
-        User.is_deleted == False,
+        User.is_deleted.is_(False),
     ))).scalar_one_or_none()
     if not control_user:
         raise HTTPException(status_code=404, detail="Staff identity was not found in the active company.")

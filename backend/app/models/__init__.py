@@ -128,9 +128,15 @@ from .item_master import (
     ItemInventoryPolicy,
 )
 from .article_profile import ArticleCreationProfile
-from .tax_management import HsnClassificationRule, TaxRateRevision
-from .payment_mode import PaymentMode
-from .chain_governance import ChainNodePolicy, VisibilityScopeProfile
+from .tax_management import (
+    HsnClassificationRule as HsnClassificationRule,
+    TaxRateRevision as TaxRateRevision,
+)
+from .payment_mode import PaymentMode as PaymentMode
+from .chain_governance import (
+    ChainNodePolicy as ChainNodePolicy,
+    VisibilityScopeProfile as VisibilityScopeProfile,
+)
 
 # Canonical Pricing, Payment Ledger & Document Sequence Models (Slice 4)
 from .pricing import (

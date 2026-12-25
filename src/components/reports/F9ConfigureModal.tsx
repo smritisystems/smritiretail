@@ -278,6 +278,7 @@ export const F9ConfigureModal: React.FC<F9ConfigureModalProps> = ({
                 <label className="block text-[11px] font-semibold mb-1">Custom Report Name</label>
                 <input
                   type="text"
+                  data-field-key="f9_custom_report_name"
                   value={customName}
                   onChange={(e) => setCustomName(e.target.value)}
                   placeholder="e.g. Footwear Brand Wise Sales"
@@ -517,6 +518,7 @@ export const F9ConfigureModal: React.FC<F9ConfigureModalProps> = ({
                 <label className="font-medium text-slate-600 dark:text-slate-300 ml-2">Configuration Name:</label>
                 <input
                   type="text"
+                  data-field-key="f9_config_name"
                   data-testid="f9-config-name-input"
                   value={configName}
                   onChange={(e) => setConfigName(e.target.value)}

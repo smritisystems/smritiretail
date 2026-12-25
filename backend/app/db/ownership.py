@@ -225,6 +225,7 @@ TABLE_OWNERSHIP: Dict[str, TableOwner] = {
     "payment_modes":                         TableOwner.TENANT,
     "chain_node_policies":                   TableOwner.TENANT,
     "visibility_scope_profiles":             TableOwner.TENANT,
+    "customer_price_groups":                 TableOwner.TENANT,
     "item_supplier_settings":                TableOwner.TENANT,
     "item_sales_settings":                   TableOwner.TENANT,
     "item_inventory_policies":               TableOwner.TENANT,

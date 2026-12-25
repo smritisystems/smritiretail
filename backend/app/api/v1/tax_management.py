@@ -15,17 +15,16 @@ Classification: Internal — Duties & Taxes Governance API (Slabs, HSN Rules, Pu
 from datetime import date, datetime, timezone
 from decimal import Decimal
 import uuid as uuid_pkg
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...api.deps import TenantContext, get_company_db, get_current_user, get_tenant_context
 from ...models.auth import User, UserRole
 from ...models.inventory import Product
-from ...models.item_master import Item, ItemTaxProfile, ItemVariant
 from ...models.localization import HsnSacCodeRef, TaxReferenceRef
 from ...models.tax_management import HsnClassificationRule, TaxRateRevision
 from ...services.gst_governance import sync_variant_tax_to_linked_records

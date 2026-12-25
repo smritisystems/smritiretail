@@ -178,6 +178,7 @@ export const FloorSalespeopleModal: React.FC<FloorSalespeopleModalProps> = ({
               <label className="block text-[11px] font-bold text-slate-600 mb-1">Short Code</label>
               <input
                 type="text"
+                data-field-key="personnel_code"
                 maxLength={16}
                 placeholder="e.g. S01"
                 value={codeInput}
@@ -189,6 +190,7 @@ export const FloorSalespeopleModal: React.FC<FloorSalespeopleModalProps> = ({
               <label className="block text-[11px] font-bold text-slate-600 mb-1">Salesperson Name *</label>
               <input
                 type="text"
+                data-field-key="personnel_name"
                 required
                 placeholder="e.g. Arjun Verma"
                 value={nameInput}
@@ -200,6 +202,7 @@ export const FloorSalespeopleModal: React.FC<FloorSalespeopleModalProps> = ({
               <label className="block text-[11px] font-bold text-slate-600 mb-1">Mobile (Optional)</label>
               <input
                 type="tel"
+                data-field-key="personnel_mobile"
                 maxLength={20}
                 placeholder="e.g. 9876543210"
                 value={mobileInput}

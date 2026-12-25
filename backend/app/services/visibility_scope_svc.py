@@ -17,10 +17,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
-from sqlalchemy import and_, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models.auth import User, UserRole
+from ..models.auth import User
 from ..models.chain_governance import VisibilityScopeProfile
 from ..models.party import Party
 from ..models.purchase import Supplier

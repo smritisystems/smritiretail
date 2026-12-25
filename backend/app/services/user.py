@@ -916,7 +916,7 @@ class UserService:
             q = q.where(
                 or_(
                     User.status.in_(("Inactive", "Locked")),
-                    User.is_active == False,
+                    User.is_active.is_(False),
                     User.locked_until > now_utc,
                 )
             )
