@@ -454,6 +454,19 @@ def _guard_migration_steps(migration_context, connection, test_scope_filter_enab
                             connection,
                             db_name=current_database,
                         )
+                if (
+                    _is_upgrade
+                    and connection is not None
+                    and "v1604_seed_system_parameters_menu" in _revision_ids
+                ):
+                    from app.db.bootstrap import has_v1604_default_company_scope
+
+                    if not has_v1604_default_company_scope(connection):
+                        logging.getLogger("alembic.env").warning(
+                            "Skipping legacy COMP-001 insert in v1604_seed_system_parameters_menu on empty/control DB; "
+                            "forward-only v1609_system_parameters_menu_control_scope registers global NULL-scoped menu."
+                        )
+                        return None
                 return _original_step_fn(**kwargs)
 
             step.migration_fn = guarded_step_fn

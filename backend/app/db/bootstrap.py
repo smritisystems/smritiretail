@@ -184,3 +184,20 @@ def bootstrap_company_database_prerequisites(
         "columns_added": changed_columns,
         "message": "Added missing Company DB bootstrap prerequisites without backfill."
     }
+
+
+def has_v1604_default_company_scope(connection: Connection) -> bool:
+    """Return True when legacy COMP-001/BR-MAIN-001 rows exist for shipped v1604 menu seeding."""
+    has_companies = connection.execute(sa.text("SELECT to_regclass('public.companies');")).scalar()
+    has_branches = connection.execute(sa.text("SELECT to_regclass('public.branches');")).scalar()
+    if has_companies is None or has_branches is None:
+        return False
+
+    return bool(
+        connection.execute(
+            sa.text(
+                "SELECT EXISTS(SELECT 1 FROM companies WHERE id = 'COMP-001') "
+                "AND EXISTS(SELECT 1 FROM branches WHERE id = 'BR-MAIN-001');"
+            )
+        ).scalar()
+    )
