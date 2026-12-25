@@ -61,6 +61,7 @@ router = APIRouter()
     "/customers/check-duplicate",
     response_model=CustomerDuplicateCheckResponse,
     status_code=200,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER, UserRole.SALES_EXECUTIVE))],
 )
 async def check_customer_duplicate(
     payload: CustomerDuplicateCheckRequest,
@@ -150,6 +151,7 @@ class CustomerValidationRequest(BaseModel):
 
 @router.post(
     "/customers/validate-add",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER, UserRole.SALES_EXECUTIVE))],
 )
 async def validate_customer_add(
     validation_request: CustomerValidationRequest,
@@ -354,7 +356,11 @@ async def update_customer(
     return CustomerResponse.from_orm_customer(customer, tenant_ctx.company_id)
 
 
-@router.put("/customers", response_model=CustomerResponse)
+@router.put(
+    "/customers",
+    response_model=CustomerResponse,
+    dependencies=[Depends(require_role(UserRole.CASHIER, UserRole.MANAGER, UserRole.SYSADMIN))],
+)
 async def upsert_customer(
     customer_in: CustomerCreate,
     db: AsyncSession = Depends(get_company_db),
@@ -973,6 +979,7 @@ async def get_crm_segment(
     summary="Add Customer to Segment",
     tags=["Customer Catalogue"],
     status_code=201,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
 )
 async def add_segment_member(
     segment_id: str,
@@ -1571,7 +1578,7 @@ async def grant_loyalty_bonus(
     body:      LoyaltyAdjIn,
     tenant:    TenantContext    = Depends(get_tenant_context),
     db:        AsyncSession     = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """
     LYL-ADJ-001 -- Grant BONUS points to a loyalty member.
@@ -1600,7 +1607,7 @@ async def expire_loyalty_points(
     body:      LoyaltyAdjIn,
     tenant:    TenantContext    = Depends(get_tenant_context),
     db:        AsyncSession     = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """
     LYL-ADJ-002 -- Expire / deduct points from a loyalty member.

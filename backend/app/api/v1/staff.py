@@ -36,7 +36,7 @@ from sqlalchemy.future import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from ...core.logging import logger
-from ...api.deps import get_db, get_company_db, get_tenant_context, get_current_user, TenantContext
+from ...api.deps import get_db, get_company_db, get_tenant_context, get_current_user, require_role, TenantContext
 from ...db.session import async_session
 from ...models.commission import CommissionParticipant, CommissionProgram, CommissionRule, CommissionLedger
 from ...models.auth import User, UserRole
@@ -284,27 +284,6 @@ async def list_staff_placement_options(
         "branches": [{"id": branch.id, "code": branch.code, "name": branch.name} for branch in branches],
         "stores": [],
     }
-
-
-def _require_manager(current_user: User) -> None:
-    if current_user.role not in (UserRole.MANAGER, UserRole.SYSADMIN):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Manager approval is required for this HR action.")
-
-
-def _require_bulk_attendance_permission(current_user: User) -> None:
-    allowed_roles = (
-        UserRole.SYSADMIN,
-        UserRole.ADMIN,
-        UserRole.MANAGER,
-        UserRole.STORE_MANAGER,
-        UserRole.BRANCH_ADMIN,
-        UserRole.HR_EXECUTIVE,
-    )
-    if current_user.role not in allowed_roles:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Manager or HR authorization is required for bulk attendance actions.",
-        )
 
 
 async def _resolve_company_local_user(control_user: User, db: AsyncSession, tenant: TenantContext) -> User:
@@ -731,10 +710,9 @@ async def update_staff_directory_profile(
     tenant: TenantContext = Depends(get_tenant_context),
     control_db: AsyncSession = Depends(get_db),
     company_db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Update company-owned employment data without writing HR fields to smritisys.users."""
-    _require_manager(current_user)
     user = (await control_db.execute(select(User).where(
         User.id == user_id,
         or_(User.company_id == tenant.company_id, User.company_id.is_(None)),
@@ -956,10 +934,9 @@ async def upload_staff_photo(
     tenant: TenantContext = Depends(get_tenant_context),
     control_db: AsyncSession = Depends(get_db),
     company_db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Upload, optimize to WebP via SPIF, and attach staff headshot photo."""
-    _require_manager(current_user)
     user = (await control_db.execute(select(User).where(
         User.id == user_id,
         User.company_id == tenant.company_id,
@@ -1042,10 +1019,9 @@ async def delete_staff_photo(
     tenant: TenantContext = Depends(get_tenant_context),
     control_db: AsyncSession = Depends(get_db),
     company_db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Delete staff photo."""
-    _require_manager(current_user)
     profile = (await company_db.execute(select(StaffProfile).where(
         StaffProfile.company_id == tenant.company_id,
         StaffProfile.user_id == user_id,
@@ -1156,10 +1132,9 @@ async def create_personnel(
     req: PersonnelCreate,
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Register a login-less floor salesperson or commission participant."""
-    _require_manager(current_user)
     clean_name = (req.person_name or "").strip()
     if not clean_name:
         raise HTTPException(status_code=400, detail="Please enter the salesperson's full name.")
@@ -1202,10 +1177,9 @@ async def update_personnel(
     req: PersonnelUpdate,
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Update a floor salesperson / commission participant (short code, mobile, allow_in_billing, status)."""
-    _require_manager(current_user)
     participant = (await db.execute(select(CommissionParticipant).where(
         CommissionParticipant.id == participant_id,
         CommissionParticipant.company_id == tenant.company_id,
@@ -1328,24 +1302,13 @@ async def create_incentive(
     payload: IncentiveCreate,
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
     STAFF-002 (write) -- Create Incentive Rule (Shoper9: SR443900.EXE MnuNo 612/6124).
     Adds a new commission rule (incentive slab) to an existing program.
     Role guard: ADMIN or SYSADMIN.
     """
-    role = getattr(current_user, "role", "").upper()
-    if role not in ("ADMIN", "SYSADMIN", "SUPERADMIN"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code":    "SMRITI-PERM-001",
-                "message": "You do not have permission to define incentive rules.",
-                "action":  "Contact your system administrator to request access.",
-            },
-        )
-
     # Verify program exists
     prog = (await db.execute(
         select(CommissionProgram).where(
@@ -1552,7 +1515,7 @@ async def settle_commission(
     payload: CommissionSettleRequest,
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """
     Settle & Disburse Accrued Employee Commissions.
@@ -1560,12 +1523,6 @@ async def settle_commission(
     and appends an authoritative, immutable balancing 'PAID' ledger entry.
     Restricted to SYSADMIN and MANAGER roles.
     """
-    if current_user.role not in (UserRole.SYSADMIN, UserRole.MANAGER):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only Store Managers and System Administrators may disburse and settle commissions."
-        )
-
     # Resolve target participant
     target_part: Optional[CommissionParticipant] = None
     if payload.participant_id:
@@ -1931,15 +1888,12 @@ async def finalize_wage(
     payload: WageFinalizeRequest,
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """
     Freezes and finalizes monthly payroll statement in wage_statements ledger.
     Once finalized, past attendance edits cannot alter wage numbers.
     """
-    if current_user.role not in (UserRole.SYSADMIN, UserRole.MANAGER):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only managers or sysadmins may finalize wages.")
-
     statement = await WageCalculationService.finalize_wage_statement(
         db=db,
         company_id=tenant.company_id,
@@ -2011,7 +1965,7 @@ async def bulk_create_attendance(
     tenant: TenantContext = Depends(get_tenant_context),
     control_db: AsyncSession = Depends(get_db),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.HR_EXECUTIVE)),
 ):
     """
     R-10: Bulk Attendance Mark Endpoint.
@@ -2019,8 +1973,6 @@ async def bulk_create_attendance(
     Idempotent per (user_id, attendance_date) — skips duplicates and preserves biometric records.
     Role permissions: SYSADMIN, ADMIN, MANAGER, STORE_MANAGER, BRANCH_ADMIN, HR_EXECUTIVE.
     """
-    _require_bulk_attendance_permission(current_user)
-
     if not payload:
         raise HTTPException(status_code=422, detail="At least one attendance record is required.")
     if len(payload) > 500:
@@ -2775,9 +2727,8 @@ async def decide_leave_request(
     payload: LeaveDecision,
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_manager(current_user)
     if payload.status not in {"APPROVED", "REJECTED"}:
         raise HTTPException(status_code=422, detail="Leave decision must be APPROVED or REJECTED.")
     request = (await db.execute(select(LeaveRequest).where(
@@ -3030,9 +2981,8 @@ async def create_staff_placement(
     tenant: TenantContext = Depends(get_tenant_context),
     control_db: AsyncSession = Depends(get_db),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_manager(current_user)
     control_user = (await control_db.execute(select(User).where(
         User.id == user_id,
         User.company_id == tenant.company_id,
@@ -3057,10 +3007,9 @@ async def create_personnel_placement(
     payload: StaffPlacementCreate,
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Assign a login-less floor salesperson to an internal branch or partner store."""
-    _require_manager(current_user)
     participant = (await db.execute(select(CommissionParticipant).where(
         CommissionParticipant.id == participant_id,
         CommissionParticipant.company_id == tenant.company_id,
@@ -3084,9 +3033,8 @@ async def decide_staff_placement(
     payload: StaffPlacementDecision,
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_manager(current_user)
     if payload.status not in {"ACTIVE", "REJECTED", "CANCELLED"}:
         raise HTTPException(status_code=422, detail="Placement decision must be ACTIVE, REJECTED, or CANCELLED.")
     row = (await db.execute(select(StaffPlacementAssignment).where(
@@ -3114,10 +3062,9 @@ async def reassign_staff_placement(
     tenant: TenantContext = Depends(get_tenant_context),
     control_db: AsyncSession = Depends(get_db),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Close the current placement and create a new pending placement atomically."""
-    _require_manager(current_user)
     control_user = (await control_db.execute(select(User).where(
         User.id == user_id,
         User.company_id == tenant.company_id,

@@ -30,8 +30,9 @@ from sqlalchemy.future import select
 from sqlalchemy import text
 
 from ...api.deps import (
-    get_company_db, get_tenant_context, get_current_user, TenantContext
+    get_company_db, get_tenant_context, get_current_user, require_role, TenantContext
 )
+from ...models.auth import UserRole
 from ...models.inventory import StockMovement
 from ...models.profitability import ProductCostValuation  # WAC cost freeze at approval time
 from ...services.stock_ledger import InternalCost, MovementRequest, StockLedger
@@ -163,24 +164,12 @@ async def create_stock_take(
     payload: StockTakeCreate,
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """
     PHY-002 -- Create Physical Stock Take (Shoper9: SR323400.EXE MnuNo 350/351).
     Creates a new stock-take session with optional pre-populated count lines.
-    Role guard: ADMIN, SYSADMIN, STOREKEEPER.
     """
-    role = (getattr(current_user, "role", "") or "").upper()
-    if role not in ("ADMIN", "SYSADMIN", "SUPERADMIN", "STOREKEEPER", "MANAGER"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code":    "SMRITI-PERM-001",
-                "message": "You do not have permission to create a stock take session.",
-                "action":  "Contact your store manager or system administrator.",
-            },
-        )
-
     company_id = tenant.company_id if tenant else None
     branch_id  = tenant.branch_id  if tenant else None
     creator    = getattr(current_user, "id", None) or "system"
@@ -450,7 +439,7 @@ async def approve_stock_take(
     take_id: str,
     db: AsyncSession = Depends(get_company_db),
     tenant: TenantContext = Depends(get_tenant_context),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """
     PHY-005 -- Approve Stock Take Session.
@@ -470,17 +459,6 @@ async def approve_stock_take(
 
     Role guard: ADMIN or MANAGER.
     """
-    role = (getattr(current_user, "role", "") or "").upper()
-    if role not in ("ADMIN", "SYSADMIN", "SUPERADMIN", "MANAGER"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code":    "SMRITI-PERM-001",
-                "message": "Only managers or administrators can approve stock takes.",
-                "action":  "Contact your store manager.",
-            },
-        )
-
     # ------------------------------------------------------------------ #
     # 1. Load session
     # ------------------------------------------------------------------ #
@@ -642,7 +620,11 @@ class CountLineUpdate(BaseModel):
     counted_qty: Decimal
     notes:       Optional[str] = None
 
-@router.patch("/sessions/{take_id}/lines/{line_id}", status_code=200)
+@router.patch(
+    "/sessions/{take_id}/lines/{line_id}",
+    status_code=200,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
+)
 async def update_count_line(
     take_id:  str,
     line_id:  str,
@@ -726,7 +708,11 @@ async def update_count_line(
 # Sprint 19 -- closes the CompleteBtn gap in PhysicalStockTab.tsx
 # ---------------------------------------------------------------------------
 
-@router.patch("/sessions/{take_id}/complete", status_code=200)
+@router.patch(
+    "/sessions/{take_id}/complete",
+    status_code=200,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
+)
 async def complete_stock_take(
     take_id:  str,
     db:       AsyncSession = Depends(get_company_db),

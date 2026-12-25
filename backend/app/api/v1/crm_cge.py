@@ -17,8 +17,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 
-from ...api.deps import get_company_db, get_current_user
-from ...models.auth import User
+from ...api.deps import get_company_db, get_current_user, require_role
+from ...models.auth import User, UserRole
 from ...models.crm import CrmLead, CrmOpportunity
 from ...services.crm_engine import CrmGrowthEngine
 from ...schemas.crm_cge import (
@@ -47,7 +47,12 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 # Leads & Deals
 # ---------------------------------------------------------------------------
-@router.post("/leads", response_model=LeadResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/leads",
+    response_model=LeadResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER, UserRole.SALES_EXECUTIVE))],
+)
 async def create_crm_lead(
     req: LeadCreate,
     current_user: User = Depends(get_current_user),
@@ -78,7 +83,11 @@ async def create_crm_lead(
     )
 
 
-@router.put("/leads/{lead_id}", response_model=LeadResponse)
+@router.put(
+    "/leads/{lead_id}",
+    response_model=LeadResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER, UserRole.SALES_EXECUTIVE))],
+)
 async def update_crm_lead(
     lead_id: str,
     req: LeadUpdate,
@@ -114,7 +123,12 @@ async def update_crm_lead(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
 
-@router.post("/opportunities", response_model=OpportunityResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/opportunities",
+    response_model=OpportunityResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER, UserRole.SALES_EXECUTIVE))],
+)
 async def create_crm_opportunity(
     req: OpportunityCreate,
     current_user: User = Depends(get_current_user),
@@ -168,7 +182,11 @@ async def get_customer_segmentation(
 # ---------------------------------------------------------------------------
 # Loyalty Program & Points Ledger
 # ---------------------------------------------------------------------------
-@router.post("/loyalty/enroll-member", response_model=LoyaltyMemberResponse)
+@router.post(
+    "/loyalty/enroll-member",
+    response_model=LoyaltyMemberResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER, UserRole.SALES_EXECUTIVE))],
+)
 async def enroll_loyalty_member(
     req: LoyaltyMemberEnrollRequest,
     current_user: User = Depends(get_current_user),
@@ -196,7 +214,10 @@ async def enroll_loyalty_member(
     )
 
 
-@router.post("/loyalty/adjust-points")
+@router.post(
+    "/loyalty/adjust-points",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def adjust_loyalty_points(
     req: PointsAdjustmentRequest,
     current_user: User = Depends(get_current_user),
@@ -247,7 +268,11 @@ async def get_loyalty_member_ledger(
 # ---------------------------------------------------------------------------
 # Commission & Incentive Governance
 # ---------------------------------------------------------------------------
-@router.post("/commissions/calculate", response_model=CalculateCommissionResponse)
+@router.post(
+    "/commissions/calculate",
+    response_model=CalculateCommissionResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def calculate_and_post_commission(
     req: CalculateCommissionRequest,
     current_user: User = Depends(get_current_user),
@@ -270,7 +295,11 @@ async def calculate_and_post_commission(
 # ---------------------------------------------------------------------------
 # Referral Program
 # ---------------------------------------------------------------------------
-@router.post("/referrals/enroll", response_model=ReferralRelationshipResponse)
+@router.post(
+    "/referrals/enroll",
+    response_model=ReferralRelationshipResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER, UserRole.SALES_EXECUTIVE))],
+)
 async def enroll_referral(
     req: ReferralEnrollRequest,
     current_user: User = Depends(get_current_user),
@@ -294,7 +323,11 @@ async def enroll_referral(
     )
 
 
-@router.post("/referrals/credit-reward", response_model=ReferralRewardResponse)
+@router.post(
+    "/referrals/credit-reward",
+    response_model=ReferralRewardResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def credit_referral_reward(
     req: ReferralRewardCreditRequest,
     current_user: User = Depends(get_current_user),

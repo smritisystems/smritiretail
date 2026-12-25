@@ -30,7 +30,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from ...api.deps import get_company_db, get_current_user, get_tenant_context, TenantContext
+from ...api.deps import get_company_db, get_current_user, get_tenant_context, require_role, TenantContext
+from ...models.auth import UserRole
 from ...models.audit import ComplianceImmutableAuditLog
 from ...models.item_master import Item, ItemVariant, ItemBarcode, ItemWarehouseLocation
 from ...models.pricing import PriceBook, PriceBookEntry
@@ -185,7 +186,20 @@ async def _resolve_row(db: AsyncSession, row: Dict[str, Any]) -> Dict[str, Any]:
     return {"status": "NOT_FOUND"}
 
 
-@router.post("/preview", summary="Preview universal import rows")
+@router.post(
+    "/preview",
+    summary="Preview universal import rows",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.MANAGER,
+                UserRole.INVENTORY_MANAGER,
+                UserRole.PURCHASE_EXECUTIVE,
+            )
+        )
+    ],
+)
 async def preview_universal_import(
     request: ImportPreviewRequest,
     db: AsyncSession = Depends(get_company_db),
@@ -939,7 +953,12 @@ async def preview_universal_import(
     return {"target": request.target, "counts": counts, "rows": results, "row_results": results}
 
 
-@router.post("/commit", status_code=status.HTTP_200_OK, summary="Commit a universal import")
+@router.post(
+    "/commit",
+    status_code=status.HTTP_200_OK,
+    summary="Commit a universal import",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
+)
 async def commit_universal_import(
     request: ImportCommitRequest,
     db: AsyncSession = Depends(get_company_db),
@@ -2486,7 +2505,20 @@ async def download_item_master_template(
     )
 
 
-@router.post("/parse-spreadsheet", summary="Parse uploaded .xlsx workbook first sheet into TSV rows")
+@router.post(
+    "/parse-spreadsheet",
+    summary="Parse uploaded .xlsx workbook first sheet into TSV rows",
+    dependencies=[
+        Depends(
+            require_role(
+                UserRole.SYSADMIN,
+                UserRole.MANAGER,
+                UserRole.INVENTORY_MANAGER,
+                UserRole.PURCHASE_EXECUTIVE,
+            )
+        )
+    ],
+)
 async def parse_uploaded_spreadsheet(
     file: UploadFile = File(...),
     _current_user: Any = Depends(get_current_user),

@@ -24,7 +24,8 @@ from typing import Optional, List
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..deps import get_company_db, get_tenant_context, TenantContext
+from ..deps import get_company_db, get_tenant_context, require_role, TenantContext
+from ...models.auth import UserRole
 from ...schemas.procurement_phase2 import (
     RequisitionCreate, RequisitionApprovalAction, RequisitionRejectAction,
     RequisitionConvertToPORequest, RequisitionResponse,
@@ -42,7 +43,14 @@ router = APIRouter(prefix="/purchase", tags=["Procurement Phase 2 — PR & RFQ"]
 # 1. Purchase Requisitions (Store / Department Indents)
 # ─────────────────────────────────────────────────────────────────────────────
 
-@router.post("/requisitions/", response_model=RequisitionResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/requisitions/",
+    response_model=RequisitionResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.INVENTORY_MANAGER))
+    ],
+)
 async def create_requisition(
     payload: RequisitionCreate,
     tenant: TenantContext = Depends(get_tenant_context),
@@ -72,7 +80,13 @@ async def get_requisition(
     return await ProcurementPhase2Service(db, tenant).get_requisition(requisition_id)
 
 
-@router.post("/requisitions/{requisition_id}/submit", response_model=RequisitionResponse)
+@router.post(
+    "/requisitions/{requisition_id}/submit",
+    response_model=RequisitionResponse,
+    dependencies=[
+        Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.INVENTORY_MANAGER))
+    ],
+)
 async def submit_requisition(
     requisition_id: str,
     tenant: TenantContext = Depends(get_tenant_context),
@@ -82,7 +96,11 @@ async def submit_requisition(
     return await ProcurementPhase2Service(db, tenant).submit_requisition(requisition_id)
 
 
-@router.post("/requisitions/{requisition_id}/approve", response_model=RequisitionResponse)
+@router.post(
+    "/requisitions/{requisition_id}/approve",
+    response_model=RequisitionResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def approve_requisition(
     requisition_id: str,
     payload: RequisitionApprovalAction,
@@ -93,7 +111,11 @@ async def approve_requisition(
     return await ProcurementPhase2Service(db, tenant).approve_requisition(requisition_id, payload)
 
 
-@router.post("/requisitions/{requisition_id}/reject", response_model=RequisitionResponse)
+@router.post(
+    "/requisitions/{requisition_id}/reject",
+    response_model=RequisitionResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def reject_requisition(
     requisition_id: str,
     payload: RequisitionRejectAction,
@@ -104,7 +126,11 @@ async def reject_requisition(
     return await ProcurementPhase2Service(db, tenant).reject_requisition(requisition_id, payload)
 
 
-@router.post("/requisitions/{requisition_id}/cancel", response_model=RequisitionResponse)
+@router.post(
+    "/requisitions/{requisition_id}/cancel",
+    response_model=RequisitionResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def cancel_requisition(
     requisition_id: str,
     payload: RequisitionRejectAction,
@@ -115,7 +141,11 @@ async def cancel_requisition(
     return await ProcurementPhase2Service(db, tenant).cancel_requisition(requisition_id, payload.reason)
 
 
-@router.post("/requisitions/{requisition_id}/convert-to-po", response_model=PurchaseOrderResponse)
+@router.post(
+    "/requisitions/{requisition_id}/convert-to-po",
+    response_model=PurchaseOrderResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def convert_requisition_to_po(
     requisition_id: str,
     payload: RequisitionConvertToPORequest,
@@ -130,7 +160,14 @@ async def convert_requisition_to_po(
 # 2. Supplier RFQs
 # ─────────────────────────────────────────────────────────────────────────────
 
-@router.post("/rfqs/", response_model=RfqResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/rfqs/",
+    response_model=RfqResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.INVENTORY_MANAGER))
+    ],
+)
 async def create_rfq(
     payload: RfqCreate,
     tenant: TenantContext = Depends(get_tenant_context),
@@ -169,7 +206,13 @@ async def get_rfq(
     return item
 
 
-@router.post("/rfqs/{rfq_id}/issue", response_model=RfqResponse)
+@router.post(
+    "/rfqs/{rfq_id}/issue",
+    response_model=RfqResponse,
+    dependencies=[
+        Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.INVENTORY_MANAGER))
+    ],
+)
 async def issue_rfq(
     rfq_id: str,
     tenant: TenantContext = Depends(get_tenant_context),
@@ -179,7 +222,13 @@ async def issue_rfq(
     return await ProcurementPhase2Service(db, tenant).issue_rfq(rfq_id)
 
 
-@router.post("/rfqs/{rfq_id}/close", response_model=RfqResponse)
+@router.post(
+    "/rfqs/{rfq_id}/close",
+    response_model=RfqResponse,
+    dependencies=[
+        Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.INVENTORY_MANAGER))
+    ],
+)
 async def close_rfq(
     rfq_id: str,
     tenant: TenantContext = Depends(get_tenant_context),
@@ -203,7 +252,14 @@ async def get_rfq_comparison_matrix(
 # 3. Supplier Quotations
 # ─────────────────────────────────────────────────────────────────────────────
 
-@router.post("/quotations/", response_model=QuotationResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/quotations/",
+    response_model=QuotationResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.INVENTORY_MANAGER))
+    ],
+)
 async def create_quotation(
     payload: QuotationCreate,
     tenant: TenantContext = Depends(get_tenant_context),
@@ -246,7 +302,11 @@ async def get_quotation(
     return resp
 
 
-@router.post("/quotations/{quotation_id}/select", response_model=QuotationResponse)
+@router.post(
+    "/quotations/{quotation_id}/select",
+    response_model=QuotationResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def select_quotation(
     quotation_id: str,
     payload: QuotationSelectAction,
@@ -260,7 +320,11 @@ async def select_quotation(
     return resp
 
 
-@router.post("/quotations/{quotation_id}/convert-to-po", response_model=PurchaseOrderResponse)
+@router.post(
+    "/quotations/{quotation_id}/convert-to-po",
+    response_model=PurchaseOrderResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def convert_quotation_to_po(
     quotation_id: str,
     payload: QuotationConvertToPORequest,

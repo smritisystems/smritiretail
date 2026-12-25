@@ -528,6 +528,7 @@ async def list_inward_cost_types(
 @router.post(
     "/landed-cost/preview",
     response_model=CostAllocationPreviewResponse,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE))],
 )
 async def preview_landed_cost_allocation(
     payload: Dict[str, Any],
@@ -929,11 +930,13 @@ async def get_supplier_default_rate(
     "/debit-notes",
     response_model=DebitNoteResponse,
     status_code=201,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.ACCOUNTANT))],
 )
 @router.post(
     "/debit-notes/",
     response_model=DebitNoteResponse,
     status_code=201,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.ACCOUNTANT))],
 )
 async def create_debit_note(
     req: DebitNoteCreate,
@@ -950,11 +953,13 @@ async def create_debit_note(
     "/debit-notes/{debit_note_id}/cancel",
     response_model=DebitNoteResponse,
     status_code=200,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT))],
 )
 @router.post(
     "/debit-notes/{debit_note_id}/cancel/",
     response_model=DebitNoteResponse,
     status_code=200,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT))],
 )
 async def cancel_debit_note(
     debit_note_id: str,
@@ -983,21 +988,25 @@ async def cancel_debit_note(
     "/bills",
     response_model=PurchaseBillResponse,
     status_code=201,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.ACCOUNTANT))],
 )
 @router.post(
     "/bills/",
     response_model=PurchaseBillResponse,
     status_code=201,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.ACCOUNTANT))],
 )
 @router.post(
     "/invoices",
     response_model=PurchaseBillResponse,
     status_code=201,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.ACCOUNTANT))],
 )
 @router.post(
     "/invoices/",
     response_model=PurchaseBillResponse,
     status_code=201,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE, UserRole.ACCOUNTANT))],
 )
 async def create_purchase_bill(
     req: PurchaseBillCreate,
@@ -1068,18 +1077,21 @@ async def get_purchase_bill(
     response_model=dict,
     status_code=200,
     summary="Cancel Purchase Bill",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT))],
 )
 @router.post(
     "/bills/{bill_id}/cancel/",
     response_model=dict,
     status_code=200,
     include_in_schema=False,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT))],
 )
 @router.post(
     "/invoices/{bill_id}/cancel",
     response_model=dict,
     status_code=200,
     include_in_schema=False,
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT))],
 )
 async def cancel_purchase_bill(
     bill_id: str,
@@ -1223,6 +1235,7 @@ async def delete_vpa(
     response_model=POProductDecision,
     tags=["PO Vendor Control"],
     summary="Evaluate a single product for a vendor in a PO context",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE))],
 )
 async def evaluate_product(
     req: POProductEvaluateRequest,
@@ -1244,6 +1257,7 @@ async def evaluate_product(
     response_model=POProductBatchDecision,
     tags=["PO Vendor Control"],
     summary="Batch-evaluate multiple products for the PO browse dialog",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE))],
 )
 async def evaluate_products_batch(
     req: POProductBatchEvaluateRequest,
@@ -1352,6 +1366,7 @@ async def apply_purchasing_policy(
     response_model=POSubmitValidationResult,
     tags=["PO Vendor Control"],
     summary="Authoritative revalidation of all PO lines before submission (§16, §37)",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE))],
 )
 async def validate_po_submit(
     req: POSubmitValidationRequest,
@@ -1374,6 +1389,7 @@ async def validate_po_submit(
     response_model=POVendorChangeResult,
     tags=["PO Vendor Control"],
     summary="Re-evaluate all PO lines for a new vendor (§4, §22)",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE))],
 )
 async def evaluate_vendor_change(
     req: POVendorChangeRequest,
@@ -1395,6 +1411,7 @@ async def evaluate_vendor_change(
     response_model=PODuplicateCheckResult,
     tags=["PO Vendor Control"],
     summary="Check if a product already exists on the PO (§24)",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE))],
 )
 async def check_duplicate_product(
     req: PODuplicateCheckRequest,
