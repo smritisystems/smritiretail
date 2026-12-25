@@ -139,4 +139,32 @@ describe("QZ Tray Client Utility & Dispatch Suite", () => {
       })
     );
   });
+
+  it("7. should invoke authenticated /barcode/qz/certificate and POST /barcode/qz/sign callbacks via apiFetchV1", async () => {
+    vi.resetModules();
+    const freshApi = await import("../lib/apiFetchV1");
+    const freshQz = (await import("qz-tray")).default as any;
+    const { initQzSecurity: freshInitQzSecurity } = await import("../utils/qzTrayClient");
+
+    (freshApi.apiFetchV1 as any)
+      .mockResolvedValueOnce("-----BEGIN CERTIFICATE-----\nFAKECERT\n-----END CERTIFICATE-----")
+      .mockResolvedValueOnce("SIGNED_SHA512_BASE64==");
+
+    freshInitQzSecurity();
+
+    const certPromiseFactory = freshQz.security.setCertificatePromise.mock.calls[0][0];
+    const sigPromiseFactory = freshQz.security.setSignaturePromise.mock.calls[0][0];
+
+    const certValue = await new Promise((resolve, reject) => certPromiseFactory(resolve, reject));
+    expect(certValue).toContain("BEGIN CERTIFICATE");
+    expect(freshApi.apiFetchV1).toHaveBeenCalledWith("/barcode/qz/certificate", { method: "GET" });
+
+    const signExecutor = sigPromiseFactory("qz-print-challenge-payload");
+    const signatureValue = await new Promise((resolve, reject) => signExecutor(resolve, reject));
+    expect(signatureValue).toBe("SIGNED_SHA512_BASE64==");
+    expect(freshApi.apiFetchV1).toHaveBeenCalledWith("/barcode/qz/sign", {
+      method: "POST",
+      body: JSON.stringify({ request: "qz-print-challenge-payload" })
+    });
+  });
 });
