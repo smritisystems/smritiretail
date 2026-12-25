@@ -20,7 +20,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from ...api.deps import get_company_db, get_current_user
+from ...api.deps import get_company_db, get_current_user, require_role
+from ...models.auth import UserRole
 from ...models.promotions import (
     PromotionCampaign,
     PromotionRule,
@@ -67,7 +68,7 @@ def _extract_user_info(current_user: Any) -> Tuple[str, str]:
 async def create_campaign(
     req: PromotionCampaignCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Creates a new promotional campaign master."""
     try:
@@ -143,7 +144,7 @@ async def add_promotion_rule(
     campaign_id: str,
     req: PromotionRuleCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Adds a discount/offer rule (Percentage, Fixed, BXGY, Bundle) to a campaign."""
     try:
@@ -183,7 +184,7 @@ async def add_promotion_rule(
 async def create_coupon(
     req: CouponCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Creates a coupon code with usage limits linked to a campaign."""
     try:
@@ -217,7 +218,7 @@ async def create_coupon(
 async def evaluate_promotions(
     req: PromotionEvaluationRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER)),
 ):
     """Evaluates all active promotions, coupons, and BXGY mechanics on cart items with conflict resolution."""
     try:
@@ -234,7 +235,7 @@ async def evaluate_promotions(
 async def record_promotion_redemption(
     req: PromotionRedemptionRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER)),
 ):
     """Atomically records redemption into the audit ledger and increments coupon usage counters."""
     try:
@@ -344,7 +345,7 @@ async def list_promotion_schemes(
 async def upsert_promotion_scheme(
     req: PromotionSchemeUpsertRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Upserts a promotional scheme definition and synchronizes it into PostgreSQL."""
     try:
@@ -469,7 +470,7 @@ async def upsert_promotion_scheme(
 async def bulk_manage_promotion_schemes(
     req: PromotionSchemeBulkActionRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Apply View/Manage bulk actions (Activate, Deactivate, Archive, Unarchive, Extend Dates, Set Priority)."""
     action = req.action.strip().upper()
@@ -533,7 +534,7 @@ async def bulk_manage_promotion_schemes(
 async def delete_promotion_scheme(
     scheme_id: str,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Deletes a promotional scheme from PostgreSQL."""
     try:
@@ -563,7 +564,7 @@ async def delete_promotion_scheme(
 async def record_promotion_decline(
     payload: Dict[str, Any],
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER)),
 ):
     """
     Non-blocking persistence of customer/cashier promotion decline events.

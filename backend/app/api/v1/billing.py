@@ -294,6 +294,7 @@ async def list_billing_customers(
     "/preview",
     response_model=BillingCalculationResult,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
     summary="Statutory Headless Billing Calculation Preview",
     description=(
         "Pure read-only computation endpoint for the Unified Billing Engine. "
@@ -369,6 +370,7 @@ async def preview(
     "/checkout",
     response_model=CanonicalPostingResult,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_permission("sales_billing", "NEW"))],
     summary="Universal Billing Checkout & Atomic Sales Posting",
     description=(
         "Standardized transactional entry point for the Unified Billing Engine. "
