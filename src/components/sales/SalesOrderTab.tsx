@@ -18,9 +18,10 @@
 
 import React, { useState, useEffect } from "react";
 import { motion } from "motion/react";
-import { Plus, List, Eye, FileText } from "lucide-react";
+import { Plus, Eye, FileText } from "lucide-react";
 import SalesOrderFormPremium, { SalesOrderFormData } from "./SalesOrderFormPremium";
 import { apiFetchV1 } from "../../lib/apiFetchV1";
+import { PageHeader } from "../ui/index.ts";
 
 type ViewMode = "list" | "create" | "view" | "edit";
 
@@ -99,20 +100,18 @@ export const SalesOrderTab: React.FC<SalesOrderTab> = ({ onClose }) => {
     <div className="w-full h-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-auto">
       {/* List View */}
       {viewMode === "list" && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-6">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-2xl font-bold text-slate-900 flex items-center gap-3">
-              <List className="w-6 h-6 text-blue-600" />
-              Sales Orders
-            </h2>
-            <button
-              onClick={() => setViewMode("create")}
-              className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded font-medium hover:bg-green-700 transition"
-            >
-              <Plus className="w-4 h-4" />
-              New Sales Order
-            </button>
-          </div>
+        <div className="flex flex-col h-full">
+          <PageHeader
+            icon={<FileText className="w-5 h-5" />}
+            title="Sales Orders"
+            subtitle="Create, review, and convert retail & B2B customer sales orders"
+            primaryAction={{
+              label: "New Sales Order",
+              icon: <Plus className="w-3.5 h-3.5" />,
+              onClick: () => setViewMode("create"),
+            }}
+          />
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-5 flex-1 overflow-y-auto">
 
           {loading ? (
             <div className="text-center py-12">
@@ -126,7 +125,7 @@ export const SalesOrderTab: React.FC<SalesOrderTab> = ({ onClose }) => {
               <p className="text-slate-600 mb-4">Create your first sales order to get started.</p>
               <button
                 onClick={() => setViewMode("create")}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded font-medium hover:bg-blue-700 transition"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#F16906] hover:bg-[#d95b00] text-white rounded-lg text-xs font-bold transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 Create Sales Order
@@ -170,7 +169,8 @@ export const SalesOrderTab: React.FC<SalesOrderTab> = ({ onClose }) => {
               ))}
             </div>
           )}
-        </motion.div>
+          </motion.div>
+        </div>
       )}
 
       {/* Create View */}
@@ -214,7 +214,7 @@ export const SalesOrderTab: React.FC<SalesOrderTab> = ({ onClose }) => {
 
       {false && viewMode === "view" && selectedOrder && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-6">
-          <div className="max-w-7xl mx-auto">
+          <div className="w-full max-w-none">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-2xl font-bold text-slate-900 flex items-center gap-3">
                 <Eye className="w-6 h-6 text-blue-600" />

@@ -9,6 +9,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Unlock, RefreshCw, Lock, AlertTriangle, CheckCircle2, User } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetch.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 
 interface StaffUser {
   id: string;
@@ -54,8 +55,8 @@ export const LockedUsersView: React.FC<Props> = ({ onNotification }) => {
           lastLogin: u.lastLogin || u.last_login,
         })));
       }
-    } catch {
-      notify("error", "Failed to load locked accounts.");
+    } catch (e) {
+      notify("error", toFriendlyError(e, "We couldn't load locked accounts right now."));
     } finally {
       setLoading(false);
     }
@@ -71,10 +72,10 @@ export const LockedUsersView: React.FC<Props> = ({ onNotification }) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "Active" }),
       });
-      notify("success", `${name} unlocked successfully.`);
+      notify("success", `${name} unlocked.`);
       void load();
     } catch (e: any) {
-      notify("error", e?.message ?? "Failed to unlock account.");
+      notify("error", toFriendlyError(e, "We couldn't unlock this account right now. Please try again."));
     } finally {
       setUnlocking(null);
     }

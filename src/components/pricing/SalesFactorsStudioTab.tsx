@@ -39,7 +39,7 @@ import {
   RateOrAmount,
   FactorTaxMode,
 } from "../../services/smritiSalesFactorService.ts";
-import { ConfirmDialog } from "../ui/index.ts";
+import { ConfirmDialog, PageHeader, SubNavTabs } from "../ui/index.ts";
 
 export interface SalesFactorsStudioTabProps {
   currentUser?: { role: string; name: string } | null;
@@ -200,8 +200,8 @@ export const SalesFactorsStudioTab: React.FC<SalesFactorsStudioTabProps> = ({
     onNotification?.(
       "Sales Factor Saved",
       res.syncedToBackend
-        ? `${normalized.code} saved and synced to PostgreSQL.`
-        : `${normalized.code} saved to local cache.`,
+        ? `"${normalized.code}" saved.`
+        : `"${normalized.code}" saved locally (offline).`,
       "success",
     );
   }, [editingFactor, onNotification]);
@@ -296,88 +296,41 @@ export const SalesFactorsStudioTab: React.FC<SalesFactorsStudioTabProps> = ({
 
   return (
     <div className="h-full w-full flex flex-col bg-[#F5F7FA] dark:bg-[#191c1e] text-[#0f172a] dark:text-slate-100 overflow-hidden font-sans">
-      {/* Top Navy Header */}
-      <header className="bg-[#0B2D6B] text-white px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center">
-            <SlidersHorizontal size={18} className="text-amber-300" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold tracking-tight">Sales Factors &amp; Price Modifiers Studio</h1>
-              <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-mono uppercase">Enterprise Pricing + GST Sec 15</span>
-              <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-mono flex items-center gap-1">
-                <Database size={10} />
-                {syncStatus === "SYNCHRONIZED" ? "PostgreSQL Live" : syncStatus === "SYNCING" ? "Syncing..." : "Local Cache"}
-              </span>
-            </div>
-            <p className="text-[11px] text-blue-100">
-              Manage Retail Price Factors, Price/Bill Round-offs, Add-ons, Deductions, Validity Schedules, and GST Sec 15 Above/Below Tax Rules.
-            </p>
-          </div>
-        </div>
+      {/* Top Navy Header (Shared PageHeader: no duplicate sync badge or page-level close button) */}
+      <PageHeader
+        icon={<SlidersHorizontal size={18} />}
+        title="Sales Factors & Price Modifiers Studio"
+        badge="Enterprise Pricing + GST Sec 15"
+        subtitle="Manage Retail Price Factors, Price/Bill Round-offs, Add-ons, Deductions, Validity Schedules, and GST Sec 15 Above/Below Tax Rules."
+        secondaryActions={[
+          {
+            label: syncStatus === "SYNCING" ? "Syncing..." : "Refresh Factors",
+            icon: <RefreshCw size={13} className={syncStatus === "SYNCING" ? "animate-spin" : ""} />,
+            onClick: () => void syncWithBackend(),
+          },
+          {
+            label: "Reset Defaults",
+            icon: <RotateCcw size={13} />,
+            onClick: () => setConfirmAction({ type: "reset" }),
+          },
+        ]}
+        primaryAction={{
+          label: "New Sales Factor",
+          icon: <Plus size={14} />,
+          onClick: startCreate,
+        }}
+      />
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void syncWithBackend()}
-            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw size={13} />
-            <span>Sync</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirmAction({ type: "reset" })}
-            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-          >
-            <RotateCcw size={13} />
-            <span>Reset Defaults</span>
-          </button>
-          <button
-            type="button"
-            onClick={startCreate}
-            className="px-3.5 py-1.5 rounded-lg bg-[#F16906] hover:bg-[#d95b00] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
-          >
-            <Plus size={14} />
-            <span>New Sales Factor</span>
-          </button>
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-2.5 py-1.5 rounded-lg border border-white/20 text-xs font-semibold hover:bg-white/10 cursor-pointer"
-            >
-              Close
-            </button>
-          )}
-        </div>
-      </header>
-
-      {/* Sub-Navigation Bar */}
-      <div className="bg-white dark:bg-[#131b2e] border-b border-slate-200 dark:border-slate-800 px-5 py-1.5 flex items-center gap-2 shrink-0">
-        {[
-          { id: "MASTER" as const, label: `Factor Master (${factors.length})`, icon: SlidersHorizontal },
-          { id: "SIMULATOR" as const, label: "Live GST & Price Simulator", icon: Calculator },
-          { id: "LISTING" as const, label: "Sales Factors Listing (SR216300)", icon: FileSpreadsheet },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeView === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveView(tab.id)}
-              className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                active ? "bg-[#0B2D6B] text-white" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-              }`}
-            >
-              <Icon size={13} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Sub-Navigation Bar (Shared SubNavTabs) */}
+      <SubNavTabs
+        tabs={[
+          { id: "MASTER", label: `Factor Master (${factors.length})`, icon: <SlidersHorizontal size={13} /> },
+          { id: "SIMULATOR", label: "Live GST & Price Simulator", icon: <Calculator size={13} /> },
+          { id: "LISTING", label: "Sales Factors Listing (SR216300)", icon: <FileSpreadsheet size={13} /> },
+        ]}
+        activeTabId={activeView}
+        onChange={(id) => setActiveView(id as "MASTER" | "SIMULATOR" | "LISTING")}
+      />
 
       {/* Main Content */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
@@ -422,8 +375,8 @@ export const SalesFactorsStudioTab: React.FC<SalesFactorsStudioTabProps> = ({
                 </div>
 
                 <div className="flex-1 overflow-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="sticky top-0 bg-[#F5F7FA] dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+                  <table className="w-full table-auto text-left border-collapse text-xs">
+                    <thead className="sticky top-0 bg-[#F5F7FA] dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-[10px] uppercase tracking-wider text-slate-500 font-bold whitespace-nowrap">
                       <tr>
                         <th className="px-3 py-2.5 text-center w-14">Priority</th>
                         <th className="px-3 py-2.5">Code / Description</th>
@@ -457,12 +410,12 @@ export const SalesFactorsStudioTab: React.FC<SalesFactorsStudioTabProps> = ({
                               </div>
                               <div className="text-[11px] text-slate-500 truncate max-w-[200px]">{f.description}</div>
                             </td>
-                            <td className="px-3 py-2">
+                            <td className="px-3 py-2 whitespace-nowrap">
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${meta.badgeClass}`}>
                                 {meta.label}
                               </span>
                             </td>
-                            <td className="px-3 py-2">
+                            <td className="px-3 py-2 whitespace-nowrap">
                               <div className="text-[11px] font-mono font-semibold">
                                 {f.computationTiming === "ABOVE_TAX" ? "ABOVE TAX" : "BELOW TAX"}
                               </div>
@@ -470,24 +423,24 @@ export const SalesFactorsStudioTab: React.FC<SalesFactorsStudioTabProps> = ({
                                 <div className="text-[10px] font-mono text-slate-400">SAC: {f.sacHsnCode}</div>
                               )}
                             </td>
-                            <td className="px-3 py-2 text-[11px]">
+                            <td className="px-3 py-2 text-[11px] whitespace-nowrap">
                               {f.factorCategory === "PRICE_GROUP_SPECIFIC"
                                 ? `Group: ${f.priceGroupCode || "—"}`
                                 : f.factorCategory === "CUSTOMER_SPECIFIC"
                                   ? `Cust: ${f.customerId || "—"}`
                                   : "All Customers"}
                             </td>
-                            <td className="px-3 py-2 text-right font-mono font-bold">
+                            <td className="px-3 py-2 text-right font-mono font-bold whitespace-nowrap">
                               {f.rateOrAmount === "RATE" ? `${f.value}%` : `₹${f.value.toFixed(2)}`}
                             </td>
-                            <td className="px-3 py-2 text-center">
+                            <td className="px-3 py-2 text-center whitespace-nowrap">
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                 f.isActive ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"
                               }`}>
                                 {f.isActive ? "YES" : "NO"}
                               </span>
                             </td>
-                            <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                            <td className="px-3 py-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                               <button
                                 type="button"
                                 onClick={() => { setIsCreatingNew(false); setEditingFactor({ ...f }); }}
@@ -947,8 +900,8 @@ export const SalesFactorsStudioTab: React.FC<SalesFactorsStudioTabProps> = ({
                 </button>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-[#F5F7FA] dark:bg-slate-800 border-b text-[10px] uppercase font-bold text-slate-500">
+                <table className="w-full table-auto text-left border-collapse text-xs">
+                  <thead className="bg-[#F5F7FA] dark:bg-slate-800 border-b text-[10px] uppercase font-bold text-slate-500 whitespace-nowrap">
                     <tr>
                       <th className="px-3 py-2">Priority</th>
                       <th className="px-3 py-2">Code</th>
@@ -971,10 +924,10 @@ export const SalesFactorsStudioTab: React.FC<SalesFactorsStudioTabProps> = ({
                         <td className="px-3 py-2 text-slate-500">
                           {[...(f.applicableCategories || []), ...(f.applicableBrands || [])].join(", ") || "All"}
                         </td>
-                        <td className="px-3 py-2 font-mono text-[11px]">
+                        <td className="p-3 py-2 font-mono text-[11px] whitespace-nowrap">
                           {f.validFrom || f.validTo ? `${f.validFrom || "—"} .. ${f.validTo || "—"}` : "Always"}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono font-bold">
+                        <td className="p-3 py-2 text-right font-mono font-bold whitespace-nowrap">
                           {f.rateOrAmount === "RATE" ? `${f.value}%` : `₹${f.value.toFixed(2)}`}
                         </td>
                       </tr>

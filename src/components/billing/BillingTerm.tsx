@@ -18,6 +18,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } fr
 import { Product, Customer, POSProfile, Shift } from "../../types.ts";
 import { apiFetchV1, getTenantCompanyContext, normalizeBranchId, normalizeCompanyId } from "../../lib/apiFetchV1.ts";
 import { toBusinessErrorMessage } from "../../lib/businessError.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 import { ConfirmDialog } from "../ui/index.ts";
 import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
 import type { LookupResult } from "../../context/F2DispatcherContext.tsx";
@@ -388,7 +389,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       console.error("[BillingTerm] Billing grid preferences could not be saved:", error);
       onNotification?.(
         "Grid Layout Not Saved",
-        error instanceof Error ? error.message : "The server could not save your billing grid layout.",
+        toFriendlyError(error, "We couldn't save your billing grid layout. Please try again."),
         "error"
       );
     } finally {
@@ -511,7 +512,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       })
       .catch(error => {
         if (isMounted) {
-          setSalespeopleError(error instanceof Error ? error.message : "Staff directory could not be loaded.");
+          setSalespeopleError(toFriendlyError(error, "We couldn't load the staff directory right now."));
         }
       });
     return () => {
@@ -546,7 +547,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     } catch (error) {
       if (requestId !== customerPORequestIdRef.current) return;
       setCustomerPOs([]);
-      setCustomerPOError(error instanceof Error ? error.message : "Customer purchase orders could not be loaded.");
+      setCustomerPOError(toFriendlyError(error, "We couldn't load customer purchase orders right now."));
     } finally {
       if (requestId === customerPORequestIdRef.current) setIsLoadingCustomerPOs(false);
     }
@@ -1006,7 +1007,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         setCustomerGstRegistrations([]);
         setCustomerDeliveryLocations([]);
         setCustomerBillingLocationNeedsDefault(false);
-        setCustomerB2BDataError(error instanceof Error ? error.message : "Customer billing and delivery details could not be loaded.");
+        setCustomerB2BDataError(toFriendlyError(error, "We couldn't load customer billing and delivery details right now."));
       }
     } finally {
       if (activeCustomerFetchIdRef.current === customerId) {
@@ -1880,7 +1881,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             applyCustomerAutoPopulate(allowedCustomer);
           })
           .catch(error => {
-            onNotification?.("Customer Lookup Failed", error instanceof Error ? error.message : "The billing customer could not be verified.", "error");
+            onNotification?.("Customer Lookup Failed", toFriendlyError(error, "We couldn't verify this customer right now. Please try again."), "error");
           });
         return;
       }
@@ -2384,7 +2385,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         }
       } catch (error) {
         setCustomerSuggestions([]);
-        setCustomerSearchError(error instanceof Error ? error.message : "Billing customer search could not be completed.");
+        setCustomerSearchError(toFriendlyError(error, "We couldn't search customers right now. Please try again."));
       } finally {
         setIsCustomerSearching(false);
       }
@@ -2622,7 +2623,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         if (!isCurrent) return;
         setBillingPreview({
           fingerprint: previewFingerprint,
-          error: error instanceof Error ? error.message : "The billing preview request failed.",
+          error: toFriendlyError(error, "We couldn't calculate the bill preview right now. Please try again."),
           loading: false,
         });
       });
@@ -3780,7 +3781,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     } catch (error) {
       onNotification?.(
         "Hold Could Not Be Saved",
-        error instanceof Error ? error.message : "The bill remains open because the server did not save the held cart.",
+        toFriendlyError(error, "We couldn't park this bill right now. Your open bill is still intact — try again."),
         "error"
       );
     }
@@ -3800,7 +3801,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     } catch (error) {
       onNotification?.(
         "Held Cart Could Not Be Recalled",
-        error instanceof Error ? error.message : "The server did not recall this held cart; the current bill is unchanged.",
+        toFriendlyError(error, "We couldn't restore this held bill right now. Your current bill is unchanged."),
         "error"
       );
       return;
@@ -3844,7 +3845,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     } catch (error) {
       onNotification?.(
         "Parked Cart Could Not Be Deleted",
-        error instanceof Error ? error.message : "The server did not delete this parked cart.",
+        toFriendlyError(error, "We couldn't remove that parked cart right now. Please try again."),
         "error"
       );
       return;
@@ -4883,7 +4884,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     } catch (error) {
       onNotification?.(
         "Customer Could Not Be Saved",
-        error instanceof Error ? error.message : "The customer was not saved; it cannot be selected for billing.",
+        toFriendlyError(error, "We couldn't save this customer right now. Check the details and try again."),
         "error"
       );
       return;
@@ -5485,7 +5486,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       )}
 
       {/* Main Invoicing Canvas */}
-      <main className="flex-1 flex flex-col p-2.5 gap-2.5 overflow-x-hidden overflow-y-auto max-w-[1920px] mx-auto w-full min-h-0">
+      <main className="flex-1 flex flex-col p-2.5 gap-2.5 overflow-x-hidden overflow-y-auto w-full max-w-none min-h-0">
         
         {/* ZONE B: COMPACT 1-ROW CUSTOMER, STAFF & SETUP STRIP */}
         <section className="bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-2 shadow-xs shrink-0">
@@ -5649,7 +5650,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       }
                     }}
                     onClose={() => setShowCustomerDropdown(false)}
-                    emptyMessage="No matching customers found in database"
+                    emptyMessage="No matching customers found. Try a different name or phone number."
                   />
                   {customerSearchError && (
                     <span role="alert" className="absolute left-0 top-full z-10 mt-1 rounded bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700 shadow dark:bg-rose-950 dark:text-rose-200">
@@ -7523,6 +7524,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             onClose={() => setShowF6PromoModal(false)}
             items={items}
             subtotal={summaryTotals.salesValue}
+            activeMode={smritiSystemParameterService.getNumber("ModeOfSPAppInBilling", 1) === 0 ? "AUTO" : "MANUAL"}
             billLevelPromo={billLevelPromo}
             onApplyPromos={(updatedItems, updatedBillPromo) => {
               if (sourceBillingSelection) {

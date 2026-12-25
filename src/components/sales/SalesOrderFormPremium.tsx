@@ -1981,7 +1981,7 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
       ? "mx-0 flex h-full min-h-0 w-full max-w-none flex-col p-0 bg-slate-100"
       : compact
         ? "max-w-none mx-0 p-0 bg-slate-900 min-h-screen"
-        : "max-w-[1700px] mx-auto p-4 xl:p-6 bg-[radial-gradient(circle_at_top,_#f8fbff,_#eef3f9_38%,_#e7edf5_100%)] min-h-screen"}`}>
+        : "w-full max-w-none px-4 lg:px-6 py-4 bg-[radial-gradient(circle_at_top,_#f8fbff,_#eef3f9_38%,_#e7edf5_100%)] min-h-screen"}`}>
       {!compact && !workspaceFill && (
         <motion.div
           initial={{ opacity: 0, y: -20 }}

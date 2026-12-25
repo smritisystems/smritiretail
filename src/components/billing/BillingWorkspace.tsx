@@ -249,7 +249,7 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
             onClick={() => setAuxView("SALES_MANAGEMENT")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
               auxView === "SALES_MANAGEMENT"
-                ? "bg-[#0f766e] text-white shadow-xs"
+                ? "bg-[#0B2D6B] text-white shadow-xs"
                 : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-50"
             }`}
             aria-pressed={auxView === "SALES_MANAGEMENT"}

@@ -15,6 +15,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowUpCircle, Barcode, CheckCircle2, Link2, Plus, RefreshCw, Search, ShieldCheck, XCircle } from "lucide-react";
 import { apiFetchV1 } from "../lib/apiFetchV1.ts";
+import { toFriendlyError } from "../utils/userMessages.ts";
 import { CanonicalInlineInput } from "./global/CanonicalInlineInput.tsx";
 import { GridInputEngine } from "../services/gridInput/gridInputEngine.ts";
 
@@ -259,7 +260,7 @@ export const BarcodeManagementTab: React.FC = () => {
   };
 
   useEffect(() => {
-    void loadRecords().catch((error: Error) => setNotice({ kind: "error", text: error.message }));
+    void loadRecords().catch((error: Error) => setNotice({ kind: "error", text: toFriendlyError(error, "We couldn't load barcodes right now. Please try again.") }));
   }, [query, status]);
 
   useEffect(() => {
@@ -293,7 +294,7 @@ export const BarcodeManagementTab: React.FC = () => {
       setNotice({ kind: "success", text: "Barcode added to the unassigned queue." });
       await loadRecords();
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Barcode intake failed" });
+      setNotice({ kind: "error", text: toFriendlyError(error, "We couldn't add that barcode right now. Please try again.") });
     } finally {
       setBusy(false);
     }
@@ -345,7 +346,7 @@ export const BarcodeManagementTab: React.FC = () => {
       });
     } catch (error) {
       setCsvRows([]);
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Barcode preview failed" });
+      setNotice({ kind: "error", text: toFriendlyError(error, "We couldn't preview this barcode file. Check the format and try again.") });
     } finally {
       setBusy(false);
     }
@@ -392,7 +393,7 @@ export const BarcodeManagementTab: React.FC = () => {
       setNotice({ kind: "success", text: `${result?.imported || readyRows.length} barcode${readyRows.length === 1 ? "" : "s"} committed after approval.` });
       await loadRecords();
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Bulk barcode commit failed" });
+      setNotice({ kind: "error", text: toFriendlyError(error, "We couldn't save these barcodes right now. Please try again.") });
     } finally {
       setBusy(false);
     }
@@ -421,7 +422,7 @@ export const BarcodeManagementTab: React.FC = () => {
       });
     } catch (error) {
       setPromotePreview(null);
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "GS1 preview validation failed" });
+      setNotice({ kind: "error", text: toFriendlyError(error, "We couldn't check these barcodes right now. Please try again.") });
     } finally {
       setBusy(false);
     }
@@ -470,7 +471,7 @@ export const BarcodeManagementTab: React.FC = () => {
       });
       await loadRecords();
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Bulk GS1 promotion failed" });
+      setNotice({ kind: "error", text: toFriendlyError(error, "We couldn't update those barcodes right now. Please try again.") });
     } finally {
       setBusy(false);
     }
@@ -501,7 +502,7 @@ export const BarcodeManagementTab: React.FC = () => {
       setNotice({ kind: "success", text: "Barcode assigned permanently to the selected stock identity." });
       await loadRecords();
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Barcode assignment failed" });
+      setNotice({ kind: "error", text: toFriendlyError(error, "We couldn't link this barcode to the item. Please try again.") });
     } finally {
       setBusy(false);
     }

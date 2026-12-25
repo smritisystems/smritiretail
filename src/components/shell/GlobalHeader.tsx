@@ -156,13 +156,13 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
       } px-3 flex items-center justify-between gap-2 border-b border-white/15 select-none shadow-sm z-30 relative shrink-0 transition-[height] duration-150 motion-reduce:transition-none motion-reduce:duration-0`}
     >
       {/* Left Brand Mark */}
-      <div className="flex items-center gap-2 shrink-0 pr-1.5 border-r border-white/20">
+      <div className="flex items-center gap-2 shrink-0 min-w-fit pr-2 border-r border-white/20 overflow-visible">
         <button
           type="button"
           onClick={onNavigateHome}
           aria-label="Go to Home Summary"
           title="SMRITI Retail OS — Go to Home Summary (Alt+D)"
-          className="flex items-center hover:bg-white/12 px-1.5 py-0.5 rounded-md transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
+          className="flex items-center hover:bg-white/12 px-2 py-0.5 rounded-md transition-colors shrink-0 min-w-fit overflow-visible focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
         >
           <SmritiBrandLogo compact={isCompactTopBar} />
         </button>

@@ -42,7 +42,9 @@ import {
   Package,
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetchV1";
+import { toFriendlyError } from "../../utils/userMessages";
 import { BulkPriceRevisionWorkflow } from "./BulkPriceRevisionWorkflow";
+import { PageHeader, SubNavTabs, FilterBar } from "../ui/index.ts";
 
 export interface PriceRevisionRecord {
   id: string;
@@ -159,7 +161,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
       const data = await apiFetchV1<PriceRevisionRecord[]>("/pricing/revisions?limit=300");
       setRevisions(Array.isArray(data) ? data : []);
     } catch (err: any) {
-      onNotification?.("Error", err?.message || "Failed to load price revisions.", "error");
+      onNotification?.("Unable to Load", toFriendlyError(err, "We couldn't load price revisions right now. Please try again."), "error");
     } finally {
       setLoading(false);
     }
@@ -249,7 +251,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
         }
       }
     } catch (err: any) {
-      onNotification?.("Search Error", err?.message || "Failed to search product.", "error");
+      onNotification?.("Search Failed", toFriendlyError(err, "We couldn't search products right now. Please try again."), "error");
     } finally {
       setIsSearchingProduct(false);
     }
@@ -323,8 +325,10 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
       });
 
       onNotification?.(
-        "Revision Created",
-        `Price revision successfully recorded. Status: ${res.status}`,
+        "Price Revision Saved",
+        res.status === "ACTIVE"
+          ? "New price saved and active immediately."
+          : "Price revision saved and queued for review.",
         "success"
       );
       setSelectedVariant(null);
@@ -333,7 +337,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
       await fetchRevisions();
       setActiveTab("TIMELINE");
     } catch (err: any) {
-      onNotification?.("Submission Failed", err?.message || "Failed to create price revision.", "error");
+      onNotification?.("Could Not Save", toFriendlyError(err, "We couldn't save this price revision. Check the amounts and try again."), "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -350,12 +354,12 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
           supervisor_pin: supervisorPin.trim() || undefined,
         }),
       });
-      onNotification?.("Approved", `Revision ${approvalTarget.id} approved successfully.`, "success");
+      onNotification?.("Revision Approved", "Price change approved.", "success");
       setApprovalTarget(null);
       setSupervisorPin("");
       fetchRevisions();
     } catch (err: any) {
-      onNotification?.("Approval Failed", err?.message || "Failed to approve revision.", "error");
+      onNotification?.("Approval Failed", toFriendlyError(err, "We couldn't approve this price change. Please try again."), "error");
     }
   };
 
@@ -373,12 +377,12 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
           rejection_reason: rejectionReasonInput.trim(),
         }),
       });
-      onNotification?.("Rejected", `Revision ${rejectionTarget.id} rejected.`, "info");
+      onNotification?.("Revision Declined", "Price revision rejected.", "info");
       setRejectionTarget(null);
       setRejectionReasonInput("");
       fetchRevisions();
     } catch (err: any) {
-      onNotification?.("Rejection Failed", err?.message || "Failed to reject revision.", "error");
+      onNotification?.("Rejection Failed", toFriendlyError(err, "We couldn't reject this revision right now. Please try again."), "error");
     }
   };
 
@@ -399,7 +403,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
       );
       fetchRevisions();
     } catch (err: any) {
-      onNotification?.("Activation Failed", err?.message || "Failed to activate scheduled revisions.", "error");
+      onNotification?.("Activation Failed", toFriendlyError(err, "We couldn't activate scheduled prices right now. Please try again."), "error");
     } finally {
       setIsActivatingScheduled(false);
     }
@@ -490,7 +494,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
       await fetchRevisions();
       setActiveTab("TIMELINE");
     } catch (err: any) {
-      onNotification?.("Bulk Upload Error", err?.message || "Failed to process bulk revisions.", "error");
+      onNotification?.("Bulk Upload Failed", toFriendlyError(err, "We couldn't save the uploaded price list. Check the rows and try again."), "error");
     } finally {
       setIsProcessingBulk(false);
     }
@@ -562,154 +566,51 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
   return (
     <div className="flex flex-col h-full w-full bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans select-none overflow-hidden">
       
-      {/* ── TOP HEADER & ACTIONS ── */}
-      <div className="bg-[#0B2D6B] text-white border-b border-white/10 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-white/10 text-amber-300 rounded-xl border border-white/15">
-            <TrendingUp className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight text-white">
-                Price Revision &amp; Margin Studio
-              </h1>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/15 text-amber-200 font-semibold border border-white/15">
-                Authoritative Temporal Engine
-              </span>
-            </div>
-            <p className="text-xs text-blue-100">
-              Live MRP, Base Selling Rate, Landing Cost, Wholesale/Tiered Pricing &amp; Automated Markup / Margin Protection
-            </p>
-          </div>
-        </div>
+      {/* ── TOP HEADER & ACTIONS (Shared PageHeader + Integrated High-Contrast KPIs) ── */}
+      <PageHeader
+        icon={<TrendingUp className="w-5 h-5" />}
+        title="Price Revision & Margin Studio"
+        badge="Authoritative Temporal Engine"
+        subtitle="Live MRP, Base Selling Rate, Landing Cost, Wholesale/Tiered Pricing & Automated Markup / Margin Protection"
+        kpis={[
+          { label: "Total", value: kpis.total },
+          { label: "Active", value: kpis.active, tone: "success" },
+          { label: "Scheduled", value: kpis.scheduled },
+          { label: "Pending", value: kpis.pending, tone: "warning" },
+        ]}
+        secondaryActions={[
+          {
+            label: "Activate Due Revisions",
+            icon: <PlayCircle className={`w-3.5 h-3.5 ${isActivatingScheduled ? "animate-spin" : ""}`} />,
+            disabled: isActivatingScheduled,
+            onClick: handleActivateScheduled,
+            title: "Check and activate future revisions whose effective date/time is reached",
+          },
+          {
+            label: "Refresh",
+            icon: <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />,
+            disabled: loading,
+            onClick: fetchRevisions,
+            title: "Reload live revisions",
+          },
+        ]}
+        primaryAction={{
+          label: "Create Price Revision",
+          icon: <TrendingUp className="w-3.5 h-3.5" />,
+          onClick: () => setActiveTab("NEW"),
+        }}
+      />
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleActivateScheduled}
-            disabled={isActivatingScheduled}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/15 rounded-lg transition-colors cursor-pointer"
-            title="Check and activate future revisions whose effective date/time is reached"
-          >
-            <PlayCircle className={`w-3.5 h-3.5 ${isActivatingScheduled ? "animate-spin" : ""}`} />
-            <span>Activate Due Revisions</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={fetchRevisions}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#F16906] hover:bg-[#d95b00] rounded-lg transition-colors cursor-pointer"
-            title="Reload live revisions"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── KPI COUNTERS ── */}
-      <div className="px-6 py-3 bg-white/70 dark:bg-[#0f172a]/70 border-b border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-        <div className="p-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-xl flex items-center justify-between">
-          <div>
-            <div className="text-[10px] font-bold text-slate-500 uppercase">Total Revisions</div>
-            <div className="text-base font-bold text-slate-900 dark:text-white font-mono">{kpis.total}</div>
-          </div>
-          <History className="w-5 h-5 text-slate-400" />
-        </div>
-
-        <div className="p-3 bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 rounded-xl flex items-center justify-between">
-          <div>
-            <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">Active Now</div>
-            <div className="text-base font-bold text-emerald-700 dark:text-emerald-300 font-mono">{kpis.active}</div>
-          </div>
-          <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-        </div>
-
-        <div className="p-3 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/50 rounded-xl flex items-center justify-between">
-          <div>
-            <div className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase">Scheduled</div>
-            <div className="text-base font-bold text-blue-700 dark:text-blue-300 font-mono">{kpis.scheduled}</div>
-          </div>
-          <Clock className="w-5 h-5 text-blue-500" />
-        </div>
-
-        <div className="p-3 bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 rounded-xl flex items-center justify-between">
-          <div>
-            <div className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase">Pending Approval</div>
-            <div className="text-base font-bold text-amber-700 dark:text-amber-300 font-mono">{kpis.pending}</div>
-          </div>
-          <ShieldCheck className="w-5 h-5 text-amber-500" />
-        </div>
-
-        <div className="p-3 bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 rounded-xl flex items-center justify-between">
-          <div>
-            <div className="text-[10px] font-bold text-rose-600 dark:text-rose-400 uppercase">Rejected</div>
-            <div className="text-base font-bold text-rose-700 dark:text-rose-300 font-mono">{kpis.rejected}</div>
-          </div>
-          <XCircle className="w-5 h-5 text-rose-500" />
-        </div>
-      </div>
-
-      {/* ── TAB BAR ── */}
-      <div className="flex items-center px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab("TIMELINE")}
-          className={`px-4 py-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition-all ${
-            activeTab === "TIMELINE"
-              ? "border-blue-600 text-blue-600 dark:text-blue-400"
-              : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-          }`}
-        >
-          <History className="w-4 h-4" />
-          Revision Timeline &amp; History ({filteredRevisions.length})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("NEW")}
-          className={`px-4 py-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition-all ${
-            activeTab === "NEW"
-              ? "border-blue-600 text-blue-600 dark:text-blue-400"
-              : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-          }`}
-        >
-          <TrendingUp className="w-4 h-4" />
-          Create Price Revision
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("APPROVALS")}
-          className={`px-4 py-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition-all ${
-            activeTab === "APPROVALS"
-              ? "border-blue-600 text-blue-600 dark:text-blue-400"
-              : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-          }`}
-        >
-          <ShieldCheck className="w-4 h-4" />
-          Approval Queue
-          {pendingApprovals.length > 0 && (
-            <span className="px-2 py-0.2 rounded-full text-[10px] bg-amber-500 text-white font-bold">
-              {pendingApprovals.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("BULK")}
-          className={`px-4 py-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition-all ${
-            activeTab === "BULK"
-              ? "border-blue-600 text-blue-600 dark:text-blue-400"
-              : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-          }`}
-        >
-          <Upload className="w-4 h-4" />
-          Bulk CSV/TSV Import
-        </button>
-      </div>
+      {/* ── TAB BAR (Shared SubNavTabs: View Switching Only, No Competing Create Tab) ── */}
+      <SubNavTabs
+        tabs={[
+          { id: "TIMELINE", label: `Revision Timeline & History (${filteredRevisions.length})`, icon: <History className="w-3.5 h-3.5" /> },
+          { id: "APPROVALS", label: `Approval Queue${pendingApprovals.length > 0 ? ` (${pendingApprovals.length})` : ""}`, icon: <ShieldCheck className="w-3.5 h-3.5" /> },
+          { id: "BULK", label: "Bulk CSV/TSV Import", icon: <Upload className="w-3.5 h-3.5" /> },
+        ]}
+        activeTabId={activeTab === "NEW" ? "TIMELINE" : activeTab}
+        onChange={(id) => setActiveTab(id as "TIMELINE" | "APPROVALS" | "BULK")}
+      />
 
       {/* ── WORKSPACE TAB BODY ── */}
       <div className="flex-1 overflow-y-auto p-6">
@@ -720,92 +621,74 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
         {activeTab === "TIMELINE" && (
           <div className="space-y-4">
             
-            {/* Filter & Search Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#0f172a] p-3 rounded-xl border border-slate-200 dark:border-slate-800">
-              <div className="flex flex-wrap items-center gap-3 flex-1">
-                {/* Search input */}
-                <div className="relative min-w-[260px] flex-1 max-w-md">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                  <input
-                    type="text"
-                    value={timelineSearch}
-                    onChange={(e) => {
-                      setTimelineSearch(e.target.value);
-                      setCurrentPage(1);
-                    }}
-                    placeholder="Search Revision ID, SKU, Barcode, Item Name..."
-                    className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                  {timelineSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setTimelineSearch("")}
-                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600"
+            {/* Filter & Search Bar (Shared FilterBar with '/' focus) */}
+            <FilterBar
+              searchQuery={timelineSearch}
+              onSearchChange={(val) => {
+                setTimelineSearch(val);
+                setCurrentPage(1);
+              }}
+              searchPlaceholder="Search Revision ID, SKU, Barcode, Item Name..."
+              enableSlashShortcut={true}
+              rightSlot={
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <Filter className="w-3.5 h-3.5 text-slate-400" />
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => {
+                        setStatusFilter(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
                     >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+                      <option value="ALL">All Statuses ({revisions.length})</option>
+                      <option value="ACTIVE">ACTIVE</option>
+                      <option value="SCHEDULED">SCHEDULED</option>
+                      <option value="PENDING_APPROVAL">PENDING_APPROVAL</option>
+                      <option value="APPROVED">APPROVED</option>
+                      <option value="SUPERSEDED">SUPERSEDED</option>
+                      <option value="REJECTED">REJECTED</option>
+                      <option value="EXPIRED">EXPIRED</option>
+                    </select>
+                  </div>
 
-                {/* Status Dropdown */}
-                <div className="flex items-center gap-1.5 text-xs">
-                  <Filter className="w-3.5 h-3.5 text-slate-400" />
                   <select
-                    value={statusFilter}
+                    value={reasonFilter}
                     onChange={(e) => {
-                      setStatusFilter(e.target.value);
+                      setReasonFilter(e.target.value);
                       setCurrentPage(1);
                     }}
                     className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
                   >
-                    <option value="ALL">All Statuses ({revisions.length})</option>
-                    <option value="ACTIVE">ACTIVE</option>
-                    <option value="SCHEDULED">SCHEDULED</option>
-                    <option value="PENDING_APPROVAL">PENDING_APPROVAL</option>
-                    <option value="APPROVED">APPROVED</option>
-                    <option value="SUPERSEDED">SUPERSEDED</option>
-                    <option value="REJECTED">REJECTED</option>
-                    <option value="EXPIRED">EXPIRED</option>
+                    <option value="ALL">All Reason Codes</option>
+                    <option value="MANUAL_REVISION">Manual Revision</option>
+                    <option value="SUPPLIER_RATE_HIKE">Supplier / Inward Hike</option>
+                    <option value="SEASONAL_PRICE_DROP">Seasonal Price Drop</option>
+                    <option value="COMPETITOR_PRICE_MATCH">Competitor Match</option>
+                    <option value="STATUTORY_TAX_ADJUSTMENT">Statutory GST Adjustment</option>
+                    <option value="CLEARANCE_PROMO">Clearance Promo</option>
                   </select>
+
+                  <div className="flex items-center gap-1.5 text-slate-500">
+                    <span>Rows:</span>
+                    <select
+                      value={pageSize}
+                      onChange={(e) => {
+                        setPageSize(Number(e.target.value));
+                        setCurrentPage(1);
+                      }}
+                      className="px-2 py-1 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg"
+                    >
+                      <option value={15}>15</option>
+                      <option value={25}>25</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
+                  </div>
                 </div>
-
-                {/* Reason Filter */}
-                <select
-                  value={reasonFilter}
-                  onChange={(e) => {
-                    setReasonFilter(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-                >
-                  <option value="ALL">All Reason Codes</option>
-                  <option value="MANUAL_REVISION">Manual Revision</option>
-                  <option value="SUPPLIER_RATE_HIKE">Supplier / Inward Hike</option>
-                  <option value="SEASONAL_PRICE_DROP">Seasonal Price Drop</option>
-                  <option value="COMPETITOR_PRICE_MATCH">Competitor Match</option>
-                  <option value="STATUTORY_TAX_ADJUSTMENT">Statutory GST Adjustment</option>
-                  <option value="CLEARANCE_PROMO">Clearance Promo</option>
-                </select>
-              </div>
-
-              {/* Page size dropdown */}
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span>Rows:</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="px-2 py-1 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg"
-                >
-                  <option value={15}>15</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
-                </select>
-              </div>
-            </div>
+              }
+            />
 
             {/* Table or Empty State */}
             {filteredRevisions.length === 0 ? (
@@ -814,8 +697,8 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white">No Price Revisions Found</h4>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto">
                   {timelineSearch || statusFilter !== "ALL" || reasonFilter !== "ALL"
-                    ? "No revisions match your filter criteria. Try adjusting the search keyword or filter."
-                    : "No price revision records exist in this company database yet. Create your first revision below."}
+                    ? "No revisions match your filters. Try adjusting the search box or status filter."
+                    : "No price revisions yet. Click 'Create New Revision' to schedule or apply a price change."}
                 </p>
                 <button
                   type="button"
@@ -828,8 +711,8 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
             ) : (
               <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 dark:bg-slate-900/80 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800">
+                  <table className="w-full table-auto text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-slate-900/80 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                       <tr>
                         <th className="p-3">Revision ID</th>
                         <th className="p-3">Item / SKU</th>
@@ -865,7 +748,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
                               </div>
                             </td>
 
-                            <td className="p-3 text-slate-500 font-mono">
+                            <td className="p-3 text-slate-500 font-mono whitespace-nowrap">
                               <span className="line-through">{fmt(r.previous_mrp)}</span> &rarr;{" "}
                               <span className="font-bold text-slate-900 dark:text-white">{fmt(r.revised_mrp)}</span>
                               {mrpDiff !== 0 && (
@@ -875,7 +758,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
                               )}
                             </td>
 
-                            <td className="p-3 text-slate-500 font-mono">
+                            <td className="p-3 text-slate-500 font-mono whitespace-nowrap">
                               <span className="line-through">{fmt(r.previous_selling_price)}</span> &rarr;{" "}
                               <span className="font-bold text-blue-600 dark:text-blue-400">{fmt(r.revised_selling_price)}</span>
                               {spDiff !== 0 && (
@@ -885,7 +768,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
                               )}
                             </td>
 
-                            <td className="p-3 text-slate-500 font-mono">
+                            <td className="p-3 text-slate-500 font-mono whitespace-nowrap">
                               <div>{fmt(r.revised_cost_price)}</div>
                               {r.margin_pct !== undefined && r.margin_pct !== null && (
                                 <div className="text-[10px] font-semibold text-slate-400">
@@ -894,12 +777,12 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
                               )}
                             </td>
 
-                            <td className="p-3 text-slate-500">
+                            <td className="p-3 text-slate-500 whitespace-nowrap">
                               <div>{fmtDate(r.effective_from)}</div>
                               {r.effective_to && <div className="text-[10px] text-slate-400">to {fmtDate(r.effective_to)}</div>}
                             </td>
 
-                            <td className="p-3">{statusBadge(r.status)}</td>
+                            <td className="p-3 whitespace-nowrap">{statusBadge(r.status)}</td>
 
                             <td className="p-3 text-slate-600 dark:text-slate-400">
                               <div className="font-medium">{r.reason_code}</div>
@@ -1272,8 +1155,8 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
               </div>
             ) : (
               <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800">
+                <table className="w-full table-auto text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800 whitespace-nowrap">
                     <tr>
                       <th className="p-3">Revision ID</th>
                       <th className="p-3">Item / SKU</th>
@@ -1295,21 +1178,21 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
                           <div className="font-bold text-slate-900 dark:text-white">{r.item_name || r.variant_sku || r.variant_id}</div>
                           <div className="text-[11px] text-slate-400 font-mono">SKU: {r.variant_sku || "N/A"}</div>
                         </td>
-                        <td className="p-3 text-slate-500 font-mono">
+                        <td className="p-3 text-slate-500 font-mono whitespace-nowrap">
                           {fmt(r.previous_mrp)} / {fmt(r.previous_selling_price)}
                         </td>
-                        <td className="p-3 font-semibold text-blue-600 dark:text-blue-400 font-mono">
+                        <td className="p-3 font-semibold text-blue-600 dark:text-blue-400 font-mono whitespace-nowrap">
                           {fmt(r.revised_mrp)} / {fmt(r.revised_selling_price)}
                         </td>
-                        <td className="p-3 text-slate-500">
+                        <td className="p-3 text-slate-500 whitespace-nowrap">
                           {fmtDate(r.effective_from)}
                         </td>
                         <td className="p-3 text-slate-600 dark:text-slate-400">
                           <div>{r.reason_code}</div>
                           {r.justification && <div className="text-[10px] text-slate-400 truncate max-w-xs">{r.justification}</div>}
                         </td>
-                        <td className="p-3 text-slate-500 font-mono">{r.created_by || "system"}</td>
-                        <td className="p-3 text-right space-x-2">
+                        <td className="p-3 text-slate-500 font-mono whitespace-nowrap">{r.created_by || "system"}</td>
+                        <td className="p-3 text-right space-x-2 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => setApprovalTarget(r)}

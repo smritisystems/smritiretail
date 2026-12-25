@@ -202,7 +202,7 @@ export const WikiTab: React.FC<WikiTabProps> = ({ onNotification }) => {
       role="region"
       aria-label="SMRITI Gyan Kendra Documentation Hub"
       title="SMRITI Gyan Kendra Documentation Hub (en-IN Locale & Knowledge Base)"
-      className="flex-1 flex flex-col sm:flex-col md:flex-col lg:flex-row h-[calc(100vh-80px)] overflow-hidden bg-[#121c3e]"
+      className="flex-1 flex flex-col sm:flex-col md:flex-col lg:flex-row h-full w-full overflow-hidden bg-theme-base"
       id="smriti-wiki-desk"
     >
       
@@ -221,7 +221,7 @@ export const WikiTab: React.FC<WikiTabProps> = ({ onNotification }) => {
                 setSearchQuery(e.target.value);
                 if (!e.target.value) clearSearch();
               }}
-              className="w-full bg-theme-surface-4 text-theme-body text-xs px-3.5 py-2.5 rounded-lg border border-theme-divider focus:outline-none focus:border-[#2563EB] placeholder-[#4b5563]"
+              className="w-full bg-theme-surface-4 text-theme-body text-xs px-3.5 py-2.5 rounded-lg border border-theme-divider focus:outline-none focus:border-[#0B2D6B] placeholder-[#4b5563]"
             />
             {searchQuery && (
               <button
@@ -234,7 +234,7 @@ export const WikiTab: React.FC<WikiTabProps> = ({ onNotification }) => {
             )}
             <button
               type="submit"
-              className="absolute right-2 top-1/2 -translate-y-1/2 bg-[#2563EB] hover:bg-blue-600 text-white rounded p-1 flex items-center justify-center transition-all"
+              className="absolute right-2 top-1/2 -translate-y-1/2 bg-[#0B2D6B] hover:bg-[#082152] text-white rounded p-1 flex items-center justify-center transition-all cursor-pointer"
             >
               <span className="material-symbols-outlined text-xs">search</span>
             </button>

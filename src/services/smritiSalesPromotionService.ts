@@ -160,13 +160,23 @@ export interface BackendPromotionSchemeDTO {
   max_discount?: number;
   applicable_categories?: string[];
   applicable_brands?: string[];
+  applicable_skus?: string[];
+  applicable_barcodes?: string[];
+  applicable_stores?: string[];
   applicable_customer_groups?: string[];
+  fixed_or_variable?: "FIXED" | "VARIABLE";
+  free_item_category?: string;
   valid_from: string;
   valid_to: string;
   is_happy_hours?: boolean;
   happy_hours_start?: string;
   happy_hours_end?: string;
+  recipe_id?: string;
+  applied_on?: "LOWEST_PRICE" | "HIGHEST_PRICE" | "MRP" | "SELLING_PRICE";
+  days_of_week?: string[];
+  fixed_combo_price?: number;
   is_active: boolean;
+  is_archived?: boolean;
   created_at?: string;
   updated_at?: string;
   [key: string]: any;
@@ -191,6 +201,7 @@ export function mapBackendSchemeToLocal(dto: BackendPromotionSchemeDTO): SmritiD
     applicableBrands: dto.applicable_brands || [],
     applicableSkus: dto.applicable_skus || [],
     applicableBarcodes: dto.applicable_barcodes || [],
+    applicableStores: dto.applicable_stores || [],
     applicableCustomerGroups: dto.applicable_customer_groups || ["ALL"],
     fixedOrVariable: dto.fixed_or_variable || "FIXED",
     freeItemCategory: dto.free_item_category,
@@ -206,6 +217,7 @@ export function mapBackendSchemeToLocal(dto: BackendPromotionSchemeDTO): SmritiD
     comboSets: dto.combo_sets || [],
     fixedComboPrice: dto.fixed_combo_price,
     isActive: dto.is_active !== false,
+    isArchived: Boolean(dto.is_archived),
     createdAt: dto.created_at || new Date().toISOString(),
     updatedAt: dto.updated_at || new Date().toISOString(),
   };
@@ -230,6 +242,7 @@ export function mapLocalSchemeToBackend(promo: SmritiDefinedSalesPromotion): Bac
     applicable_brands: promo.applicableBrands || [],
     applicable_skus: promo.applicableSkus || [],
     applicable_barcodes: promo.applicableBarcodes || [],
+    applicable_stores: promo.applicableStores || [],
     applicable_customer_groups: promo.applicableCustomerGroups || ["ALL"],
     fixed_or_variable: promo.fixedOrVariable || "FIXED",
     free_item_category: promo.freeItemCategory,
@@ -245,6 +258,7 @@ export function mapLocalSchemeToBackend(promo: SmritiDefinedSalesPromotion): Bac
     combo_sets: promo.comboSets,
     fixed_combo_price: promo.fixedComboPrice,
     is_active: promo.isActive,
+    is_archived: Boolean(promo.isArchived),
     created_at: promo.createdAt,
     updated_at: promo.updatedAt,
   };
@@ -268,6 +282,7 @@ export interface SmritiDefinedSalesPromotion {
   applicableBrands?: string[];
   applicableSkus?: string[];
   applicableBarcodes?: string[];
+  applicableStores?: string[];
   applicableCustomerGroups?: string[]; // ["ALL", "VIP", "WHOLESALE", "STAFF"]
   fixedOrVariable?: "FIXED" | "VARIABLE";
   freeItemCategory?: string;
@@ -293,6 +308,7 @@ export interface SmritiDefinedSalesPromotion {
   }[];
   fixedComboPrice?: number;
   isActive: boolean;
+  isArchived?: boolean;
   createdAt: string;
   updatedAt: string;
   rules?: any[];
@@ -546,7 +562,7 @@ export class SmritiSalesPromotionService {
 
     return all
       .filter(p => {
-        if (!p.isActive) return false;
+        if (!p.isActive || p.isArchived) return false;
         if (p.level !== level) return false;
         if (p.validFrom && p.validFrom > dateStr) return false;
         if (p.validTo && p.validTo < dateStr) return false;
@@ -801,6 +817,71 @@ export class SmritiSalesPromotionService {
 
     this.notifyChange();
     return { success: true, syncedToBackend: synced };
+  }
+
+  /**
+   * Bulk lifecycle action across multiple promotion schemes (Activate, Pause, Archive, Unarchive, Extend Dates, Set Priority)
+   */
+  public static async applyBulkAction(
+    schemeIds: string[],
+    action: "ACTIVATE" | "DEACTIVATE" | "ARCHIVE" | "UNARCHIVE" | "EXTEND_DATES" | "SET_PRIORITY",
+    params?: { validFrom?: string; validTo?: string; priority?: number }
+  ): Promise<{ success: boolean; affected: number; syncedToBackend: boolean }> {
+    const idSet = new Set(schemeIds);
+    const now = new Date().toISOString();
+    const updated = this.getAllDefinedPromotions().map(p => {
+      if (!idSet.has(p.id)) return p;
+      switch (action) {
+        case "ACTIVATE":
+          return { ...p, isActive: true, updatedAt: now };
+        case "DEACTIVATE":
+          return { ...p, isActive: false, updatedAt: now };
+        case "ARCHIVE":
+          return { ...p, isArchived: true, isActive: false, updatedAt: now };
+        case "UNARCHIVE":
+          return { ...p, isArchived: false, updatedAt: now };
+        case "EXTEND_DATES":
+          return {
+            ...p,
+            validFrom: params?.validFrom || p.validFrom,
+            validTo: params?.validTo || p.validTo,
+            updatedAt: now
+          };
+        case "SET_PRIORITY":
+          return {
+            ...p,
+            priority: typeof params?.priority === "number" ? params.priority : p.priority,
+            updatedAt: now
+          };
+        default:
+          return p;
+      }
+    });
+
+    const storage = this.getStorage();
+    if (storage) {
+      storage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    }
+
+    let synced = false;
+    try {
+      await apiFetchV1("/promotions/schemes/bulk-action", {
+        method: "POST",
+        body: {
+          scheme_ids: schemeIds,
+          action,
+          valid_from: params?.validFrom,
+          valid_to: params?.validTo,
+          priority: params?.priority
+        }
+      });
+      synced = true;
+    } catch (err: any) {
+      console.warn("[SmritiSalesPromotionService] Bulk action backend sync failed, local state updated:", err?.message || err);
+    }
+
+    this.notifyChange();
+    return { success: true, affected: schemeIds.length, syncedToBackend: synced };
   }
 
   /**

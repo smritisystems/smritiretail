@@ -11,6 +11,8 @@
  * License      : Proprietary Commercial Software
  */
 
+import { humanizeFieldName, MSG } from "../utils/userMessages";
+
 /**
  * Universal client fetch helper for FastAPI Core API (/api/v1/*)
  * Uses HttpOnly cookie authentication and X-Company-Code & X-Branch-Code multi-tenant routing headers.
@@ -368,9 +370,8 @@ export async function apiFetchV1<T = any>(endpoint: string, options: ApiRequestO
     console.error(`[apiFetchV1 Network Error] Target URL "${url}" unreachable:`, networkError);
     // HREP-compliant user-facing message — no internal hostnames or stack details exposed
     throw new Error(
-      "The SMRITI application service is currently unreachable. " +
-      "Please ensure your network connection or server service is active and try again. " +
-      "If this issue persists, contact your system administrator."
+      "Connection lost — the SMRITI service is currently unreachable. " +
+      "Check your internet or server connection and try again."
     );
   }
 
@@ -408,14 +409,26 @@ export async function apiFetchV1<T = any>(endpoint: string, options: ApiRequestO
   }
   // ────────────────────────────────────────────────────────────────────────────
 
-  if (!response.ok) {
+    if (!response.ok) {
     let errorBody: unknown = null;
-    let errorDetail = `Request failed with status ${response.status}`;
+    let errorDetail: string =
+      response.status === 403
+        ? MSG.PERMISSION_DENIED
+        : response.status === 404
+        ? MSG.NOT_FOUND
+        : response.status === 409
+        ? MSG.CONFLICT
+        : response.status >= 500
+        ? MSG.SERVER_ERROR
+        : MSG.VALIDATION_ERROR;
     try {
       errorBody = await response.json();
     } catch {
       try {
-        errorDetail = await response.text();
+        const text = await response.text();
+        if (text && !/<!doctype|<html|<body|\{|\}|traceback/i.test(text)) {
+          errorDetail = text;
+        }
       } catch {
         // noop
       }
@@ -438,32 +451,37 @@ export async function apiFetchV1<T = any>(endpoint: string, options: ApiRequestO
 
       // ── FastAPI standard 422: detail is a list of Pydantic validation errors ──
       // Shape: { detail: [ { loc: ["body","field"] | ["body","rows",N,"field"], msg, type } ] }
-      // Convert to actionable "Row N → field: message" lines.
+      // Convert to clean store-friendly field labels without raw snake_case keys.
       const detail = (bodyObj as any).detail;
       if (Array.isArray(detail) && detail.length > 0) {
         const lines: string[] = detail.map((err: any) => {
           const loc: (string | number)[] = Array.isArray(err.loc) ? err.loc : [];
-          const msg: string = err.msg ?? "Validation error";
-          // Detect row index: loc = ["body", "rows", N, "field"] or ["response", "items", N, "field"]
+          const msg: string = err.msg ?? "Please check this value";
           const rowIdx = loc.findIndex((s) => s === "rows" || s === "items");
           let prefix = "";
           if (rowIdx !== -1 && typeof loc[rowIdx + 1] === "number") {
-            const rowNum = (loc[rowIdx + 1] as number) + 1; // 1-based for users
-            const field = loc.slice(rowIdx + 2).join(" → ") || "value";
-            prefix = `Row ${rowNum} → ${field}: `;
+            const rowNum = (loc[rowIdx + 1] as number) + 1;
+            const field = loc.slice(rowIdx + 2).map((s) => humanizeFieldName(String(s))).join(" ") || "value";
+            prefix = `Row ${rowNum} (${field}): `;
           } else {
-            // Top-level field (e.g. body → idempotency_key)
-            const field = loc.filter((s) => s !== "body" && s !== "response").join(" → ") || "input";
-            prefix = `${field}: `;
+            const fieldParts = loc
+              .filter((s) => s !== "body" && s !== "response")
+              .map((s) => humanizeFieldName(String(s)));
+            prefix = fieldParts.length ? `${fieldParts.join(" ")}: ` : "";
           }
-          // Strip Pydantic's "Value error, " prefix for cleaner display
-          const cleanMsg = msg.replace(/^Value error,\s*/i, "");
+          const cleanMsg = msg
+            .replace(/^Value error,\s*/i, "")
+            .replace(/^Field required$/i, "This field is required.");
           return `${prefix}${cleanMsg}`;
         });
         const summary = lines.length === 1
           ? lines[0]
-          : `${lines.length} validation error(s):\n${lines.map((l, i) => `  ${i + 1}. ${l}`).join("\n")}`;
-        throw new Error(summary);
+          : `Please fix ${lines.length} issues:\n${lines.map((l, i) => `${i + 1}. ${l}`).join("\n")}`;
+        const validationErr: any = new Error(summary);
+        validationErr.status = 422;
+        validationErr.body = errorBody;
+        console.error(`[apiFetchV1 422] ${cleanEndpoint}:`, errorBody);
+        throw validationErr;
       }
     }
 
@@ -471,14 +489,17 @@ export async function apiFetchV1<T = any>(endpoint: string, options: ApiRequestO
     if (errorBody) {
       const b = errorBody as Record<string, unknown>;
       const detailObj = typeof b.detail === "object" && b.detail !== null ? (b.detail as Record<string, unknown>) : null;
-      errorDetail =
+      const candidateDetail =
         (detailObj
-          ? ((detailObj.explanation as string) || (detailObj.message as string) || (detailObj.title as string) || JSON.stringify(detailObj))
-          : (b.detail as string | undefined)) ||
+          ? ((detailObj.explanation as string) || (detailObj.message as string) || (detailObj.title as string))
+          : (typeof b.detail === "string" ? b.detail : undefined)) ||
         ((b.error as Record<string, unknown> | undefined)?.explanation as string | undefined) ||
-        (b.message as string | undefined) ||
-        JSON.stringify(errorBody);
+        (typeof b.message === "string" ? b.message : undefined);
+      if (candidateDetail && candidateDetail.trim()) {
+        errorDetail = candidateDetail.trim();
+      }
     }
+    console.error(`[apiFetchV1 ${response.status}] ${cleanEndpoint}:`, errorBody || errorDetail);
     const apiErr: any = new Error(errorDetail);
     apiErr.status = response.status;
     apiErr.body = errorBody;

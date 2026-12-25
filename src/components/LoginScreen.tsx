@@ -23,6 +23,7 @@ import {
   normalizeCompanyId,
   setAuthSessionPresent,
 } from "../lib/apiFetchV1";
+import { toFriendlyError } from "../utils/userMessages";
 import {
   SmritiBrandLogo,
   BrandPanel,
@@ -127,23 +128,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           branchId:  brId,
         });
       } else {
-        const errMsg =
+        const rawErr =
           typeof data?.detail === "string"
             ? data.detail
             : Array.isArray(data?.detail)
-            ? data.detail[0]?.msg ?? "Authentication failed."
-            : data?.error || "Authentication failed.";
-        setError(errMsg);
+            ? data.detail[0]?.msg ?? "Could not sign you in. Check your username and password."
+            : data?.error || "Could not sign you in. Check your username and password.";
+        setError(toFriendlyError(rawErr, "Could not sign you in. Check your username and password."));
       }
     } catch (err: any) {
-      const body = err?.body;
-      const errMsg =
-        typeof body?.detail === "string"
-          ? body.detail
-          : Array.isArray(body?.detail)
-          ? body.detail[0]?.msg ?? "Authentication failed."
-          : body?.error || (err instanceof Error && err.message) || "Failed to connect to authentication server.";
-      setError(errMsg);
+      setError(toFriendlyError(err, "We couldn't reach the sign-in service. Check your connection and try again."));
     } finally {
       setLoading(false);
     }
@@ -222,7 +216,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       {/* ── Main Responsive Layout ── */}
       <main
-        className="relative z-20 flex-1 w-full max-w-[1650px] mx-auto px-4 sm:px-6 md:px-8 lg:px-12 py-3 sm:py-5 lg:py-6 flex flex-col justify-center"
+        className="relative z-20 flex-1 w-full max-w-none px-4 sm:px-6 md:px-8 lg:px-12 py-3 sm:py-5 lg:py-6 flex flex-col justify-center"
         role="main"
       >
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 xl:gap-12 items-center">

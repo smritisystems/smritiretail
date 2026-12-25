@@ -37,7 +37,7 @@ export const SupplierAdvanceKnockoffVisualizer: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-8 font-sans antialiased selection:bg-indigo-500 selection:text-white">
       {/* Header Banner */}
-      <header className="max-w-7xl mx-auto mb-8">
+      <header className="w-full max-w-none mb-8">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950/40 to-slate-900 border border-indigo-500/30 shadow-2xl backdrop-blur-xl">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2.5">
@@ -90,7 +90,7 @@ export const SupplierAdvanceKnockoffVisualizer: React.FC = () => {
       </header>
 
       {/* Main Visualizer Content */}
-      <main className="max-w-7xl mx-auto space-y-8">
+      <main className="w-full max-w-none space-y-8">
         {/* KPI Strip */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="p-5 rounded-xl bg-slate-900/70 border border-slate-800 shadow-lg">

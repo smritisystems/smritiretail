@@ -6,7 +6,7 @@
   Websites     : smritibooks.com | erpnbook.com | aitdl.com
   Version      : 3.17.0
   Created      : 2026-07-06
-  Modified     : 2026-10-11
+  Modified     : 2026-12-25
   Copyright    : © SMRITIBooks.com. All Rights Reserved.
   License      : Proprietary Commercial Software
   Classification: Internal
@@ -1083,6 +1083,36 @@ Before pushing any code, migration, or schema change to the canonical branch (`s
 
 ---
 
-*DAGPMP Rule 16 | UADHP-v1.0 | STIF-IMMUTABLE-v1.0 | SAIB-NO-GEMINI-v1.0 | AUGP-v1.0 | Effective 2026-10-28 | Jawahar Ramkripal Mallah | support@smritibooks.com*
+# SMRITI RetailOS — Permanent AI Agent Engineering & UI Policy
+
+**Policy ID:** SEUIP-v1.0  
+**Status:** MANDATORY — PERMANENT (Effective 2026-12-25)
+
+All AI coding agents working on this repository MUST follow these rules on every new file, bug fix, or refactor without exception.
+
+## 1. Full-Width Responsive Layout (Zero Narrow Caps)
+- **Default Fluid Width:** Every workspace, dashboard, POS billing screen, ledger, and data table MUST use `w-full max-w-none` with standard responsive padding (`px-4 lg:px-6`).
+- **Banned Classes on Pages:** Never use `max-w-7xl`, `max-w-6xl`, `max-w-screen-xl`, `max-w-screen-2xl`, or `container mx-auto` on page-level layouts or table wrappers.
+- **Allowed Exceptions:** `max-w-lg` to `max-w-4xl` is allowed ONLY inside popup modals, slide-over drawers, or narrow single-column reading panes.
+- **Table Density:** Always apply `w-full table-auto` on data tables and `whitespace-nowrap` on date ranges, currency amounts, status badges, and action button groups so rows stay compact and single-line.
+
+## 2. Shared UI Primitives & Visual Consistency
+- **Mandatory Reuse:** Always build screens using shared primitives from `src/components/ui/`: `PageHeader`, `SubNavTabs`, `FilterBar`, `DataTableWrapper`, and `CardGrid`. Never create custom page headers or duplicate app navbars.
+- **Brand Colors:** Use `#0B2D6B` for primary chrome, active tabs, and active filters, and `#F16906` strictly for the single primary CTA per view.
+- **Keyboard Shortcuts:** Use `/` to focus table search inputs. Never hijack browser `Ctrl+F` / `Cmd+F`.
+- **Clean Headers:** Never add page-level `Close` / `Exit` buttons or duplicate `Synced` / `PostgreSQL Live` status pills inside module headers.
+
+## 3. Human-Friendly Notifications & Error Handling
+- **Central Error Mapper:** Never display raw `error.message`, HTTP codes (`400`, `401`, `500`), stack traces, SQL errors, or `snake_case` field names in toasts, banners, or alerts. Always pass caught errors through `toFriendlyError(err)` from `src/utils/userMessages.ts`.
+- **Plain Language:** Write all toasts, empty states, and confirmation dialogs in simple, polite everyday English for retail store staff (1 short sentence for toasts; 1–2 sentences with a clear next step for errors).
+- **Developer Logging:** Log raw technical error details to `console.error` for debugging while keeping the UI message clean.
+
+## 4. Verification & Release Hygiene
+- Before finishing any task, run `npm run lint` (`tsc --noEmit`) and relevant Vitest suites (`npx vitest run`).
+- Never leave temporary scripts, scratch screenshots, or untracked artifacts in the repository root.
+
+---
+
+*DAGPMP Rule 16 | UADHP-v1.0 | STIF-IMMUTABLE-v1.0 | SAIB-NO-GEMINI-v1.0 | AUGP-v1.0 | SEUIP-v1.0 | Effective 2026-12-25 | Jawahar Ramkripal Mallah | support@smritibooks.com*
 
 

@@ -198,8 +198,8 @@ export const SmritiDefineSalesFactorsModal: React.FC<SmritiDefineSalesFactorsMod
     onNotification?.(
       "Factor Saved",
       res.syncedToBackend
-        ? `Sales Factor ${payload.code} successfully saved to local store & synchronized with PostgreSQL database.`
-        : `Sales Factor ${payload.code} saved to local store (offline cache).`,
+        ? `"${payload.code}" saved and active across counters.`
+        : `"${payload.code}" saved locally (will sync when online).`,
       "success"
     );
     loadFactors();
@@ -211,8 +211,8 @@ export const SmritiDefineSalesFactorsModal: React.FC<SmritiDefineSalesFactorsMod
     onNotification?.(
       "Factor Deleted",
       res.syncedToBackend
-        ? `Sales Factor ${code} removed from catalogue and PostgreSQL database.`
-        : `Sales Factor ${code} removed from local store.`,
+        ? `"${code}" removed from the store catalogue.`
+        : `"${code}" removed locally.`,
       "info"
     );
     loadFactors();

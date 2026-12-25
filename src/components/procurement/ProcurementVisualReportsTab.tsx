@@ -1039,7 +1039,7 @@ export const ProcurementVisualReportsTab: React.FC<ProcurementVisualReportsTabPr
       </section>
 
       {/* ── Main Dashboard Body ─────────────────────────────────────────── */}
-      <main className="flex-1 px-5 pt-4 space-y-4 max-w-[1780px] mx-auto w-full">
+      <main className="flex-1 px-4 lg:px-6 pt-4 space-y-4 w-full max-w-none">
         {/* Loading Skeleton */}
         {loading && !data && (
           <div className="space-y-4 animate-pulse">

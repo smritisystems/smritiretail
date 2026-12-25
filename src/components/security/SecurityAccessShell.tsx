@@ -291,32 +291,31 @@ export const SecurityAccessShell: React.FC<SecurityAccessShellProps> = ({
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
 
         {/* Header */}
-        <header className="bg-white border-b border-[#e2e8f0] px-5 py-4 flex items-center gap-4 shrink-0 flex-wrap">
-          {/* Sidebar toggle (all sizes — matches reference) */}
+        <header className="bg-[#0B2D6B] text-white border-b border-white/15 px-5 py-3.5 flex items-center gap-4 shrink-0 flex-wrap">
           <button
             type="button"
             aria-label={sidebarOpen ? "Close sidebar" : "Open sidebar"}
             aria-expanded={sidebarOpen}
             onClick={() => setSidebarOpen(o => !o)}
-            className="p-1.5 rounded-lg text-[#64748b] hover:bg-[#f1f5f9] transition shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1e40af]"
+            className="p-1.5 rounded-lg text-slate-200 hover:bg-white/15 transition shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer"
           >
             <Menu size={16} aria-hidden="true" />
           </button>
 
-          <div className="w-11 h-11 bg-[#1e40af]/10 border border-[#1e40af]/20 rounded-xl flex items-center justify-center shrink-0" aria-hidden="true">
-            <Shield size={22} className="text-[#1e40af]" />
+          <div className="w-10 h-10 bg-white/10 border border-white/20 rounded-xl flex items-center justify-center shrink-0" aria-hidden="true">
+            <Shield size={20} className="text-amber-300" />
           </div>
 
           <div className="flex-1 min-w-0">
-            <h1 className="text-xl font-bold text-[#0f172a] font-display leading-tight">{meta.title}</h1>
-            <p className="text-xs text-[#64748b] mt-0.5">{meta.sub}</p>
+            <h1 className="text-base font-bold text-white font-display leading-tight">{meta.title}</h1>
+            <p className="text-xs text-slate-200 mt-0.5">{meta.sub}</p>
           </div>
 
           <button
             type="button"
             id="security-admin-menu-mgmt-btn"
             onClick={() => setShowAdminMenuModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1e40af] border border-[#bfdbfe] rounded-lg text-xs font-semibold transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-lg text-xs font-semibold transition cursor-pointer"
             title="Configure Global Menu Registry & Navigation Nodes"
           >
             <Settings size={13} />
@@ -327,7 +326,7 @@ export const SecurityAccessShell: React.FC<SecurityAccessShellProps> = ({
             type="button"
             id="security-classic-dlg-btn"
             onClick={() => setShowClassicSecDlg(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#f8fafc] hover:bg-[#f1f5f9] text-[#475569] border border-[#cbd5e1] rounded-lg text-xs font-semibold transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-lg text-xs font-semibold transition cursor-pointer"
             title="Open Classic Security Management Dialog"
           >
             <Shield size={13} />
@@ -371,8 +370,8 @@ export const SecurityAccessShell: React.FC<SecurityAccessShellProps> = ({
                     aria-selected={active}
                     onClick={() => setActiveSection(tab.id)}
                     className={
-                      "flex items-center gap-1.5 px-4 py-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1e40af] focus-visible:ring-offset-1 " +
-                      (active ? "border-[#1e40af] text-[#1e40af] font-bold" : "border-transparent text-[#64748b] hover:text-[#0f172a] hover:border-[#cbd5e1]")
+                      "flex items-center gap-1.5 px-4 py-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B2D6B] focus-visible:ring-offset-1 cursor-pointer " +
+                      (active ? "border-[#0B2D6B] text-[#0B2D6B] font-bold" : "border-transparent text-[#64748b] hover:text-[#0f172a] hover:border-[#cbd5e1]")
                     }
                   >
                     <Icon size={13} aria-hidden="true" />

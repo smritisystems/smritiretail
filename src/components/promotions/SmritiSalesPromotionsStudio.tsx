@@ -37,6 +37,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
+import { toFriendlyError } from "../../utils/userMessages";
 import {
   Sparkles,
   Tag,
@@ -47,7 +48,6 @@ import {
   Edit2,
   Calendar,
   Clock,
-  Search,
   Layers,
   ArrowRight,
   Gift,
@@ -57,12 +57,17 @@ import {
   CheckCircle2,
   AlertCircle,
   Sliders,
-  RefreshCw,
   Printer,
   BarChart3,
-  X,
   Boxes,
-  TrendingDown
+  TrendingDown,
+  Archive,
+  RotateCcw,
+  Building2,
+  KeyRound,
+  ChevronDown,
+  ChevronRight,
+  X
 } from "lucide-react";
 import {
   SmritiSalesPromotionService,
@@ -78,12 +83,21 @@ import PricingStudioModal from "../pricing/PricingStudioModal";
 import { BundlingModal } from "../pricing/BundlingModal.tsx";
 import { MarkdownPlanningModal } from "../pricing/MarkdownPlanningModal.tsx";
 import { withCapability } from "../../types/architecture";
-import { getTenantCompanyContext } from "../../lib/apiFetchV1";
-import { ConfirmDialog } from "../ui/index.ts";
+import { apiFetchV1, getTenantCompanyContext } from "../../lib/apiFetchV1";
+import {
+  ConfirmDialog,
+  PageHeader,
+  SubNavTabs,
+  FilterBar,
+  DataTableWrapper,
+  CardGrid
+} from "../ui/index.ts";
+import { useF2Screen, useOptionalF2Dispatcher, LookupResult, LookupEntity } from "../../context/F2DispatcherContext";
 
 interface Props {
   onClose?: () => void;
   onNotification?: (title: string, message: string, type: "success" | "error" | "info") => void;
+  onNavigateModule?: (moduleId: string) => void;
 }
 
 const SAMPLE_SIMULATION_PRODUCTS: SimulatedCartLine[] = [
@@ -94,16 +108,24 @@ const SAMPLE_SIMULATION_PRODUCTS: SimulatedCartLine[] = [
   { id: "sim-5", sku: "BELT-LEATHER-01", name: "Woodland Leather Belt", category: "Accessories", brand: "Woodland", qty: 1, unitPrice: 799 }
 ];
 
-const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotification }) => {
+const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotification, onNavigateModule }) => {
   const [promotions, setPromotions] = useState<SmritiDefinedSalesPromotion[]>([]);
   const [activeTab, setActiveTab] = useState<"ACTIVE_LIST" | "BUILDER" | "SIMULATOR">("ACTIVE_LIST");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [filterLevel, setFilterLevel] = useState<"ALL" | SmritiPromoLevel>("ALL");
+  const [filterLevel, setFilterLevel] = useState<"ALL" | SmritiPromoLevel | "ARCHIVED">("ALL");
   const [syncStatus, setSyncStatus] = useState<"IDLE" | "SYNCING" | "SYNCHRONIZED" | "LOCAL_CACHE">("IDLE");
   const [showPricingStudioModal, setShowPricingStudioModal] = useState<boolean>(false);
   const [showBundlingModal, setShowBundlingModal] = useState<boolean>(false);
   const [showMarkdownModal, setShowMarkdownModal] = useState<boolean>(false);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [selectedSchemeIds, setSelectedSchemeIds] = useState<string[]>([]);
+  const [showBulkExtendBar, setShowBulkExtendBar] = useState<"NONE" | "DATES" | "PRIORITY">("NONE");
+  const [bulkValidToValue, setBulkValidToValue] = useState<string>("2027-03-31");
+  const [bulkPriorityValue, setBulkPriorityValue] = useState<string>("1");
+  const [recipesExpanded, setRecipesExpanded] = useState<boolean>(false);
+  const [customerPriceGroupOptions, setCustomerPriceGroupOptions] = useState<{ code: string; name: string }[]>([]);
+  const [storeOptions, setStoreOptions] = useState<{ code: string; name: string }[]>([]);
+  const f2Dispatcher = useOptionalF2Dispatcher();
 
   // Builder State
   const [selectedRecipe, setSelectedRecipe] = useState<string | null>(null);
@@ -129,6 +151,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
   const [formFreeItemCategory, setFormFreeItemCategory] = useState<string>("Accessories");
   const [formFixedOrVariable, setFormFixedOrVariable] = useState<"FIXED" | "VARIABLE">("FIXED");
   const [formCustomerGroups, setFormCustomerGroups] = useState<string[]>(["ALL"]);
+  const [formStores, setFormStores] = useState<string[]>(["ALL"]);
+  const [formCategoryLookupInput, setFormCategoryLookupInput] = useState<string>("");
+  const [formBrandLookupInput, setFormBrandLookupInput] = useState<string>("");
   const [formValidFrom, setFormValidFrom] = useState<string>("2026-01-01");
   const [formValidTo, setFormValidTo] = useState<string>("2026-12-31");
   const [formIsHappyHours, setFormIsHappyHours] = useState<boolean>(false);
@@ -169,11 +194,91 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [showPrintSchemesModal]);
 
-  // Load initial promotions
+  // Load initial promotions & live Customer Price Groups / Store Branches
   useEffect(() => {
     loadPromotions();
     void syncWithBackend();
+
+    let active = true;
+    const loadTargetingMasters = async () => {
+      try {
+        const [cpgRes, storeRes] = await Promise.all([
+          apiFetchV1<any>("/customer-price-groups?limit=100").catch(() => []),
+          apiFetchV1<any>("/masters/stores?limit=100").catch(() => [])
+        ]);
+        if (!active) return;
+
+        const cpgRows: any[] = Array.isArray(cpgRes) ? cpgRes : Array.isArray(cpgRes?.items) ? cpgRes.items : [];
+        setCustomerPriceGroupOptions(
+          cpgRows
+            .filter((g: any) => g && g.code && g.is_active !== false)
+            .map((g: any) => ({
+              code: String(g.code).trim().toUpperCase(),
+              name: String(g.name || g.description || g.code).trim()
+            }))
+        );
+
+        const storeRows: any[] = Array.isArray(storeRes) ? storeRes : Array.isArray(storeRes?.items) ? storeRes.items : [];
+        setStoreOptions(
+          storeRows
+            .filter((s: any) => s && s.code)
+            .map((s: any) => ({
+              code: String(s.code).trim().toUpperCase(),
+              name: String(s.name || s.code).trim()
+            }))
+        );
+      } catch {
+        /* fallback gracefully when offline */
+      }
+    };
+    void loadTargetingMasters();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  // Apply F2 lookup selection into Step 2 eligibility fields
+  const handleF2Selection = (result: LookupResult) => {
+    const val = (result.displayValue || result.returnValue || "").trim();
+    const skuCode = (result.returnValue || result.displayValue || "").trim();
+    if (!val && !skuCode) return;
+
+    if (result.entity === "category") {
+      if (val && !formCategories.includes(val)) {
+        setFormCategories([...formCategories, val]);
+      }
+      setFormCategoryLookupInput("");
+    } else if (result.entity === "brand") {
+      if (val && !formBrands.includes(val)) {
+        setFormBrands([...formBrands, val]);
+      }
+      setFormBrandLookupInput("");
+    } else if (result.entity === "item" || result.entity === "variant" || result.entity === "item_barcode") {
+      const existing = formSkusInput.split(",").map(s => s.trim()).filter(Boolean);
+      if (skuCode && !existing.includes(skuCode)) {
+        setFormSkusInput([...existing, skuCode].join(", "));
+      }
+    }
+  };
+
+  useF2Screen({
+    screenId: "sales_promotions_studio",
+    defaultEntity: "category",
+    fieldOverrides: new Map<string, LookupEntity>([
+      ["promoCategoryInput", "category"],
+      ["promoBrandInput", "brand"],
+      ["promoSkuInput", "item"]
+    ]),
+    adapter: handleF2Selection
+  });
+
+  const triggerStep2F2Lookup = (entity: LookupEntity, initialValue: string = "") => {
+    if (!f2Dispatcher) {
+      onNotification?.("Lookup Unavailable", "F2 Master Lookup provider is not mounted in this view.", "info");
+      return;
+    }
+    f2Dispatcher.openLookup(entity, handleF2Selection, initialValue);
+  };
 
   // Listen for background updates
   useEffect(() => {
@@ -223,6 +328,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     setFormFreeItemCategory(s.freeItemCategory || "Accessories");
     setFormFixedOrVariable(s.fixedOrVariable || "FIXED");
     setFormCustomerGroups(s.applicableCustomerGroups || ["ALL"]);
+    setFormStores(s.applicableStores && s.applicableStores.length > 0 ? s.applicableStores : ["ALL"]);
     setFormIsHappyHours(Boolean(s.isHappyHours));
     setFormHappyHoursStart(s.happyHoursStart || "14:00");
     setFormHappyHoursEnd(s.happyHoursEnd || "17:00");
@@ -257,6 +363,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     setFormFreeItemCategory("Accessories");
     setFormFixedOrVariable("FIXED");
     setFormCustomerGroups(["ALL"]);
+    setFormStores(["ALL"]);
     setFormValidFrom("2026-01-01");
     setFormValidTo("2026-12-31");
     setFormIsHappyHours(false);
@@ -289,6 +396,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     setFormFreeItemCategory(p.freeItemCategory || "Accessories");
     setFormFixedOrVariable(p.fixedOrVariable || "FIXED");
     setFormCustomerGroups(p.applicableCustomerGroups || ["ALL"]);
+    setFormStores(p.applicableStores && p.applicableStores.length > 0 ? p.applicableStores : ["ALL"]);
     setFormValidFrom(p.validFrom);
     setFormValidTo(p.validTo);
     setFormIsHappyHours(Boolean(p.isHappyHours));
@@ -323,6 +431,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     setFormFreeItemCategory(p.freeItemCategory || "Accessories");
     setFormFixedOrVariable(p.fixedOrVariable || "FIXED");
     setFormCustomerGroups(p.applicableCustomerGroups || ["ALL"]);
+    setFormStores(p.applicableStores && p.applicableStores.length > 0 ? p.applicableStores : ["ALL"]);
     setFormValidFrom(p.validFrom);
     setFormValidTo(p.validTo);
     setFormIsHappyHours(Boolean(p.isHappyHours));
@@ -361,6 +470,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
       fixedOrVariable: formFixedOrVariable,
       freeItemCategory: formCategory === "ITEM_OFFER_DIFFERENT_ITEM" ? formFreeItemCategory : undefined,
       applicableCustomerGroups: formCustomerGroups,
+      applicableStores: formStores.includes("ALL") ? [] : formStores,
       validFrom: formValidFrom,
       validTo: formValidTo,
       isHappyHours: formIsHappyHours,
@@ -368,7 +478,8 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
       happyHoursEnd: formIsHappyHours ? formHappyHoursEnd : undefined,
       daysOfWeek: formDaysOfWeek,
       recipeId: selectedRecipe || undefined,
-      isActive: true,
+      isActive: editingPromo ? editingPromo.isActive : true,
+      isArchived: Boolean(editingPromo?.isArchived),
       createdAt: editingPromo?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
@@ -393,6 +504,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     formFreeItemCategory,
     formFixedOrVariable,
     formCustomerGroups,
+    formStores,
     formValidFrom,
     formValidTo,
     formIsHappyHours,
@@ -410,11 +522,11 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
   // Save Promotion
   const handleSavePromotion = async () => {
     if (!formCode.trim()) {
-      onNotification?.("Validation Error", "Please enter a valid promotion code", "error");
+      onNotification?.("Missing Code", "Please enter a promotion code before saving.", "error");
       return;
     }
     if (!formName.trim()) {
-      onNotification?.("Validation Error", "Please enter a human-readable scheme name", "error");
+      onNotification?.("Missing Name", "Please enter a promotion name before saving.", "error");
       return;
     }
 
@@ -423,9 +535,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
       loadPromotions();
       setActiveTab("ACTIVE_LIST");
       setEditingPromo(null);
-      onNotification?.("Promotion Saved", `Scheme '${formName}' is now active across checkout terminals!`, "success");
-    } catch {
-      onNotification?.("Save Failed", "Could not save promotional scheme to database", "error");
+      onNotification?.("Promotion Saved", `"${formName}" saved — active across checkout terminals.`, "success");
+    } catch (err) {
+      onNotification?.("Save Failed", toFriendlyError(err, "We couldn't save this promotion right now. Please try again."), "error");
     }
   };
 
@@ -434,9 +546,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     try {
       await SmritiSalesPromotionService.deleteScheme(id);
       loadPromotions();
-      onNotification?.("Scheme Deleted", `Promotion "${name}" was removed.`, "info");
-    } catch {
-      onNotification?.("Delete Failed", "Failed to delete scheme", "error");
+      onNotification?.("Promotion Removed", `"${name}" has been deleted.`, "info");
+    } catch (err) {
+      onNotification?.("Delete Failed", toFriendlyError(err, "We couldn't remove this promotion right now. Please try again."), "error");
     }
   };
 
@@ -483,10 +595,37 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     setSimCart(simCart.filter(p => p.id !== id));
   };
 
+  // Bulk Action Executor (View / Manage Multi-Select Operations)
+  const handleBulkAction = async (
+    action: "ACTIVATE" | "DEACTIVATE" | "ARCHIVE" | "UNARCHIVE" | "EXTEND_DATES" | "SET_PRIORITY",
+    params?: { validFrom?: string; validTo?: string; priority?: number }
+  ) => {
+    if (selectedSchemeIds.length === 0) return;
+    const count = selectedSchemeIds.length;
+    await SmritiSalesPromotionService.applyBulkAction(selectedSchemeIds, action, params);
+    loadPromotions();
+    setSelectedSchemeIds([]);
+    setShowBulkExtendBar("NONE");
+    const labelMap: Record<typeof action, string> = {
+      ACTIVATE: "Activated",
+      DEACTIVATE: "Paused",
+      ARCHIVE: "Archived",
+      UNARCHIVE: "Restored",
+      EXTEND_DATES: "Extended validity for",
+      SET_PRIORITY: "Updated priority for"
+    };
+    onNotification?.("Bulk Update Complete", `${labelMap[action]} ${count} scheme(s).`, "success");
+  };
+
   // Filtered list
   const filteredPromotions = useMemo(() => {
     return promotions.filter(p => {
-      if (filterLevel !== "ALL" && p.level !== filterLevel) return false;
+      if (filterLevel === "ARCHIVED") {
+        if (!p.isArchived) return false;
+      } else {
+        if (p.isArchived) return false;
+        if (filterLevel !== "ALL" && p.level !== filterLevel) return false;
+      }
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
       return (
@@ -497,10 +636,12 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     });
   }, [promotions, filterLevel, searchQuery]);
 
-  // Active metrics
-  const activeCount = promotions.filter(p => p.isActive).length;
-  const happyHourCount = promotions.filter(p => p.isActive && p.isHappyHours).length;
-  const billLevelCount = promotions.filter(p => p.isActive && p.level === "BILL_LEVEL").length;
+  // Active metrics (exclude archived)
+  const nonArchivedPromotions = promotions.filter(p => !p.isArchived);
+  const archivedCount = promotions.filter(p => p.isArchived).length;
+  const activeCount = nonArchivedPromotions.filter(p => p.isActive).length;
+  const happyHourCount = nonArchivedPromotions.filter(p => p.isActive && p.isHappyHours).length;
+  const billLevelCount = nonArchivedPromotions.filter(p => p.isActive && p.level === "BILL_LEVEL").length;
 
   return (
     <div
@@ -512,145 +653,43 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
       }}
       className="flex flex-col h-full bg-[#F5F7FA] text-slate-900 overflow-hidden select-none font-sans"
     >
-      {/* ─── TOP WORKSPACE HEADER (Smriti Navy #0B2D6B) ───────────────────── */}
-      <div className="border-b border-white/10 bg-[#0B2D6B] text-white px-6 py-3.5 flex items-center justify-between shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center">
-            <Percent className="h-5 w-5 text-amber-300" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold tracking-tight text-white">Sales Promotions Studio</h1>
-              <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-white/15 text-amber-200 border border-white/15">
-                Human-First Rule Engine
-              </span>
-              <span className="px-2 py-0.5 text-[11px] font-mono rounded bg-white/10 text-blue-100 border border-white/15">
-                Enterprise Promotion Engine (13 Types)
-              </span>
-            </div>
-            <p className="text-xs text-blue-100 mt-0.5">
-              Define customer concessions, BOGO offers, additional-item deals, happy hours &amp; bill slabs in plain business language
-            </p>
-          </div>
-        </div>
+      {/* ─── TOP WORKSPACE HEADER (Shared PageHeader: #0B2D6B + High-Contrast KPIs) ─── */}
+      <PageHeader
+        icon={<Percent className="h-5 w-5" />}
+        title="Sales Promotions Studio"
+        badge="Enterprise Promotion Engine (13 Types)"
+        subtitle="Define customer concessions, BOGO offers, additional-item deals, happy hours & bill slabs in plain business language"
+        kpis={[
+          { label: "Active Deals", value: activeCount, tone: "success" },
+          { label: "Happy Hours", value: happyHourCount, tone: "warning", icon: <Clock className="h-3.5 w-3.5" /> },
+          { label: "Bill Slabs", value: billLevelCount, icon: <Layers className="h-3.5 w-3.5" /> },
+        ]}
+        primaryAction={{
+          label: "Create New Promotion",
+          ariaLabel: "Create new promotion rule",
+          title: "Create new promotion rule",
+          icon: <Plus className="h-3.5 w-3.5" />,
+          onClick: handleStartNewCustom,
+        }}
+      />
 
-        {/* Header Telemetry & Quick Action Badges */}
-        <div className="flex items-center gap-3">
-          <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/10 border border-white/15 text-xs text-blue-100">
-            <div className="flex items-center gap-1.5 text-emerald-300">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="font-semibold">{activeCount}</span> Active Deals
-            </div>
-            <span className="text-white/25">|</span>
-            <div className="flex items-center gap-1.5 text-amber-300">
-              <Clock className="h-3.5 w-3.5" />
-              <span>{happyHourCount}</span> Happy Hours
-            </div>
-            <span className="text-white/25">|</span>
-            <div className="flex items-center gap-1.5 text-blue-200">
-              <Layers className="h-3.5 w-3.5" />
-              <span>{billLevelCount}</span> Bill Slabs
-            </div>
-          </div>
-
-          <button
-            onClick={() => void syncWithBackend()}
-            title="Synchronize with POS & PostgreSQL"
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncStatus === "SYNCING" ? "animate-spin text-amber-300" : "text-blue-200"}`} />
-            <span>{syncStatus === "SYNCHRONIZED" ? "Synced" : syncStatus === "SYNCING" ? "Syncing..." : "Sync POS"}</span>
-          </button>
-
-          {onClose && (
-            <button
-              onClick={onClose}
-              className="p-2 text-blue-100 hover:text-white rounded-lg hover:bg-white/15 transition-colors cursor-pointer"
-              title="Close Promotions Studio"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* ─── PRIMARY WORKSPACE NAVIGATION TABS ───────────────────────────── */}
-      <div className="border-b border-slate-200 bg-white/90 backdrop-blur-xs px-6 py-2 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setActiveTab("ACTIVE_LIST")}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-2 transition-all ${
-              activeTab === "ACTIVE_LIST"
-                ? "bg-rose-600 text-white shadow-sm shadow-rose-200"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-            }`}
-          >
-            <Tag className="h-4 w-4" />
-            <span>Active Promotions Catalog ({promotions.length})</span>
-          </button>
-
-          <button
-            onClick={() => {
-              handleStartNewCustom();
-            }}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-2 transition-all ${
-              activeTab === "BUILDER"
-                ? "bg-rose-600 text-white shadow-sm shadow-rose-200"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-            }`}
-          >
-            <Plus className="h-4 w-4" />
-            <span>{editingPromo ? "Edit Promotion" : "Visual Rule Builder"}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("SIMULATOR")}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-2 transition-all ${
-              activeTab === "SIMULATOR"
-                ? "bg-rose-600 text-white shadow-sm shadow-rose-200"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-            }`}
-          >
-            <Play className="h-4 w-4 text-emerald-600" />
-            <span>Live Cart Sandbox & Simulator</span>
-            <span className="px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px]">Test Rules</span>
-          </button>
-        </div>
-
-        {/* Header Action Buttons */}
-        <div className="flex items-center gap-2">
-          <button
-            id="promotions-pricing-studio-btn"
-            onClick={() => setShowPricingStudioModal(true)}
-            title="Open Interactive Pricing & Discount Engine Studio"
-            aria-label="Open Pricing Studio"
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-medium text-xs rounded-lg border border-slate-200 shadow-xs transition-all"
-          >
-            <Sliders className="h-3.5 w-3.5 text-indigo-500" />
-            <span>Pricing Studio</span>
-          </button>
-          <button
-            type="button"
-            id="promotions-bundling-btn"
-            onClick={() => setShowBundlingModal(true)}
-            title="Configure Fixed Price Bundles, Combos & Buy X Get Y Schemes"
-            aria-label="Open Bundling Studio"
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-medium text-xs rounded-lg border border-slate-200 shadow-xs transition-all cursor-pointer"
-          >
-            <Boxes className="h-3.5 w-3.5 text-violet-500" />
-            <span>Bundles</span>
-          </button>
-          <button
-            type="button"
-            id="promotions-markdown-btn"
-            onClick={() => setShowMarkdownModal(true)}
-            title="Configure Seasonal Markdown Planning & Sell-Through Rules"
-            aria-label="Open Markdown Planning Studio"
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-medium text-xs rounded-lg border border-slate-200 shadow-xs transition-all cursor-pointer"
-          >
-            <TrendingDown className="h-3.5 w-3.5 text-amber-500" />
-            <span>Markdown</span>
-          </button>
+      {/* ─── PRIMARY WORKSPACE NAVIGATION TABS (Shared SubNavTabs: View Switching + Grouped Tools) ─── */}
+      <SubNavTabs
+        tabs={[
+          {
+            id: "ACTIVE_LIST",
+            label: `Active Promotions Catalog (${nonArchivedPromotions.length})`,
+            icon: <Tag className="h-3.5 w-3.5" />,
+          },
+          {
+            id: "SIMULATOR",
+            label: "Live Cart Sandbox & Simulator",
+            icon: <Play className="h-3.5 w-3.5" />,
+          },
+        ]}
+        activeTabId={activeTab === "BUILDER" ? "ACTIVE_LIST" : activeTab}
+        onChange={(tabId) => setActiveTab(tabId as "ACTIVE_LIST" | "SIMULATOR")}
+        rightSlot={
           <button
             type="button"
             id="promotions-print-schemes-btn"
@@ -658,133 +697,272 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
             onClick={() => setShowPrintSchemesModal(true)}
             title="Print promotion schemes and rule definitions"
             aria-label="Print promotion schemes"
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-medium text-xs rounded-lg border border-slate-200 shadow-xs transition-all cursor-pointer"
+            className="h-8 px-3 bg-white hover:bg-slate-100 text-slate-700 font-medium text-xs rounded-lg border border-slate-200 shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5 text-slate-500" />
             <span>Print Schemes</span>
           </button>
-          <button
-            onClick={() => onNotification?.("QuickReports", "Opening Promotion Sales Analytics", "info")}
-            title="Open QuickReports for Sales Promotions performance analytics"
-            aria-label="Open QuickReports analytics"
-            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-medium text-xs rounded-lg border border-slate-200 shadow-xs transition-all"
-          >
-            <BarChart3 className="h-3.5 w-3.5 text-slate-500" />
-            <span>QuickReports</span>
-          </button>
-          {activeTab !== "BUILDER" && (
-            <button
-              onClick={handleStartNewCustom}
-              title="Create new promotion rule"
-              aria-label="Create new promotion rule"
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#F16906] hover:bg-[#d95b00] text-white font-bold text-xs rounded-lg shadow-sm hover:shadow transition-all cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Create New Promotion</span>
-            </button>
-          )}
-        </div>
-      </div>
+        }
+        secondaryActions={[
+          {
+            id: "promotions-quickreports-btn",
+            label: "QuickReports",
+            icon: <BarChart3 className="h-3.5 w-3.5 text-slate-500" />,
+            title: "Open QuickReports for Sales Promotions performance analytics",
+            ariaLabel: "Open QuickReports analytics",
+            onClick: () => {
+              if (onNavigateModule) {
+                onNavigateModule("visual-reports");
+              } else {
+                onNotification?.("QuickReports", "Opening Promotion Sales Analytics", "info");
+              }
+            },
+          },
+          {
+            id: "promotions-pricing-studio-btn",
+            label: "Pricing Studio",
+            icon: <Sliders className="h-3.5 w-3.5 text-[#0B2D6B]" />,
+            title: "Open Interactive Pricing & Discount Engine Studio",
+            ariaLabel: "Open Pricing Studio",
+            onClick: () => setShowPricingStudioModal(true),
+          },
+          {
+            id: "promotions-bundling-btn",
+            label: "Bundles",
+            icon: <Boxes className="h-3.5 w-3.5 text-[#0B2D6B]" />,
+            title: "Configure Fixed Price Bundles, Combos & Buy X Get Y Schemes",
+            ariaLabel: "Open Bundling Studio",
+            onClick: () => setShowBundlingModal(true),
+          },
+          {
+            id: "promotions-markdown-btn",
+            label: "Markdown",
+            icon: <TrendingDown className="h-3.5 w-3.5 text-amber-600" />,
+            title: "Configure Seasonal Markdown Planning & Sell-Through Rules",
+            ariaLabel: "Open Markdown Planning Studio",
+            onClick: () => setShowMarkdownModal(true),
+          },
+        ]}
+      />
 
       {/* ─── WORKSPACE CONTENT BODY ──────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto p-6 bg-slate-50">
+      <div className="flex-1 overflow-y-auto px-4 lg:px-6 py-4 bg-slate-50">
         {/* =================================================================== */}
         {/* TAB 1: ACTIVE PROMOTIONS LIST                                       */}
         {/* =================================================================== */}
         {activeTab === "ACTIVE_LIST" && (
-          <div className="max-w-7xl mx-auto space-y-6">
-            {/* 1-Click Popular Retail Recipes Row */}
-            <div>
-              <div className="flex items-center justify-between mb-3">
+          <div className="w-full max-w-none space-y-4">
+            {/* Compact Collapsed-by-Default Retail Presets Accordion (2x4 Balanced Grid) */}
+            <div className="rounded-xl bg-white border border-slate-200 shadow-2xs overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setRecipesExpanded(prev => !prev)}
+                aria-expanded={recipesExpanded}
+                className="w-full px-4 py-2.5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors cursor-pointer"
+              >
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-amber-500" />
-                  <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-800">
-                    1-Click Popular Retail Recipes (Instant Presets)
-                  </h2>
+                  <Sparkles className="h-4 w-4 text-amber-500 shrink-0" />
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    Quick Retail Presets
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                    8 Ready Templates
+                  </span>
                 </div>
-                <span className="text-xs text-slate-500">Click any card to pre-fill the rule builder</span>
-              </div>
+                <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
+                  <span>{recipesExpanded ? "Hide Templates" : "Show Templates"}</span>
+                  {recipesExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                </div>
+              </button>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                {SMRITI_PROMOTION_RECIPES.map(recipe => (
-                  <div
-                    key={recipe.id}
-                    onClick={() => handleSelectRecipe(recipe)}
-                    className="group relative p-4 rounded-xl bg-white hover:bg-rose-50/40 border border-slate-200 hover:border-rose-300 cursor-pointer transition-all shadow-xs hover:shadow-md flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
-                          {recipe.badge}
-                        </span>
-                        <ArrowRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-rose-600 group-hover:translate-x-1 transition-all" />
+              {recipesExpanded && (
+                <div className="p-4 pt-2 border-t border-slate-100">
+                  <CardGrid layout="2x4">
+                    {SMRITI_PROMOTION_RECIPES.slice(0, 8).map(recipe => (
+                      <div
+                        key={recipe.id}
+                        onClick={() => handleSelectRecipe(recipe)}
+                        className="group relative p-3.5 rounded-xl bg-slate-50/50 hover:bg-blue-50/50 border border-slate-200 hover:border-[#0B2D6B] cursor-pointer transition-all shadow-2xs flex flex-col justify-between"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-[#0B2D6B] border border-blue-200">
+                              {recipe.badge}
+                            </span>
+                            <ArrowRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-[#0B2D6B] group-hover:translate-x-0.5 transition-all" />
+                          </div>
+                          <h3 className="text-xs font-bold text-slate-900 group-hover:text-[#0B2D6B] transition-colors">
+                            {recipe.name}
+                          </h3>
+                          <p className="text-[11px] text-slate-600 mt-1 line-clamp-2">
+                            {recipe.tagline}
+                          </p>
+                        </div>
                       </div>
-                      <h3 className="text-sm font-bold text-slate-900 group-hover:text-rose-700 transition-colors">
-                        {recipe.name}
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-1 line-clamp-2">
-                        {recipe.tagline}
-                      </p>
-                    </div>
-                    <div className="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center gap-1 font-mono">
-                      <span>Formula:</span>
-                      <span className="text-slate-800 font-semibold truncate">{recipe.defaultScheme.code}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                    ))}
+                  </CardGrid>
+                </div>
+              )}
             </div>
 
-            {/* Filter & Search Bar */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
-              <div className="relative w-full sm:w-96">
-                <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search schemes by name, code or description..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 focus:bg-white transition-all"
-                />
-              </div>
+            {/* Filter & Search Bar (Shared FilterBar: '/' Focus + Unified #0B2D6B Pills) */}
+            <FilterBar
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder="Search schemes by name, code or description..."
+              enableSlashShortcut={true}
+              filterLabel="Level:"
+              activeFilterId={filterLevel}
+              onFilterChange={(id) => {
+                setFilterLevel(id as "ALL" | SmritiPromoLevel | "ARCHIVED");
+                setSelectedSchemeIds([]);
+              }}
+              filterOptions={[
+                { id: "ALL", label: `All (${nonArchivedPromotions.length})` },
+                { id: "ITEM_LEVEL", label: "Item Level" },
+                { id: "BILL_LEVEL", label: "Bill Slabs" },
+                { id: "ARCHIVED", label: `Archived (${archivedCount})`, icon: <Archive className="h-3 w-3" /> },
+              ]}
+            />
 
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                <span className="text-xs text-slate-500">Level:</span>
-                <div className="flex rounded-lg bg-slate-100 p-1 border border-slate-200">
+            {/* Bulk Action Toolbar */}
+            {selectedSchemeIds.length > 0 && (
+              <div className="p-3 rounded-xl bg-[#0B2D6B] text-white flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                <div className="flex items-center gap-2 text-xs font-semibold">
+                  <span className="px-2 py-0.5 rounded bg-white/15 font-mono">{selectedSchemeIds.length}</span>
+                  <span>scheme(s) selected for bulk operation</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {filterLevel !== "ARCHIVED" ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleBulkAction("ACTIVATE")}
+                        className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Activate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleBulkAction("DEACTIVATE")}
+                        className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Pause
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowBulkExtendBar(prev => (prev === "DATES" ? "NONE" : "DATES"))}
+                        className="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Extend Dates
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowBulkExtendBar(prev => (prev === "PRIORITY" ? "NONE" : "PRIORITY"))}
+                        className="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Set Priority
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleBulkAction("ARCHIVE")}
+                        className="px-2.5 py-1 rounded bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Archive className="h-3 w-3" />
+                        <span>Archive</span>
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleBulkAction("UNARCHIVE")}
+                      className="px-3 py-1 rounded bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Restore from Archive</span>
+                    </button>
+                  )}
                   <button
-                    onClick={() => setFilterLevel("ALL")}
-                    className={`px-3 py-1 text-xs rounded font-medium transition-colors ${
-                      filterLevel === "ALL" ? "bg-rose-600 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
-                    }`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSchemeIds([]);
+                      setShowBulkExtendBar("NONE");
+                    }}
+                    className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-blue-100 text-xs cursor-pointer"
                   >
-                    All ({promotions.length})
-                  </button>
-                  <button
-                    onClick={() => setFilterLevel("ITEM_LEVEL")}
-                    className={`px-3 py-1 text-xs rounded font-medium transition-colors ${
-                      filterLevel === "ITEM_LEVEL" ? "bg-rose-600 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Item Level
-                  </button>
-                  <button
-                    onClick={() => setFilterLevel("BILL_LEVEL")}
-                    className={`px-3 py-1 text-xs rounded font-medium transition-colors ${
-                      filterLevel === "BILL_LEVEL" ? "bg-rose-600 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Bill Slabs
+                    Clear
                   </button>
                 </div>
-              </div>
-            </div>
 
-            {/* Promotions Table */}
-            <div className="rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-700">
-                  <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+                {showBulkExtendBar === "DATES" && (
+                  <div className="w-full pt-2 mt-1 border-t border-white/15 flex flex-wrap items-center gap-2 text-xs">
+                    <span>Extend Valid To Date:</span>
+                    <input
+                      type="date"
+                      value={bulkValidToValue}
+                      onChange={e => setBulkValidToValue(e.target.value)}
+                      className="px-2 py-1 rounded bg-white text-slate-900 text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleBulkAction("EXTEND_DATES", { validTo: bulkValidToValue })}
+                      className="px-3 py-1 rounded bg-[#F16906] hover:bg-[#d95b00] text-white font-semibold cursor-pointer"
+                    >
+                      Apply New End Date
+                    </button>
+                  </div>
+                )}
+
+                {showBulkExtendBar === "PRIORITY" && (
+                  <div className="w-full pt-2 mt-1 border-t border-white/15 flex flex-wrap items-center gap-2 text-xs">
+                    <span>Assign Priority (1 = highest):</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={999}
+                      value={bulkPriorityValue}
+                      onChange={e => setBulkPriorityValue(e.target.value)}
+                      className="w-20 px-2 py-1 rounded bg-white text-slate-900 text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleBulkAction("SET_PRIORITY", {
+                          priority: Math.max(1, Number(bulkPriorityValue) || 1)
+                        })
+                      }
+                      className="px-3 py-1 rounded bg-[#F16906] hover:bg-[#d95b00] text-white font-semibold cursor-pointer"
+                    >
+                      Apply Priority
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Promotions Table (Shared DataTableWrapper) */}
+            <DataTableWrapper>
+              <table className="w-full table-auto text-left text-xs text-slate-700">
+                  <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px] whitespace-nowrap">
                     <tr>
+                      <th className="py-3 px-3 w-8">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all visible schemes"
+                          checked={
+                            filteredPromotions.length > 0 &&
+                            filteredPromotions.every(p => selectedSchemeIds.includes(p.id))
+                          }
+                          onChange={e => {
+                            if (e.target.checked) {
+                              setSelectedSchemeIds(filteredPromotions.map(p => p.id));
+                            } else {
+                              setSelectedSchemeIds([]);
+                            }
+                          }}
+                          className="h-3.5 w-3.5 rounded accent-[#0B2D6B] cursor-pointer"
+                        />
+                      </th>
                       <th className="py-3 px-4">Priority</th>
                       <th className="py-3 px-4">Scheme Details</th>
                       <th className="py-3 px-4">Category / Type</th>
@@ -798,29 +976,44 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                   <tbody className="divide-y divide-slate-100">
                     {filteredPromotions.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-12 text-center text-slate-400">
+                        <td colSpan={9} className="py-12 text-center text-slate-400">
                           <Tag className="h-8 w-8 mx-auto mb-2 opacity-30" />
-                          <p>No promotions found matching current criteria.</p>
+                          <p>No promotions found. Click 'Create New Promotion' to add one.</p>
                         </td>
                       </tr>
                     ) : (
                       filteredPromotions.map(p => (
-                        <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                        <tr key={p.id} className={`hover:bg-slate-50/80 transition-colors ${selectedSchemeIds.includes(p.id) ? "bg-blue-50/40" : ""}`}>
+                          <td className="py-3.5 px-3">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select scheme ${p.code}`}
+                              checked={selectedSchemeIds.includes(p.id)}
+                              onChange={e => {
+                                if (e.target.checked) {
+                                  setSelectedSchemeIds(prev => (prev.includes(p.id) ? prev : [...prev, p.id]));
+                                } else {
+                                  setSelectedSchemeIds(prev => prev.filter(id => id !== p.id));
+                                }
+                              }}
+                              className="h-3.5 w-3.5 rounded accent-[#0B2D6B] cursor-pointer"
+                            />
+                          </td>
                           <td className="py-3.5 px-4 font-mono">
                             <span className="h-6 w-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-bold text-slate-700">
                               {p.priority}
                             </span>
                           </td>
-                          <td className="py-3.5 px-4">
-                            <div className="font-semibold text-slate-900 text-sm">{p.name}</div>
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-900 text-sm whitespace-nowrap">{p.name}</div>
                             <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
-                              <span className="font-mono text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
+                              <span className="font-mono text-[#0B2D6B] bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200 whitespace-nowrap shrink-0">
                                 {p.code}
                               </span>
-                              <span className="truncate max-w-xs">{p.description}</span>
+                              <span className="truncate max-w-md">{p.description}</span>
                             </div>
                           </td>
-                          <td className="py-3.5 px-4">
+                          <td className="py-3 px-4 whitespace-nowrap">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
                               p.level === "ITEM_LEVEL"
                                 ? "bg-blue-50 text-blue-700 border border-blue-200"
@@ -832,8 +1025,8 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                               {p.category.replace(/^(ITEM_|BILL_)/, "")}
                             </div>
                           </td>
-                          <td className="py-3.5 px-4">
-                            <div className="font-bold text-slate-900">
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div className="font-bold text-slate-900 tabular-nums">
                               {p.category === "ITEM_OFFER_B2G1"
                                 ? `Buy ${p.buyQty} Get ${p.freeQty} FREE`
                                 : p.category === "ITEM_BUNDLE_COMBO"
@@ -843,36 +1036,36 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                                 : `₹${p.discountValue} OFF`}
                             </div>
                             {p.maxDiscount && (
-                              <div className="text-[10px] text-slate-500 mt-0.5">
+                              <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">
                                 Max Cap: ₹{p.maxDiscount.toLocaleString("en-IN")}
                               </div>
                             )}
                           </td>
-                          <td className="py-3.5 px-4">
-                            <div className="flex items-center gap-1.5 text-[11px] text-slate-700">
-                              <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-700 tabular-nums">
+                              <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                               <span>{p.validFrom} to {p.validTo}</span>
                             </div>
                             {p.isHappyHours && (
-                              <div className="flex items-center gap-1.5 text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 mt-1 w-fit">
-                                <Clock className="h-3 w-3 text-amber-600" />
+                              <div className="flex items-center gap-1.5 text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 mt-1 w-fit whitespace-nowrap">
+                                <Clock className="h-3 w-3 text-amber-600 shrink-0" />
                                 <span>{p.happyHoursStart} - {p.happyHoursEnd}</span>
                               </div>
                             )}
                           </td>
-                          <td className="py-3.5 px-4">
-                            <div className="flex flex-wrap gap-1">
+                          <td className="py-3 px-4">
+                            <div className="flex flex-wrap gap-1 whitespace-nowrap">
                               {(p.applicableCustomerGroups || ["ALL"]).map(cg => (
-                                <span key={cg} className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] text-slate-700 border border-slate-200">
+                                <span key={cg} className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] text-slate-700 border border-slate-200 whitespace-nowrap">
                                   {cg}
                                 </span>
                               ))}
                             </div>
                           </td>
-                          <td className="py-3.5 px-4 text-center">
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
                             <button
                               onClick={() => void handleToggleActive(p)}
-                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase transition-all ${
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase transition-all whitespace-nowrap cursor-pointer ${
                                 p.isActive
                                   ? "bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100"
                                   : "bg-slate-100 text-slate-500 border border-slate-200 hover:bg-slate-200"
@@ -881,8 +1074,8 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                               {p.isActive ? "Active" : "Paused"}
                             </button>
                           </td>
-                          <td className="py-3.5 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
                               <button
                                 onClick={() => handleCopyPromotion(p)}
                                 className="p-1.5 rounded hover:bg-blue-50 text-slate-400 hover:text-[#0B2D6B] transition-colors cursor-pointer"
@@ -911,8 +1104,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                     )}
                   </tbody>
                 </table>
-              </div>
-            </div>
+            </DataTableWrapper>
           </div>
         )}
 
@@ -920,16 +1112,16 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
         {/* TAB 2: VISUAL RULE BUILDER (NON-TECHNICAL & HUMAN-FIRST)           */}
         {/* =================================================================== */}
         {activeTab === "BUILDER" && (
-          <div className="max-w-5xl mx-auto space-y-6">
+          <div className="w-full max-w-none space-y-6">
             {/* Real-time Natural Language Summary Banner ("Mad-Libs" Result) */}
-            <div className="p-5 rounded-2xl bg-gradient-to-r from-rose-50 via-white to-amber-50 border-2 border-rose-200 shadow-sm">
+            <div className="p-5 rounded-2xl bg-gradient-to-r from-blue-50 via-white to-amber-50/70 border-2 border-[#0B2D6B]/25 shadow-sm">
               <div className="flex items-start gap-3">
-                <div className="h-9 w-9 rounded-xl bg-rose-100 border border-rose-200 flex items-center justify-center shrink-0 mt-0.5">
-                  <Sparkles className="h-5 w-5 text-rose-600" />
+                <div className="h-9 w-9 rounded-xl bg-blue-100 border border-blue-200 flex items-center justify-center shrink-0 mt-0.5">
+                  <Sparkles className="h-5 w-5 text-[#0B2D6B]" />
                 </div>
                 <div className="flex-1">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B2D6B]">
                       Rule in Plain Business English:
                     </span>
                     <span className="text-[11px] text-slate-500 font-mono">
@@ -954,13 +1146,13 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                 <button
                   key={s.step}
                   onClick={() => setBuilderStep(s.step as any)}
-                  className={`text-left p-3 rounded-xl border transition-all ${
+                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
                     builderStep === s.step
-                      ? "bg-white border-2 border-rose-500 shadow-sm"
+                      ? "bg-white border-2 border-[#0B2D6B] shadow-sm"
                       : "bg-slate-100/80 border-slate-200 hover:bg-white text-slate-500"
                   }`}
                 >
-                  <div className={`text-xs font-bold ${builderStep === s.step ? "text-rose-700" : "text-slate-700"}`}>
+                  <div className={`text-xs font-bold ${builderStep === s.step ? "text-[#0B2D6B]" : "text-slate-700"}`}>
                     {s.title}
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5 truncate">{s.desc}</div>
@@ -972,7 +1164,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
             {builderStep === 1 && (
               <div className="space-y-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
                 <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <Tag className="h-4 w-4 text-rose-600" />
+                  <Tag className="h-4 w-4 text-[#0B2D6B]" />
                   <span>Step 1: Select Deal Type & Give it a Name</span>
                 </h3>
 
@@ -1067,17 +1259,17 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                         }}
                         className={`p-4 rounded-xl border cursor-pointer transition-all ${
                           isSelected
-                            ? "bg-rose-50/70 border-2 border-rose-500 shadow-xs"
+                            ? "bg-blue-50/70 border-2 border-[#0B2D6B] shadow-xs"
                             : "bg-slate-50/70 border-slate-200 hover:border-slate-300 hover:bg-slate-100/60"
                         }`}
                       >
                         <div className="flex items-center gap-2 mb-1.5">
-                          <Icon className={`h-4 w-4 ${isSelected ? "text-rose-600" : "text-slate-500"}`} />
-                          <span className={`text-sm font-bold ${isSelected ? "text-rose-950" : "text-slate-800"}`}>
+                          <Icon className={`h-4 w-4 ${isSelected ? "text-[#0B2D6B]" : "text-slate-500"}`} />
+                          <span className={`text-sm font-bold ${isSelected ? "text-[#0B2D6B]" : "text-slate-800"}`}>
                             {dt.title}
                           </span>
                         </div>
-                        <p className={`text-xs ${isSelected ? "text-rose-700" : "text-slate-500"}`}>{dt.desc}</p>
+                        <p className={`text-xs ${isSelected ? "text-blue-900" : "text-slate-500"}`}>{dt.desc}</p>
                       </div>
                     );
                   })}
@@ -1093,7 +1285,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                       value={formName}
                       onChange={e => setFormName(e.target.value)}
                       placeholder="e.g. Weekend Mega Sale 20% Off"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0B2D6B] focus:ring-1 focus:ring-[#0B2D6B]"
                     />
                   </div>
                   <div>
@@ -1116,17 +1308,27 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
             {builderStep === 2 && (
               <div className="space-y-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
                 <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <Package className="h-4 w-4 text-rose-600" />
+                  <Package className="h-4 w-4 text-[#0B2D6B]" />
                   <span>Step 2: What Items Must the Customer Buy?</span>
                 </h3>
 
                 {/* Categories Selector */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-2">
-                    Eligible Product Categories:
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {["Apparel", "Footwear", "Accessories", "Home", "Cosmetics", "Electronics"].map(cat => {
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Eligible Product Categories:
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => triggerStep2F2Lookup("category", formCategoryLookupInput)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[#0B2D6B] border border-slate-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      <KeyRound className="h-3 w-3" />
+                      <span>Browse Categories [F2]</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {Array.from(new Set(["Apparel", "Footwear", "Accessories", "Home", "Cosmetics", "Electronics", ...formCategories])).map(cat => {
                       const isChecked = formCategories.includes(cat);
                       return (
                         <button
@@ -1139,9 +1341,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                               setFormCategories([...formCategories, cat]);
                             }
                           }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
                             isChecked
-                              ? "bg-rose-600 border-rose-500 text-white shadow-xs"
+                              ? "bg-[#0B2D6B] border-[#0B2D6B] text-white shadow-xs"
                               : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                           }`}
                         >
@@ -1150,34 +1352,79 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                       );
                     })}
                   </div>
+                  <input
+                    id="promoCategoryInput"
+                    name="promoCategoryInput"
+                    data-f2-entity="category"
+                    type="text"
+                    value={formCategoryLookupInput}
+                    onChange={e => setFormCategoryLookupInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" && formCategoryLookupInput.trim()) {
+                        e.preventDefault();
+                        const val = formCategoryLookupInput.trim();
+                        if (!formCategories.includes(val)) setFormCategories([...formCategories, val]);
+                        setFormCategoryLookupInput("");
+                      }
+                    }}
+                    placeholder="Type category name & press Enter, or press F2 to browse master list..."
+                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0B2D6B] focus:bg-white"
+                  />
                 </div>
 
-                {/* Brands Input (Comma Separated) */}
+                {/* Brands Input (Comma Separated + F2 Lookup) */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Specific Brands (Leave empty for all brands):
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Specific Brands (Leave empty for all brands):
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => triggerStep2F2Lookup("brand", formBrandLookupInput)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[#0B2D6B] border border-slate-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      <KeyRound className="h-3 w-3" />
+                      <span>Browse Brands [F2]</span>
+                    </button>
+                  </div>
                   <input
+                    id="promoBrandInput"
+                    name="promoBrandInput"
+                    data-f2-entity="brand"
                     type="text"
                     value={formBrands.join(", ")}
                     onChange={e => {
                       const list = e.target.value.split(",").map(s => s.trim()).filter(Boolean);
                       setFormBrands(list);
+                      setFormBrandLookupInput(list[list.length - 1] || "");
                     }}
-                    placeholder="e.g. Raymond, Peter England, Louis Philippe"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
+                    placeholder="e.g. Raymond, Peter England, Louis Philippe (press F2 to lookup)"
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0B2D6B] focus:ring-1 focus:ring-[#0B2D6B]"
                   />
                 </div>
 
-                {/* Specific Item Code & Barcode Filters */}
+                {/* Specific Item Code & Barcode Filters (+ F2 Lookup) */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Specific Items & Barcode Qualifiers (Optional):
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Specific Items &amp; Barcode Qualifiers (Optional):
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => triggerStep2F2Lookup("item", "")}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[#0B2D6B] border border-slate-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      <KeyRound className="h-3 w-3" />
+                      <span>Browse SKUs [F2]</span>
+                    </button>
+                  </div>
                   <p className="text-[11px] text-slate-500 mb-1.5">
-                    Filter offer by specific product SKU codes or scan product barcode labels. Leave empty to apply across all items in selected categories.
+                    Filter offer by specific product SKU codes or scan product barcode labels (press F2 to lookup catalog SKUs). Leave empty to apply across all items in selected categories.
                   </p>
                   <input
+                    id="promoSkuInput"
+                    name="promoSkuInput"
+                    data-f2-entity="item"
                     type="text"
                     value={formSkusInput}
                     onChange={e => setFormSkusInput(e.target.value)}
@@ -1272,7 +1519,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
             {builderStep === 3 && (
               <div className="space-y-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
                 <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <Percent className="h-4 w-4 text-rose-600" />
+                  <Percent className="h-4 w-4 text-[#0B2D6B]" />
                   <span>Step 3: What Discount or Concession Do They Get?</span>
                 </h3>
 
@@ -1400,7 +1647,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
             {builderStep === 4 && (
               <div className="space-y-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
                 <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <Calendar className="h-4 w-4 text-rose-600" />
+                  <Calendar className="h-4 w-4 text-[#0B2D6B]" />
                   <span>Step 4: Who Gets It and When is it Active?</span>
                 </h3>
 
@@ -1445,9 +1692,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                               setFormDaysOfWeek([...formDaysOfWeek, day]);
                             }
                           }}
-                          className={`w-12 py-2 rounded-lg text-xs font-bold border transition-all ${
+                          className={`w-12 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                             isSelected
-                              ? "bg-rose-600 border-rose-500 text-white shadow-xs"
+                              ? "bg-[#0B2D6B] border-[#0B2D6B] text-white shadow-xs"
                               : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                           }`}
                         >
@@ -1472,7 +1719,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                       type="checkbox"
                       checked={formIsHappyHours}
                       onChange={e => setFormIsHappyHours(e.target.checked)}
-                      className="h-4 w-4 rounded accent-rose-600 cursor-pointer"
+                      className="h-4 w-4 rounded accent-[#0B2D6B] cursor-pointer"
                     />
                   </div>
 
@@ -1500,39 +1747,117 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                   )}
                 </div>
 
-                {/* Customer Targeting */}
+                {/* Customer Price Group Targeting (Live from Master + Fallback) */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-2">Customer Groups:</label>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Customer Price Groups:
+                    </label>
+                    <span className="text-[11px] text-slate-400">
+                      {customerPriceGroupOptions.length > 0
+                        ? `${customerPriceGroupOptions.length} live price group(s) loaded`
+                        : "Using standard baseline customer groups"}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap gap-2">
-                    {["ALL", "VIP", "WHOLESALE", "CORPORATE", "STAFF"].map(cg => {
-                      const isSelected = formCustomerGroups.includes(cg);
-                      return (
-                        <button
-                          key={cg}
-                          type="button"
-                          onClick={() => {
-                            if (cg === "ALL") {
-                              setFormCustomerGroups(["ALL"]);
-                            } else {
-                              const withoutAll = formCustomerGroups.filter(g => g !== "ALL");
-                              if (isSelected) {
-                                const next = withoutAll.filter(g => g !== cg);
-                                setFormCustomerGroups(next.length === 0 ? ["ALL"] : next);
+                    {(() => {
+                      const baseGroups =
+                        customerPriceGroupOptions.length > 0
+                          ? customerPriceGroupOptions
+                          : ["VIP", "WHOLESALE", "CORPORATE", "STAFF"].map(c => ({ code: c, name: c }));
+                      const seen = new Set<string>(["ALL", ...baseGroups.map(g => g.code)]);
+                      const merged = [
+                        { code: "ALL", name: "All Customers" },
+                        ...baseGroups,
+                        ...formCustomerGroups
+                          .filter(g => !seen.has(g))
+                          .map(g => ({ code: g, name: g }))
+                      ];
+                      return merged.map(({ code, name }) => {
+                        const isSelected = formCustomerGroups.includes(code);
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => {
+                              if (code === "ALL") {
+                                setFormCustomerGroups(["ALL"]);
                               } else {
-                                setFormCustomerGroups([...withoutAll, cg]);
+                                const withoutAll = formCustomerGroups.filter(g => g !== "ALL");
+                                if (isSelected) {
+                                  const next = withoutAll.filter(g => g !== code);
+                                  setFormCustomerGroups(next.length === 0 ? ["ALL"] : next);
+                                } else {
+                                  setFormCustomerGroups([...withoutAll, code]);
+                                }
                               }
-                            }
-                          }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
-                            isSelected
-                              ? "bg-rose-600 border-rose-500 text-white shadow-xs"
-                              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                          }`}
-                        >
-                          {isSelected ? "✓ " : ""} {cg === "ALL" ? "All Customers" : cg}
-                        </button>
-                      );
-                    })}
+                            }}
+                            title={name !== code ? `${code} — ${name}` : code}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                              isSelected
+                                ? "bg-[#0B2D6B] border-[#0B2D6B] text-white shadow-xs"
+                                : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            }`}
+                          >
+                            {isSelected ? "✓ " : ""} {code === "ALL" ? "All Customers" : `${name}${name !== code ? ` (${code})` : ""}`}
+                          </button>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+
+                {/* Store / Branch Targeting */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                      <Building2 className="h-3.5 w-3.5 text-slate-500" />
+                      <span>Applicable Stores / Branches:</span>
+                    </label>
+                    <span className="text-[11px] text-slate-400">
+                      {storeOptions.length > 0 ? `${storeOptions.length} active branch(es)` : "All Store Locations"}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(() => {
+                      const seen = new Set<string>(["ALL", ...storeOptions.map(s => s.code)]);
+                      const mergedStores = [
+                        { code: "ALL", name: "All Stores / Branches" },
+                        ...storeOptions,
+                        ...formStores
+                          .filter(s => !seen.has(s))
+                          .map(s => ({ code: s, name: s }))
+                      ];
+                      return mergedStores.map(({ code, name }) => {
+                        const isSelected = formStores.includes(code);
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => {
+                              if (code === "ALL") {
+                                setFormStores(["ALL"]);
+                              } else {
+                                const withoutAll = formStores.filter(s => s !== "ALL");
+                                if (isSelected) {
+                                  const next = withoutAll.filter(s => s !== code);
+                                  setFormStores(next.length === 0 ? ["ALL"] : next);
+                                } else {
+                                  setFormStores([...withoutAll, code]);
+                                }
+                              }
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                              isSelected
+                                ? "bg-[#0B2D6B] border-[#0B2D6B] text-white shadow-xs"
+                                : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            }`}
+                          >
+                            {isSelected ? "✓ " : ""} {code === "ALL" ? "All Stores" : `${name} (${code})`}
+                          </button>
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
               </div>
@@ -1570,7 +1895,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                   <button
                     type="button"
                     onClick={() => setBuilderStep((builderStep + 1) as any)}
-                    className="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-xs"
+                    className="px-5 py-2 bg-[#0B2D6B] hover:bg-[#082152] text-white text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
                   >
                     <span>Next Step →</span>
                   </button>
@@ -1593,7 +1918,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
         {/* TAB 3: LIVE INTERACTIVE CART SANDBOX & SIMULATOR                    */}
         {/* =================================================================== */}
         {activeTab === "SIMULATOR" && (
-          <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="w-full max-w-none grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Column: Mock Cart & Scenario Settings (5 cols) */}
             <div className="lg:col-span-5 space-y-4">
               <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
@@ -1661,7 +1986,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
               {/* Scenario Conditions (Time, Day, Customer) */}
               <div className="p-5 rounded-2xl bg-white border border-slate-200 space-y-3 shadow-sm">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Sliders className="h-4 w-4 text-rose-600" />
+                  <Sliders className="h-4 w-4 text-[#0B2D6B]" />
                   <span>Simulation Environment</span>
                 </h3>
 
@@ -1803,7 +2128,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
                     </div>
                     <div className="text-sm">
                       <span className="text-slate-700 font-bold">Customer Pays:</span>
-                      <span className="font-mono font-black text-rose-600 text-base ml-2">
+                      <span className="font-mono font-black text-[#0B2D6B] text-base ml-2">
                         ₹{simulationResult.finalTotal.toLocaleString("en-IN")}
                       </span>
                     </div>
@@ -2060,9 +2385,9 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
       )}
       <ConfirmDialog
         isOpen={deleteTarget !== null}
-        title="Delete Promotion Scheme"
-        message={`Are you sure you want to delete scheme "${deleteTarget?.name ?? ""}"?`}
-        confirmLabel="Delete Scheme"
+        title="Delete Promotion"
+        message={`Delete "${deleteTarget?.name ?? "this promotion"}"? Customers won't be able to use it at checkout anymore.`}
+        confirmLabel="Delete Promotion"
         variant="danger"
         onConfirm={() => {
           const target = deleteTarget;

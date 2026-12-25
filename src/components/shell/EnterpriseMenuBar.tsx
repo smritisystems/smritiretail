@@ -1219,10 +1219,10 @@ export const EnterpriseMenuBar: React.FC<EnterpriseMenuBarProps> = ({
                 onClick={() => handleTriggerClick(item)}
                 onMouseEnter={() => handleTriggerHover(item)}
                 onKeyDown={(e) => handleTriggerKeyDown(e, item, idx)}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+                className={`px-3 py-1.5 rounded-t-md rounded-b-none text-xs flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                   isOpen || isActive
-                    ? "bg-white/20 text-white font-semibold shadow-2xs"
-                    : "text-blue-100 hover:text-white hover:bg-white/12"
+                    ? "bg-white/20 text-white font-semibold border-amber-400 shadow-2xs"
+                    : "text-slate-100/90 font-medium border-transparent hover:text-white hover:bg-white/10"
                 }`}
                 aria-expanded={hasChildren ? isOpen : undefined}
                 aria-haspopup={hasChildren ? "menu" : undefined}
@@ -1252,10 +1252,10 @@ export const EnterpriseMenuBar: React.FC<EnterpriseMenuBarProps> = ({
                 setOpenPath(["overflow"]);
                 setFocusPath([]);
               }}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+              className={`px-2.5 py-1.5 rounded-t-md rounded-b-none text-xs flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                 activeTopId === "overflow" || overflowItems.some((o) => activeNodeIdSet.has(o.id))
-                  ? "bg-white/20 text-white font-semibold shadow-2xs"
-                  : "text-blue-100 hover:text-white hover:bg-white/12"
+                  ? "bg-white/20 text-white font-semibold border-amber-400 shadow-2xs"
+                  : "text-slate-100/90 font-medium border-transparent hover:text-white hover:bg-white/10"
               }`}
               aria-expanded={activeTopId === "overflow"}
               aria-haspopup="menu"

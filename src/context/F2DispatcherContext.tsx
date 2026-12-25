@@ -211,6 +211,10 @@ export const useF2Dispatcher = (): F2DispatcherState => {
   return ctx;
 };
 
+export const useOptionalF2Dispatcher = (): F2DispatcherState | undefined => {
+  return useContext(F2DispatcherContext);
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 5. useF2Screen HOOK — Screen-Level Registration
 // ─────────────────────────────────────────────────────────────────────────────

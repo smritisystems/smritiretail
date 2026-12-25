@@ -25,6 +25,7 @@ const REGISTERED_APP_TABS = [
   "billing-workspace",
   "sales",
   "customer-master",
+  "customer-price-group",
   "crm",
   "loyalty",
   "profiles",

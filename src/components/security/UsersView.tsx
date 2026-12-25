@@ -20,6 +20,7 @@ import {
   XCircle, AlertTriangle, RefreshCw, User, X,
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetch.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 import { initialSecurityGroups } from "../../services/securityStore.ts";
 
 interface StaffUser {
@@ -188,13 +189,13 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
           role: newUserForm.role,
         },
       });
-      notify("success", `User account for ${newUserForm.fullName} created successfully.`);
+      notify("success", `User account for ${newUserForm.fullName} created.`);
       setShowCreateModal(false);
       setNewUserForm({ fullName: "", username: "", email: "", password: "", role: "CASHIER" });
       setCreateUserError(null);
       void loadUsers();
     } catch (err: any) {
-      const msg = err?.message || "Failed to create user account. Please verify input details.";
+      const msg = toFriendlyError(err, "We couldn't create that user account. Check the entered details and try again.");
       setCreateUserError(msg);
       notify("error", msg);
     } finally {
@@ -205,10 +206,10 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
   const handleDelete = async (userId: string) => {
     try {
       await apiFetchV1(`/users/${userId}`, { method: "DELETE" });
-      notify("success", "User deactivated successfully.");
+      notify("success", "User account deactivated.");
       void loadUsers();
     } catch (e: any) {
-      notify("error", e?.message ?? "Failed to delete user.");
+      notify("error", toFriendlyError(e, "We couldn't deactivate this user right now. Please try again."));
     } finally {
       setConfirmDialog(null);
     }
@@ -221,10 +222,10 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "Active" }),
       });
-      notify("success", "User account unlocked successfully.");
+      notify("success", "User account unlocked.");
       void loadUsers();
     } catch (e: any) {
-      notify("error", e?.message ?? "Failed to unlock user.");
+      notify("error", toFriendlyError(e, "We couldn't unlock this user right now. Please try again."));
     } finally {
       setConfirmDialog(null);
     }

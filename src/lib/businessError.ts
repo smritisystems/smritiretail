@@ -11,8 +11,7 @@
  * Classification: Internal
  */
 
-const TECHNICAL_PATTERN =
-  /(\{|\}|Traceback|SyntaxError|TypeError|ReferenceError|SQL|postgres|SELECT\s|INSERT\s|Exception|stack|<anonymous>|\/[a-z0-9._-]+\/[a-z0-9._-]+)/i;
+import { toFriendlyError } from "../utils/userMessages";
 
 /**
  * Converts a caught client/API error into a plain business-language string
@@ -22,26 +21,5 @@ export function toBusinessErrorMessage(
   err: unknown,
   fallback = "We could not complete your request right now. Please try again."
 ): string {
-  const anyErr = err as any;
-  const hrepExplanation =
-    typeof anyErr?.body?.error?.explanation === "string"
-      ? anyErr.body.error.explanation.trim()
-      : typeof anyErr?.body?.explanation === "string"
-      ? anyErr.body.explanation.trim()
-      : "";
-  if (hrepExplanation && !TECHNICAL_PATTERN.test(hrepExplanation)) {
-    return hrepExplanation;
-  }
-
-  const raw =
-    typeof err === "string"
-      ? err
-      : typeof anyErr?.message === "string"
-      ? anyErr.message
-      : "";
-  const cleaned = raw.trim();
-  if (!cleaned || cleaned.length > 220 || TECHNICAL_PATTERN.test(cleaned)) {
-    return fallback;
-  }
-  return cleaned;
+  return toFriendlyError(err, fallback);
 }

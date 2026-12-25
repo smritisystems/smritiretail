@@ -26,6 +26,7 @@ export { computeBillingTotals };
 import { SmritiPosParkedCartService, ParkedCartRecord } from "../../services/smritiPosParkedCartService.ts";
 import { ProPosOfflineSyncEngine } from "../../sync/ProPosOfflineSyncEngine.ts";
 import { apiFetchV1, getTenantCompanyContext } from "../../lib/apiFetchV1.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 import { recordAuditAction } from "../../lib/apiFetch";
 import { SmritiF2AdvancedItemSearch, SmritiF2SelectedItem } from "./SmritiF2AdvancedItemSearch.tsx";
 import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
@@ -1020,7 +1021,7 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
       );
       setTimeout(() => barcodeInputRef.current?.focus(), 50);
     } catch (err: any) {
-      onNotification?.("Park Failed", `Could not park cart: ${err.message}`, "error");
+      onNotification?.("Park Failed", toFriendlyError(err, "We couldn't hold this cart right now. Please try again."), "error");
     }
   }, [cartItems, customer, globalSalesperson, calculations.netPayable, sessionId, effectiveShiftId, refreshParkedCarts, playBeep, onNotification]);
 
@@ -1260,7 +1261,7 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
         setTimeout(() => barcodeInputRef.current?.focus(), 100);
         onNotification?.("Offline Mode", `Network drop handled. Saved to local sync queue.`, "warning");
       } catch (offlineErr: any) {
-        onNotification?.("Transaction Failed", `Checkout rejected: ${err.message}`, "error");
+        onNotification?.("Bill Not Saved", toFriendlyError(err, "We couldn't save this bill right now. Please check the items and try again."), "error");
       }
     } finally {
       setIsSubmitting(false);
@@ -3360,7 +3361,7 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
                             );
                             setTimeout(() => barcodeInputRef.current?.focus(), 50);
                           } catch (err: any) {
-                            onNotification?.("Recall Failed", err.message || "Failed to recall draft", "error");
+                            onNotification?.("Recall Failed", toFriendlyError(err, "We couldn't restore this held draft right now."), "error");
                           }
                         }}
                         className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs cursor-pointer shadow-2xs"

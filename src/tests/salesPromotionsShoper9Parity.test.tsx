@@ -32,6 +32,8 @@ import {
   mapLocalSchemeToBackend
 } from "../services/smritiSalesPromotionService";
 import { SmritiSalesPromotionsStudio } from "../components/promotions/SmritiSalesPromotionsStudio";
+import { SmritiF6PromotionalDiscountsModal } from "../components/billing/SmritiF6PromotionalDiscountsModal";
+import { apiFetchV1 } from "../lib/apiFetchV1";
 
 function makePromo(overrides: Partial<SmritiDefinedSalesPromotion>): SmritiDefinedSalesPromotion {
   return {
@@ -270,6 +272,141 @@ describe("Shoper 9 13-Type Sales Promotions Parity", () => {
 
     const savedList = SmritiSalesPromotionService.getAllDefinedPromotions();
     expect(savedList.some(p => p.code.endsWith("_COPY"))).toBe(true);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("6. maps applicableStores & isArchived round-trip and excludes archived schemes from active POS resolution", async () => {
+    const promo = makePromo({
+      id: "sp-store-arch",
+      code: "STORE_ONLY",
+      name: "Store Specific Archived Test",
+      applicableStores: ["A01", "A02"],
+      isArchived: true
+    });
+
+    const dto = mapLocalSchemeToBackend(promo);
+    expect(dto.applicable_stores).toEqual(["A01", "A02"]);
+    expect(dto.is_archived).toBe(true);
+
+    const roundTripped = mapBackendSchemeToLocal(dto);
+    expect(roundTripped.applicableStores).toEqual(["A01", "A02"]);
+    expect(roundTripped.isArchived).toBe(true);
+
+    // Save non-archived, then bulk-archive, bulk-extend, bulk-priority, and restore
+    const activePromo = makePromo({
+      id: "sp-bulk-1",
+      code: "BULK01",
+      name: "Bulk Lifecycle Test",
+      isArchived: false,
+      isActive: true
+    });
+    await SmritiSalesPromotionService.saveScheme(activePromo);
+    expect(SmritiSalesPromotionService.getActivePromotionsByLevel("ITEM_LEVEL").some(p => p.id === "sp-bulk-1")).toBe(true);
+
+    await SmritiSalesPromotionService.applyBulkAction(["sp-bulk-1"], "ARCHIVE");
+    expect(SmritiSalesPromotionService.getActivePromotionsByLevel("ITEM_LEVEL").some(p => p.id === "sp-bulk-1")).toBe(false);
+    expect(apiFetchV1).toHaveBeenCalledWith(
+      "/promotions/schemes/bulk-action",
+      expect.objectContaining({
+        method: "POST",
+        body: expect.objectContaining({ scheme_ids: ["sp-bulk-1"], action: "ARCHIVE" })
+      })
+    );
+
+    await SmritiSalesPromotionService.applyBulkAction(["sp-bulk-1"], "UNARCHIVE");
+    await SmritiSalesPromotionService.applyBulkAction(["sp-bulk-1"], "ACTIVATE");
+    await SmritiSalesPromotionService.applyBulkAction(["sp-bulk-1"], "SET_PRIORITY", { priority: 2 });
+    const restored = SmritiSalesPromotionService.getAllDefinedPromotions().find(p => p.id === "sp-bulk-1");
+    expect(restored?.isArchived).toBe(false);
+    expect(restored?.isActive).toBe(true);
+    expect(restored?.priority).toBe(2);
+  });
+
+  it("7. loads live customer price groups and stores in Builder Step 4, filters Archived tab, and navigates QuickReports", async () => {
+    (apiFetchV1 as any).mockImplementation(async (url: string) => {
+      if (url.startsWith("/customer-price-groups")) {
+        return [{ code: "GOLD_VIP", name: "Gold Tier Members", is_active: true }];
+      }
+      if (url.startsWith("/masters/stores")) {
+        return [{ code: "B02", name: "Bandra Flagship" }];
+      }
+      if (url === "/promotions/schemes") {
+        return [];
+      }
+      return { items: [] };
+    });
+
+    await SmritiSalesPromotionService.saveScheme(
+      makePromo({ id: "sp-arch-ui", code: "OLD_SCHEME", name: "Old Sunset Deal", isArchived: true, isActive: false })
+    );
+
+    const onNavigateModule = vi.fn();
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<SmritiSalesPromotionsStudio onNavigateModule={onNavigateModule} />);
+    });
+
+    // Click QuickReports -> routes cleanly to visual-reports module
+    const quickReportsBtn = container.querySelector("#promotions-quickreports-btn") as HTMLButtonElement | null;
+    expect(quickReportsBtn).not.toBeNull();
+    await act(async () => {
+      quickReportsBtn!.click();
+    });
+    expect(onNavigateModule).toHaveBeenCalledWith("visual-reports");
+
+    // Archived scheme should not be visible under default All tab, and should appear under Archived tab
+    expect(container.textContent).not.toContain("Old Sunset Deal");
+    const archivedBtn = Array.from(container.querySelectorAll("button")).find(b => b.textContent?.includes("Archived"));
+    expect(archivedBtn).toBeDefined();
+    await act(async () => {
+      archivedBtn!.click();
+    });
+    expect(container.textContent).toContain("Old Sunset Deal");
+
+    // Open Builder -> Step 4 to verify live customer price group & store chips
+    const createBtn = container.querySelector('button[aria-label="Create new promotion rule"]') as HTMLButtonElement | null;
+    expect(createBtn).not.toBeNull();
+    await act(async () => {
+      createBtn!.click();
+    });
+    const step4Btn = Array.from(container.querySelectorAll("button")).find(b => b.textContent?.includes("Schedule & Scope"));
+    await act(async () => {
+      step4Btn!.click();
+    });
+    expect(container.textContent).toContain("Gold Tier Members (GOLD_VIP)");
+    expect(container.textContent).toContain("Bandra Flagship (B02)");
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("8. renders F6 Promotional Discounts modal in AUTO vs MANUAL mode and triggers live backend sync on open", async () => {
+    const root = createRoot(container);
+    const items = [
+      { id: "line-1", sku: "SKU1", name: "Sample Item", rate: 1000, qty: 1, discPct: 0, discAmt: 0 }
+    ];
+
+    await act(async () => {
+      root.render(
+        <SmritiF6PromotionalDiscountsModal
+          isOpen={true}
+          onClose={vi.fn()}
+          items={items}
+          subtotal={1000}
+          activeMode="AUTO"
+          billLevelPromo={{ code: "NONE", promoPercent: 0, promoAmount: 0, manualPercent: 0, manualAmount: 0 }}
+          onApplyPromos={vi.fn()}
+        />
+      );
+    });
+
+    expect(container.textContent).toContain("AUTO Mode");
+    expect(apiFetchV1).toHaveBeenCalledWith("/promotions/schemes");
 
     await act(async () => {
       root.unmount();

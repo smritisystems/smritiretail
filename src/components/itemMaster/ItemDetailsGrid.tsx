@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { Product, AttributeDefinition } from "../../types.ts";
 import { apiFetchV1, getTenantCompanyContext } from "../../lib/apiFetchV1.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 import { smritiSystemParameterService } from "../../services/smritiSystemParameterService.ts";
 import {
   fetchGovernedLookupOptions,
@@ -555,7 +556,7 @@ export const ItemDetailsGrid: React.FC<SmritiItemDetailsGridProps> = ({
         }
       } catch (error) {
         if (isMounted) {
-          onNotification?.("Search Unavailable", error instanceof Error ? error.message : "Could not search item records.", "error");
+          onNotification?.("Search Unavailable", toFriendlyError(error, "We couldn't search item records right now. Please try again."), "error");
         }
       } finally {
         if (isMounted) setIsSearching(false);

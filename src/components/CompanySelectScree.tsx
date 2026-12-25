@@ -250,7 +250,7 @@ export const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({
       <div className="absolute inset-0 bg-radial from-blue-600/10 via-transparent to-transparent opacity-50 pointer-events-none" />
 
       {/* Top Header */}
-      <header className="max-w-6xl w-full mx-auto flex items-center justify-between z-10 pb-6 border-b border-slate-200 dark:border-slate-800/80">
+      <header className="w-full max-w-none flex items-center justify-between z-10 pb-6 border-b border-slate-200 dark:border-slate-800/80">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center font-bold text-lg font-display text-white border border-blue-500 shadow-md">
             S
@@ -282,7 +282,7 @@ export const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({
       </header>
 
       {/* Main Selection Area */}
-      <main className="max-w-6xl w-full mx-auto my-auto py-8 z-10 space-y-6">
+      <main className="w-full max-w-none my-auto py-8 z-10 space-y-6">
         {/* Error Alert */}
         {error && (
           <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-3 font-mono">
@@ -423,7 +423,7 @@ export const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({
       </main>
 
       {/* Bottom Footer */}
-      <footer className="max-w-6xl w-full mx-auto pt-6 border-t border-slate-200 dark:border-slate-800/80 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500 font-mono z-10 gap-2">
+      <footer className="w-full max-w-none pt-6 border-t border-slate-200 dark:border-slate-800/80 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500 font-mono z-10 gap-2">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-blue-500" />
           <span>SMRITI Platform Abstraction Layer • Tenant Isolation Active</span>

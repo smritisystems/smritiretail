@@ -222,16 +222,6 @@ export const ItemMasterWs: React.FC<SmritiItemMasterWorkspaceProps> = ({
               <Plus size={14} />
               <span>Add Article</span>
             </button>
-
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-2.5 py-1 border border-white/20 text-xs font-semibold hover:bg-white/10 rounded-lg transition cursor-pointer"
-              >
-                Close
-              </button>
-            )}
           </div>
         </div>
 

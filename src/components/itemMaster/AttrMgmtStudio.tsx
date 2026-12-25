@@ -28,6 +28,7 @@ import {
   Tag
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 import { AttributeDefinition, AttributeGroup } from "../../types.ts";
 import { getUnifiedItemMasterFields } from "../../services/unifiedFieldCatalog.ts";
 import { 
@@ -90,7 +91,7 @@ export const AttrMgmtStudio: React.FC<SmritiAttributeManagementStudioProps> = ({
       if (Array.isArray(defs)) setAttributes(defs);
       if (Array.isArray(grps)) setGroups(grps);
     } catch (err: any) {
-      onNotification?.("Failed to Load Attributes", err.message || "Network error", "error");
+      onNotification?.("Unable to Load Attributes", toFriendlyError(err, "We couldn't load product attributes right now. Please try again."), "error");
     } finally {
       setLoading(false);
     }
@@ -191,7 +192,7 @@ export const AttrMgmtStudio: React.FC<SmritiAttributeManagementStudioProps> = ({
       await loadData();
       setIsEditingDefinition(false);
     } catch (error: any) {
-      onNotification?.("Update Error", error.message || "Could not update attribute definition.", "error");
+      onNotification?.("Update Failed", toFriendlyError(error, "We couldn't update that attribute right now. Please try again."), "error");
     } finally {
       setIsSaving(false);
     }
@@ -207,7 +208,7 @@ export const AttrMgmtStudio: React.FC<SmritiAttributeManagementStudioProps> = ({
       setSelectedAttrId(null);
       setIsDrawerOpen(false);
     } catch (error: any) {
-      onNotification?.("Deactivate Error", error.message || "Could not deactivate attribute definition.", "error");
+      onNotification?.("Deactivate Failed", toFriendlyError(error, "We couldn't deactivate that attribute right now. Please try again."), "error");
     } finally {
       setIsSaving(false);
     }
@@ -243,7 +244,7 @@ export const AttrMgmtStudio: React.FC<SmritiAttributeManagementStudioProps> = ({
       await loadData();
       onNotification?.("Attribute Order Updated", "The attribute order was updated globally.", "success");
     } catch (error: any) {
-      onNotification?.("Order Update Error", error.message || "Could not update attribute order.", "error");
+      onNotification?.("Order Not Saved", toFriendlyError(error, "We couldn't update the attribute order right now. Please try again."), "error");
     } finally {
       setIsSaving(false);
     }
@@ -322,7 +323,7 @@ export const AttrMgmtStudio: React.FC<SmritiAttributeManagementStudioProps> = ({
         groupId: ""
       });
     } catch (err: any) {
-      onNotification?.("Save Error", err.message || "Could not persist attribute definition", "error");
+      onNotification?.("Save Failed", toFriendlyError(err, "We couldn't save that attribute right now. Please try again."), "error");
     } finally {
       setIsSaving(false);
     }

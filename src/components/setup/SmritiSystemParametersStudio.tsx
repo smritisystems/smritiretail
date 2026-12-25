@@ -21,7 +21,6 @@ import {
   Settings,
   Shield,
   Lock,
-  Search,
   Save,
   RotateCcw,
   Sparkles,
@@ -37,7 +36,8 @@ import {
   FolderTree,
   HelpCircle,
 } from "lucide-react";
-import { ConfirmDialog } from "../ui/index.ts";
+import { ConfirmDialog, FilterBar } from "../ui/index.ts";
+import { toFriendlyError } from "../../utils/userMessages";
 
 interface Props {
   isOpen?: boolean;
@@ -106,7 +106,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
     } catch (err: any) {
       setToastMessage({
         type: "error",
-        text: err?.message || "Failed to load system parameters.",
+        text: toFriendlyError(err, "We couldn't load store settings right now. Please try again."),
       });
     } finally {
       setLoading(false);
@@ -192,14 +192,14 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
       const res = await smritiSystemParameterService.saveBatch(items);
       setToastMessage({
         type: "success",
-        text: `Successfully updated ${res.count} parameters.`,
+        text: `Saved ${res.count} setting${res.count === 1 ? "" : "s"}.`,
       });
       setDirtyValues({});
       await fetchParameters();
     } catch (err: any) {
       setToastMessage({
         type: "error",
-        text: err?.message || err?.detail?.explanation || "Error saving parameters.",
+        text: toFriendlyError(err, "We couldn't save these settings right now. Please try again."),
       });
     } finally {
       setSaving(false);
@@ -221,7 +221,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
     } catch (err: any) {
       setToastMessage({
         type: "error",
-        text: err?.message || err?.detail?.explanation || "Failed to seed parameters.",
+        text: toFriendlyError(err, "We couldn't apply default settings right now. Please try again."),
       });
     } finally {
       setSeeding(false);
@@ -235,28 +235,28 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-hidden animate-fadeIn">
-      <div className="flex flex-col w-full max-w-7xl h-[92vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 overflow-hidden animate-fadeIn">
+      <div className="flex flex-col w-full max-w-none h-[94vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
         
         {/* Top Header */}
-        <header className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70">
+        <header className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-[#0B2D6B] text-white">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-indigo-600/20 border border-indigo-500/30 rounded-xl text-indigo-400">
+            <div className="p-2.5 bg-white/10 border border-white/20 rounded-xl text-amber-300">
               <Sliders className="w-6 h-6" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 tracking-wide">
+                <h2 className="text-lg font-bold text-white tracking-wide">
                   System Parameters Studio
                 </h2>
-                <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                <span className="px-2.5 py-0.5 text-xs font-semibold rounded-md bg-white/15 text-slate-100 border border-white/20">
                   Enterprise Retail Matrix
                 </span>
-                <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                <span className="px-2.5 py-0.5 text-xs font-semibold rounded-md bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
                   5-Tier Governed
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-200">
                 Configure 828 architectural system switches, profile variances, and hardware terminal overrides
               </p>
             </div>
@@ -264,11 +264,11 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
 
           <div className="flex items-center gap-3">
             {/* Seed Profile Buttons */}
-            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700/50">
+            <div className="flex items-center gap-1.5 bg-white/10 p-1 rounded-xl border border-white/20">
               <button
                 onClick={() => handleSeed("RETAIL")}
                 disabled={seeding}
-                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-500 dark:text-blue-300 border border-blue-500/30 transition-all flex items-center gap-1.5"
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-all flex items-center gap-1.5 cursor-pointer"
                 title="Seed POS Retail Defaults"
               >
                 <Store className="w-3.5 h-3.5" />
@@ -277,7 +277,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
               <button
                 onClick={() => handleSeed("DISTRIBUTOR")}
                 disabled={seeding}
-                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-500 dark:text-purple-300 border border-purple-500/30 transition-all flex items-center gap-1.5"
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-all flex items-center gap-1.5 cursor-pointer"
                 title="Seed Distributor Defaults"
               >
                 <Layers className="w-3.5 h-3.5" />
@@ -290,7 +290,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
               <button
                 onClick={handleSaveBatch}
                 disabled={saving}
-                className="px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30 flex items-center gap-2 transition-all animate-pulse"
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-[#F16906] hover:bg-[#d95b00] text-white shadow-lg flex items-center gap-2 transition-all cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 Save {Object.keys(dirtyValues).length} Changes
@@ -301,10 +301,10 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
               onClick={() => setShowBillingHelp(prev => !prev)}
               type="button"
               data-testid="sysparam-help-toggle"
-              className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer ${
                 showBillingHelp
-                  ? "bg-indigo-600 text-white border-indigo-600"
-                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  ? "bg-white text-[#0B2D6B] border-white"
+                  : "bg-white/10 text-white border-white/20 hover:bg-white/20"
               }`}
               title="Open Billing & Stock Parameter Guide"
             >
@@ -315,7 +315,8 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
             {onClose && (
               <button
                 onClick={onClose}
-                className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all"
+                className="p-2 text-slate-200 hover:text-white hover:bg-white/15 rounded-xl transition-all cursor-pointer"
+                aria-label="Close System Parameters Modal"
               >
                 ✕
               </button>
@@ -323,61 +324,57 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
           </div>
         </header>
 
-        {/* Action Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50">
-          <div className="flex items-center gap-3 flex-1 max-w-lg">
-            <div className="relative w-full">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
-              <input
-                type="text"
-                placeholder="Search across all 828 parameters by code or description..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-all shadow-sm"
-              />
-            </div>
-          </div>
+        {/* Action Toolbar (Shared FilterBar with '/' focus) */}
+        <div className="px-6 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50">
+          <FilterBar
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder="Search across all 828 parameters by code or description..."
+            enableSlashShortcut={true}
+            className="border-0 bg-transparent p-0 shadow-none"
+            rightSlot={
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Mutability:</span>
+                  <select
+                    value={mutabilityFilter}
+                    onChange={(e) => setMutabilityFilter(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:border-[#0B2D6B] shadow-2xs"
+                  >
+                    <option value="ALL">All Mutabilities</option>
+                    <option value="Variable">Variable (Editable)</option>
+                    <option value="One Time">One Time</option>
+                    <option value="Installation">Installation</option>
+                    <option value="Fixed">Fixed (Locked)</option>
+                    <option value="Hidden">Hidden</option>
+                  </select>
+                </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500 dark:text-slate-400">Mutability:</span>
-              <select
-                value={mutabilityFilter}
-                onChange={(e) => setMutabilityFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:border-indigo-500 shadow-sm"
-              >
-                <option value="ALL">All Mutabilities</option>
-                <option value="Variable">Variable (Editable)</option>
-                <option value="One Time">One Time</option>
-                <option value="Installation">Installation</option>
-                <option value="Fixed">Fixed (Locked)</option>
-                <option value="Hidden">Hidden</option>
-              </select>
-            </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Profile:</span>
+                  <select
+                    value={profileFilter}
+                    onChange={(e) => setProfileFilter(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:border-[#0B2D6B] shadow-2xs"
+                  >
+                    <option value="ALL">All Profiles</option>
+                    <option value="RETAIL">Retail Only</option>
+                    <option value="DISTRIBUTOR">Distributor Only</option>
+                    <option value="COMMON">Common</option>
+                  </select>
+                </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500 dark:text-slate-400">Profile:</span>
-              <select
-                value={profileFilter}
-                onChange={(e) => setProfileFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:border-indigo-500 shadow-sm"
-              >
-                <option value="ALL">All Profiles</option>
-                <option value="RETAIL">Retail Only</option>
-                <option value="DISTRIBUTOR">Distributor Only</option>
-                <option value="COMMON">Common</option>
-              </select>
-            </div>
-
-            <button
-              onClick={fetchParameters}
-              disabled={loading}
-              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all"
-              title="Refresh Parameters"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-            </button>
-          </div>
+                <button
+                  onClick={fetchParameters}
+                  disabled={loading}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all cursor-pointer"
+                  title="Refresh Parameters"
+                >
+                  <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+                </button>
+              </div>
+            }
+          />
         </div>
 
         {/* Toast Alert */}

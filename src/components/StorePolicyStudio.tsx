@@ -14,6 +14,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { apiFetchV1 } from "../lib/apiFetchV1";
+import { toFriendlyError } from "../utils/userMessages";
 import {
   Sliders,
   ShoppingCart,
@@ -66,7 +67,7 @@ export const StorePolicyStudio: React.FC = () => {
         setPolicies(map);
       }
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to load store policies");
+      setErrorMsg(toFriendlyError(err, "We couldn't load store policies right now. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -132,10 +133,10 @@ export const StorePolicyStudio: React.FC = () => {
           status: policy.status
         })
       });
-      setSuccessMsg(`Policy '${policy.name}' successfully synchronized.`);
+      setSuccessMsg(`Saved settings for "${policy.name}".`);
       setTimeout(() => setSuccessMsg(null), 4000);
     } catch (err: any) {
-      setErrorMsg(err.message || `Failed to update policy ${policyCode}`);
+      setErrorMsg(toFriendlyError(err, "We couldn't save these store settings right now. Please try again."));
     } finally {
       setSaving(false);
     }
@@ -152,7 +153,7 @@ export const StorePolicyStudio: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 sm:p-6">
+    <div className="space-y-6 w-full max-w-none px-4 lg:px-6 py-5">
       {/* Header */}
       <div className="bg-theme-surface-1 p-6 rounded-2xl border border-theme-divider flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shadow-sm">
         <div className="space-y-1">

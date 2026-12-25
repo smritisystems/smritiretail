@@ -43,8 +43,6 @@ import {
   Printer,
   ChevronRight,
   Check,
-  Bell,
-  HelpCircle,
   Eye,
   SlidersHorizontal,
   PieChart as PieIcon,
@@ -68,6 +66,7 @@ import {
   CartesianGrid,
 } from "recharts";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { PageHeader } from "../ui/index.ts";
 import {
   VisualReportsSummaryResponse,
   DashboardConfigPayload,
@@ -310,92 +309,46 @@ export const VisualReportsDashboardTab: React.FC<VisualReportsDashboardTabProps>
   }, [packingDonut]);
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#f1f5f9] text-slate-800 font-sans antialiased select-none">
-      {/* ─────────────────────────────────────────────────────────────────── */}
-      {/* A. Top Navigation Bar (Approved Dark Navy Design)                  */}
-      {/* ─────────────────────────────────────────────────────────────────── */}
-      <header className="h-14 bg-[#0d1e3a] text-white px-4 flex items-center justify-between border-b border-slate-800 shadow-md shrink-0 z-30">
-        {/* Left Branding & Breadcrumbs */}
-        <div className="flex items-center gap-3">
+    <div className="flex flex-col h-full bg-[#f1f5f9] text-slate-800 font-sans antialiased select-none">
+      {/* Shared Module Header (Replaces duplicate inner SMRITI navbar & mock profile pill) */}
+      <PageHeader
+        compact
+        icon={<Boxes size={18} />}
+        title="Visual Reports Dashboard"
+        subtitle="Inventory, Orders, Packing, Dispatch & Billing Analytics"
+        rightSlot={
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-xs">
-              <Boxes size={20} className="stroke-[2.5]" />
+            <div className="relative hidden sm:block w-72">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-300" />
+              <input
+                type="text"
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                placeholder="Search Order, Packing Slip, Invoice, SKU..."
+                className="w-full pl-8 pr-7 py-1.5 bg-white/10 border border-white/20 rounded-lg text-xs text-white placeholder-slate-300 outline-none focus:border-amber-300"
+                data-field-key="global-visual-reports-search"
+              />
+              <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono bg-white/15 text-slate-200 px-1 py-0.2 rounded">
+                /
+              </kbd>
             </div>
-            <span className="font-extrabold text-base tracking-tight text-white">SMRITI Retail OS</span>
+            <button
+              type="button"
+              onClick={() => setIsConfigDrawerOpen((prev) => !prev)}
+              title="Toggle Dashboard Configuration Panel"
+              aria-label="Toggle Dashboard Configuration Panel"
+              className={`h-8 px-3 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                isConfigDrawerOpen
+                  ? "bg-[#F16906] text-white border-[#F16906]"
+                  : "bg-white/10 text-white border-white/20 hover:bg-white/20"
+              }`}
+            >
+              <Settings size={14} />
+              <span className="hidden md:inline">Configure</span>
+            </button>
           </div>
-          <span className="text-slate-500 font-light text-sm">|</span>
-          <nav className="hidden md:flex items-center gap-1.5 text-xs text-slate-300">
-            <span className="text-slate-400">Inventory, Orders, Packing, Dispatch &amp; Billing</span>
-            <ChevronRight size={14} className="text-slate-500" />
-            <span className="font-bold text-white tracking-wide">Visual Reports</span>
-          </nav>
-        </div>
-
-        {/* Global Search Bar */}
-        <div className="flex-1 max-w-xl mx-6 hidden sm:block">
-          <div className="relative">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={globalSearch}
-              onChange={(e) => setGlobalSearch(e.target.value)}
-              placeholder="Search by Order No. / Packing Slip / Invoice / Customer / SKU..."
-              className="w-full pl-9 pr-10 py-1.5 bg-[#13284d] border border-slate-700/80 rounded-lg text-xs text-white placeholder-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/50 transition"
-              data-field-key="global-visual-reports-search"
-            />
-            <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded border border-slate-700">
-              /
-            </kbd>
-          </div>
-        </div>
-
-        {/* Right Tools & User Info */}
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            title="Notifications"
-            className="relative p-2 rounded-lg hover:bg-slate-800/80 text-slate-300 transition"
-          >
-            <Bell size={18} />
-            <span className="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center">
-              5
-            </span>
-          </button>
-          <button
-            type="button"
-            title="Help & Documentation"
-            className="p-2 rounded-lg hover:bg-slate-800/80 text-slate-300 transition"
-          >
-            <HelpCircle size={18} />
-          </button>
-
-          {/* User Profile */}
-          <div className="flex items-center gap-2 pl-2 border-l border-slate-700/80">
-            <div className="w-8 h-8 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shadow-xs">
-              JR
-            </div>
-            <div className="hidden lg:flex flex-col text-left leading-tight">
-              <span className="text-xs font-bold text-white">{currentUser?.name || "Jawahar"}</span>
-              <span className="text-[10px] text-slate-400">{currentUser?.role || "Company Admin"}</span>
-            </div>
-            <ChevronDown size={14} className="text-slate-400" />
-          </div>
-
-          {/* Toggle Configuration Panel Button */}
-          <button
-            type="button"
-            onClick={() => setIsConfigDrawerOpen((prev) => !prev)}
-            title="Toggle Dashboard Configuration Panel"
-            className={`p-2 rounded-lg border transition ml-2 ${
-              isConfigDrawerOpen
-                ? "bg-blue-600 text-white border-blue-500 shadow-xs"
-                : "bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700"
-            }`}
-          >
-            <Settings size={17} />
-          </button>
-        </div>
-      </header>
+        }
+      />
 
       {/* ─────────────────────────────────────────────────────────────────── */}
       {/* Main Workspace + Right Configuration Panel Container               */}

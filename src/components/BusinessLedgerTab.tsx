@@ -25,6 +25,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { toFriendlyError } from "../utils/userMessages";
 import {
   ResponsiveContainer,
   BarChart,
@@ -327,7 +328,7 @@ export const BusinessLedgerTab: React.FC<BusinessLedgerTabProps> = ({ currentUse
       }
     } catch (err) {
       console.error("[BusinessLedgerTab] Failed to fetch invoices:", err);
-      setLoadError(err instanceof Error ? err.message : "Unable to load tax invoices.");
+      setLoadError(toFriendlyError(err, "We couldn't load invoices right now. Please try again."));
     } finally {
       setLoading(false);
     }

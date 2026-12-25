@@ -122,7 +122,7 @@ export const GuidedHome: React.FC<GuidedHomeProps> = ({ currentUser, onNavigateT
   const todayUnpaidBalance = summary?.today_unpaid_balance ?? summary?.customer_outstanding;
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 p-4 md:p-6">
+    <main className="w-full max-w-none space-y-6 px-4 lg:px-6 py-4">
       <section className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-sm font-semibold text-sky-700">SMRITI HOME</p>

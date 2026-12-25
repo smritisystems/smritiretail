@@ -15,6 +15,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Product } from "../../types.ts";
 import { apiFetchV1 } from "../../lib/apiFetch.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 import {
   PurchaseOrderHeader,
   PurchaseOrderLineItem,
@@ -603,8 +604,8 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
       setActiveTab("history");
       if (onNotification) onNotification("PO Opened", `Loaded ${order.order_no || cleaned}.`, "success");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Unable to load purchase order.";
-      if (onNotification) onNotification("Open PO Failed", msg, "error");
+      const msg = toFriendlyError(err, "We couldn't open this purchase order right now. Please try again.");
+      if (onNotification) onNotification("Unable to Open PO", msg, "error");
     }
   }, [availableWarehouses, onNotification]);
 
@@ -745,7 +746,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         // keep current value
       }
     } catch (error) {
-      setSuppliersError(error instanceof Error ? error.message : "Supplier service is unavailable.");
+      setSuppliersError(toFriendlyError(error, "We couldn't load suppliers right now. Check your connection and try again."));
     } finally {
       setSuppliersLoading(false);
     }
@@ -1896,7 +1897,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
       : sizePivotRows.filter(r => r.articleNo && r.totalQty > 0);
 
     if (!header.supplierId || suppliersLoading || suppliersError) {
-      if (onNotification) onNotification("Supplier Required", "Load and select a supplier from the backend before saving the purchase order.", "error");
+      if (onNotification) onNotification("Supplier Required", "Please choose a supplier before saving this purchase order.", "error");
       return;
     }
 
@@ -2078,8 +2079,8 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
         }
       }
     } catch (err: any) {
-      const msg = err instanceof Error ? err.message : "Failed to commit Purchase Order to backend.";
-      if (msg.includes("already exists") || err?.status === 409) {
+      const msg = toFriendlyError(err, "We couldn't save this purchase order right now. Please try again.");
+      if (String(err?.message || "").includes("already exists") || err?.status === 409) {
         const rawPrefix = (header.prefix || "PO").trim();
         const rawNum = header.orderNumber.trim();
         const attemptedNo = (rawNum.includes("/") || rawNum.startsWith(rawPrefix))
@@ -2207,7 +2208,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
               type="button"
               onClick={handleSubmitGate}
               disabled={saving || submitValidating}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-1.5 rounded-lg text-xs transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+              className="bg-[#F16906] hover:bg-[#d95b00] text-white font-bold px-4 py-1.5 rounded-lg text-xs transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px]">check_circle</span>
               <span>{PO_PRIMARY_SUBMIT_LABEL}</span>
@@ -2257,18 +2258,8 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                       onClick={() => { setShowMoreMenu(false); onNavigateTab("grn-studio"); }}
                       className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors border-t border-slate-100 dark:border-slate-700"
                     >
-                      <span className="material-symbols-outlined text-[16px] text-indigo-600">local_shipping</span>
+                      <span className="material-symbols-outlined text-[16px] text-[#0B2D6B]">local_shipping</span>
                       Goods Receipt Studio
-                    </button>
-                  )}
-                  {onClose && (
-                    <button
-                      type="button"
-                      onClick={() => { setShowMoreMenu(false); onClose(); }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors border-t border-slate-100 dark:border-slate-700"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">close</span>
-                      Close Tab
                     </button>
                   )}
                 </div>
@@ -2294,13 +2285,13 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
               onClick={() => setActiveTab(tab.id as any)}
               className={`pb-1 font-semibold transition-all relative ${
                 activeTab === tab.id
-                  ? "text-blue-600"
+                  ? "text-[#0B2D6B] dark:text-blue-300"
                   : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
               }`}
             >
               {tab.label}
               {activeTab === tab.id && (
-                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 rounded-full" />
+                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#0B2D6B] dark:bg-blue-400 rounded-full" />
               )}
             </button>
           ))}
@@ -2897,7 +2888,7 @@ export const PoGenerateTab: React.FC<PurchaseOrderGenerationTabProps> = ({
                 {historyLoading ? (
                   <div className="text-slate-500 dark:text-slate-400 py-8 text-center">Loading purchase orders...</div>
                 ) : historyOrders.length === 0 ? (
-                  <div className="text-slate-500 dark:text-slate-400 py-8 text-center">No purchase orders found in the persisted backend list.</div>
+                  <div className="text-slate-500 dark:text-slate-400 py-8 text-center">No purchase orders found yet. Create a new purchase order to get started.</div>
                 ) : (
                   <div className="space-y-2">
                     {historyOrders.map((po: any) => (

@@ -132,7 +132,7 @@ export const FocusedHomeWorkspace: React.FC<FocusedHomeWorkspaceProps> = ({
       data-testid="focused-home-workspace"
       className="relative flex min-h-full w-full flex-col items-center justify-center bg-[#f4f7fb] dark:bg-slate-950 px-6 py-10 select-none"
     >
-      <div className="w-full max-w-5xl space-y-8 text-center">
+      <div className="w-full max-w-none px-4 lg:px-6 space-y-8 text-center">
         {/* Clean Centered Header */}
         <header className="space-y-1.5">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">

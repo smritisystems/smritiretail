@@ -774,9 +774,9 @@ const AppContent: React.FC = () => {
       <UniversalBrowseEngine userRole={currentUser?.role} />
 
       {/* Authoritative Single Application Workspace Canvas */}
-      <div className="flex-1 flex flex-col h-full w-full min-w-0 max-w-full overflow-hidden relative">
+      <div className="flex-1 flex flex-col h-full w-full min-w-0 max-w-none overflow-hidden relative">
         {!activeZeroChromeFocus && activeTab !== "dashboard" && <DrillDownBreadcrumbs />}
-        <div className={`flex-1 min-w-0 w-full max-w-full relative ${
+        <div className={`flex-1 min-w-0 w-full max-w-none relative ${
           activeZeroChromeFocus || activeTab === "grn-studio" || activeTab === "billing-workspace" || activeTab === "pos" || activeTab === "grn" || activeTab === "launchpad" || activeTab === "workspaces" || activeTab === "sales" || activeTab === "purchase" || activeTab === "item-master" || activeTab === "stock-ledger" || activeTab === "report-designer"
             ? "p-0 overflow-hidden"
             : activeTab === "dashboard"
@@ -790,7 +790,7 @@ const AppContent: React.FC = () => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.15 }}
-              className="w-full h-full min-w-0 max-w-full"
+              className="w-full h-full min-w-0 max-w-none"
               style={
                 globalZoom !== 1
                   ? ({ zoom: globalZoom } as React.CSSProperties)

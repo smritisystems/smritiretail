@@ -42,6 +42,7 @@ import {
   Check,
 } from "lucide-react";
 import { apiFetchV1, persistTenantContext } from "../../lib/apiFetchV1";
+import { toFriendlyError } from "../../utils/userMessages";
 
 interface BranchItem {
   id?: string;
@@ -211,8 +212,8 @@ export const CompanyProfileStudio: React.FC<Props> = ({
       setOriginalProfile(JSON.parse(JSON.stringify(data)));
     } catch (err: any) {
       showNotification(
-        "SMRITI-DATA-001: Profile Load Error",
-        err?.message || "Failed to load corporate profile from system of record.",
+        "Unable to Load Profile",
+        toFriendlyError(err, "We couldn't load your company profile right now. Please try again."),
         "error"
       );
     } finally {
@@ -279,8 +280,8 @@ export const CompanyProfileStudio: React.FC<Props> = ({
     // GSTIN Validation
     if (profile.gst_number && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(profile.gst_number)) {
       showNotification(
-        "SMRITI-VAL-001: Invalid GSTIN Format",
-        "GSTIN must be 15 characters adhering to GST statutory specification (e.g., 27ABCDE1234F1Z5).",
+        "Invalid GSTIN",
+        "Please enter a 15-character GSTIN (for example: 27ABCDE1234F1Z5).",
         "error"
       );
       setActiveTab("statutory");
@@ -290,8 +291,8 @@ export const CompanyProfileStudio: React.FC<Props> = ({
     // PAN Validation
     if (profile.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(profile.pan)) {
       showNotification(
-        "SMRITI-VAL-002: Invalid PAN Format",
-        "PAN must be exactly 10 alphanumeric characters (e.g., ABCDE1234F).",
+        "Invalid PAN",
+        "Please enter a 10-character PAN (for example: ABCDE1234F).",
         "error"
       );
       setActiveTab("statutory");
@@ -325,15 +326,15 @@ export const CompanyProfileStudio: React.FC<Props> = ({
       });
 
       showNotification(
-        "Corporate Identity Synchronized",
-        `Company profile and ${res.updated_fields?.length || 0} fields committed with immutable cryptographic audit seal.`,
+        "Company Profile Saved",
+        "Company details saved and updated for bills and receipts.",
         "success"
       );
       loadAuditLogs();
     } catch (err: any) {
       showNotification(
-        "SMRITI-DATA-002: Update Failed",
-        err?.message || "Failed to commit corporate profile changes.",
+        "Could Not Save Profile",
+        toFriendlyError(err, "We couldn't save your company details right now. Please try again."),
         "error"
       );
     } finally {
@@ -443,31 +444,31 @@ export const CompanyProfileStudio: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Fiori-Grade Studio Top Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/80 backdrop-blur-md shrink-0">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-500 flex items-center justify-center shadow-lg shadow-indigo-500/20 ring-1 ring-white/20">
-            <Building2 className="w-6 h-6 text-white" />
+      {/* Company Profile Studio Top Header */}
+      <div className="flex items-center justify-between px-6 py-3.5 border-b border-white/15 bg-[#0B2D6B] text-white shrink-0">
+        <div className="flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-amber-300">
+            <Building2 className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-base font-bold tracking-tight text-white">
                 {profile?.legal_name || profile?.name || "Corporate Profile & Settings"}
               </h1>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-white/15 text-slate-100 border border-white/20">
                 {profile?.company_code || "COMP-001"}
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3" />
                 GST Compliant
               </span>
               {isDirty && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 animate-pulse">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/40 animate-pulse">
                   Unsaved Changes
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-200 mt-0.5">
               Authoritative Single System-of-Record for Corporate Identity, Multi-Branch Operations, Tax & Document Branding
             </p>
           </div>
@@ -478,7 +479,7 @@ export const CompanyProfileStudio: React.FC<Props> = ({
           <button
             onClick={handleReset}
             disabled={!isDirty || saving}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed shadow-xs"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-white transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             title="Discard unsaved changes"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -487,7 +488,7 @@ export const CompanyProfileStudio: React.FC<Props> = ({
           <button
             onClick={handleSave}
             disabled={!isDirty || saving}
-            className="flex items-center gap-2 px-5 py-2 text-xs font-bold rounded-xl bg-gradient-to-r from-indigo-500 to-blue-600 hover:from-indigo-600 hover:to-blue-700 text-white shadow-lg shadow-indigo-600/30 transition transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex items-center gap-2 px-4 py-1.5 text-xs font-bold rounded-lg bg-[#F16906] hover:bg-[#d95b00] text-white shadow-sm transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             {saving ? (
               <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -496,15 +497,6 @@ export const CompanyProfileStudio: React.FC<Props> = ({
             )}
             Save Profile
           </button>
-          {onClose && (
-            <button
-              onClick={onClose}
-              className="p-2 ml-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white transition"
-              title="Close Studio"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -520,7 +512,7 @@ export const CompanyProfileStudio: React.FC<Props> = ({
             onClick={() => setActiveTab("corporate")}
             className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
               activeTab === "corporate"
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30 font-bold"
+                ? "bg-[#0B2D6B] text-white shadow-sm font-bold"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/60"
             }`}
           >
@@ -532,7 +524,7 @@ export const CompanyProfileStudio: React.FC<Props> = ({
             onClick={() => setActiveTab("branches")}
             className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
               activeTab === "branches"
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30 font-bold"
+                ? "bg-[#0B2D6B] text-white shadow-sm font-bold"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/60"
             }`}
           >
@@ -549,7 +541,7 @@ export const CompanyProfileStudio: React.FC<Props> = ({
             onClick={() => setActiveTab("statutory")}
             className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
               activeTab === "statutory"
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30 font-bold"
+                ? "bg-[#0B2D6B] text-white shadow-sm font-bold"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/60"
             }`}
           >
@@ -561,7 +553,7 @@ export const CompanyProfileStudio: React.FC<Props> = ({
             onClick={() => setActiveTab("banking")}
             className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
               activeTab === "banking"
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30 font-bold"
+                ? "bg-[#0B2D6B] text-white shadow-sm font-bold"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/60"
             }`}
           >
@@ -578,7 +570,7 @@ export const CompanyProfileStudio: React.FC<Props> = ({
             onClick={() => setActiveTab("branding")}
             className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
               activeTab === "branding"
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30 font-bold"
+                ? "bg-[#0B2D6B] text-white shadow-sm font-bold"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/60"
             }`}
           >
@@ -590,7 +582,7 @@ export const CompanyProfileStudio: React.FC<Props> = ({
             onClick={() => setActiveTab("localization")}
             className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
               activeTab === "localization"
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30 font-bold"
+                ? "bg-[#0B2D6B] text-white shadow-sm font-bold"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/60"
             }`}
           >
@@ -604,7 +596,7 @@ export const CompanyProfileStudio: React.FC<Props> = ({
             onClick={() => setActiveTab("history")}
             className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
               activeTab === "history"
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30 font-bold"
+                ? "bg-[#0B2D6B] text-white shadow-sm font-bold"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/60"
             }`}
           >
@@ -627,11 +619,11 @@ export const CompanyProfileStudio: React.FC<Props> = ({
           {loading ? (
             <div className="flex flex-col items-center justify-center h-64 text-slate-500 gap-3">
               <div className="w-8 h-8 border-2 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin" />
-              <span className="text-xs font-medium">Hydrating corporate identity from PostgreSQL...</span>
+              <span className="text-xs font-medium">Loading company details...</span>
             </div>
           ) : !profile ? (
             <div className="p-8 text-center text-rose-400 text-sm">
-              Failed to load profile. Please verify backend database connectivity.
+              We couldn't load the company profile right now. Check your connection and try again.
             </div>
           ) : (
             <div className="max-w-4xl mx-auto space-y-6">

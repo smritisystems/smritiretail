@@ -729,7 +729,7 @@ export const TaxInvoicePrintPage: React.FC = () => {
       
       {/* ── TOP CONTROL TOOLBAR (Hidden during printing) ── */}
       <div className="no-print sticky top-0 z-40 bg-slate-950/90 backdrop-blur border-b border-slate-800 px-6 py-3 shadow-xl mb-6">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+        <div className="w-full max-w-none flex flex-wrap items-center justify-between gap-4">
           
           {/* Left Navigation Group */}
           <div className="flex items-center space-x-3">

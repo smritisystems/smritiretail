@@ -26,7 +26,6 @@ import {
 } from "./barcode/barcodePrintHelpers.ts";
 import { Product } from "../types.ts";
 import { Printer, Sliders, Code, LayoutDashboard } from "lucide-react";
-import { Badge } from "./ui/index.ts";
 
 interface BarcodeStudioTabProps {
   currentUser?: { role: string; name: string } | null;
@@ -85,18 +84,12 @@ export const BarcodeStudioTab: React.FC<BarcodeStudioTabProps> = ({
                 title={tab.guidance}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                   selected
-                    ? "bg-theme-primary text-white shadow-sm font-bold"
+                    ? "bg-[#0B2D6B] text-white shadow-sm font-bold"
                     : "text-theme-muted hover:text-theme-body hover:bg-theme-surface-2"
                 }`}
               >
                 {TAB_ICONS[tab.id]}
                 <span>{tab.label}</span>
-                <Badge
-                  tone={selected ? "neutral" : "info"}
-                  className={selected ? "!bg-white/20 !text-white !border-white/30" : ""}
-                >
-                  {tab.badge}
-                </Badge>
               </button>
             );
           })}

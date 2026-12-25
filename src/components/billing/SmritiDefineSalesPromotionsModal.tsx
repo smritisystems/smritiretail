@@ -195,8 +195,8 @@ export const SmritiDefineSalesPromotionsModal: React.FC<SmritiDefineSalesPromoti
     onNotification?.(
       "Promotion Saved",
       res.syncedToBackend
-        ? `Scheme ${payload.code} successfully saved to local store & synchronized with PostgreSQL database.`
-        : `Scheme ${payload.code} saved to local store catalogue (offline cache).`,
+        ? `"${payload.code}" saved and synced across checkout counters.`
+        : `"${payload.code}" saved locally (will sync when online).`,
       "success"
     );
     loadPromotions();
@@ -208,8 +208,8 @@ export const SmritiDefineSalesPromotionsModal: React.FC<SmritiDefineSalesPromoti
     onNotification?.(
       "Promotion Deleted",
       res.syncedToBackend
-        ? `Scheme ${code} removed from catalogue and PostgreSQL database.`
-        : `Scheme ${code} removed from local catalogue.`,
+        ? `"${code}" removed from the store catalogue.`
+        : `"${code}" removed locally.`,
       "info"
     );
     loadPromotions();

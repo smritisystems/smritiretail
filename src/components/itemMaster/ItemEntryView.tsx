@@ -28,6 +28,7 @@ import { ItemMasterStudio } from "./ItemMasterStudio.tsx";
 import { ItemSaveWarnDlg } from "./modals/ItemSaveWarnDlg.tsx";
 import { ItemMasterValidationAdvisorModal } from "./modals/ItemMasterValidationAdvisorModal.tsx";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 import {
   validateItemMasterLookupOptionsDetailed,
   invalidateGovernedLookupCache,
@@ -177,7 +178,7 @@ export const ItemEntryView: React.FC<ItemEntryViewwProps> = ({
       }
     } catch (err: any) {
       setIsSaving(false);
-      onNotification?.("System Lookup Unavailable", err.message || "Could not verify governed Item Master options.", "error");
+      onNotification?.("Item Options Unavailable", toFriendlyError(err, "We couldn't verify item lookup options right now. Please try again."), "error");
       return;
     }
 

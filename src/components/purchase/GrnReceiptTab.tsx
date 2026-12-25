@@ -18,6 +18,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 import { ScrollableGridShell } from "../ui/index.ts";
 import {
   Package,
@@ -43,6 +44,7 @@ import {
   Check,
   Printer,
   Sparkles,
+  BarChart3,
   Building2,
   FolderOpen,
   Camera,
@@ -372,7 +374,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
     } catch (error) {
       setAvailableWarehouses([]);
       setSelectedWarehouseId("");
-      setWarehouseLoadError(error instanceof Error ? error.message : "Warehouse list could not be loaded.");
+      setWarehouseLoadError(toFriendlyError(error, "We couldn't load the warehouse list right now."));
     }
   }, []);
 
@@ -614,14 +616,14 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
           setActiveStep("RECEIVE_VERIFY");
           onNotification?.(
             "Open PO Loaded",
-            `Loaded confirmed order ${eligible[0].order_no} from database.`,
+            `Loaded confirmed order ${eligible[0].order_no}.`,
             "success"
           );
         } else {
-          onNotification?.("No Orders Available", "No open purchase orders found in database.", "warning");
+          onNotification?.("No Open Orders", "No open purchase orders are waiting to be received.", "warning");
         }
-      } catch {
-        onNotification?.("Error", "Could not fetch purchase orders from database.", "error");
+      } catch (err) {
+        onNotification?.("Unable to Load Orders", toFriendlyError(err, "We couldn't load open purchase orders right now. Please try again."), "error");
       }
     }
   };
@@ -734,7 +736,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
         "success"
       );
     } catch (err: any) {
-      onNotification?.("Putaway Error", err.message || "Failed to auto-assign putaway bins.", "error");
+      onNotification?.("Putaway Failed", toFriendlyError(err, "We couldn't assign storage bins automatically right now."), "error");
     } finally {
       setIsAutoAssigningPutaway(false);
     }
@@ -885,7 +887,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
         }
       } catch (err: any) {
         playScanTone("error");
-        onNotification?.("Scan Lookup Error", err.message || "Failed to search product database.", "error");
+        onNotification?.("Search Failed", toFriendlyError(err, "We couldn't look up this item right now. Please try again."), "error");
       } finally {
         setIsScanning(false);
         setScanBarcodeInput("");
@@ -1460,7 +1462,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
     }
     const effSupplier = supplierId || selectedOrder?.supplier_id;
     if (!effSupplier) {
-      onNotification?.("Supplier Required", "Please select a valid supplier from the database before posting GRN.", "warning");
+      onNotification?.("Supplier Required", "Please choose a supplier before saving this goods receipt.", "warning");
       return;
     }
     if (!selectedWarehouseId) {
@@ -1797,7 +1799,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
           </div>
 
           {ordersLoading ? (
-            <div className="py-8 text-center text-xs text-slate-500">Loading open purchase orders from database...</div>
+            <div className="py-8 text-center text-xs text-slate-500">Loading open purchase orders...</div>
           ) : eligibleOrders.length === 0 ? (
             <div className="p-6 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center text-xs text-slate-500 space-y-1">
               <p className="font-semibold text-slate-700 dark:text-slate-300">
@@ -3508,7 +3510,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
       {!(subView === "create" && workspaceMode === "desktop") && (
         <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 shrink-0 shadow-sm">
           <div className="flex items-center gap-3 min-w-0 flex-1 basis-[240px]">
-            <div className="p-2 rounded-lg bg-indigo-600 text-white shadow-xs shrink-0">
+            <div className="p-2 rounded-lg bg-[#0B2D6B] text-white shadow-xs shrink-0">
               <PackageCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -3534,7 +3536,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
               }}
               className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 ${
                 subView === "create" && workspaceMode === "desktop"
-                  ? "bg-indigo-600 text-white shadow"
+                  ? "bg-[#0B2D6B] text-white shadow"
                   : "bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750"
               }`}
             >
@@ -3548,7 +3550,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
               }}
               className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 ${
                 subView === "create" && workspaceMode === "wizard"
-                  ? "bg-indigo-600 text-white shadow"
+                  ? "bg-[#0B2D6B] text-white shadow"
                   : "bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750"
               }`}
             >
@@ -3562,7 +3564,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
               }}
               className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 ${
                 subView === "history"
-                  ? "bg-indigo-600 text-white shadow"
+                  ? "bg-[#0B2D6B] text-white shadow"
                   : "bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750"
               }`}
             >
@@ -3576,7 +3578,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
               onClick={() => setSubView("bill")}
               className={`px-3 py-1.5 text-xs font-bold rounded-lg transition ${
                 subView === "bill"
-                  ? "bg-indigo-600 text-white shadow"
+                  ? "bg-[#0B2D6B] text-white shadow"
                   : "bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750"
               }`}
             >
@@ -3587,19 +3589,11 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
               type="button"
               id="grn-reports-btn"
               onClick={() => setShowReportsModal(true)}
-              className="px-3 py-1.5 text-xs font-bold rounded-lg transition bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750 flex items-center gap-1.5"
+              className="px-3 py-1.5 text-xs font-bold rounded-lg transition bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750 flex items-center gap-1.5 cursor-pointer"
             >
-              <span>📊</span>
+              <BarChart3 className="w-3.5 h-3.5" />
               <span>Reports</span>
             </button>
-            {onClose && (
-              <button
-                onClick={onClose}
-                className="px-3 py-1.5 text-xs font-bold rounded-lg bg-rose-600 text-white hover:bg-rose-700 sm:ml-2 shadow shrink-0"
-              >
-                Exit
-              </button>
-            )}
           </div>
         </div>
       )}

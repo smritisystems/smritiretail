@@ -666,7 +666,7 @@ export function PsvFloorSuite({
   );
 
   return (
-    <section aria-label="Partner promoter and store staff floor suite" className="mx-auto w-full max-w-7xl space-y-4 pb-20">
+    <section aria-label="Partner promoter and store staff floor suite" className="w-full max-w-none px-4 lg:px-6 space-y-4 pb-20">
       <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-white shadow-lg sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

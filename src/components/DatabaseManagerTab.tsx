@@ -36,6 +36,8 @@ import {
   Play
 } from "lucide-react";
 import { apiFetchV1 } from "../lib/apiFetchV1";
+import { toFriendlyError } from "../utils/userMessages";
+import { PageHeader } from "./ui/index.ts";
 
 interface DatabaseSummary {
   name: string;
@@ -289,10 +291,10 @@ export const DatabaseManagerTab: React.FC<DatabaseManagerTabProps> = ({ onNotifi
       });
       setQueryResult(res);
       if (!res.success) {
-        onNotification?.("Query Warning", res.error || "Query execution failed.", "error");
+        onNotification?.("Query Not Completed", toFriendlyError(res.error, "That query couldn't be completed. Check your syntax and try again."), "error");
       }
     } catch (err: any) {
-      onNotification?.("Query Error", err.message || "Failed to execute query.", "error");
+      onNotification?.("Query Failed", toFriendlyError(err, "We couldn't run that query right now. Please try again."), "error");
     } finally {
       setExecutingQuery(false);
     }
@@ -342,62 +344,45 @@ export const DatabaseManagerTab: React.FC<DatabaseManagerTabProps> = ({ onNotifi
 
   return (
     <div className="h-full flex flex-col bg-theme-surface-1 text-theme-primary overflow-hidden select-none">
-      {/* Top Header & Telemetry Bar */}
-      <div className="p-4 border-b border-theme-divider bg-theme-surface-2 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-600/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center shadow-xs">
-            <Database className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold font-display tracking-tight text-theme-primary">
-                Database Manager & Studio
-              </h1>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                SYSADMIN ONLY
-              </span>
-            </div>
-            <p className="text-xs text-theme-muted">
-              Multi-tenant database schema browser, live table inspector & query runner
-            </p>
-          </div>
-        </div>
-
-        {/* Database Selector & Refresh */}
-        <div className="flex items-center gap-2 self-start md:self-auto">
-          <div className="flex items-center gap-2 bg-theme-surface-1 border border-theme-divider rounded-xl px-3 py-1.5 shadow-xs">
-            <Server className="w-4 h-4 text-theme-muted" />
-            <span className="text-xs font-bold text-theme-muted uppercase tracking-wider font-mono">Database:</span>
+      {/* Top Header (Shared PageHeader) */}
+      <PageHeader
+        icon={<Database className="w-5 h-5" />}
+        title="Database Manager & Studio"
+        badge="SYSADMIN ONLY"
+        subtitle="Multi-tenant database schema browser, live table inspector & query runner"
+        rightSlot={
+          <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-lg px-3 py-1">
+            <Server className="w-3.5 h-3.5 text-amber-300" />
+            <span className="text-[11px] font-bold text-slate-200 uppercase tracking-wider font-mono">Database:</span>
             <select
               value={selectedDb}
               onChange={(e) => setSelectedDb(e.target.value)}
-              className="bg-transparent text-xs font-bold text-theme-primary outline-none cursor-pointer pr-2 font-mono"
+              className="bg-transparent text-xs font-bold text-white outline-none cursor-pointer pr-1 font-mono"
             >
               {databases.map((db) => (
-                <option key={db.name} value={db.name} className="bg-theme-surface-2 text-theme-primary font-mono">
+                <option key={db.name} value={db.name} className="bg-slate-900 text-white font-mono">
                   {db.name} ({db.size_pretty}) {db.is_control_plane ? "• Control Plane" : db.is_active ? "• Primary" : ""}
                 </option>
               ))}
             </select>
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
+        }
+        secondaryActions={[
+          {
+            label: "Refresh",
+            icon: <RefreshCw className={`w-3.5 h-3.5 ${loadingDatabases || loadingTables ? "animate-spin" : ""}`} />,
+            disabled: loadingDatabases || loadingTables,
+            onClick: () => {
               fetchDatabases();
               if (selectedDb) {
                 fetchTables(selectedDb);
                 fetchMigrations(selectedDb);
               }
-            }}
-            disabled={loadingDatabases || loadingTables}
-            className="p-2 bg-theme-surface-1 hover:bg-theme-surface-2 border border-theme-divider rounded-xl text-theme-muted hover:text-theme-primary transition-all cursor-pointer shadow-xs"
-            title="Refresh Database Telemetry"
-          >
-            <RefreshCw className={`w-4 h-4 ${loadingDatabases || loadingTables ? "animate-spin" : ""}`} />
-          </button>
-        </div>
-      </div>
+            },
+            title: "Refresh Database Telemetry",
+          },
+        ]}
+      />
 
       {/* KPI Metric Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 border-b border-theme-divider bg-theme-surface-1">

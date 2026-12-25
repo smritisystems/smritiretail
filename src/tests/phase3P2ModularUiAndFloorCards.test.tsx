@@ -172,12 +172,17 @@ describe("Phase 3 P2 Modular UI, Floor Cards & Barcode Unification Suite", () =>
     expect(grnSource).toContain("flex-wrap items-center justify-between gap-2.5");
   });
 
-  it("6. guards GlobalHeader breadcrumb overflow, CtxInspectorHUD footer offset, and VisualLabelDesign policy list query", () => {
+  it("6. guards GlobalHeader brand/nav overflow, CtxInspectorHUD footer offset, and VisualLabelDesign policy list query", () => {
     const headerSrc = fs.readFileSync(
       path.resolve("src/components/shell/GlobalHeader.tsx"),
       "utf8"
     );
-    expect(headerSrc).toContain("min-w-0 overflow-hidden items-center ml-2");
+    expect(headerSrc).toContain("shrink-0 min-w-fit pr-2 border-r border-white/20 overflow-visible");
+    const menuBarSrc = fs.readFileSync(
+      path.resolve("src/components/shell/EnterpriseMenuBar.tsx"),
+      "utf8"
+    );
+    expect(menuBarSrc).toContain("relative min-w-0 flex-1 mx-2");
 
     const hudSrc = fs.readFileSync(
       path.resolve("src/components/drilldown/CtxInspectorHUD.tsx"),

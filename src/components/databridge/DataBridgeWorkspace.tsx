@@ -639,7 +639,7 @@ export const DataBridgeWorkspace: React.FC<DataBridgeWorkspaceProps> = ({
       </div>
 
       {/* ── Main Canvas ─────────────────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto p-6 max-w-7xl mx-auto w-full space-y-6">
+      <div className="flex-1 overflow-y-auto px-4 lg:px-6 py-5 w-full max-w-none space-y-6">
         {/* If History View Active */}
         {activeView === "HISTORY" ? (
           <DataBridgeHistoryView

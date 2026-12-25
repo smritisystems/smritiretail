@@ -25,6 +25,8 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { apiFetchV1 } from "../lib/apiFetch.ts";
+import { toFriendlyError } from "../utils/userMessages.ts";
+import { PageHeader, SubNavTabs } from "./ui/index.ts";
 import {
   Globe,
   Shield,
@@ -408,8 +410,7 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
         setActiveSubTab("logs");
       }
     } catch (err) {
-      console.error(err);
-      onNotification("Import Failed", "Server error dispatching ledger events.", "error");
+      onNotification("Import Failed", toFriendlyError(err, "We couldn't send this partner update right now. Please try again."), "error");
     } finally {
       setLoading(false);
     }
@@ -445,88 +446,54 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
       role="region"
       aria-label="Data Exchange & Integration Engine"
       title="Data Exchange & Integration Engine (en-IN Locale & Currency Compliant)"
-      className="p-6 bg-[#f8fafc] min-h-screen sm:p-3 md:p-6"
+      className="flex flex-col h-full bg-[#f8fafc]"
     >
-      {/* Header section */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-200 pb-5 mb-6">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="p-1.5 bg-slate-900 text-white rounded-md">
-              <Activity className="h-5 w-5" />
-            </span>
-            <h1 className="text-2xl font-sans font-medium tracking-tight text-slate-900">
-              Data Exchange & Integration Engine
-            </h1>
-          </div>
-          <p className="text-sm text-slate-500 max-w-2xl">
-            Secure partner integration hub for SMRITI Retail OS. Manage isolated operational data exchanges with malls, franchises, distributors, and logistics partners.
-          </p>
-        </div>
+      {/* Header section (Shared PageHeader) */}
+      <PageHeader
+        icon={<Activity className="h-5 w-5" />}
+        title="Data Exchange & Integration Engine"
+        subtitle="Manage isolated operational data exchanges with malls, franchises, distributors, and logistics partners."
+        secondaryActions={[
+          {
+            label: "Refresh State",
+            icon: <RefreshCw className="h-3.5 w-3.5" />,
+            onClick: () => {
+              fetchPartners();
+              fetchLogs();
+              onNotification("Refreshed", "Partner status and activity logs updated.", "success");
+            },
+          },
+        ]}
+        primaryAction={{
+          label: "Add Partner Profile",
+          icon: <Plus className="h-3.5 w-3.5" />,
+          onClick: startNewPartner,
+        }}
+      />
 
-        <div className="mt-4 md:mt-0 flex gap-2">
-          <button
-            onClick={() => { fetchPartners(); fetchLogs(); onNotification("Refresh", "State pulled from SMRITI databases.", "success"); }}
-            className="flex items-center gap-1 text-xs font-medium text-slate-600 bg-white border border-slate-200 px-3 py-2 rounded-lg hover:bg-slate-50 transition"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh State
-          </button>
-          <button
-            onClick={startNewPartner}
-            className="flex items-center gap-1.5 text-xs font-medium text-white bg-slate-900 px-3 py-2 rounded-lg hover:bg-slate-800 transition"
-          >
-            <Plus className="h-4 w-4" /> Add Partner Profile
-          </button>
-        </div>
-      </div>
+      {/* Main Tabs bar (Shared SubNavTabs) */}
+      <SubNavTabs
+        tabs={[
+          { id: "partners", label: `Partner Directory (${partners.length})` },
+          { id: "exchange", label: "Exchange & Import Center" },
+          {
+            id: "approvals",
+            label: `Approvals Waiting${
+              logs.filter(l => l.status === "Pending Approval").length > 0
+                ? ` (${logs.filter(l => l.status === "Pending Approval").length})`
+                : ""
+            }`,
+          },
+          { id: "logs", label: "Security Audit Logs" },
+        ]}
+        activeTabId={isEditingPartner ? "partners" : activeSubTab}
+        onChange={(id) => {
+          setActiveSubTab(id as any);
+          setIsEditingPartner(false);
+        }}
+      />
 
-      {/* Main Tabs bar */}
-      <div className="flex border-b border-slate-200 mb-6 gap-2">
-        <button
-          onClick={() => { setActiveSubTab("partners"); setIsEditingPartner(false); }}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition ${
-            activeSubTab === "partners" && !isEditingPartner
-              ? "border-slate-900 text-slate-900 font-semibold"
-              : "border-transparent text-slate-500 hover:text-slate-900"
-          }`}
-        >
-          Partner Directory ({partners.length})
-        </button>
-        <button
-          onClick={() => { setActiveSubTab("exchange"); setIsEditingPartner(false); }}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition ${
-            activeSubTab === "exchange"
-              ? "border-slate-900 text-slate-900 font-semibold"
-              : "border-transparent text-slate-500 hover:text-slate-900"
-          }`}
-        >
-          Exchange & Import Center
-        </button>
-        <button
-          onClick={() => { setActiveSubTab("approvals"); setIsEditingPartner(false); }}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition relative ${
-            activeSubTab === "approvals"
-              ? "border-slate-900 text-slate-900 font-semibold"
-              : "border-transparent text-slate-500 hover:text-slate-900"
-          }`}
-        >
-          Approvals Waiting
-          {logs.filter(l => l.status === "Pending Approval").length > 0 && (
-            <span className="ml-1.5 px-1.5 py-0.5 text-[10px] font-bold bg-amber-500 text-white rounded-full">
-              {logs.filter(l => l.status === "Pending Approval").length}
-            </span>
-          )}
-        </button>
-        <button
-          onClick={() => { setActiveSubTab("logs"); setIsEditingPartner(false); }}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition ${
-            activeSubTab === "logs"
-              ? "border-slate-900 text-slate-900 font-semibold"
-              : "border-transparent text-slate-500 hover:text-slate-900"
-          }`}
-        >
-          Security Audit Logs
-        </button>
-      </div>
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
 
       {/* RENDER ACTIVE TAB */}
 
@@ -1267,6 +1234,7 @@ export const DataExchangeTab: React.FC<DataExchangeTabProps> = ({ onNotification
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

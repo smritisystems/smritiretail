@@ -248,8 +248,8 @@ export const ItemViewConfig: React.FC<SmritiItemViewConfigurationProps> = ({
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#f7f9fb] dark:bg-[#191c1e] text-[#191c1e] dark:text-[#eff1f3] font-sans p-6 overflow-y-auto">
-      <div className="max-w-5xl mx-auto w-full space-y-6">
+    <div className="h-full flex flex-col bg-[#f7f9fb] dark:bg-[#191c1e] text-[#191c1e] dark:text-[#eff1f3] font-sans px-4 lg:px-6 py-5 overflow-y-auto">
+      <div className="w-full max-w-none space-y-6">
         
         {/* Page Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#c6c6cd] dark:border-[#45464d]">

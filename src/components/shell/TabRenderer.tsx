@@ -717,7 +717,13 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
     case "sales-promotions":
     case "promotions-studio":
     case "promotions":
-      return <SmritiSalesPromotionsStudio onClose={() => setActiveTab("dashboard")} onNotification={addNotification} />;
+      return (
+        <SmritiSalesPromotionsStudio
+          onClose={() => setActiveTab("dashboard")}
+          onNotification={addNotification}
+          onNavigateModule={(modId) => setActiveTab(mapModuleId(modId))}
+        />
+      );
     case "wms":
     case "wms-dashboard":
     case "stock-transfers":

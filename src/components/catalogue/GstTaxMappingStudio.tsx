@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import type { Product } from "../../types.ts";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 
 export interface GstTaxMappingStudioProps {
   products?: Product[];
@@ -214,7 +215,7 @@ export const GstTaxMappingStudio: React.FC<GstTaxMappingStudioProps> = ({
       onNotification?.("GST Mapping Saved", `Updated HSN ${editHsn || "—"} at ${gstNum}% GST${cessNum > 0 ? ` + ${cessNum}% Cess` : ""}.`, "success");
       setEditingSkuId(null);
     } catch (err: any) {
-      onNotification?.("Update Failed", err?.message || "Could not update SKU GST profile.", "error");
+      onNotification?.("Update Failed", toFriendlyError(err, "We couldn't update the GST settings for this item. Please try again."), "error");
     } finally {
       setIsSavingRow(false);
     }
@@ -253,7 +254,7 @@ export const GstTaxMappingStudio: React.FC<GstTaxMappingStudioProps> = ({
         "success",
       );
     } catch (err: any) {
-      onNotification?.("Remediation Failed", err?.message || "Bulk GST remediation failed.", "error");
+      onNotification?.("Update Failed", toFriendlyError(err, "We couldn't update GST rates right now. Please try again."), "error");
     } finally {
       setIsBulkFixing(false);
     }
@@ -301,8 +302,8 @@ export const GstTaxMappingStudio: React.FC<GstTaxMappingStudioProps> = ({
 
       {/* Main Content */}
       <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
-        {/* Statutory Slab Summary Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+        {/* Statutory Slab Summary Strip (Balanced 2x5 Symmetrical Grid) */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
           {GST_SLABS.map((slab) => (
             <button
               key={slab}

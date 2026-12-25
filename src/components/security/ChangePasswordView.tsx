@@ -9,6 +9,7 @@
 import React, { useState } from "react";
 import { Eye, EyeOff, KeyRound, CheckCircle2, AlertTriangle, ShieldCheck } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetch.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 
 interface Notification { type: "success" | "error" | "warning"; message: string; }
 interface Props { onNotification?: (n: Notification) => void; }
@@ -72,9 +73,9 @@ export const ChangePasswordView: React.FC<Props> = ({ onNotification }) => {
       });
       setSuccess(true);
       setForm({ current: "", next: "", confirm: "" });
-      notify("success", "Your password has been updated successfully.");
+      notify("success", "Password updated.");
     } catch (e: any) {
-      const msg = e?.message ?? "Failed to update password. Check your current password.";
+      const msg = toFriendlyError(e, "We couldn't update your password. Check your current password and try again.");
       setError(msg);
       notify("error", msg);
     } finally {

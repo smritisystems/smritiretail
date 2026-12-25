@@ -736,8 +736,8 @@ const CustomerPriceGroupCore: React.FC<CustomerPriceGroupCoreProps> = ({
       </div>
 
       <div className={variant === "workspace" ? "max-h-[480px] overflow-y-auto" : "max-h-44 overflow-y-auto"}>
-        <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-slate-50 dark:bg-slate-900/60 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase sticky top-0 border-b border-slate-200 dark:border-slate-700">
+        <table className="w-full table-auto text-left text-xs border-collapse">
+          <thead className="bg-slate-50 dark:bg-slate-900/60 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase sticky top-0 border-b border-slate-200 dark:border-slate-700 whitespace-nowrap">
             <tr>
               <th className="px-3 py-2">Code</th>
               <th className="px-3 py-2">Description</th>
@@ -773,7 +773,7 @@ const CustomerPriceGroupCore: React.FC<CustomerPriceGroupCoreProps> = ({
                         : "hover:bg-slate-50 dark:hover:bg-slate-800/40"
                     }`}
                   >
-                    <td className="px-3 py-2 font-mono font-bold">
+                    <td className="px-3 py-2 font-mono font-bold whitespace-nowrap">
                       <span>{g.code}</span>
                       {g.status === "Inactive" && (
                         <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9px] bg-slate-200 text-slate-600">
@@ -782,13 +782,13 @@ const CustomerPriceGroupCore: React.FC<CustomerPriceGroupCoreProps> = ({
                       )}
                     </td>
                     <td className="px-3 py-2">{g.description}</td>
-                    <td className="px-3 py-2">{g.paymentTerms}</td>
-                    <td className="px-3 py-2 font-mono text-right">{g.creditDays}d</td>
-                    <td className="px-3 py-2 font-mono text-right">
+                    <td className="px-3 py-2 whitespace-nowrap">{g.paymentTerms}</td>
+                    <td className="px-3 py-2 font-mono text-right whitespace-nowrap">{g.creditDays}d</td>
+                    <td className="px-3 py-2 font-mono text-right whitespace-nowrap">
                       ₹{Number(g.creditLimit || 0).toLocaleString("en-IN")}
                     </td>
-                    <td className="px-3 py-2">{g.destTaxType}</td>
-                    <td className="px-3 py-2 text-center">
+                    <td className="px-3 py-2 whitespace-nowrap">{g.destTaxType}</td>
+                    <td className="px-3 py-2 text-center whitespace-nowrap">
                       {g.itemClassificationPriceFactorApplicable ? (
                         <span className="px-1.5 py-0.5 text-[10px] rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
                           Yes

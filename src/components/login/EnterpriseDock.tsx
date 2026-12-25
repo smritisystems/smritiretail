@@ -40,7 +40,7 @@ export const EnterpriseDock: React.FC<EnterpriseDockProps> = ({ className = "" }
       role="contentinfo"
       aria-label="Enterprise platform highlights"
     >
-      <div className="max-w-[1550px] mx-auto bg-[#061229]/95 backdrop-blur-2xl border border-blue-900/40 rounded-2xl px-5 py-3 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-3">
+      <div className="w-full max-w-none bg-[#061229]/95 backdrop-blur-2xl border border-blue-900/40 rounded-2xl px-5 py-3 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-3">
 
         {/* Left: 5 Enterprise Pillars */}
         <div className="flex items-center gap-4 sm:gap-6 lg:gap-8 overflow-x-auto pb-1 md:pb-0 scrollbar-none flex-nowrap w-full md:w-auto">

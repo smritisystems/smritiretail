@@ -827,8 +827,8 @@ export const ItemMasterStudio: React.FC<SmritiItemMasterStudioProps> = ({
         });
 
         onNotification?.(
-          "Import Successful",
-          `Committed to PostgreSQL: ${created} created, ${updated} SKU updated${skipped > 0 ? `, ${skipped} skipped (existing matches)` : ""}.${failed > 0 ? ` (${failed} rows failed validation)` : ""}`,
+          "Import Complete",
+          `Saved ${created} new items and updated ${updated} items${skipped > 0 ? ` (${skipped} skipped)` : ""}.${failed > 0 ? ` ${failed} rows could not be saved.` : ""}`,
           "success"
         );
         await onRefreshProducts?.();

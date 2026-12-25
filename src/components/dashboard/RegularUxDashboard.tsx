@@ -107,7 +107,7 @@ export const RegularUxDashboard: React.FC<RegularUxDashboardProps> = ({
   ];
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6 antialiased">
+    <div className="px-4 lg:px-6 py-5 w-full max-w-none space-y-6 antialiased">
       {/* Top Welcome Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2">
         <div>

@@ -203,8 +203,8 @@ export const StandaloneVendorPayablesPreview: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10 font-sans antialiased selection:bg-indigo-500 selection:text-white">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="min-h-screen bg-slate-950 text-slate-100 px-4 lg:px-6 py-6 font-sans antialiased selection:bg-indigo-500 selection:text-white">
+      <div className="w-full max-w-none space-y-6">
         {/* Workspace Navigation Bar */}
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950/40 to-slate-900 border border-indigo-500/30 shadow-2xl backdrop-blur-xl">
           <div className="space-y-1.5">

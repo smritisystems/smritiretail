@@ -13,6 +13,7 @@
 import React, { useState } from "react";
 import { Lock, ArrowRight, AlertTriangle } from "lucide-react";
 import { apiFetchV1 } from "../lib/apiFetch.ts";
+import { toFriendlyError } from "../utils/userMessages.ts";
 
 interface PasswordResetnProps {
   onResetSuccess: () => void;
@@ -70,7 +71,7 @@ export const PasswordReset: React.FC<PasswordResetnProps> = ({ onResetSuccess })
       });
       onResetSuccess();
     } catch (err: any) {
-      setError(err.message || "Failed to update password.");
+      setError(toFriendlyError(err, "We couldn't update your password right now. Check your current password and try again."));
     } finally {
       setLoading(false);
     }

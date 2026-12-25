@@ -43,6 +43,7 @@ from ...schemas.promotions import (
     PromotionRedemptionResponse,
     PromotionSchemeDTO,
     PromotionSchemeUpsertRequest,
+    PromotionSchemeBulkActionRequest,
 )
 
 router = APIRouter()
@@ -260,6 +261,59 @@ async def record_promotion_redemption(
 # STATUTORY PROMOTION SCHEMES SYNCHRONIZATION (Define Sales Promotions & F6)
 # ============================================================================
 
+def _campaign_rule_to_dto(camp: PromotionCampaign, rule: Optional[PromotionRule]) -> PromotionSchemeDTO:
+    """Serialize a PromotionCampaign + primary PromotionRule into PromotionSchemeDTO."""
+    bundle = dict(getattr(rule, "bundle_offer_details", {}) or {})
+    pelig = dict(getattr(rule, "product_eligibility", {}) or {})
+    celig = dict(getattr(camp, "customer_eligibility", {}) or {})
+
+    level = bundle.get("level", "ITEM_LEVEL")
+    category = bundle.get("category", "ITEM_DISCOUNT_PERCENT")
+    disc_pct = float(rule.discount_percent or 0.0) if rule else 0.0
+    disc_amt = float(getattr(rule, "discount_fixed_amount", 0.0) or 0.0) if rule else 0.0
+    disc_val = disc_pct if disc_pct > 0 else disc_amt
+
+    valid_from = camp.start_date.strftime("%Y-%m-%d") if camp.start_date else datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    valid_to = camp.end_date.strftime("%Y-%m-%d") if camp.end_date else datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    return PromotionSchemeDTO(
+        id=camp.id,
+        code=camp.promo_code or camp.name,
+        name=camp.name,
+        description=camp.description or "",
+        level=level,
+        category=category,
+        priority=camp.priority or 1,
+        discount_value=disc_val,
+        min_bill_value=float(camp.min_order_amount) if camp.min_order_amount is not None else None,
+        min_qty=getattr(rule, "buy_quantity", None) if rule else None,
+        buy_qty=getattr(rule, "buy_quantity", None) if rule else None,
+        free_qty=getattr(rule, "get_quantity", None) if rule else None,
+        max_discount=float(camp.max_discount_amount) if camp.max_discount_amount is not None else None,
+        applicable_categories=list(pelig.get("categories", [])),
+        applicable_brands=list(pelig.get("brands", [])),
+        applicable_skus=list(pelig.get("skus", [])),
+        applicable_barcodes=list(pelig.get("barcodes", [])),
+        applicable_customer_groups=list(celig.get("groups", ["ALL"])),
+        applicable_stores=list(getattr(camp, "applicable_stores", []) or []),
+        fixed_or_variable=str(bundle.get("fixed_or_variable", "FIXED")),
+        free_item_category=bundle.get("free_item_category"),
+        recipe_id=bundle.get("recipe_id"),
+        applied_on=bundle.get("applied_on", "LOWEST_PRICE"),
+        days_of_week=list(bundle.get("days_of_week", ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"])),
+        fixed_combo_price=bundle.get("fixed_combo_price"),
+        valid_from=valid_from,
+        valid_to=valid_to,
+        is_happy_hours=bool(bundle.get("is_happy_hours", False)),
+        happy_hours_start=bundle.get("happy_hours_start"),
+        happy_hours_end=bundle.get("happy_hours_end"),
+        is_active=bool(camp.is_active),
+        is_archived=bool(bundle.get("archived", False)),
+        created_at=camp.created_at.isoformat() if camp.created_at else None,
+        updated_at=camp.modified_at.isoformat() if hasattr(camp, "modified_at") and camp.modified_at else None,
+    )
+
+
 @router.get("/schemes", response_model=List[PromotionSchemeDTO], summary="List Defined Promotional Schemes")
 async def list_promotion_schemes(
     db: AsyncSession = Depends(get_company_db),
@@ -267,7 +321,9 @@ async def list_promotion_schemes(
 ):
     """Returns active and defined promotional schemes synchronized between POS and PostgreSQL."""
     try:
-        q = select(PromotionCampaign).order_by(PromotionCampaign.priority.asc(), PromotionCampaign.name.asc())
+        q = select(PromotionCampaign).where(
+            PromotionCampaign.is_deleted.is_not(True)
+        ).order_by(PromotionCampaign.priority.asc(), PromotionCampaign.name.asc())
         res = await db.execute(q)
         campaigns = res.scalars().all()
 
@@ -276,46 +332,7 @@ async def list_promotion_schemes(
             rq = select(PromotionRule).where(PromotionRule.campaign_id == camp.id).limit(1)
             r_res = await db.execute(rq)
             rule = r_res.scalars().first()
-
-            bundle = getattr(rule, "bundle_offer_details", {}) or {}
-            pelig = getattr(rule, "product_eligibility", {}) or {}
-            celig = getattr(camp, "customer_eligibility", {}) or {}
-
-            level = bundle.get("level", "ITEM_LEVEL")
-            category = bundle.get("category", "ITEM_DISCOUNT_PERCENT")
-            disc_val = float(rule.discount_percent or 0.0) if rule and float(rule.discount_percent or 0.0) > 0 else float(getattr(rule, "discount_fixed_amount", 0.0) or 0.0)
-
-            valid_from = camp.start_date.strftime("%Y-%m-%d") if camp.start_date else datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            valid_to = camp.end_date.strftime("%Y-%m-%d") if camp.end_date else datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
-            dtos.append(
-                PromotionSchemeDTO(
-                    id=camp.id,
-                    code=camp.promo_code or camp.name,
-                    name=camp.name,
-                    description=camp.description or "",
-                    level=level,
-                    category=category,
-                    priority=camp.priority or 1,
-                    discount_value=disc_val,
-                    min_bill_value=float(camp.min_order_amount) if camp.min_order_amount is not None else None,
-                    min_qty=getattr(rule, "buy_quantity", None) if rule else None,
-                    buy_qty=getattr(rule, "buy_quantity", None) if rule else None,
-                    free_qty=getattr(rule, "get_quantity", None) if rule else None,
-                    max_discount=float(camp.max_discount_amount) if camp.max_discount_amount is not None else None,
-                    applicable_categories=pelig.get("categories", []),
-                    applicable_brands=pelig.get("brands", []),
-                    applicable_customer_groups=celig.get("groups", ["ALL"]),
-                    valid_from=valid_from,
-                    valid_to=valid_to,
-                    is_happy_hours=bool(bundle.get("is_happy_hours", False)),
-                    happy_hours_start=bundle.get("happy_hours_start"),
-                    happy_hours_end=bundle.get("happy_hours_end"),
-                    is_active=bool(camp.is_active),
-                    created_at=camp.created_at.isoformat() if camp.created_at else None,
-                    updated_at=camp.modified_at.isoformat() if hasattr(camp, "modified_at") and camp.modified_at else None,
-                )
-            )
+            dtos.append(_campaign_rule_to_dto(camp, rule))
 
         return dtos
     except Exception as e:
@@ -364,7 +381,8 @@ async def upsert_promotion_scheme(
                 min_order_amount=req.min_bill_value or 0.0,
                 max_discount_amount=req.max_discount,
                 priority=req.priority or 1,
-                is_active=req.is_active,
+                is_active=False if req.is_archived else req.is_active,
+                applicable_stores=req.applicable_stores or [],
                 customer_eligibility={"groups": req.applicable_customer_groups},
                 created_by=user_id,
             )
@@ -379,7 +397,8 @@ async def upsert_promotion_scheme(
             camp.min_order_amount = req.min_bill_value or 0.0
             camp.max_discount_amount = req.max_discount
             camp.priority = req.priority or 1
-            camp.is_active = req.is_active
+            camp.is_active = False if req.is_archived else req.is_active
+            camp.applicable_stores = req.applicable_stores or []
             camp.customer_eligibility = {"groups": req.applicable_customer_groups}
 
         rq = select(PromotionRule).where(PromotionRule.campaign_id == camp.id)
@@ -388,7 +407,7 @@ async def upsert_promotion_scheme(
 
         rule_type = "PERCENTAGE" if "PERCENT" in req.category else ("FIXED_DISCOUNT" if "FLAT" in req.category else req.category)
         disc_pct = req.discount_value if "PERCENT" in req.category else 0.0
-        disc_amt = req.discount_value if ("FLAT" in req.category or "AMOUNT" in req.category) else 0.0
+        disc_amt = req.discount_value if ("FLAT" in req.category or "AMOUNT" in req.category or "DISCOUNTED_RATE" in req.category) else 0.0
 
         bundle_details = {
             "level": req.level,
@@ -396,10 +415,19 @@ async def upsert_promotion_scheme(
             "is_happy_hours": req.is_happy_hours,
             "happy_hours_start": req.happy_hours_start,
             "happy_hours_end": req.happy_hours_end,
+            "fixed_or_variable": req.fixed_or_variable,
+            "free_item_category": req.free_item_category,
+            "recipe_id": req.recipe_id,
+            "applied_on": req.applied_on,
+            "days_of_week": req.days_of_week,
+            "fixed_combo_price": req.fixed_combo_price,
+            "archived": req.is_archived,
         }
         prod_eligibility = {
             "categories": req.applicable_categories,
             "brands": req.applicable_brands,
+            "skus": req.applicable_skus,
+            "barcodes": req.applicable_barcodes,
         }
 
         if not rule:
@@ -413,7 +441,7 @@ async def upsert_promotion_scheme(
                 get_quantity=req.free_qty or 0,
                 bundle_offer_details=bundle_details,
                 product_eligibility=prod_eligibility,
-                is_active=req.is_active,
+                is_active=False if req.is_archived else req.is_active,
                 created_by=user_id,
             )
             db.add(rule)
@@ -425,41 +453,80 @@ async def upsert_promotion_scheme(
             rule.get_quantity = req.free_qty or 0
             rule.bundle_offer_details = bundle_details
             rule.product_eligibility = prod_eligibility
-            rule.is_active = req.is_active
+            rule.is_active = False if req.is_archived else req.is_active
 
         await db.commit()
         await db.refresh(camp)
-
-        return PromotionSchemeDTO(
-            id=camp.id,
-            code=camp.promo_code or camp.name,
-            name=camp.name,
-            description=camp.description or "",
-            level=req.level,
-            category=req.category,
-            priority=camp.priority or 1,
-            discount_value=req.discount_value,
-            min_bill_value=float(camp.min_order_amount) if camp.min_order_amount is not None else None,
-            min_qty=req.min_qty,
-            buy_qty=req.buy_qty,
-            free_qty=req.free_qty,
-            max_discount=float(camp.max_discount_amount) if camp.max_discount_amount is not None else None,
-            applicable_categories=req.applicable_categories,
-            applicable_brands=req.applicable_brands,
-            applicable_customer_groups=req.applicable_customer_groups,
-            valid_from=req.valid_from,
-            valid_to=req.valid_to,
-            is_happy_hours=req.is_happy_hours,
-            happy_hours_start=req.happy_hours_start,
-            happy_hours_end=req.happy_hours_end,
-            is_active=bool(camp.is_active),
-            created_at=camp.created_at.isoformat() if camp.created_at else None,
-            updated_at=camp.modified_at.isoformat() if hasattr(camp, "modified_at") and camp.modified_at else None,
-        )
+        await db.refresh(rule)
+        return _campaign_rule_to_dto(camp, rule)
     except Exception as e:
         await db.rollback()
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/schemes/bulk-action", response_model=List[PromotionSchemeDTO], summary="Bulk Manage Promotional Schemes")
+async def bulk_manage_promotion_schemes(
+    req: PromotionSchemeBulkActionRequest,
+    db: AsyncSession = Depends(get_company_db),
+    current_user: Any = Depends(get_current_user),
+):
+    """Apply View/Manage bulk actions (Activate, Deactivate, Archive, Unarchive, Extend Dates, Set Priority)."""
+    action = req.action.strip().upper()
+    valid_actions = {"ACTIVATE", "DEACTIVATE", "ARCHIVE", "UNARCHIVE", "EXTEND_DATES", "SET_PRIORITY"}
+    if action not in valid_actions:
+        raise HTTPException(status_code=400, detail=f"Unsupported bulk promotion action '{req.action}'.")
+
+    q = select(PromotionCampaign).where(
+        (PromotionCampaign.id.in_(req.scheme_ids)) | (PromotionCampaign.promo_code.in_(req.scheme_ids)),
+        PromotionCampaign.is_deleted.is_not(True),
+    )
+    campaigns = (await db.execute(q)).scalars().all()
+    if not campaigns:
+        raise HTTPException(status_code=404, detail="No matching promotional schemes found for bulk update.")
+
+    updated_dtos: List[PromotionSchemeDTO] = []
+    for camp in campaigns:
+        rq = select(PromotionRule).where(PromotionRule.campaign_id == camp.id).limit(1)
+        rule = (await db.execute(rq)).scalars().first()
+        bundle = dict(getattr(rule, "bundle_offer_details", {}) or {}) if rule else {}
+
+        if action == "ACTIVATE":
+            camp.is_active = True
+            bundle["archived"] = False
+            if rule:
+                rule.is_active = True
+        elif action == "DEACTIVATE":
+            camp.is_active = False
+            if rule:
+                rule.is_active = False
+        elif action == "ARCHIVE":
+            camp.is_active = False
+            bundle["archived"] = True
+            if rule:
+                rule.is_active = False
+        elif action == "UNARCHIVE":
+            bundle["archived"] = False
+        elif action == "EXTEND_DATES":
+            if req.valid_from:
+                camp.start_date = datetime.strptime(req.valid_from, "%Y-%m-%d")
+            if req.valid_to:
+                camp.end_date = datetime.strptime(req.valid_to, "%Y-%m-%d")
+        elif action == "SET_PRIORITY" and req.priority is not None:
+            camp.priority = req.priority
+
+        if rule:
+            rule.bundle_offer_details = bundle
+        updated_dtos.append((camp, rule))
+
+    await db.commit()
+    result: List[PromotionSchemeDTO] = []
+    for camp, rule in updated_dtos:
+        await db.refresh(camp)
+        if rule:
+            await db.refresh(rule)
+        result.append(_campaign_rule_to_dto(camp, rule))
+    return result
 
 
 @router.delete("/schemes/{scheme_id}", summary="Delete or Deactivate Promotional Scheme")

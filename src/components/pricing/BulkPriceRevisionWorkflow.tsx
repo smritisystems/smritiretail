@@ -779,8 +779,8 @@ const BulkPriceRevisionWorkflowBase: React.FC<BulkPriceRevisionWorkflowProps> = 
       </div>
 
       {/* ── STEPPER PROGRESS BAR (4 Steps) ── */}
-      <div className="bg-white dark:bg-[#0c1322] border-b border-slate-200 dark:border-slate-800/80 px-6 py-3">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-5xl mx-auto">
+      <div className="bg-white dark:bg-[#0c1322] border-b border-slate-200 dark:border-slate-800/80 px-4 lg:px-6 py-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 w-full max-w-none">
           {/* Step 1 */}
           <div className="flex items-center gap-2.5">
             <div className="w-6 h-6 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shrink-0">

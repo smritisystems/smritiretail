@@ -42,11 +42,13 @@ export const SmritiBrandLogo: React.FC<SmritiBrandLogoProps> = ({
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 338 98"
+      width={compact ? 88 : 114}
+      height={compact ? 25 : 32}
+      viewBox="0 0 344 98"
       role="img"
       aria-label="SMRITI Retail OS"
       data-testid="smriti-brand-logo"
-      className={`${compact ? "h-6" : "h-8"} w-auto select-none overflow-visible smriti-brand-svg ${className}`}
+      className={`${compact ? "h-6" : "h-8"} w-auto shrink-0 select-none overflow-visible smriti-brand-svg ${className}`}
     >
       <style>{`
         @keyframes smritiSlideLeft {

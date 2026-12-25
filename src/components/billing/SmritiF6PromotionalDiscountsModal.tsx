@@ -238,6 +238,11 @@ export const SmritiF6PromotionalDiscountsModal: React.FC<SmritiF6PromotionalDisc
   useEffect(() => {
     if (isOpen) {
       reloadDefinedPromotions();
+      void SmritiSalesPromotionService.syncFromBackend()
+        .then(() => reloadDefinedPromotions())
+        .catch(() => {
+          /* offline/local fallback already loaded */
+        });
       setDraftItems(items);
       setBillPromo({
         ...initialBillPromo,

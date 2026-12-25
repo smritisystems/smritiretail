@@ -218,13 +218,23 @@ class PromotionSchemeDTO(BaseModel):
     max_discount: Optional[float] = None
     applicable_categories: List[str] = Field(default_factory=list)
     applicable_brands: List[str] = Field(default_factory=list)
+    applicable_skus: List[str] = Field(default_factory=list)
+    applicable_barcodes: List[str] = Field(default_factory=list)
     applicable_customer_groups: List[str] = Field(default_factory=lambda: ["ALL"])
+    applicable_stores: List[str] = Field(default_factory=list)
+    fixed_or_variable: str = "FIXED"
+    free_item_category: Optional[str] = None
+    recipe_id: Optional[str] = None
+    applied_on: Optional[str] = "LOWEST_PRICE"
+    days_of_week: List[str] = Field(default_factory=lambda: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"])
+    fixed_combo_price: Optional[float] = None
     valid_from: str
     valid_to: str
     is_happy_hours: bool = False
     happy_hours_start: Optional[str] = None
     happy_hours_end: Optional[str] = None
     is_active: bool = True
+    is_archived: bool = False
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
 
@@ -245,10 +255,31 @@ class PromotionSchemeUpsertRequest(BaseModel):
     max_discount: Optional[float] = None
     applicable_categories: List[str] = Field(default_factory=list)
     applicable_brands: List[str] = Field(default_factory=list)
+    applicable_skus: List[str] = Field(default_factory=list)
+    applicable_barcodes: List[str] = Field(default_factory=list)
     applicable_customer_groups: List[str] = Field(default_factory=lambda: ["ALL"])
+    applicable_stores: List[str] = Field(default_factory=list)
+    fixed_or_variable: str = "FIXED"
+    free_item_category: Optional[str] = None
+    recipe_id: Optional[str] = None
+    applied_on: Optional[str] = "LOWEST_PRICE"
+    days_of_week: List[str] = Field(default_factory=lambda: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"])
+    fixed_combo_price: Optional[float] = None
     valid_from: str
     valid_to: str
     is_happy_hours: bool = False
     happy_hours_start: Optional[str] = None
     happy_hours_end: Optional[str] = None
     is_active: bool = True
+    is_archived: bool = False
+
+
+class PromotionSchemeBulkActionRequest(BaseModel):
+    scheme_ids: List[str] = Field(..., min_length=1)
+    action: str = Field(
+        ...,
+        description="ACTIVATE | DEACTIVATE | ARCHIVE | UNARCHIVE | EXTEND_DATES | SET_PRIORITY",
+    )
+    valid_from: Optional[str] = None
+    valid_to: Optional[str] = None
+    priority: Optional[int] = Field(None, ge=1)
