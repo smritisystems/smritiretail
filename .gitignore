@@ -162,3 +162,15 @@ Backup/
 postgres18-client-healthcheck.patch
 assets/Media/Item_Master_Import_Template.tsv
 assets/Media/Smrit Retail.mp4
+
+# Client / business data exports & runtime telemetry (T1 governance)
+All_TT2026_Tax_Invoices_Client_Details.xlsx
+Client_Details_*.xlsx
+Tax_Invoices_*.xlsx
+invoice_*.html
+data/*.xlsx
+data/*.xls
+data/*.csv
+reports/historical_stock_*.json
+backend/app/logs/
+*.jsonl
