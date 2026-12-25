@@ -43,10 +43,14 @@ class CommissionParticipant(BaseEntity):
     __tablename__ = "commission_participants"
 
     person_name = Column(String(255), nullable=False)
+    code = Column(String(16), nullable=True, index=True)
     user_id = Column(String(50), nullable=True, index=True)
     mobile = Column(String(20), index=True)
     roles = Column(JSONB, server_default=text("'[]'"), default=list)  # e.g., ["SALESPERSON", "REFERRER"]
+    allow_in_billing = Column(Boolean, nullable=False, server_default=text("true"), default=True)
     status = Column(String(20), default="Active")
+    deactivation_reason = Column(String(255), nullable=True)
+    deactivated_at = Column(DateTime(timezone=True), nullable=True)
 
 class CommissionLedger(BaseEntity):
     """Authoritative Transactional Ledger for Universal Commissions (Earned, Reversed, Settled, Paid)."""

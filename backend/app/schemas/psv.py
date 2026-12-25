@@ -105,6 +105,10 @@ class PSVVisibilityPolicyCreateReq(BaseModel):
     policy_code: str
     name: str
     allowed_sku_patterns: List[str] = Field(default_factory=list)
+    allowed_brands: List[str] = Field(default_factory=list)
+    allowed_principal_ids: List[str] = Field(default_factory=list)
+    allowed_visibility_groups: List[str] = Field(default_factory=list)
+    mask_cost_and_margin: bool = True
     max_lookback_days: int = 90
 
 
@@ -113,6 +117,10 @@ class PSVPartyScopeCreateReq(BaseModel):
     policy_code: str
     allowed_branch_ids: List[str] = Field(default_factory=list)
     allowed_categories: List[str] = Field(default_factory=list)
+    allowed_brands: List[str] = Field(default_factory=list)
+    allowed_principal_ids: List[str] = Field(default_factory=list)
+    allowed_visibility_groups: List[str] = Field(default_factory=list)
+    mask_cost_and_margin: bool = True
 
 
 class PSVScopedBalanceItem(BaseModel):

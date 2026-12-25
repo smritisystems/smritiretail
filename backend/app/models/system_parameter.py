@@ -15,6 +15,7 @@ Classification: Internal
 from datetime import date, datetime
 from typing import Any, Optional
 from sqlalchemy import Boolean, Column, Date, Integer, Numeric, String, Text, Index
+from sqlalchemy.dialects.postgresql import JSONB
 from ..db.base import BaseEntity
 
 
@@ -49,6 +50,11 @@ class SystemParameter(BaseEntity):
     scope_level = Column(String(20), nullable=False, default="COMPANY")  # 'GLOBAL', 'COMPANY', 'BRANCH', 'TERMINAL'
     terminal_id = Column(String(50), nullable=False, default="COMMON")
     is_locked = Column(Boolean, nullable=False, default=False)
+
+    # Ordering, Default Tracking & Dynamic Lookup Options (Shoper 9 DispOrder / SysParamLookUp parity)
+    display_order = Column(Integer, nullable=False, server_default="0", default=0)
+    default_value = Column(Text, nullable=True)
+    options_json = Column(JSONB, nullable=True)
 
     __table_args__ = (
         Index("idx_sys_param_comp_code_term", "company_id", "param_code", "terminal_id"),

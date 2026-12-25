@@ -151,6 +151,7 @@ async def create_sales_invoice_via_canonical(
                 category=it.category,
                 brand=it.brand,
                 salesperson_id=getattr(it, "salesperson_id", None),
+                salesperson_code=getattr(it, "salesperson_code", None),
                 salesperson_name=getattr(it, "salesperson_name", None),
             )
         )

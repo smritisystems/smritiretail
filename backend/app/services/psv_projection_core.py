@@ -515,6 +515,10 @@ class PSVProjectionCoreMixin:
                 policy_code=req.policy_code,
                 name=req.name,
                 allowed_sku_patterns=req.allowed_sku_patterns,
+                allowed_brands=req.allowed_brands,
+                allowed_principal_ids=req.allowed_principal_ids,
+                allowed_visibility_groups=req.allowed_visibility_groups,
+                mask_cost_and_margin=req.mask_cost_and_margin,
                 max_lookback_days=req.max_lookback_days,
                 is_active=True,
                 is_deleted=False,
@@ -523,6 +527,10 @@ class PSVProjectionCoreMixin:
         else:
             pol.name = req.name
             pol.allowed_sku_patterns = req.allowed_sku_patterns
+            pol.allowed_brands = req.allowed_brands
+            pol.allowed_principal_ids = req.allowed_principal_ids
+            pol.allowed_visibility_groups = req.allowed_visibility_groups
+            pol.mask_cost_and_margin = req.mask_cost_and_margin
             pol.max_lookback_days = req.max_lookback_days
 
         await session.commit()
@@ -551,6 +559,10 @@ class PSVProjectionCoreMixin:
                 policy_code=req.policy_code,
                 allowed_branch_ids=req.allowed_branch_ids,
                 allowed_categories=req.allowed_categories,
+                allowed_brands=req.allowed_brands,
+                allowed_principal_ids=req.allowed_principal_ids,
+                allowed_visibility_groups=req.allowed_visibility_groups,
+                mask_cost_and_margin=req.mask_cost_and_margin,
                 is_active=True,
                 is_deleted=False,
             )
@@ -559,6 +571,10 @@ class PSVProjectionCoreMixin:
             scope.policy_code = req.policy_code
             scope.allowed_branch_ids = req.allowed_branch_ids
             scope.allowed_categories = req.allowed_categories
+            scope.allowed_brands = req.allowed_brands
+            scope.allowed_principal_ids = req.allowed_principal_ids
+            scope.allowed_visibility_groups = req.allowed_visibility_groups
+            scope.mask_cost_and_margin = req.mask_cost_and_margin
 
         await session.commit()
         await session.refresh(scope)
@@ -1040,8 +1056,12 @@ class PSVProjectionCoreMixin:
         )
         balances = (await session.execute(bal_stmt)).scalars().all()
 
-        # F-09: Load the visibility policy to get allowed_sku_patterns for this scope
+        # F-09 + Multi-Brand/Principal: Load policy + scope filters
         allowed_patterns: List[str] = []
+        allowed_brands: set[str] = set(b.casefold() for b in (scope.allowed_brands or []) if scope and b) if scope else set()
+        allowed_cats: set[str] = set(c.casefold() for c in (scope.allowed_categories or []) if scope and c) if scope else set()
+        allowed_principals: set[str] = set(p.casefold() for p in (scope.allowed_principal_ids or []) if scope and p) if scope else set()
+
         if scope and scope.policy_code:
             pol_stmt = select(PSVVisibilityPolicy).where(
                 PSVVisibilityPolicy.policy_code == scope.policy_code,
@@ -1049,16 +1069,46 @@ class PSVProjectionCoreMixin:
                 PSVVisibilityPolicy.is_deleted.is_(False),
             )
             policy = (await session.execute(pol_stmt)).scalars().first()
-            if policy and policy.allowed_sku_patterns:
-                allowed_patterns = list(policy.allowed_sku_patterns)
+            if policy:
+                if policy.allowed_sku_patterns:
+                    allowed_patterns = list(policy.allowed_sku_patterns)
+                if getattr(policy, "allowed_brands", None):
+                    allowed_brands.update(b.casefold() for b in policy.allowed_brands if b)
+                if getattr(policy, "allowed_principal_ids", None):
+                    allowed_principals.update(p.casefold() for p in policy.allowed_principal_ids if p)
+
+        # Look up matching Product rows so Brand / Category / Principal filters apply
+        sku_product_map: Dict[str, Product] = {}
+        bal_skus = [b.sku for b in balances if b.sku]
+        if bal_skus and (allowed_brands or allowed_cats or allowed_principals):
+            prod_rows = (
+                await session.execute(
+                    select(Product).where(or_(Product.sku.in_(bal_skus), Product.code.in_(bal_skus)))
+                )
+            ).scalars().all()
+            for pr in prod_rows:
+                if pr.sku:
+                    sku_product_map[pr.sku] = pr
+                if pr.code:
+                    sku_product_map[pr.code] = pr
 
         from fnmatch import fnmatch
 
         def _sku_passes(sku: str) -> bool:
-            """Returns True if sku matches any allowed pattern, or if no patterns are defined."""
-            if not allowed_patterns:
-                return True  # no restriction — all SKUs pass
-            return any(fnmatch(sku, pat) for pat in allowed_patterns)
+            """Returns True if sku passes SKU pattern, Brand, Category, and Principal filters."""
+            if allowed_patterns and not any(fnmatch(sku, pat) for pat in allowed_patterns):
+                return False
+            if allowed_brands or allowed_cats or allowed_principals:
+                pr = sku_product_map.get(sku)
+                if not pr:
+                    return False
+                if allowed_brands and (pr.brand or "").casefold() not in allowed_brands:
+                    return False
+                if allowed_cats and (pr.category or "").casefold() not in allowed_cats:
+                    return False
+                if allowed_principals and (pr.vendor_code or "").casefold() not in allowed_principals:
+                    return False
+            return True
 
         items: List[PSVScopedBalanceItem] = []
         tot_units = Decimal("0.0000")

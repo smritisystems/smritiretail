@@ -90,6 +90,7 @@ class CanonicalPostingLineItem(BaseModel):
     category: Optional[str] = Field(None, description="Promotion category identity")
     brand: Optional[str] = Field(None, description="Promotion brand identity")
     salesperson_id: Optional[str] = Field(None, description="Line-level attendant / salesperson ID")
+    salesperson_code: Optional[str] = Field(None, description="Line-level attendant / salesperson short code")
     salesperson_name: Optional[str] = Field(None, description="Line-level attendant / salesperson name")
     batch_id: Optional[str] = Field(None, description="Canonical item_batches.id")
     serial_id: Optional[str] = Field(None, description="Canonical item_serials.id")
@@ -174,6 +175,9 @@ class CanonicalPostingRequest(BaseModel):
     # Explicit invoice date for backdated / bulk-import workflows.
     # When None the canonical writer defaults to date.today() (live POS behaviour).
     invoice_date: Optional[date] = Field(None, description="Explicit invoice date (ISO-8601). Use only for bulk-import / correction workflows.")
+    salesperson_id: Optional[str] = Field(None, description="Header attendant / salesperson ID")
+    salesperson_code: Optional[str] = Field(None, description="Header attendant / salesperson short code")
+    salesperson_name: Optional[str] = Field(None, description="Header attendant / salesperson name")
     is_draft: bool = Field(False, description="Whether to save as an unposted Draft without mutating batch stock or committing financial ledgers.")
 
 
@@ -275,6 +279,7 @@ class BillingCalculatedLine(BaseModel):
     source_line_type: Optional[str] = None
     source_line_id: Optional[str] = None
     salesperson_id: Optional[str] = None
+    salesperson_code: Optional[str] = None
     salesperson_name: Optional[str] = None
     batch_id: Optional[str] = None
     serial_id: Optional[str] = None

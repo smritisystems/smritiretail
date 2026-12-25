@@ -128,7 +128,7 @@ def test_resolved_menus_sysadmin_full_access(client):
     res = client.get("/api/v1/menus/resolved", headers=sys_hdr)
     assert res.status_code == 200
     menus = res.json()
-    assert len(menus) in (39, 40)
+    assert len(menus) in (39, 40, 41)
 
     menu_ids = {m["id"] for m in menus}
     assert "menu-pos" in menu_ids

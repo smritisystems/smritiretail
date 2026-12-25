@@ -37,6 +37,7 @@ from ..models.staff_placement import StaffPlacementAssignment
 from ..models.commission import CommissionParticipant, CommissionRule, CommissionLedger
 from .partner_resolver import PartnerIdentifierResolver
 from .stock_ledger_query import get_authoritative_stock_by_product
+from .visibility_scope_svc import VisibilityScopeService
 from ..schemas.psv import (
     PSVCommissionStaffSummary,
     PSVCommissionPayoutRecord,
@@ -170,6 +171,19 @@ class PSVFloorSuiteService:
                 .limit(50)
             )
         ).scalars().all()
+        user_obj = await session.get(User, user_id) if user_id else None
+        vis_scope = await VisibilityScopeService.resolve_for_user(session, company_id, user_obj)
+        matched_products = [
+            p for p in matched_products
+            if VisibilityScopeService.product_allowed(
+                vis_scope,
+                brand=p.brand,
+                category=p.category,
+                sku=p.sku or p.code,
+                style_code=p.style_code,
+                vendor_code=p.vendor_code,
+            )
+        ]
         if not matched_products:
             return PSVStockLookupResponse(
                 own_party_id=own_party.id if own_party else None,
@@ -373,6 +387,12 @@ class PSVFloorSuiteService:
         selected_scope = scope.upper()
         location_list = []
         for party_id, (party, city, state) in party_locations.items():
+            if not VisibilityScopeService.location_allowed(
+                vis_scope,
+                branch_id=party.branch_id,
+                customer_store_id=party.delivery_location_id,
+            ):
+                continue
             quantity = selected_qty_by_party.get(party_id, Decimal("0"))
             is_same_city = bool(own_city and city and city.casefold() == own_city.casefold())
             if selected_scope == "SAME_CITY" and not is_same_city:
@@ -394,6 +414,12 @@ class PSVFloorSuiteService:
                 )
             )
         for warehouse in warehouses:
+            if not VisibilityScopeService.location_allowed(
+                vis_scope,
+                branch_id=warehouse.branch_id,
+                warehouse_id=warehouse.id,
+            ):
+                continue
             quantity = warehouse_stock.get((warehouse.id, selected_sku), Decimal("0"))
             is_same_city = bool(
                 own_city and warehouse.city and warehouse.city.casefold() == own_city.casefold()

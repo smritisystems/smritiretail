@@ -1,7 +1,7 @@
 """Company-local employee profile linked to a control-plane user identity."""
 
 import uuid as uuid_pkg
-from sqlalchemy import Column, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, String, Text, UniqueConstraint, text
 from ..db.base import BaseEntity
 
 
@@ -50,6 +50,7 @@ class StaffProfile(BaseEntity):
     preferences_json = Column(Text, nullable=True)
     notification_settings_json = Column(Text, nullable=True)
     status = Column(String(50), nullable=False, default=DEFAULT_STAFF_STATUS)
+    allow_in_billing = Column(Boolean, nullable=False, server_default=text("true"), default=True)
 
     __table_args__ = (
         UniqueConstraint("company_id", "user_id", name="uq_staff_profiles_company_user"),

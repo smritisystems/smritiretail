@@ -262,6 +262,16 @@ class AuthService:
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
+        locked_until = getattr(user, "locked_until", None)
+        if locked_until is not None:
+            if locked_until.tzinfo is None:
+                locked_until = locked_until.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) < locked_until:
+                raise HTTPException(
+                    status_code=403,
+                    detail="This user account is temporarily locked due to repeated failed sign-in attempts. Ask your store administrator to unlock it.",
+                )
+
         if req.company_id is not None and user.company_id is not None and user.company_id != req.company_id:
             raise HTTPException(
                 status_code=401,
@@ -270,11 +280,39 @@ class AuthService:
             )
 
         if not verify_password(req.password, user.hashed_password):
+            attempts = int(getattr(user, "failed_login_attempts", 0) or 0) + 1
+            user.failed_login_attempts = attempts
+            if attempts >= 5:
+                user.locked_until = datetime.now(timezone.utc) + timedelta(minutes=30)
+                if getattr(self.db, "commit", None):
+                    await self.db.commit()
+                raise HTTPException(
+                    status_code=403,
+                    detail="Too many failed password attempts. This account is now locked for 30 minutes or until unlocked by an administrator.",
+                )
+            if getattr(self.db, "commit", None):
+                await self.db.commit()
             raise HTTPException(
                 status_code=401,
                 detail="Incorrect username or password.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
+
+        if int(getattr(user, "failed_login_attempts", 0) or 0) > 0 or getattr(user, "locked_until", None) is not None:
+            user.failed_login_attempts = 0
+            user.locked_until = None
+            if getattr(self.db, "commit", None):
+                await self.db.commit()
+
+        expires_at = getattr(user, "account_expires_at", None)
+        if expires_at is not None:
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) >= expires_at:
+                raise HTTPException(
+                    status_code=403,
+                    detail="This user account has expired. Ask your store administrator to extend or reactivate access.",
+                )
 
         # Resolve default company/branch from user_company_assignments for ALL roles.
         # SYSADMIN users have company_id=NULL on the User record by design (they are global),

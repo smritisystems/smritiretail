@@ -1391,6 +1391,7 @@ class POSService:
                     category=item.category,
                     brand=item.brand,
                     salesperson_id=item.salesperson_id,
+                    salesperson_code=getattr(item, "salesperson_code", None),
                     salesperson_name=item.salesperson_name,
                     batch_id=item.batch_id,
                     serial_id=item.serial_id,

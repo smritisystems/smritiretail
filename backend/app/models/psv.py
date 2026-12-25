@@ -15,6 +15,7 @@ Classification: Internal
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -364,6 +365,10 @@ class PSVVisibilityPolicy(BaseEntity):
     policy_code = Column(String(50), nullable=False, unique=True, index=True)
     name = Column(String(255), nullable=False)
     allowed_sku_patterns = Column(ARRAY(String), server_default="{}")
+    allowed_brands = Column(ARRAY(String), server_default="{}")
+    allowed_principal_ids = Column(ARRAY(String), server_default="{}")
+    allowed_visibility_groups = Column(ARRAY(String), server_default="{}")
+    mask_cost_and_margin = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     max_lookback_days = Column(Integer, default=90)
 
 
@@ -377,3 +382,7 @@ class PSVPartyScope(BaseEntity):
     policy_code = Column(String(50), nullable=False, index=True)
     allowed_branch_ids = Column(ARRAY(String), server_default="{}")
     allowed_categories = Column(ARRAY(String), server_default="{}")
+    allowed_brands = Column(ARRAY(String), server_default="{}")
+    allowed_principal_ids = Column(ARRAY(String), server_default="{}")
+    allowed_visibility_groups = Column(ARRAY(String), server_default="{}")
+    mask_cost_and_margin = Column(Boolean, nullable=False, default=True, server_default=text("true"))

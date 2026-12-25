@@ -199,6 +199,7 @@ interface BillingSalespersonOption {
   name: string;
   status?: string;
   role?: string;
+  allowInBilling?: boolean;
 }
 
 interface BillingGridPreferencesResponse {
@@ -497,7 +498,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
   useEffect(() => {
     let isMounted = true;
-    apiFetchV1<{ items?: BillingSalespersonOption[] }>("/staff?limit=200")
+    apiFetchV1<{ items?: BillingSalespersonOption[] }>("/staff?for_billing=true&limit=200")
       .then(response => {
         const records = Array.isArray(response) ? response : response?.items;
         if (!Array.isArray(records)) {
@@ -505,7 +506,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         }
         if (isMounted) {
           setSalespeople(records.filter(person =>
-            Boolean(person.name) && String(person.status || "Active").toUpperCase() === "ACTIVE"
+            Boolean(person.name)
+            && String(person.status || "Active").toUpperCase() === "ACTIVE"
+            && person.allowInBilling !== false
           ));
           setSalespeopleError(null);
         }

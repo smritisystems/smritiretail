@@ -297,13 +297,13 @@ export const SHOPER_PAY_MODE_MAP: Record<number, PaymentMode> = {
   1: "Cash",
   2: "Credit Card",
   3: "Debit Card",
-  4: "Credit Card",
-  5: "Credit Note",
+  4: "Discount Card",
+  5: "Gift Voucher",
   6: "Cheque",
-  7: "Cash",
+  7: "Advance Receipt",
   8: "Credit Note",
-  9: "Cash",
-  10: "Credit",
+  9: "Reward Points",
+  10: "On Account",
 };
 
 /** Maps Shoper 9 `DefaultPayModeInBilling` (1..10) to SMRITI Settlement `PaymentMode`. */

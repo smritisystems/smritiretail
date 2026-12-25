@@ -38,6 +38,8 @@ from ..core.gst_engine import (
     GST_STATE_CODES,
 )
 from ..models.sales import SalesInvoice, SalesInvoiceItem
+from ..models.commission import CommissionParticipant
+from ..models.auth import User
 from ..models.pos import Shift
 from ..models.crm import Customer, CustomerCompanyRelationship, CustomerCreditLedgerEntry, CustomerGSTRegistration, CustomerDeliveryLocation, CustomerBillingLocation
 from ..repositories.customer import CustomerRepository
@@ -1295,7 +1297,52 @@ class CanonicalSalesPostingWriter:
                     "phone": disp_wh.phone,
                 }
 
-        # 9. Persist SalesInvoice
+        # 9. Persist SalesInvoice (resolve salesperson code & name snapshots cleanly)
+        sp_lookup_ids = {
+            sp_id
+            for sp_id in (
+                [getattr(req, "salesperson_id", None), req.context.cashier_id]
+                + [getattr(l, "salesperson_id", None) for l in calc_result.lines]
+            )
+            if sp_id
+        }
+        sp_meta: Dict[str, tuple[Optional[str], Optional[str]]] = {}
+        if sp_lookup_ids:
+            part_rows = (
+                await session.execute(
+                    select(
+                        CommissionParticipant.id,
+                        CommissionParticipant.user_id,
+                        CommissionParticipant.code,
+                        CommissionParticipant.person_name,
+                    ).where(
+                        CommissionParticipant.company_id == company_id,
+                        CommissionParticipant.is_deleted == False,
+                        (CommissionParticipant.id.in_(sp_lookup_ids) | CommissionParticipant.user_id.in_(sp_lookup_ids)),
+                    )
+                )
+            ).all()
+            for pid, puid, pcode, pname in part_rows:
+                if pid:
+                    sp_meta[pid] = (pcode, pname)
+                if puid and puid not in sp_meta:
+                    sp_meta[puid] = (pcode, pname)
+            missing_sp_ids = sp_lookup_ids - set(sp_meta.keys())
+            if missing_sp_ids:
+                user_rows = (
+                    await session.execute(
+                        select(User.id, User.employee_code, User.username, User.full_name).where(
+                            User.id.in_(missing_sp_ids)
+                        )
+                    )
+                ).all()
+                for uid, emp_code, uname, fname in user_rows:
+                    sp_meta[uid] = (emp_code or uname, fname or uname)
+
+        hdr_sp_id = getattr(req, "salesperson_id", None) or req.context.cashier_id
+        hdr_sp_code = getattr(req, "salesperson_code", None) or (sp_meta.get(hdr_sp_id, (None, None))[0] if hdr_sp_id else None)
+        hdr_sp_name = getattr(req, "salesperson_name", None) or (sp_meta.get(hdr_sp_id, (None, None))[1] if hdr_sp_id else None)
+
         tech_id, identity_code = await IdentityEngine.allocate_internal(
             session=session,
             entity_type="SALES_INVOICE",
@@ -1331,7 +1378,9 @@ class CanonicalSalesPostingWriter:
             shift_id=shift_id,
             terminal_id=req.context.terminal_id,
             counter_id=req.context.counter_id,
-            salesperson_id=req.context.cashier_id,
+            salesperson_id=hdr_sp_id,
+            salesperson_code=hdr_sp_code,
+            salesperson_name=hdr_sp_name,
             taxable_value=total_taxable,
             tax_total=total_tax,
             grand_total=net_rounded,
@@ -1480,7 +1529,8 @@ class CanonicalSalesPostingWriter:
                 source_line_id=l.source_line_id,
                 is_tax_inclusive=l.is_tax_inclusive,
                 salesperson_id=l.salesperson_id,
-                salesperson_name=l.salesperson_name,
+                salesperson_code=getattr(l, "salesperson_code", None) or (sp_meta.get(l.salesperson_id, (None, None))[0] if l.salesperson_id else None),
+                salesperson_name=l.salesperson_name or (sp_meta.get(l.salesperson_id, (None, None))[1] if l.salesperson_id else None),
                 batch_id=batch_id,
                 serial_id=serial_id,
                 warehouse_location_id=location_id,

@@ -41,6 +41,7 @@ import { toFriendlyError } from "../../utils/userMessages";
 
 interface Props {
   isOpen?: boolean;
+  inline?: boolean;
   onClose?: () => void;
 }
 
@@ -82,7 +83,50 @@ const TEXT_PARAM_OPTIONS: Record<string, Array<{ value: string; label: string }>
   ],
 };
 
-export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, onClose }) => {
+export interface ParameterOptionItem {
+  value: string | number;
+  label: string;
+}
+
+export function resolveParameterOptions(param: SystemParameterDefinition): ParameterOptionItem[] | null {
+  if (Array.isArray(param.options_json) && param.options_json.length > 0) {
+    return param.options_json;
+  }
+  if (param.data_type === "Integer" && INTEGER_PARAM_OPTIONS[param.param_code]) {
+    return INTEGER_PARAM_OPTIONS[param.param_code];
+  }
+  if (param.data_type === "Text" && TEXT_PARAM_OPTIONS[param.param_code]) {
+    return TEXT_PARAM_OPTIONS[param.param_code];
+  }
+  return null;
+}
+
+export function isParameterModifiedFromDefault(
+  param: SystemParameterDefinition,
+  valueOverride?: any
+): boolean {
+  if (param.default_value === null || param.default_value === undefined) {
+    return false;
+  }
+  const current = valueOverride !== undefined ? valueOverride : param.effective_value;
+  if (param.data_type === "Boolean") {
+    const curBool = current === true || String(current).trim().toLowerCase() === "true" || String(current).trim() === "1";
+    const defBool =
+      String(param.default_value).trim().toLowerCase() === "true" ||
+      String(param.default_value).trim() === "1";
+    return curBool !== defBool;
+  }
+  if (param.data_type === "Integer" || param.data_type === "Decimal") {
+    const curNum = Number(current ?? 0);
+    const defNum = Number(param.default_value || 0);
+    if (!Number.isNaN(curNum) && !Number.isNaN(defNum)) {
+      return curNum !== defNum;
+    }
+  }
+  return String(current ?? "") !== String(param.default_value ?? "");
+}
+
+export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, inline = false, onClose }) => {
   const [parameters, setParameters] = useState<SystemParameterDefinition[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
@@ -91,6 +135,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [mutabilityFilter, setMutabilityFilter] = useState<string>("ALL");
   const [profileFilter, setProfileFilter] = useState<string>("ALL");
+  const [modifiedOnly, setModifiedOnly] = useState<boolean>(false);
   const [dirtyValues, setDirtyValues] = useState<Record<string, any>>({});
   const [confirmSeedProfile, setConfirmSeedProfile] = useState<"RETAIL" | "DISTRIBUTOR" | null>(null);
   const [showBillingHelp, setShowBillingHelp] = useState<boolean>(false);
@@ -123,11 +168,11 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
         onClose();
       }
     };
-    if (isOpen) {
+    if (isOpen && !inline) {
       window.addEventListener("keydown", handleKeyDown);
     }
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, inline, onClose]);
 
   // Categories extraction
   const categories = useMemo(() => {
@@ -144,32 +189,43 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
       .sort((a, b) => a.code.localeCompare(b.code));
   }, [parameters]);
 
-  // Filtered parameters for active category and search query
+  // Filtered parameters for active category, search query, and Modified filter, sorted by display_order
   const filteredParameters = useMemo(() => {
-    return parameters.filter((p) => {
-      // If search query is present, search across all categories
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesQuery =
-          p.param_code.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q);
-        if (!matchesQuery) return false;
-      } else {
-        if (p.category !== selectedCategory) return false;
-      }
+    return parameters
+      .filter((p) => {
+        // If search query or modifiedOnly is active, scan across all categories
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          const matchesQuery =
+            p.param_code.toLowerCase().includes(q) ||
+            p.description.toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q);
+          if (!matchesQuery) return false;
+        } else if (!modifiedOnly) {
+          if (p.category !== selectedCategory) return false;
+        }
 
-      if (mutabilityFilter !== "ALL" && p.mutability !== mutabilityFilter) {
-        return false;
-      }
+        if (mutabilityFilter !== "ALL" && p.mutability !== mutabilityFilter) {
+          return false;
+        }
 
-      if (profileFilter !== "ALL" && p.profile_type !== profileFilter && p.profile_type !== "COMMON") {
-        return false;
-      }
+        if (profileFilter !== "ALL" && p.profile_type !== profileFilter && p.profile_type !== "COMMON") {
+          return false;
+        }
 
-      return true;
-    });
-  }, [parameters, selectedCategory, searchQuery, mutabilityFilter, profileFilter]);
+        if (modifiedOnly && !isParameterModifiedFromDefault(p)) {
+          return false;
+        }
+
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          (a.category || "").localeCompare(b.category || "") ||
+          (a.display_order ?? 9999) - (b.display_order ?? 9999) ||
+          a.param_code.localeCompare(b.param_code)
+      );
+  }, [parameters, selectedCategory, searchQuery, mutabilityFilter, profileFilter, modifiedOnly]);
 
   const handleValueChange = (paramCode: string, newValue: any) => {
     setDirtyValues((prev) => ({
@@ -232,11 +288,23 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
     setConfirmSeedProfile(profile);
   };
 
-  if (!isOpen) return null;
+  if (!isOpen && !inline) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 overflow-hidden animate-fadeIn">
-      <div className="flex flex-col w-full max-w-none h-[94vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
+    <div
+      className={
+        inline
+          ? "w-full max-w-none flex flex-col flex-1 h-full min-h-0 bg-[#F5F7FA] dark:bg-slate-900 overflow-hidden"
+          : "fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 overflow-hidden animate-fadeIn"
+      }
+    >
+      <div
+        className={
+          inline
+            ? "flex flex-col w-full max-w-none flex-1 min-h-0 bg-white dark:bg-slate-900 overflow-hidden text-slate-900 dark:text-slate-100"
+            : "flex flex-col w-full max-w-none h-[94vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100"
+        }
+      >
         
         {/* Top Header */}
         <header className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-[#0B2D6B] text-white">
@@ -312,7 +380,7 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
               <span>Help Guide</span>
             </button>
 
-            {onClose && (
+            {onClose && !inline && (
               <button
                 onClick={onClose}
                 className="p-2 text-slate-200 hover:text-white hover:bg-white/15 rounded-xl transition-all cursor-pointer"
@@ -363,6 +431,16 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                     <option value="COMMON">Common</option>
                   </select>
                 </div>
+
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 cursor-pointer select-none shadow-2xs hover:border-[#0B2D6B]">
+                  <input
+                    type="checkbox"
+                    checked={modifiedOnly}
+                    onChange={(e) => setModifiedOnly(e.target.checked)}
+                    className="rounded border-slate-300 text-[#0B2D6B] focus:ring-[#0B2D6B]"
+                  />
+                  <span>Modified Only</span>
+                </label>
 
                 <button
                   onClick={fetchParameters}
@@ -492,7 +570,11 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                 <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
                   <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                     Showing {filteredParameters.length} parameters
-                    {searchQuery.trim() ? ` matching "${searchQuery}"` : ` in ${selectedCategory}`}
+                    {searchQuery.trim()
+                      ? ` matching "${searchQuery}"`
+                      : modifiedOnly
+                      ? " modified from defaults"
+                      : ` in ${selectedCategory}`}
                   </span>
                   <div className="flex items-center gap-4 text-xs text-slate-400 dark:text-slate-500">
                     <span className="flex items-center gap-1.5">
@@ -515,6 +597,8 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                     const isDirty = dirtyValues.hasOwnProperty(param.param_code);
                     const currentValue = isDirty ? dirtyValues[param.param_code] : param.effective_value;
                     const isLocked = param.is_locked || param.mutability === "Fixed";
+                    const isCustomized = isParameterModifiedFromDefault(param, currentValue);
+                    const selectOptions = param.data_type !== "Boolean" ? resolveParameterOptions(param) : null;
 
                     return (
                       <div
@@ -568,6 +652,20 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                                 {param.data_type}
                               </span>
 
+                              {/* Modified from Default Badge */}
+                              {isCustomized && (
+                                <span
+                                  className="px-2 py-0.5 text-[11px] font-medium rounded-full border bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-700/50"
+                                  title={
+                                    param.default_value !== null && param.default_value !== undefined
+                                      ? `Default: ${param.default_value}`
+                                      : undefined
+                                  }
+                                >
+                                  Modified
+                                </span>
+                              )}
+
                               {/* Locked Indicator */}
                               {isLocked && (
                                 <span className="flex items-center gap-1 text-[11px] text-amber-500 dark:text-amber-400/80">
@@ -598,12 +696,22 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                                   }`}
                                 />
                               </button>
-                            ) : param.data_type === "Integer" && INTEGER_PARAM_OPTIONS[param.param_code] ? (
+                            ) : selectOptions ? (
                               <select
                                 disabled={isLocked}
-                                value={Number(currentValue ?? INTEGER_PARAM_OPTIONS[param.param_code][0].value)}
+                                aria-label={param.param_code}
+                                value={
+                                  param.data_type === "Integer"
+                                    ? Number(currentValue ?? selectOptions[0].value)
+                                    : String(currentValue ?? selectOptions[0].value)
+                                }
                                 onChange={(e) =>
-                                  handleValueChange(param.param_code, parseInt(e.target.value, 10))
+                                  handleValueChange(
+                                    param.param_code,
+                                    param.data_type === "Integer"
+                                      ? parseInt(e.target.value, 10)
+                                      : e.target.value
+                                  )
                                 }
                                 className={`w-64 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border rounded-xl font-medium text-slate-900 dark:text-slate-100 shadow-sm ${
                                   isLocked
@@ -611,11 +719,16 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                                     : "border-slate-300 dark:border-slate-700 focus:border-indigo-500"
                                 }`}
                               >
-                                {INTEGER_PARAM_OPTIONS[param.param_code].map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </option>
-                                ))}
+                                {selectOptions.map((opt) => {
+                                  const optLabel = String(opt.label).startsWith(`${opt.value} —`)
+                                    ? opt.label
+                                    : `${opt.value} — ${opt.label}`;
+                                  return (
+                                    <option key={String(opt.value)} value={opt.value}>
+                                      {optLabel}
+                                    </option>
+                                  );
+                                })}
                               </select>
                             ) : param.data_type === "Integer" ? (
                               <input
@@ -660,25 +773,6 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                                     : "border-slate-300 dark:border-slate-700 focus:border-indigo-500"
                                 }`}
                               />
-                            ) : param.data_type === "Text" && TEXT_PARAM_OPTIONS[param.param_code] ? (
-                              <select
-                                disabled={isLocked}
-                                value={String(currentValue ?? TEXT_PARAM_OPTIONS[param.param_code][0].value)}
-                                onChange={(e) =>
-                                  handleValueChange(param.param_code, e.target.value)
-                                }
-                                className={`w-64 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border rounded-xl font-medium text-slate-900 dark:text-slate-100 shadow-sm ${
-                                  isLocked
-                                    ? "opacity-50 cursor-not-allowed border-slate-200 dark:border-slate-800"
-                                    : "border-slate-300 dark:border-slate-700 focus:border-indigo-500"
-                                }`}
-                              >
-                                {TEXT_PARAM_OPTIONS[param.param_code].map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                              </select>
                             ) : (
                               <input
                                 type="text"
@@ -710,10 +804,10 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
         </div>
 
         {/* Footer */}
-        <footer className="flex items-center justify-between px-6 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 text-xs text-slate-500 dark:text-slate-400">
+        <footer className="flex items-center justify-between px-6 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 text-xs text-slate-500 dark:text-slate-400 shrink-0">
           <div className="flex items-center gap-4">
             <span>Total Loaded: <strong className="text-slate-800 dark:text-slate-200">{parameters.length}</strong> parameters</span>
-            <span>Pending Modifications: <strong className="text-indigo-600 dark:text-indigo-300">{Object.keys(dirtyValues).length}</strong></span>
+            <span>Pending Modifications: <strong className="text-[#0B2D6B] dark:text-indigo-300">{Object.keys(dirtyValues).length}</strong></span>
           </div>
 
           <div className="flex items-center gap-3">
@@ -725,12 +819,14 @@ export const SmritiSystemParametersStudio: React.FC<Props> = ({ isOpen = true, o
                 Discard Pending
               </button>
             )}
-            <button
-              onClick={onClose}
-              className="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all font-medium"
-            >
-              Close
-            </button>
+            {!inline && onClose && (
+              <button
+                onClick={onClose}
+                className="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all font-medium"
+              >
+                Close
+              </button>
+            )}
           </div>
         </footer>
 

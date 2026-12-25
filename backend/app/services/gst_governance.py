@@ -101,11 +101,15 @@ async def sync_variant_tax_to_linked_records(
     product: Optional[Product] = None,
     gst_rate: Optional[Decimal] = None,
     hsn_code: Optional[str] = None,
+    cess_rate: Optional[Decimal] = None,
+    tax_inclusive: Optional[bool] = None,
+    purchase_tax_rate: Optional[Decimal] = None,
+    itc_eligibility: Optional[str] = None,
+    tax_exempt: Optional[bool] = None,
 ) -> None:
     """
-    Keep Product, ItemVariant, and parent Item GST/HSN consistent after an edit.
-    Parent Item.tax_rate is updated when all non-deleted sibling variants share the
-    rate (or when Item.tax_rate was unset/0).
+    Keep Product, ItemVariant, parent Item, and ItemTaxProfile GST/HSN/Cess/ITC
+    consistent after an edit. Upserts ItemTaxProfile for linked variants when absent.
     """
     resolved_variant = variant
     resolved_product = product
@@ -184,6 +188,72 @@ async def sync_variant_tax_to_linked_records(
             resolved_variant.hsn_code = clean_hsn
         if resolved_product is not None:
             resolved_product.hsn_code = clean_hsn
+
+    if resolved_product is not None:
+        if cess_rate is not None:
+            resolved_product.cess_rate = Decimal(str(cess_rate)).quantize(Decimal("0.01"))
+        if tax_inclusive is not None:
+            resolved_product.tax_inclusive = bool(tax_inclusive)
+        if purchase_tax_rate is not None:
+            resolved_product.purchase_tax_rate = Decimal(str(purchase_tax_rate)).quantize(Decimal("0.01"))
+        if itc_eligibility is not None and str(itc_eligibility).strip():
+            resolved_product.itc_eligibility = str(itc_eligibility).strip().upper()
+        if tax_exempt is not None:
+            resolved_product.tax_exempt = bool(tax_exempt)
+
+    # Upsert / synchronize authoritative ItemTaxProfile when a variant link exists
+    if resolved_variant is not None:
+        tp = (
+            await session.execute(
+                select(ItemTaxProfile).where(
+                    ItemTaxProfile.company_id == company_id,
+                    ItemTaxProfile.item_variant_id == resolved_variant.id,
+                )
+            )
+        ).scalars().first()
+        eff_gst = (
+            Decimal(str(gst_rate)).quantize(Decimal("0.01"))
+            if gst_rate is not None
+            else (Decimal(str(resolved_variant.tax_rate)).quantize(Decimal("0.01")) if resolved_variant.tax_rate is not None else Decimal("5.00"))
+        )
+        eff_hsn = (
+            str(hsn_code).strip().replace(".", "")
+            if (hsn_code is not None and str(hsn_code).strip())
+            else resolved_variant.hsn_code
+        )
+        if tp is None:
+            tp = ItemTaxProfile(
+                item_variant_id=resolved_variant.id,
+                company_id=company_id,
+                branch_id=resolved_variant.branch_id,
+                hsn_sac_code=eff_hsn,
+                tax_category="GST_0" if eff_gst == Decimal("0") else f"GST_{float(eff_gst):g}",
+                gst_rate=eff_gst,
+                cess_rate=Decimal(str(cess_rate)).quantize(Decimal("0.01")) if cess_rate is not None else Decimal("0.00"),
+                tax_inclusive=True if tax_inclusive is None else bool(tax_inclusive),
+                sales_tax_rate=eff_gst,
+                purchase_tax_rate=Decimal(str(purchase_tax_rate)).quantize(Decimal("0.01")) if purchase_tax_rate is not None else eff_gst,
+                itc_eligibility=(str(itc_eligibility).strip().upper() if itc_eligibility else "ELIGIBLE"),
+                tax_exempt=bool(tax_exempt) if tax_exempt is not None else False,
+            )
+            session.add(tp)
+        else:
+            if gst_rate is not None:
+                tp.gst_rate = eff_gst
+                tp.sales_tax_rate = eff_gst
+                tp.tax_category = "GST_0" if eff_gst == Decimal("0") else f"GST_{float(eff_gst):g}"
+            if hsn_code is not None and str(hsn_code).strip():
+                tp.hsn_sac_code = eff_hsn
+            if cess_rate is not None:
+                tp.cess_rate = Decimal(str(cess_rate)).quantize(Decimal("0.01"))
+            if tax_inclusive is not None:
+                tp.tax_inclusive = bool(tax_inclusive)
+            if purchase_tax_rate is not None:
+                tp.purchase_tax_rate = Decimal(str(purchase_tax_rate)).quantize(Decimal("0.01"))
+            if itc_eligibility is not None and str(itc_eligibility).strip():
+                tp.itc_eligibility = str(itc_eligibility).strip().upper()
+            if tax_exempt is not None:
+                tp.tax_exempt = bool(tax_exempt)
 
 
 async def bulk_update_gst_across_catalog(

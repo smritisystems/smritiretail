@@ -11,9 +11,30 @@ Copyright    : © SMRITIBooks.com. All Rights Reserved.
 License      : Proprietary Commercial Software
 """
 
+from datetime import datetime, timezone
+import re
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field, field_validator
 from ..models.auth import UserRole
+
+
+def _parse_account_expires_at(value: Any) -> Optional[datetime]:
+    """Parse optional account expiry ISO date/datetime, treating YYYY-MM-DD as end-of-day UTC."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", cleaned):
+            parsed = datetime.strptime(cleaned, "%Y-%m-%d")
+            return parsed.replace(hour=23, minute=59, second=59, tzinfo=timezone.utc)
+        normalized = cleaned[:-1] + "+00:00" if cleaned.endswith("Z") else cleaned
+        parsed = datetime.fromisoformat(normalized)
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+    return value
 
 
 # Sub-schemas for salary structure, bank payments, and metrics
@@ -348,6 +369,12 @@ class StaffUserCreate(BaseModel):
 
     roleId: Optional[str] = None
     role_id: Optional[str] = None
+    accountExpiresAt: Optional[datetime] = None
+
+    @field_validator("accountExpiresAt", mode="before")
+    @classmethod
+    def sanitize_account_expires_at(cls, v):
+        return _parse_account_expires_at(v)
 
     @field_validator("email", mode="before")
     def sanitize_email(cls, v):
@@ -433,6 +460,14 @@ class StaffUserUpdate(BaseModel):
     performance: Optional[PerformanceMetrics] = None
     preferences: Optional[UserPreferencesSchema] = None
     notificationSettings: Optional[NotificationSettings] = None
+    accountExpiresAt: Optional[datetime] = None
+    allowInBilling: Optional[bool] = None
+    unlockAccount: Optional[bool] = None
+
+    @field_validator("accountExpiresAt", mode="before")
+    @classmethod
+    def sanitize_update_account_expires_at(cls, v):
+        return _parse_account_expires_at(v)
 
 
 class UserResponse(BaseModel):
@@ -488,6 +523,11 @@ class StaffUserResponse(BaseModel):
     notificationSettings: NotificationSettings
     roleId: Optional[str] = None
     role_id: Optional[str] = None
+    accountExpiresAt: Optional[datetime] = None
+    allowInBilling: bool = True
+    failedAttempts: int = 0
+    lockedUntil: Optional[datetime] = None
+    passwordUpdatedAt: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
 

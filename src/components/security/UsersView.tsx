@@ -13,7 +13,7 @@
  * Source Module: Security & Access Management — Users View
  */
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Plus, Pencil, Trash2, Unlock, Download, Search, Filter, ChevronDown,
   ChevronLeft, ChevronRight, MoreVertical, Shield, Users, CheckCircle2,
@@ -31,6 +31,9 @@ interface StaffUser {
   role: string;
   status: "Active" | "Inactive";
   lastLogin?: string;
+  accountExpiresAt?: string | null;
+  failedAttempts?: number;
+  lockedUntil?: string | null;
   isLocked?: boolean;
   groupId?: string;
 }
@@ -98,7 +101,32 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
     email: "",
     password: "",
     role: "CASHIER",
+    accountExpiresAt: "",
   });
+  const [editingUser, setEditingUser] = useState<StaffUser | null>(null);
+  const [editUserLoading, setEditUserLoading] = useState(false);
+  const [editUserError, setEditUserError] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({
+    fullName: "",
+    role: "CASHIER",
+    status: "Active" as "Active" | "Inactive",
+    accountExpiresAt: "",
+    password: "",
+    unlockAccount: false,
+  });
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onSlash = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onSlash);
+    return () => window.removeEventListener("keydown", onSlash);
+  }, []);
 
   const notify = useCallback((type: Notification["type"], message: string) => {
     if (onNotification) onNotification({ type, message });
@@ -123,12 +151,15 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
           role: u.role || u.groupId || "—",
           status: u.status === "Active" ? "Active" : "Inactive",
           lastLogin: u.lastLogin || u.last_login,
-          isLocked: u.status === "Inactive",
+          accountExpiresAt: u.accountExpiresAt || null,
+          failedAttempts: Number(u.failedAttempts || 0),
+          lockedUntil: u.lockedUntil || null,
+          isLocked: u.status === "Inactive" || (Boolean(u.lockedUntil) && new Date(u.lockedUntil).getTime() > Date.now()),
         })));
         setTotal(res.total ?? res.users.length);
       }
-    } catch {
-      notify("error", "Failed to load users. Check your connection.");
+    } catch (err) {
+      notify("error", toFriendlyError(err, "We couldn't load the user list right now. Check your connection."));
     } finally {
       setLoading(false);
     }
@@ -187,11 +218,12 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
           email: newUserForm.email.trim() || undefined,
           passwordHash: newUserForm.password,
           role: newUserForm.role,
+          accountExpiresAt: newUserForm.accountExpiresAt || undefined,
         },
       });
       notify("success", `User account for ${newUserForm.fullName} created.`);
       setShowCreateModal(false);
-      setNewUserForm({ fullName: "", username: "", email: "", password: "", role: "CASHIER" });
+      setNewUserForm({ fullName: "", username: "", email: "", password: "", role: "CASHIER", accountExpiresAt: "" });
       setCreateUserError(null);
       void loadUsers();
     } catch (err: any) {
@@ -215,12 +247,73 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
     }
   };
 
+  const openEditUserModal = (u: StaffUser) => {
+    setEditingUser(u);
+    setEditUserError(null);
+    setEditForm({
+      fullName: u.fullName || u.username,
+      role: (u.role || "CASHIER").toUpperCase(),
+      status: u.status === "Active" ? "Active" : "Inactive",
+      accountExpiresAt: u.accountExpiresAt ? String(u.accountExpiresAt).slice(0, 10) : "",
+      password: "",
+      unlockAccount: Boolean(u.isLocked),
+    });
+  };
+
+  const handleEditUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setEditUserError(null);
+    const cleanName = editForm.fullName.trim();
+    if (!cleanName) {
+      setEditUserError("Full name is required.");
+      return;
+    }
+    const pwd = editForm.password;
+    if (pwd) {
+      if (
+        pwd.length < 8
+        || !/[A-Z]/.test(pwd)
+        || !/[a-z]/.test(pwd)
+        || !/[0-9]/.test(pwd)
+        || !/[!@#$%^&*()_\-+=\[\]{}|;:'",.<>/?`~]/.test(pwd)
+      ) {
+        setEditUserError("New password must be 8+ characters with uppercase, lowercase, number, and symbol.");
+        return;
+      }
+    }
+
+    setEditUserLoading(true);
+    try {
+      await apiFetchV1(`/users/${editingUser.id}`, {
+        method: "PATCH",
+        body: {
+          fullName: cleanName,
+          role: editForm.role,
+          status: editForm.unlockAccount ? "Active" : editForm.status,
+          accountExpiresAt: editForm.accountExpiresAt ? editForm.accountExpiresAt : null,
+          unlockAccount: editForm.unlockAccount,
+          ...(pwd ? { passwordHash: pwd } : {}),
+        },
+      });
+      notify("success", `User account for ${cleanName} updated.`);
+      setEditingUser(null);
+      void loadUsers();
+    } catch (err: any) {
+      const msg = toFriendlyError(err, "We couldn't update that user account right now.");
+      setEditUserError(msg);
+      notify("error", msg);
+    } finally {
+      setEditUserLoading(false);
+    }
+  };
+
   const handleUnlock = async (userId: string) => {
     try {
       await apiFetchV1(`/users/${userId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "Active" }),
+        body: JSON.stringify({ status: "Active", unlockAccount: true }),
       });
       notify("success", "User account unlocked.");
       void loadUsers();
@@ -269,12 +362,13 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
           <div className="relative">
             <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94a3b8] pointer-events-none" />
             <input
+              ref={searchInputRef}
               type="search"
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Search users, name, email..."
+              placeholder="Search users, name, email... (/)"
               aria-label="Search users"
-              className="pl-8 pr-3 py-2 text-xs border border-[#cbd5e1] rounded-xl bg-white w-56 focus:outline-none focus:border-[#1e40af] focus:ring-2 focus:ring-[#1e40af]/20"
+              className="pl-8 pr-3 py-2 text-xs border border-[#cbd5e1] rounded-xl bg-white w-56 focus:outline-none focus:border-[#0B2D6B] focus:ring-2 focus:ring-[#0B2D6B]/20"
             />
           </div>
           <div className="relative">
@@ -322,12 +416,22 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
         <button
           type="button"
           onClick={() => { setShowCreateModal(true); setCreateUserError(null); }}
-          className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-[#1e40af] hover:bg-[#1d4ed8] text-white rounded-xl transition min-h-[36px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1e40af]"
+          className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-[#F16906] hover:bg-[#d95b04] text-white rounded-xl transition min-h-[36px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F16906]"
         >
           <Plus size={14} /> New User
         </button>
-        <button type="button" disabled={selected.size !== 1}
-          className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-[#cbd5e1] bg-white text-[#334155] hover:bg-[#f1f5f9] rounded-xl transition min-h-[36px] disabled:opacity-40 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1e40af]">
+        <button
+          type="button"
+          disabled={selected.size !== 1}
+          onClick={() => {
+            if (selected.size === 1) {
+              const id = [...selected][0];
+              const target = users.find(u => u.id === id);
+              if (target) openEditUserModal(target);
+            }
+          }}
+          className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-[#cbd5e1] bg-white text-[#334155] hover:bg-[#f1f5f9] rounded-xl transition min-h-[36px] disabled:opacity-40 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B2D6B]"
+        >
           <Pencil size={13} /> Edit
         </button>
         <button type="button" disabled={selected.size === 0}
@@ -420,12 +524,30 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
                       {getGroupName(u.role)}
                     </span>
                   </td>
-                  <td className="px-3 py-3">
+                  <td className="px-3 py-3 whitespace-nowrap">
                     <div className="flex items-center gap-1.5">
                       {u.status === "Active"
                         ? <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
                         : <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />}
                       <span className={"font-semibold " + (u.status === "Active" ? "text-emerald-700" : "text-rose-700")}>{u.status}</span>
+                      {u.lockedUntil && !Number.isNaN(new Date(u.lockedUntil).getTime()) && new Date(u.lockedUntil).getTime() > Date.now() && (
+                        <span className="ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-rose-100 text-rose-700">
+                          Locked
+                        </span>
+                      )}
+                      {u.accountExpiresAt && (() => {
+                        const expDate = new Date(u.accountExpiresAt);
+                        const expired = !Number.isNaN(expDate.getTime()) && expDate.getTime() <= Date.now();
+                        return (
+                          <span
+                            className={`ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              expired ? "bg-rose-100 text-rose-700" : "bg-amber-50 text-amber-700"
+                            }`}
+                          >
+                            {expired ? "Expired" : `Until ${expDate.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })}`}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </td>
                   <td className="px-3 py-3 text-[#64748b] font-mono text-[10px]">{fmtLastLogin(u.lastLogin)}</td>
@@ -440,7 +562,11 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
                     </button>
                     {actionMenu === u.id && (
                       <div className="absolute right-4 top-10 w-36 bg-white border border-[#e2e8f0] rounded-xl shadow-lg z-20 py-1 text-left">
-                        <button type="button" className="w-full px-3 py-2 text-xs text-[#334155] hover:bg-[#f8fafc] flex items-center gap-2 transition" onClick={() => setActionMenu(null)}>
+                        <button
+                          type="button"
+                          className="w-full px-3 py-2 text-xs text-[#334155] hover:bg-[#f8fafc] flex items-center gap-2 transition"
+                          onClick={() => { setActionMenu(null); openEditUserModal(u); }}
+                        >
                           <Pencil size={11} /> Edit
                         </button>
                         <button type="button" onClick={() => { setConfirmDialog({ type: "unlock", userId: u.id, userName: u.fullName }); setActionMenu(null); }}
@@ -606,20 +732,32 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
                 </div>
               </div>
 
-              <div>
-                <label className="text-[11px] font-bold text-[#475569] block mb-1">Temporary Password *</label>
-                <input
-                  type="password"
-                  required
-                  placeholder="Temporary password"
-                  value={newUserForm.password}
-                  onChange={e => { setNewUserForm(f => ({ ...f, password: e.target.value })); setCreateUserError(null); }}
-                  className="w-full text-xs border border-[#cbd5e1] rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-[#1e40af] focus:ring-2 focus:ring-[#1e40af]/20"
-                />
-                <p className="text-[10px] text-[#64748b] mt-1">
-                  Policy: Minimum 8 characters with 1 uppercase (A-Z), 1 lowercase (a-z), 1 number (0-9), and 1 symbol (!@#$%^&*).
-                </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-[#475569] block mb-1">Temporary Password *</label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Temporary password"
+                    value={newUserForm.password}
+                    onChange={e => { setNewUserForm(f => ({ ...f, password: e.target.value })); setCreateUserError(null); }}
+                    className="w-full text-xs border border-[#cbd5e1] rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-[#1e40af] focus:ring-2 focus:ring-[#1e40af]/20"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-[#475569] block mb-1">Account Expiry Date (Optional)</label>
+                  <input
+                    type="date"
+                    aria-label="Account Expiry Date"
+                    value={newUserForm.accountExpiresAt}
+                    onChange={e => { setNewUserForm(f => ({ ...f, accountExpiresAt: e.target.value })); setCreateUserError(null); }}
+                    className="w-full text-xs border border-[#cbd5e1] rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-[#1e40af] focus:ring-2 focus:ring-[#1e40af]/20"
+                  />
+                </div>
               </div>
+              <p className="text-[10px] text-[#64748b] -mt-1">
+                Password: 8+ chars with uppercase, lowercase, number, and symbol. Leave expiry blank for unlimited access.
+              </p>
 
               <div className="flex gap-2 justify-end pt-3 border-t border-[#e2e8f0]">
                 <button
@@ -636,6 +774,158 @@ export const UsersView: React.FC<UsersViewProps> = ({ onNotification }) => {
                 >
                   {createUserLoading && <RefreshCw size={12} className="animate-spin" />}
                   {createUserLoading ? "Creating..." : "Create Account"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Existing User Modal */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-2xl shadow-2xl border border-[#e2e8f0] p-6 max-w-lg w-full">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#0B2D6B] flex items-center justify-center">
+                  <Pencil size={16} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-[#0f172a]">Edit System User</h3>
+                  <p className="text-[11px] text-[#64748b] font-mono">{editingUser.username}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close edit modal"
+                onClick={() => { setEditingUser(null); setEditUserError(null); }}
+                className="text-[#94a3b8] hover:text-[#0f172a] p-1 rounded-lg transition"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {editUserError && (
+              <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+                <AlertTriangle size={15} className="shrink-0 mt-0.5 text-rose-600" />
+                <div className="flex-1 font-medium leading-relaxed">{editUserError}</div>
+              </div>
+            )}
+
+            <form onSubmit={handleEditUser} className="space-y-3 mt-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-[#475569] block mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    aria-label="Edit Full Name"
+                    value={editForm.fullName}
+                    onChange={e => { setEditForm(f => ({ ...f, fullName: e.target.value })); setEditUserError(null); }}
+                    className="w-full text-xs border border-[#cbd5e1] rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-[#0B2D6B]"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-[#475569] block mb-1">Security Role *</label>
+                  <select
+                    aria-label="Edit Security Role"
+                    value={editForm.role}
+                    onChange={e => { setEditForm(f => ({ ...f, role: e.target.value })); setEditUserError(null); }}
+                    className="w-full text-xs border border-[#cbd5e1] rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-[#0B2D6B]"
+                  >
+                    <option value="CASHIER">Cashier (POS Checkout)</option>
+                    <option value="STORE_MANAGER">Store Manager</option>
+                    <option value="MANAGER">General Manager</option>
+                    <option value="SALES_EXECUTIVE">Sales Executive</option>
+                    <option value="PURCHASE_EXECUTIVE">Purchase Executive</option>
+                    <option value="INVENTORY_MANAGER">Inventory Manager</option>
+                    <option value="ACCOUNTANT">Accountant</option>
+                    <option value="AUDITOR">Auditor</option>
+                    <option value="HR_EXECUTIVE">HR Executive</option>
+                    <option value="REPORT_USER">Report User</option>
+                    <option value="VIEWER">Viewer</option>
+                    <option value="ADMIN">Company Admin</option>
+                    <option value="SYSADMIN">System Administrator</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-[#475569] block mb-1">Account Status</label>
+                  <select
+                    aria-label="Edit Account Status"
+                    value={editForm.status}
+                    onChange={e => setEditForm(f => ({ ...f, status: e.target.value as "Active" | "Inactive" }))}
+                    className="w-full text-xs border border-[#cbd5e1] rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-[#0B2D6B]"
+                  >
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-[#475569] block mb-1">Account Expiry Date</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="date"
+                      aria-label="Edit User Expiry Date"
+                      value={editForm.accountExpiresAt}
+                      onChange={e => setEditForm(f => ({ ...f, accountExpiresAt: e.target.value }))}
+                      className="flex-1 text-xs border border-[#cbd5e1] rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-[#0B2D6B]"
+                    />
+                    {editForm.accountExpiresAt && (
+                      <button
+                        type="button"
+                        onClick={() => setEditForm(f => ({ ...f, accountExpiresAt: "" }))}
+                        className="px-2 text-[11px] border border-[#cbd5e1] rounded-xl text-[#64748b] hover:bg-slate-50"
+                        title="Clear expiry date"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-[#475569] block mb-1">Reset Password (Optional)</label>
+                <input
+                  type="password"
+                  aria-label="Reset Temporary Password"
+                  placeholder="Leave blank to keep existing password"
+                  value={editForm.password}
+                  onChange={e => { setEditForm(f => ({ ...f, password: e.target.value })); setEditUserError(null); }}
+                  className="w-full text-xs border border-[#cbd5e1] rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-[#0B2D6B]"
+                />
+              </div>
+
+              {editingUser.isLocked && (
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editForm.unlockAccount}
+                    onChange={e => setEditForm(f => ({ ...f, unlockAccount: e.target.checked }))}
+                    className="h-3.5 w-3.5 accent-[#0B2D6B]"
+                  />
+                  Unlock account &amp; reset failed sign-in attempts
+                </label>
+              )}
+
+              <div className="flex gap-2 justify-end pt-3 border-t border-[#e2e8f0]">
+                <button
+                  type="button"
+                  onClick={() => { setEditingUser(null); setEditUserError(null); }}
+                  className="px-4 py-2 text-xs font-semibold border border-[#cbd5e1] rounded-xl text-[#475569] hover:bg-[#f8fafc] transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editUserLoading}
+                  className="px-4 py-2 text-xs font-bold rounded-xl text-white bg-[#0B2D6B] hover:bg-[#092352] transition disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {editUserLoading && <RefreshCw size={12} className="animate-spin" />}
+                  {editUserLoading ? "Saving..." : "Save Changes"}
                 </button>
               </div>
             </form>

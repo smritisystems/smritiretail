@@ -101,6 +101,7 @@ class SalesInvoice(BaseEntity):
 
     # v1373 -- Sprint 14/15: Salesperson, Terminal, Payment extension
     salesperson_id   = Column(String(50),    nullable=True, index=True)
+    salesperson_code = Column(String(32),    nullable=True)
     salesperson_name = Column(String(255),   nullable=True)
     terminal_id      = Column(String(50),    nullable=True, index=True)
     counter_id       = Column(String(50),    nullable=True)
@@ -162,6 +163,7 @@ class SalesInvoiceItem(Base):
 
     # Line-Level Sales Staff Attribution (Phase 2)
     salesperson_id = Column(String(50), nullable=True, index=True)
+    salesperson_code = Column(String(32), nullable=True)
     salesperson_name = Column(String(255), nullable=True)
 
     # Tracking Foreign Keys (Phase 5)

@@ -56,12 +56,14 @@ import {
   XCircle,
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
 import { User } from "../../types.ts";
 import { withCapability } from "../../types/architecture.ts";
 import { collectCustomerOptions } from "./staffCustomerLoader";
 import StaffPrintModal from "./StaffPrintModal.tsx";
 import { CommissionStudioModal } from "../hr/CommissionStudioModal.tsx";
 import { EmployeeAttendanceModal } from "../hr/EmployeeAttendanceModal.tsx";
+import { FloorSalespeopleModal } from "./FloorSalespeopleModal.tsx";
 import { dateAfter, validateReassignment } from "./staffPlacementHelpers.ts";
 
 export interface StaffMasterWsProps {
@@ -181,6 +183,7 @@ const StaffMasterWsBase: React.FC<StaffMasterWsProps> = ({ currentUser, onNotifi
   const [showPrint, setShowPrint] = useState(false);
   const [showCommissionModal, setShowCommissionModal] = useState(false);
   const [showAttendanceModal, setShowAttendanceModal] = useState(false);
+  const [showFloorSalesModal, setShowFloorSalesModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -199,6 +202,8 @@ const StaffMasterWsBase: React.FC<StaffMasterWsProps> = ({ currentUser, onNotifi
     branch: "",
     status: "Active",
     role: "CASHIER",
+    allowInBilling: true,
+    accountExpiresAt: "",
     photo: "",
     bankName: "",
     accountNumber: "",
@@ -261,7 +266,7 @@ const StaffMasterWsBase: React.FC<StaffMasterWsProps> = ({ currentUser, onNotifi
       setStaff(rows);
       if (!selectedId && rows[0]?.id) setSelectedId(rows[0].id);
     } catch (error: any) {
-      onNotification?.("Staff Load Error", error?.message || "Unable to load staff records.", "error");
+      onNotification?.("Staff Load Error", toFriendlyError(error, "We couldn't load staff records right now."), "error");
     } finally {
       setLoading(false);
     }
@@ -284,6 +289,8 @@ const StaffMasterWsBase: React.FC<StaffMasterWsProps> = ({ currentUser, onNotifi
           branch: user.branch || "",
           status: user.status || "Active",
           role: user.role || "CASHIER",
+          allowInBilling: user.allowInBilling ?? true,
+          accountExpiresAt: user.accountExpiresAt ? String(user.accountExpiresAt).slice(0, 10) : "",
           photo: user.photo || "",
           bankName: p?.bankName || "",
           accountNumber: p?.accountNumber || "",
@@ -487,6 +494,8 @@ const StaffMasterWsBase: React.FC<StaffMasterWsProps> = ({ currentUser, onNotifi
         branch: (editDraft.branch || "").trim(),
         status: editDraft.status || "Active",
         role: editDraft.role || "CASHIER",
+        allowInBilling: Boolean(editDraft.allowInBilling),
+        accountExpiresAt: editDraft.accountExpiresAt ? editDraft.accountExpiresAt : null,
         photo: editDraft.photo || null,
         payment: {
           ...(selected.payment || {}),
@@ -522,7 +531,7 @@ const StaffMasterWsBase: React.FC<StaffMasterWsProps> = ({ currentUser, onNotifi
       onNotification?.("Staff Updated", `${updated.fullName} was saved successfully.`, "success");
       await loadStaff();
     } catch (error: any) {
-      const errorMsg = error?.message || "Unable to save staff changes. Please verify required fields and permissions.";
+      const errorMsg = toFriendlyError(error, "We couldn't save those staff changes. Check the fields and your permissions.");
       setEditError(errorMsg);
       onNotification?.("Staff Update Failed", errorMsg, "error");
     } finally {
@@ -1234,9 +1243,43 @@ const StaffMasterWsBase: React.FC<StaffMasterWsProps> = ({ currentUser, onNotifi
             </div>
           </div>
         );
-      case "sessions": return renderUnavailable("Session management is not connected", "The next access-domain contract should expose active sessions, devices, revocation, MFA, and forced password reset state.");
-      case "activity": return renderUnavailable("Staff audit stream is not connected", "Staff mutations should be backed by authoritative server audit events before this tab presents history.");
-      case "lifecycle": return <div className="grid gap-3 sm:grid-cols-2">{renderField("Current lifecycle", selected.status)}{renderField("Termination state", "Not terminated")}{renderField("Password reset", "Use explicit reset contract")}{renderField("Last state change", undefined)}</div>;
+      case "sessions":
+        return (
+          <div className="rounded-xl border border-slate-200 bg-white p-6 flex flex-wrap items-center justify-between gap-4 dark:border-slate-800 dark:bg-slate-900">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">User Logins, Lockouts &amp; Account Expiry</h3>
+              <p className="text-xs text-slate-500 mt-1">Manage sign-in status, failed-login unlocks, password resets, and expiry dates inside Security Management.</p>
+            </div>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate("security-management")}
+                className="rounded-lg bg-[#0B2D6B] hover:bg-[#092352] px-4 py-2 text-xs font-bold text-white transition"
+              >
+                Open Security Management
+              </button>
+            )}
+          </div>
+        );
+      case "activity":
+        return (
+          <div className="rounded-xl border border-slate-200 bg-white p-6 flex flex-wrap items-center justify-between gap-4 dark:border-slate-800 dark:bg-slate-900">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Operator Activity &amp; Audit History</h3>
+              <p className="text-xs text-slate-500 mt-1">Review immutable login, role change, and security events in the central Audit Log.</p>
+            </div>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate("audit-logs")}
+                className="rounded-lg bg-[#0B2D6B] hover:bg-[#092352] px-4 py-2 text-xs font-bold text-white transition"
+              >
+                Open Audit Logs
+              </button>
+            )}
+          </div>
+        );
+      case "lifecycle": return <div className="grid gap-3 sm:grid-cols-2">{renderField("Current status", selected.status)}{renderField("Allow in POS Billing", selected.allowInBilling === false ? "Hidden" : "Enabled")}{renderField("Account Expiry Date", selected.accountExpiresAt ? String(selected.accountExpiresAt).slice(0, 10) : "Unlimited")}{renderField("Password Access", "Managed in Security Management -> Users")}</div>;
     }
   };
 
@@ -1249,7 +1292,7 @@ const StaffMasterWsBase: React.FC<StaffMasterWsProps> = ({ currentUser, onNotifi
       <div className="grid grid-cols-3 gap-2 border-b border-slate-200 p-3 text-center dark:border-slate-800"><div><div className="text-lg font-black">{staff.length}</div><div className="text-[10px] text-slate-500">Staff</div></div><div><div className="text-lg font-black text-emerald-600">{activeCount}</div><div className="text-[10px] text-slate-500">Active</div></div><div><div className="text-lg font-black text-indigo-600">{adminCount}</div><div className="text-[10px] text-slate-500">Admin</div></div></div>
       <div className="min-h-0 flex-1 overflow-y-auto">{loading ? <div className="p-6 text-xs text-slate-500">Loading staff directory...</div> : filteredStaff.map((person) => <button key={person.id} onClick={() => { setSelectedId(person.id); setActiveTab("overview"); }} className={`w-full border-b border-slate-100 p-3 text-left dark:border-slate-800 ${person.id === selectedId ? "border-l-4 border-l-indigo-600 bg-indigo-50 dark:bg-indigo-950/30" : "hover:bg-slate-50 dark:hover:bg-slate-800/50"}`}><div className="flex items-center justify-between"><span className="truncate text-xs font-bold">{displayValue(person.fullName, person.username)}</span><span className="text-[9px] font-mono text-indigo-600">{person.role}</span></div><div className="mt-1 flex justify-between text-[10px] text-slate-500"><span>{displayValue(person.designation, "Operator")}</span><span>{displayValue(person.branch, "No branch")}</span></div></button>)}</div>
     </aside>}
-    <section className="min-w-0 flex-1 overflow-y-auto"><div className="border-b border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/70"><div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-2 text-xs uppercase tracking-widest text-indigo-600"><ShieldCheck size={14} />Staff 360</div><h1 className="mt-1 text-xl font-black">{displayValue(selected.fullName, "Staff & User Access Management")}</h1><p className="mt-1 text-xs text-slate-500">Identity, employment, access scope, sensitive data, sessions, audit, and lifecycle governance.</p></div><div className="flex items-center gap-2"><button id="staff-commissions-btn" type="button" onClick={() => setShowCommissionModal(true)} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700" title="Commission Payouts & Performance Leaderboard"><WalletCards size={14} className="text-indigo-600" />Commissions</button><button id="staff-attendance-modal-btn" type="button" onClick={() => setShowAttendanceModal(true)} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700" title="Attendance Ledger & Clock Times"><CalendarDays size={14} className="text-indigo-600" />Attendance Studio</button><button id="staff-muster-roll-btn" type="button" onClick={() => onNavigate?.("muster-roll")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700" title="Form II Muster Roll & Monthly Wage Reconciliation"><CalendarDays size={14} className="text-indigo-600" />Muster Roll & Wages</button><div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700"><CheckCircle2 size={14} className="text-emerald-500" />{currentUser?.role || "Authorized operator"}</div>{selectedId && !isEditing && <button onClick={() => { setIsEditing(true); setEditError(null); }} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white">Edit Staff</button>}{isEditing && <><button onClick={() => { setIsEditing(false); setEditError(null); }} className="rounded-lg border px-3 py-2 text-xs">Cancel</button><button disabled={saving} onClick={handleSave} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white">{saving ? "Saving..." : "Save Changes"}</button></>}</div></div>{isEditing && (
+    <section className="min-w-0 flex-1 overflow-y-auto"><div className="border-b border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/70"><div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-2 text-xs uppercase tracking-widest text-indigo-600"><ShieldCheck size={14} />Staff 360</div><h1 className="mt-1 text-xl font-black">{displayValue(selected.fullName, "Staff & User Access Management")}</h1><p className="mt-1 text-xs text-slate-500">Identity, employment, access scope, sensitive data, sessions, audit, and lifecycle governance.</p></div><div className="flex items-center gap-2"><button id="staff-floor-sales-btn" type="button" onClick={() => setShowFloorSalesModal(true)} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700" title="Manage login-less floor salespeople & POS tags"><Users size={14} className="text-[#0B2D6B]" />Floor Salespeople</button><button id="staff-commissions-btn" type="button" onClick={() => setShowCommissionModal(true)} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700" title="Commission Payouts & Performance Leaderboard"><WalletCards size={14} className="text-indigo-600" />Commissions</button><button id="staff-attendance-modal-btn" type="button" onClick={() => setShowAttendanceModal(true)} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700" title="Attendance Ledger & Clock Times"><CalendarDays size={14} className="text-indigo-600" />Attendance Studio</button><button id="staff-muster-roll-btn" type="button" onClick={() => onNavigate?.("muster-roll")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700" title="Form II Muster Roll & Monthly Wage Reconciliation"><CalendarDays size={14} className="text-indigo-600" />Muster Roll & Wages</button><div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700"><CheckCircle2 size={14} className="text-emerald-500" />{currentUser?.role || "Authorized operator"}</div>{selectedId && !isEditing && <button onClick={() => { setIsEditing(true); setEditError(null); }} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white">Edit Staff</button>}{isEditing && <><button onClick={() => { setIsEditing(false); setEditError(null); }} className="rounded-lg border px-3 py-2 text-xs">Cancel</button><button disabled={saving} onClick={handleSave} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white">{saving ? "Saving..." : "Save Changes"}</button></>}</div></div>{isEditing && (
           <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900 dark:bg-indigo-950/20">
             {editError && (
               <div className="mb-3 flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
@@ -1449,6 +1492,27 @@ const StaffMasterWsBase: React.FC<StaffMasterWsProps> = ({ currentUser, onNotifi
                       <option>Inactive</option>
                       <option>Suspended</option>
                     </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500">Account Expiry Date</label>
+                    <input
+                      aria-label="Edit account expiry date"
+                      type="date"
+                      value={editDraft.accountExpiresAt}
+                      onChange={(e) => setEditDraft({ ...editDraft, accountExpiresAt: e.target.value })}
+                      className="mt-1 w-full rounded-lg border p-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+                    />
+                  </div>
+                  <div className="flex items-center pt-5">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editDraft.allowInBilling)}
+                        onChange={(e) => setEditDraft({ ...editDraft, allowInBilling: e.target.checked })}
+                        className="h-4 w-4 accent-[#0B2D6B]"
+                      />
+                      Allow in POS Billing Salesperson List
+                    </label>
                   </div>
                 </div>
               </div>
@@ -1663,6 +1727,13 @@ const StaffMasterWsBase: React.FC<StaffMasterWsProps> = ({ currentUser, onNotifi
         isOpen={showCommissionModal}
         onClose={() => setShowCommissionModal(false)}
         onNotification={onNotification ? (title, msg, type) => onNotification(title, msg, type === "info" ? "info" : type) : undefined}
+      />
+    )}
+    {showFloorSalesModal && (
+      <FloorSalespeopleModal
+        isOpen={showFloorSalesModal}
+        onClose={() => setShowFloorSalesModal(false)}
+        onNotification={onNotification ? (title, msg, type) => onNotification(title, msg, type) : undefined}
       />
     )}
     {showAttendanceModal && (

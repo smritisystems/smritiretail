@@ -45,6 +45,71 @@ class SystemParameterService:
     """
 
     _canonical_map_cache: Optional[Dict[str, str]] = None  # param_code -> canonical_code
+    _lookups_map_cache: Optional[Dict[str, List[Dict[str, Any]]]] = None  # param_code -> options list
+
+    _BUILTIN_LOOKUPS_FALLBACK: Dict[str, List[Dict[str, Any]]] = {
+        "StockOutActionInBill": [
+            {"value": 1, "label": "Allow Billing With Warning"},
+            {"value": 2, "label": "Disallow Billing"},
+            {"value": 3, "label": "Stop Bill Update"},
+        ],
+        "ActivateItemwiseSalesman": [
+            {"value": 0, "label": "Do not activate Itemwise Salesman"},
+            {"value": 1, "label": "Activate Only Itemwise Salesman"},
+            {"value": 2, "label": "Activate Bill Level And Item Level Salesman"},
+        ],
+        "DefaultPayModeInBilling": [
+            {"value": 1, "label": "Cash"},
+            {"value": 2, "label": "Credit Card"},
+            {"value": 3, "label": "Debit Card"},
+            {"value": 4, "label": "Discount Card"},
+            {"value": 5, "label": "Gift Coupon"},
+            {"value": 6, "label": "Cheques"},
+            {"value": 7, "label": "Advance Receipts"},
+            {"value": 8, "label": "Credit Note"},
+            {"value": 9, "label": "Reward Points"},
+            {"value": 10, "label": "ON-ACC"},
+        ],
+        "CustomerInsertionsOnTheFly": [
+            {"value": 1, "label": "Never Allow Insertions"},
+            {"value": 2, "label": "Always allow insertions"},
+            {"value": 3, "label": "Only through Max Swipe"},
+            {"value": 4, "label": "Never allow Insertions But Permit entry in the customer Name field"},
+        ],
+        "SMSelectionCompulsary": [
+            {"value": 0, "label": "No"},
+            {"value": 1, "label": "Yes"},
+        ],
+    }
+
+    @classmethod
+    def _get_lookups_map(cls) -> Dict[str, List[Dict[str, Any]]]:
+        """
+        Returns the param_code -> lookup options list mapping loaded from sysparam_lookups.json
+        (extracted from Shoper 9 SysParamLookUp), merged with built-in fallbacks.
+        """
+        if cls._lookups_map_cache is not None:
+            return cls._lookups_map_cache
+
+        lookups_file = cls._get_blueprint_dir() / "sysparam_lookups.json"
+        merged: Dict[str, List[Dict[str, Any]]] = dict(cls._BUILTIN_LOOKUPS_FALLBACK)
+        if lookups_file.exists():
+            with open(lookups_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            for code, opts in (data.get("lookups") or {}).items():
+                if isinstance(opts, list) and opts:
+                    merged[code] = opts
+        cls._lookups_map_cache = merged
+        return cls._lookups_map_cache
+
+    @staticmethod
+    def _format_default_value(data_type: str, raw_val: Any) -> Optional[str]:
+        """Normalize typed default values into a stable string for DB storage and UI diffing."""
+        if raw_val is None:
+            return None
+        if data_type == "Boolean":
+            return "true" if bool(raw_val) else "false"
+        return str(raw_val)
 
     @classmethod
     def _get_blueprint_dir(cls) -> Path:
@@ -181,6 +246,7 @@ class SystemParameterService:
         res = await db.execute(query)
         existing_params = {p.param_code: p for p in res.scalars().all()}
 
+        lookups_map = cls._get_lookups_map()
         count = 0
         for p in params_data:
             p_code = p["paramCode"]
@@ -188,6 +254,10 @@ class SystemParameterService:
             category_name = p.get("categoryDescription", category)
             descr = p.get("description", p_code)
             raw_type = p.get("type", "T")
+            try:
+                display_order = int(p.get("displayOrder") or 0)
+            except (ValueError, TypeError):
+                display_order = 0
 
             # Determine profile variance defaults
             has_variance = p_code in variances
@@ -227,6 +297,9 @@ class SystemParameterService:
                 data_type = "Text"
                 raw_val = defs.get("Txt") or ""
 
+            default_str = cls._format_default_value(data_type, raw_val)
+            options_list = lookups_map.get(p_code)
+
             if p_code in existing_params:
                 existing = existing_params[p_code]
                 if overwrite_existing and not existing.is_locked and existing.mutability != "Fixed":
@@ -236,6 +309,9 @@ class SystemParameterService:
                     existing.category_name = category_name
                     existing.description = descr
                     existing.profile_type = profile_type
+                    existing.display_order = display_order
+                    existing.default_value = default_str
+                    existing.options_json = options_list
                     existing.set_value(raw_val)
                     # Backfill canonical_code if not yet set
                     if not existing.canonical_code:
@@ -260,6 +336,9 @@ class SystemParameterService:
                     scope_level="COMPANY" if target_company_id else "GLOBAL",
                     terminal_id="COMMON",
                     is_locked=False,
+                    display_order=display_order,
+                    default_value=default_str,
+                    options_json=options_list,
                 )
                 new_param.set_value(raw_val)
                 db.add(new_param)
@@ -304,7 +383,11 @@ class SystemParameterService:
                 )
             )
 
-        query = query.order_by(SystemParameter.category, SystemParameter.param_code)
+        query = query.order_by(
+            SystemParameter.category.asc(),
+            SystemParameter.display_order.asc(),
+            SystemParameter.param_code.asc(),
+        )
         res = await db.execute(query)
         return res.scalars().all()
 
@@ -443,6 +526,9 @@ class SystemParameterService:
                 "scope_level": p.scope_level,
                 "terminal_id": p.terminal_id,
                 "is_locked": p.is_locked,
+                "display_order": int(getattr(p, "display_order", 0) or 0),
+                "default_value": getattr(p, "default_value", None),
+                "options_json": getattr(p, "options_json", None),
             }
             for code, p in resolved.items()
         }
@@ -555,6 +641,9 @@ class SystemParameterService:
                 scope_level=scope_level,
                 terminal_id=terminal_id,
                 is_locked=resolved.is_locked,
+                display_order=int(getattr(resolved, "display_order", 0) or 0),
+                default_value=getattr(resolved, "default_value", None),
+                options_json=getattr(resolved, "options_json", None),
             )
             db.add(param)
 

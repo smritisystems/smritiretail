@@ -34,6 +34,11 @@ class ProductBase(BaseModel):
     size: Optional[str] = Field(None, max_length=50)
     mrp: Decimal = Field(..., ge=0, description="MRP")
     gst_percentage: Decimal = Field(..., ge=0, description="GST Tax Rate (%)")
+    cess_rate: Optional[Decimal] = Field(Decimal("0.00"), ge=0, le=100, description="Compensation Cess Rate (%)")
+    tax_inclusive: Optional[bool] = Field(True, description="True = Tax-Inclusive MRP, False = Tax-Exclusive Base Rate")
+    purchase_tax_rate: Optional[Decimal] = Field(None, ge=0, le=100, description="Purchase Input GST Rate (%)")
+    itc_eligibility: Optional[str] = Field("ELIGIBLE", max_length=30, description="ITC Eligibility Status")
+    tax_exempt: Optional[bool] = Field(False, description="Exempt from GST")
     style_code: Optional[str] = Field(None, max_length=100)
     buying_price: Optional[Decimal] = None
     cost_price: Optional[Decimal] = None
@@ -246,6 +251,11 @@ class ProductUpdate(BaseModel):
     size: Optional[str] = None
     mrp: Optional[Decimal] = None
     gst_percentage: Optional[Decimal] = None
+    cess_rate: Optional[Decimal] = None
+    tax_inclusive: Optional[bool] = None
+    purchase_tax_rate: Optional[Decimal] = None
+    itc_eligibility: Optional[str] = Field(None, max_length=30)
+    tax_exempt: Optional[bool] = None
     style_code: Optional[str] = None
     buying_price: Optional[Decimal] = None
     cost_price: Optional[Decimal] = None
@@ -269,7 +279,7 @@ class ProductUpdate(BaseModel):
             raise ValueError(f"{info.field_name} cannot be blank or whitespace-only.")
         return s
 
-    @field_validator("mrp", "price", "gst_percentage", "buying_price", "cost_price", mode="before")
+    @field_validator("mrp", "price", "gst_percentage", "cess_rate", "purchase_tax_rate", "buying_price", "cost_price", mode="before")
     @classmethod
     def validate_update_numeric(cls, v: Any, info: ValidationInfo) -> Optional[Decimal]:
         if v is None:
@@ -293,6 +303,8 @@ class ProductUpdate(BaseModel):
     @classmethod
     def resolve_update_style_article_aliases(cls, data: Any) -> Any:
         if isinstance(data, dict):
+            if data.get("gst_percentage") is None and data.get("tax_rate") is not None:
+                data["gst_percentage"] = data["tax_rate"]
             if not data.get("style_code"):
                 alias_val = (
                     data.get("style_code")
@@ -323,6 +335,10 @@ class ProductUpdate(BaseModel):
                 raise ValueError(f"MRP ({self.mrp}) must be greater than or equal to Selling Price ({self.price}).")
         if self.gst_percentage is not None and (self.gst_percentage < Decimal("0") or self.gst_percentage > Decimal("100")):
             raise ValueError("GST % must be between 0 and 100.")
+        if self.cess_rate is not None and (self.cess_rate < Decimal("0") or self.cess_rate > Decimal("100")):
+            raise ValueError("Cess % must be between 0 and 100.")
+        if self.purchase_tax_rate is not None and (self.purchase_tax_rate < Decimal("0") or self.purchase_tax_rate > Decimal("100")):
+            raise ValueError("Purchase GST % must be between 0 and 100.")
         return self
 
 

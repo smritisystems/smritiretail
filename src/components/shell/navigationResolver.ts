@@ -309,6 +309,7 @@ export function getGlobalNavigationCategories(): GlobalNavigationCategory[] {
         { id: 'database-manager', title: 'Database Manager (DB Studio)', icon: 'storage' },
         { id: 'masters', title: 'System Master Registry', icon: 'tune' },
         { id: 'staff-management', title: 'Staff & Role Governance', icon: 'group' },
+        { id: 'personnel-catalogue', title: 'Sales Personnel Catalogue', icon: 'badge' },
         { id: 'store-directory', title: 'Store & Branch Directory', icon: 'storefront' },
         { id: 'muster-roll', title: 'Muster Roll & Wages', icon: 'view_timeline' },
         { id: 'dev-tracker', title: 'Dev Intelligence Center', icon: 'bug_report' },

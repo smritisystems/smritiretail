@@ -1,0 +1,307 @@
+{
+  "totalCodes": 23,
+  "lookups": {
+    "ActivateItemwiseSalesman": [
+      {
+        "value": 0,
+        "label": "Do not activate Itemwise Salesman"
+      },
+      {
+        "value": 1,
+        "label": "Activate Only Itemwise Salesman"
+      },
+      {
+        "value": 2,
+        "label": "Activate Bill Level And Item Level Salesman"
+      }
+    ],
+    "AllowReactivationOfSlips": [
+      {
+        "value": 0,
+        "label": "Will not be done"
+      },
+      {
+        "value": 1,
+        "label": "Will be done"
+      }
+    ],
+    "ApplyGenDiscOnSpfdVal": [
+      {
+        "value": 0,
+        "label": "Normal Way Of Gen Discount Calculation"
+      },
+      {
+        "value": 1,
+        "label": "Calculate Gen Discount On Specified Value"
+      }
+    ],
+    "BillPrefixDefSetting": [
+      {
+        "value": 0,
+        "label": "Never allow same prefix"
+      },
+      {
+        "value": 2,
+        "label": "Allow Same Prefix for Cash and Credit Transaction like Product-Cash,Service-Credit etc"
+      },
+      {
+        "value": 3,
+        "label": "Allow Same Prefix for Product and Service Transaction like Product-Cash,service-credit etc"
+      },
+      {
+        "value": 4,
+        "label": "Allow Same prefix for All Transaction"
+      }
+    ],
+    "CashDrawPresent": [
+      {
+        "value": 0,
+        "label": "Not Present"
+      },
+      {
+        "value": 1,
+        "label": "Present"
+      }
+    ],
+    "CustDisplayType": [
+      {
+        "value": 2,
+        "label": "IBM Sure One"
+      },
+      {
+        "value": 3,
+        "label": "IBM SP600"
+      }
+    ],
+    "CustomerInsertionsOnTheFly": [
+      {
+        "value": 1,
+        "label": "Never Allow Insertions"
+      },
+      {
+        "value": 2,
+        "label": "Always allow insertions"
+      },
+      {
+        "value": 3,
+        "label": "Only through Max Swipe"
+      },
+      {
+        "value": 4,
+        "label": "Never allow Insertions But Permit entry in the customer Name field"
+      }
+    ],
+    "DefaultPayModeInBilling": [
+      {
+        "value": 1,
+        "label": "Cash"
+      },
+      {
+        "value": 2,
+        "label": "Credit Card"
+      },
+      {
+        "value": 3,
+        "label": "Debit Card"
+      },
+      {
+        "value": 4,
+        "label": "Discount Card"
+      },
+      {
+        "value": 5,
+        "label": "Gift Coupon"
+      },
+      {
+        "value": 6,
+        "label": "Cheques"
+      },
+      {
+        "value": 7,
+        "label": "Advance Receipts"
+      },
+      {
+        "value": 8,
+        "label": "Credit Note"
+      },
+      {
+        "value": 9,
+        "label": "Reward Points"
+      },
+      {
+        "value": 10,
+        "label": "ON-ACC"
+      }
+    ],
+    "EnableReceivable": [
+      {
+        "value": 0,
+        "label": "No"
+      },
+      {
+        "value": 1,
+        "label": "Yes"
+      }
+    ],
+    "EnableRecvopbal": [
+      {
+        "value": 0,
+        "label": "Disable"
+      },
+      {
+        "value": 1,
+        "label": "One Time"
+      },
+      {
+        "value": 2,
+        "label": "Multiple Time"
+      }
+    ],
+    "ExpTrnSlipPrintingType": [
+      {
+        "value": 1,
+        "label": "Slip Printing"
+      },
+      {
+        "value": 50,
+        "label": "Print Engine"
+      }
+    ],
+    "FranchiseeYearOpeningSetting": [
+      {
+        "value": 0,
+        "label": "Financial Year"
+      },
+      {
+        "value": 1,
+        "label": "Any Time"
+      },
+      {
+        "value": 2,
+        "label": "One Time"
+      }
+    ],
+    "GenDiscReasonOpt": [
+      {
+        "value": 1,
+        "label": "Free Hand Text"
+      },
+      {
+        "value": 2,
+        "label": "Only Loaded Code Selected"
+      },
+      {
+        "value": 3,
+        "label": "Both"
+      }
+    ],
+    "LowestHighestPricedItem": [
+      {
+        "value": 1,
+        "label": "Default set to lowest priced item and allow to choose at the time of definition"
+      },
+      {
+        "value": 2,
+        "label": "Default set to lowest priced item and NOT allow to choose at the time of definition"
+      },
+      {
+        "value": 3,
+        "label": "Default set to highest priced item and allow to choose at the time of definition"
+      },
+      {
+        "value": 4,
+        "label": "Default set to highest priced item and NOT allow to choose at the time of definition"
+      }
+    ],
+    "ModeOfSPAppInBilling": [
+      {
+        "value": 1,
+        "label": "Auto Mode"
+      },
+      {
+        "value": 2,
+        "label": "Manual Mode"
+      }
+    ],
+    "Multipleprices": [
+      {
+        "value": 0,
+        "label": "Do not allow Multiple Prices"
+      },
+      {
+        "value": 1,
+        "label": "Allow Multiple Prices for some items"
+      },
+      {
+        "value": 2,
+        "label": "Allow Multiple Prices for all items"
+      }
+    ],
+    "PaySlipPrintingType": [
+      {
+        "value": 0,
+        "label": "DOS Format"
+      }
+    ],
+    "PrintReCallTrnInCondensedMode": [
+      {
+        "value": 0,
+        "label": "Normal mode"
+      },
+      {
+        "value": 1,
+        "label": "Condensed mode"
+      }
+    ],
+    "ReceivablePrintingType": [
+      {
+        "value": 50,
+        "label": "Print Engine"
+      }
+    ],
+    "SMSelectionCompulsary": [
+      {
+        "value": 0,
+        "label": "No"
+      },
+      {
+        "value": 1,
+        "label": "Yes"
+      }
+    ],
+    "SlipFormat": [
+      {
+        "value": 1,
+        "label": "Slip Format 1"
+      },
+      {
+        "value": 50,
+        "label": "Slip Format 2"
+      }
+    ],
+    "StockOutActionInBill": [
+      {
+        "value": 1,
+        "label": "Allow Billing With Warning"
+      },
+      {
+        "value": 2,
+        "label": "Disallow Billing"
+      },
+      {
+        "value": 3,
+        "label": "Stop Bill Update"
+      }
+    ],
+    "ValidateFreeItemsInBill": [
+      {
+        "value": 0,
+        "label": "Not Mandatory"
+      },
+      {
+        "value": 1,
+        "label": "Mandatory"
+      }
+    ]
+  }
+}

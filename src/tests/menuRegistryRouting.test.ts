@@ -15,6 +15,8 @@
 
 import { describe, it, expect } from "vitest";
 import { mapModuleId } from "../components/shell/TabRenderer";
+import { ENTERPRISE_MENU_ITEMS, flattenMenuSearchCatalog } from "../components/shell/EnterpriseMenuBar";
+import { filterNavigationTree } from "../components/shell/navigationAccess";
 
 describe("SMRITI — Menu Registry & Routing Parity Tests", () => {
   const CANONICAL_39_MENU_IDS = [
@@ -83,6 +85,14 @@ describe("SMRITI — Menu Registry & Routing Parity Tests", () => {
     expect(mapModuleId("menu-grn")).toBe("grn-studio");
     expect(mapModuleId("menu-price-revision")).toBe("price-revision");
     expect(mapModuleId("price-revision")).toBe("price-revision");
+    expect(mapModuleId("menu-system-parameters")).toBe("system-parameters");
+    expect(mapModuleId("system-parameters")).toBe("system-parameters");
+
+    // Verify System Parameters remains visible under Setup -> General & Setup root even if resolvedNavigationIds only includes masters/company-setup
+    const filtered = filterNavigationTree(ENTERPRISE_MENU_ITEMS, ["masters", "company-setup"]);
+    const setupMenu = filtered.find((m) => m.id === "setup-menu");
+    const setupEntries = flattenMenuSearchCatalog(setupMenu ? [setupMenu] : []);
+    expect(setupEntries.some((e) => e.moduleId === "system-parameters" && e.label === "System Parameters")).toBe(true);
   });
 
   it("should map modern warehouse and operational modules", () => {

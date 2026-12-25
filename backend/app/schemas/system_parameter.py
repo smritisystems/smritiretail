@@ -13,7 +13,7 @@ Classification: Internal
 """
 
 from datetime import date, datetime
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -39,6 +39,9 @@ class SystemParameterResponse(BaseModel):
     scope_level: str
     terminal_id: str
     is_locked: bool = False
+    display_order: int = 0
+    default_value: Optional[str] = None
+    options_json: Optional[List[Dict[str, Any]]] = None
     created_at: Optional[datetime] = None
     modified_at: Optional[datetime] = None
 

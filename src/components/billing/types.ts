@@ -77,9 +77,14 @@ export type LegacyPaymentModeDisplay =
   | "Cash"
   | "Credit Card"
   | "Debit Card"
+  | "Discount Card"
+  | "Gift Voucher"
   | "Cheque"
-  | "UPI"
+  | "Advance Receipt"
   | "Credit Note"
+  | "Reward Points"
+  | "UPI"
+  | "Bank Transfer"
   | "Split"
   | "Credit"
   | "On Account";
@@ -135,7 +140,13 @@ export function toCanonicalPaymentMode(raw: string | PaymentMode | null | undefi
     case "GIFT_VOUCHER":
     case "VOUCHER":
     case "GIFT_CARD":
+    case "GIFT_COUPON":
       return "GIFT_VOUCHER";
+    case "DISCOUNT_CARD":
+      return "CARD";
+    case "ADVANCE_RECEIPT":
+    case "ADVANCE_RECEIPTS":
+      return "STORE_CREDIT";
     default:
       if ((CANONICAL_PAYMENT_MODES as readonly string[]).includes(normalized)) {
         return normalized as CanonicalPaymentMode;

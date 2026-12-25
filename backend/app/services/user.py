@@ -135,6 +135,11 @@ def to_staff_response(user: User) -> StaffUserResponse:
         notificationSettings=notifications,
         roleId=user.role_id,
         role_id=user.role_id,
+        accountExpiresAt=getattr(user, "account_expires_at", None),
+        allowInBilling=True,
+        failedAttempts=int(getattr(user, "failed_login_attempts", 0) or 0),
+        lockedUntil=getattr(user, "locked_until", None),
+        passwordUpdatedAt=getattr(user, "password_updated_at", None),
     )
 
 
@@ -504,6 +509,9 @@ class UserService:
             )
         validate_password_strength(req.new_password)
         user.hashed_password = hash_password(req.new_password)
+        user.password_updated_at = datetime.now(timezone.utc)
+        user.failed_login_attempts = 0
+        user.locked_until = None
         user.modified_at = datetime.now(timezone.utc)
         user.status = "Active"
         await self._record_audit(
@@ -662,6 +670,8 @@ class UserService:
             role_id=assigned_role_id,
             is_active=True,
             is_deleted=False,
+            account_expires_at=req.accountExpiresAt,
+            password_updated_at=datetime.now(timezone.utc),
             company_id=comp_id,
             branch_id=resolved_branch_id,
             employee_id=emp_id,
@@ -761,9 +771,20 @@ class UserService:
                 user.is_active = (req.status == "Active")
                 if req.status == "Active":
                     user.is_deleted = False
+                    user.failed_login_attempts = 0
+                    user.locked_until = None
+            if getattr(req, "unlockAccount", False):
+                user.is_active = True
+                user.is_deleted = False
+                user.status = "Active"
+                user.failed_login_attempts = 0
+                user.locked_until = None
             if req.passwordHash is not None:
                 validate_password_strength(req.passwordHash)
                 user.hashed_password = hash_password(req.passwordHash)
+                user.password_updated_at = datetime.now(timezone.utc)
+                user.failed_login_attempts = 0
+                user.locked_until = None
             if req.department is not None: user.department = req.department
             if req.designation is not None: user.designation = req.designation
             if req.branch is not None: user.branch = req.branch
@@ -777,6 +798,8 @@ class UserService:
             if req.salary is not None: user.salary_json = req.salary.json()
             if req.payment is not None: user.payment_json = req.payment.json()
             if req.performance is not None: user.performance_json = req.performance.json()
+            if "accountExpiresAt" in req.model_fields_set:
+                user.account_expires_at = req.accountExpiresAt
 
         # Fields editable by cashier for self
         if req.displayName is not None: user.display_name = req.displayName
@@ -888,7 +911,16 @@ class UserService:
                 q = q.where(User.role == UserRole[norm_role])
             else:
                 q = q.where(User.role == role_filter)
-        if status_filter:
+        if status_filter == "Locked":
+            now_utc = datetime.now(timezone.utc)
+            q = q.where(
+                or_(
+                    User.status.in_(("Inactive", "Locked")),
+                    User.is_active == False,
+                    User.locked_until > now_utc,
+                )
+            )
+        elif status_filter:
             q = q.where(User.status == status_filter)
         if search:
             search_clause = or_(

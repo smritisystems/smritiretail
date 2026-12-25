@@ -58,6 +58,7 @@ const CrmStudioTab = lazy(() => import("../CrmStudioTab.tsx").then(m => ({ defau
 const LoyaltyStudioTab = lazy(() => import("../LoyaltyStudioTab.tsx").then(m => ({ default: m.LoyaltyStudioTab })));
 const ApprovalMatrixTab = lazy(() => import("../ApprovalMatrixTab.tsx").then(m => ({ default: m.ApprovalMatrixTab })));
 const StaffManagementTab = lazy(() => import("../StaffManagementTab.tsx").then(m => ({ default: m.StaffManagementTab })));
+const SalesPersonnelCatalogueWs = lazy(() => import("../staff/SalesPersonnelCatalogueWs.tsx").then(m => ({ default: m.SalesPersonnelCatalogueWs })));
 const PrintStudioTab = lazy(() => import("../../print_engine/PrintStudioTab.tsx").then(m => ({ default: m.PrintStudioTab })));
 const PrintHistoryTab = lazy(() => import("../../print_engine/PrintHistoryTab.tsx").then(m => ({ default: m.PrintHistoryTab })));
 const TrainingAcademyTab = lazy(() => import("../training/TrainingAcademyTab.tsx").then(m => ({ default: m.TrainingAcademyTab })));
@@ -94,6 +95,7 @@ const PriceRevisionStudioWorkspace = lazy(() => import("../pricing/PriceRevision
 const SalesFactorsStudioTab = lazy(() => import("../pricing/SalesFactorsStudioTab.tsx").then(m => ({ default: m.SalesFactorsStudioTab })));
 const CostTruthDashboardTab = lazy(() => import("../finance/CostTruthDashboardTab.tsx").then(m => ({ default: m.CostTruthDashboardTab })));
 const GstTaxMappingStudio = lazy(() => import("../catalogue/GstTaxMappingStudio.tsx").then(m => ({ default: m.GstTaxMappingStudio })));
+const PaymentModesStudio = lazy(() => import("../catalogue/PaymentModesStudio.tsx").then(m => ({ default: m.PaymentModesStudio })));
 const MerchandiseHierarchyTab = lazy(() => import("../catalogue/MerchandiseHierarchyTab.tsx").then(m => ({ default: m.MerchandiseHierarchyTab })));
 const VisualReportsDashboardTab = lazy(() => import("../reports/VisualReportsDashboardTab.tsx").then(m => ({ default: m.VisualReportsDashboardTab })));
 const ProcurementVisualReportsTab = lazy(() => import("../procurement/ProcurementVisualReportsTab.tsx").then(m => ({ default: m.ProcurementVisualReportsTab })));
@@ -231,6 +233,12 @@ export const mapModuleId = (id: string): string => {
     "tax-master": "gst-tax-master",
     "duties-taxes": "gst-tax-master",
     "hsn-master": "gst-tax-master",
+    "gst-tax-purchase": "gst-tax-purchase",
+    "gst-tax-masters": "gst-tax-masters",
+    "gst-tax-revisions": "gst-tax-revisions",
+    "payment-modes": "payment-modes",
+    "payment-mode": "payment-modes",
+    "menu-payment-modes": "payment-modes",
     "merchandise-hierarchy": "merchandise-hierarchy",
     "item-classification": "merchandise-hierarchy",
     "menu-ufe": "ufe",
@@ -246,6 +254,13 @@ export const mapModuleId = (id: string): string => {
     "menu-sales-factors": "sales-factors",
     "menu-data-exchange": "data-exchange",
     "menu-staff-management": "staff-management",
+    "system-parameters": "system-parameters",
+    "menu-system-parameters": "system-parameters",
+    "system_parameters": "system-parameters",
+    "sysparam": "system-parameters",
+    "personnel-catalogue": "personnel-catalogue",
+    "menu-personnel-catalogue": "personnel-catalogue",
+    "personnel-listing": "personnel-catalogue",
     "menu-attendance": "attendance-workspace",
     "menu-attendance-workspace": "attendance-workspace",
     "attendance-register": "attendance-workspace",
@@ -311,6 +326,11 @@ export const mapModuleId = (id: string): string => {
     "store_directory": "store-directory",
     stores: "store-directory",
     "menu-store-directory": "store-directory",
+    "brand-principal-visibility": "brand-principal-visibility",
+    "menu-chain-visibility": "brand-principal-visibility",
+    "chain-stock-matrix": "chain-stock-matrix",
+    "stock-across-chain": "chain-stock-matrix",
+    "franchisee-details": "franchisee-details",
     "corporate-customer-360": "corporate-customer-360",
     "customer-360": "corporate-customer-360",
     "corporate-360": "corporate-customer-360",
@@ -427,6 +447,14 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
     case "staff-management":
       return (
         <StaffManagementTab
+          currentUser={currentUser}
+          onNotification={addNotification}
+          onNavigate={(modId) => setActiveTab(mapModuleId(modId))}
+        />
+      );
+    case "personnel-catalogue":
+      return (
+        <SalesPersonnelCatalogueWs
           currentUser={currentUser}
           onNotification={addNotification}
           onNavigate={(modId) => setActiveTab(mapModuleId(modId))}
@@ -632,11 +660,46 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
     case "hsn-master":
       return (
         <GstTaxMappingStudio
+          key="gst-tax-mapping"
+          initialTab="mapping"
           products={products}
           onRefreshProducts={fetchSystemState}
           onNotification={addNotification}
         />
       );
+    case "gst-tax-purchase":
+      return (
+        <GstTaxMappingStudio
+          key="gst-tax-purchase"
+          initialTab="purchase"
+          products={products}
+          onRefreshProducts={fetchSystemState}
+          onNotification={addNotification}
+        />
+      );
+    case "gst-tax-masters":
+      return (
+        <GstTaxMappingStudio
+          key="gst-tax-masters"
+          initialTab="masters"
+          products={products}
+          onRefreshProducts={fetchSystemState}
+          onNotification={addNotification}
+        />
+      );
+    case "gst-tax-revisions":
+      return (
+        <GstTaxMappingStudio
+          key="gst-tax-revisions"
+          initialTab="revisions"
+          products={products}
+          onRefreshProducts={fetchSystemState}
+          onNotification={addNotification}
+        />
+      );
+    case "payment-modes":
+    case "payment-mode":
+      return <PaymentModesStudio onNotification={addNotification} />;
     case "merchandise-hierarchy":
     case "item-classification":
       return (
@@ -710,7 +773,7 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
     case "system-parameters":
     case "parameters-studio":
     case "sys-params":
-      return <SmritiSystemParametersStudio onClose={() => setActiveTab("dashboard")} />;
+      return <SmritiSystemParametersStudio inline={true} onClose={() => setActiveTab("dashboard")} />;
     case "company-profile":
     case "company-settings":
       return <CompanyProfileStudio onClose={() => setActiveTab("dashboard")} onNotification={addNotification} />;
@@ -854,7 +917,13 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
     case "store-directory":
     case "store_directory":
     case "stores":
-      return <StoreDirectoryWs />;
+      return <StoreDirectoryWs key="network" initialTab="network" onNotification={addNotification} />;
+    case "chain-stock-matrix":
+      return <StoreDirectoryWs key="chain-stock" initialTab="chain-stock" onNotification={addNotification} />;
+    case "brand-principal-visibility":
+      return <StoreDirectoryWs key="visibility" initialTab="visibility" onNotification={addNotification} />;
+    case "franchisee-details":
+      return <StoreDirectoryWs key="franchisee" initialTab="franchisee" onNotification={addNotification} />;
     case "corporate-customer-360":
     case "customer-360":
     case "corporate-360":

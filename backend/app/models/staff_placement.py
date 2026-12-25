@@ -10,7 +10,8 @@ class StaffPlacementAssignment(BaseEntity):
     __tablename__ = "staff_placement_assignments"
 
     id = Column(String(50), primary_key=True, default=lambda: f"spa-{uuid_pkg.uuid4().hex[:12]}")
-    staff_user_id = Column(String(50), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    staff_user_id = Column(String(50), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True)
+    participant_id = Column(String(50), ForeignKey("commission_participants.id", ondelete="RESTRICT"), nullable=True, index=True)
     placement_type = Column(String(30), nullable=False)  # INTERNAL_BRANCH | CUSTOMER_STORE | THIRD_PARTY_STORE
     internal_branch_id = Column(String(50), ForeignKey("branches.id", ondelete="RESTRICT"), nullable=True, index=True)
     internal_store_id = Column(String(50), nullable=True, index=True)  # Legacy store ref; FK severed in migration v1454
@@ -45,7 +46,19 @@ class StaffPlacementAssignment(BaseEntity):
             "uq_staff_placement_active_cdl_user",
             "company_id", "staff_user_id", "host_delivery_location_id",
             unique=True,
-            postgresql_where=text("is_deleted = false AND status = 'ACTIVE' AND host_delivery_location_id IS NOT NULL"),
+            postgresql_where=text("is_deleted = false AND status = 'ACTIVE' AND host_delivery_location_id IS NOT NULL AND staff_user_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_staff_placement_active_branch_participant",
+            "company_id", "participant_id", "internal_branch_id",
+            unique=True,
+            postgresql_where=text("is_deleted = false AND status = 'ACTIVE' AND internal_branch_id IS NOT NULL AND participant_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_staff_placement_active_cdl_participant",
+            "company_id", "participant_id", "host_delivery_location_id",
+            unique=True,
+            postgresql_where=text("is_deleted = false AND status = 'ACTIVE' AND host_delivery_location_id IS NOT NULL AND participant_id IS NOT NULL"),
         ),
         Index(
             "uq_store_active_primary_rep",
@@ -62,6 +75,7 @@ class StaffPlacementAssignment(BaseEntity):
     )
 
     staff_user = relationship("User", foreign_keys=[staff_user_id])
+    participant = relationship("CommissionParticipant", foreign_keys=[participant_id])
     approved_by_user = relationship("User", foreign_keys=[approved_by])
     internal_branch = relationship("Branch", foreign_keys=[internal_branch_id])
     host_customer = relationship("Customer", foreign_keys=[host_customer_id])

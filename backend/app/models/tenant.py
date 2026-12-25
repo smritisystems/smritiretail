@@ -14,7 +14,7 @@ License      : Proprietary Commercial Software
 import uuid as uuid_pkg
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, String, Text, text
 from sqlalchemy.orm import relationship
 
 from ..db.base import Base
@@ -67,12 +67,21 @@ class Company(Base):
 
 class Branch(Base):
     __tablename__ = "branches"
+    __table_args__ = (
+        Index(
+            "uq_branches_company_code_active",
+            "company_id",
+            "code",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
+    )
 
     id = Column(String(50), primary_key=True)
     uuid = Column(String(36), default=lambda: str(uuid_pkg.uuid4()), unique=True, nullable=False)
     company_id = Column(String(50), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True)
     name = Column(String(255), nullable=False)
-    code = Column(String(50), nullable=False, unique=True)
+    code = Column(String(50), nullable=False, index=True)
     identity_code = Column(String(100), nullable=True, unique=True, index=True)
     is_active = Column(Boolean, default=True)
     is_deleted = Column(Boolean, default=False)

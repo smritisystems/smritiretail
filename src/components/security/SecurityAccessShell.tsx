@@ -46,13 +46,14 @@ import {
   Activity,
   UserCircle2,
   KeyRound,
-  Menu,
   Settings,
   Star,
   CheckCircle2,
   AlertTriangle,
   X,
 } from "lucide-react";
+import { PageHeader } from "../ui/PageHeader.tsx";
+import { SubNavTabs } from "../ui/SubNavTabs.tsx";
 import { UsersView } from "./UsersView.tsx";
 import { DataAccessView } from "./DataAccessView.tsx";
 import { MenuAccessView } from "./MenuAccessView.tsx";
@@ -183,7 +184,6 @@ export const SecurityAccessShell: React.FC<SecurityAccessShellProps> = ({
   onNavigateAway,
 }) => {
   const [activeSection, setActiveSection] = useState<SecuritySection>(initialSection);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [showAdminMenuModal, setShowAdminMenuModal] = useState<boolean>(false);
   const [showClassicSecDlg, setShowClassicSecDlg] = useState<boolean>(false);
@@ -196,7 +196,6 @@ export const SecurityAccessShell: React.FC<SecurityAccessShellProps> = ({
   }, []);
 
   const meta = SECTION_META[activeSection];
-  const showPrimaryTabs = PRIMARY_TABS.some(t => t.id === activeSection);
 
   const renderContent = () => {
     switch (activeSection) {
@@ -227,118 +226,34 @@ export const SecurityAccessShell: React.FC<SecurityAccessShellProps> = ({
   };
 
   return (
-    <div className="flex h-full w-full bg-[#f8fafc] font-sans overflow-hidden">
-
-      {/* ── Dark navy sidebar ── */}
-      <aside
-        className={"flex flex-col bg-[#0f172a] text-white transition-all duration-200 shrink-0 " + (sidebarOpen ? "w-56" : "w-0 overflow-hidden")}
-        aria-label="Security & Access navigation"
-      >
-        {/* Brand header */}
-        <div className="px-4 py-4 border-b border-white/10 flex items-center gap-2.5 shrink-0">
-          <div className="w-8 h-8 bg-[#1e40af] rounded-lg flex items-center justify-center shrink-0">
-            <Shield size={16} className="text-white" aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-white leading-tight">Security &amp; Access</div>
-            <div className="text-[9px] font-mono text-white/40">RBAC Control Center</div>
-          </div>
-        </div>
-
-        {/* Nav groups */}
-        <nav className="flex-1 overflow-y-auto py-3 space-y-4 px-2" aria-label="Security module navigation">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.heading}>
-              <div className="text-[9px] font-mono font-bold uppercase tracking-[0.18em] text-white/30 px-2 mb-1.5">
-                {group.heading}
-              </div>
-              <ul className="space-y-0.5" role="list">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeSection === item.id;
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        aria-current={active ? "page" : undefined}
-                        onClick={() => setActiveSection(item.id)}
-                        className={
-                          "w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 " +
-                          (active ? "bg-[#1e40af] text-white font-bold" : "text-white/60 hover:bg-white/[0.08] hover:text-white")
-                        }
-                      >
-                        <Icon size={14} className="shrink-0" aria-hidden="true" />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </nav>
-
-        {/* Footer status */}
-        <div className="px-4 py-3 border-t border-white/10 shrink-0">
-          <div className="flex items-center gap-1.5 text-[9px] font-mono text-white/30">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" aria-hidden="true" />
-            Enterprise RBAC Active
-          </div>
-        </div>
-      </aside>
-
-      {/* ── Content pane ── */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-
-        {/* Header */}
-        <header className="bg-[#0B2D6B] text-white border-b border-white/15 px-5 py-3.5 flex items-center gap-4 shrink-0 flex-wrap">
-          <button
-            type="button"
-            aria-label={sidebarOpen ? "Close sidebar" : "Open sidebar"}
-            aria-expanded={sidebarOpen}
-            onClick={() => setSidebarOpen(o => !o)}
-            className="p-1.5 rounded-lg text-slate-200 hover:bg-white/15 transition shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer"
-          >
-            <Menu size={16} aria-hidden="true" />
-          </button>
-
-          <div className="w-10 h-10 bg-white/10 border border-white/20 rounded-xl flex items-center justify-center shrink-0" aria-hidden="true">
-            <Shield size={20} className="text-amber-300" />
-          </div>
-
-          <div className="flex-1 min-w-0">
-            <h1 className="text-base font-bold text-white font-display leading-tight">{meta.title}</h1>
-            <p className="text-xs text-slate-200 mt-0.5">{meta.sub}</p>
-          </div>
-
-          <button
-            type="button"
-            id="security-admin-menu-mgmt-btn"
-            onClick={() => setShowAdminMenuModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-lg text-xs font-semibold transition cursor-pointer"
-            title="Configure Global Menu Registry & Navigation Nodes"
-          >
-            <Settings size={13} />
-            <span className="hidden sm:inline">Menu Registry</span>
-          </button>
-
-          <button
-            type="button"
-            id="security-classic-dlg-btn"
-            onClick={() => setShowClassicSecDlg(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-lg text-xs font-semibold transition cursor-pointer"
-            title="Open Classic Security Management Dialog"
-          >
-            <Shield size={13} />
-            <span className="hidden sm:inline">Classic Dialog</span>
-          </button>
-
-          {toast && (
+    <div className="w-full max-w-none flex flex-col h-full bg-[#f8fafc] font-sans overflow-hidden">
+      <PageHeader
+        icon={<Shield size={18} />}
+        title={meta.title}
+        subtitle={meta.sub}
+        secondaryActions={[
+          {
+            id: "security-admin-menu-mgmt-btn",
+            label: "Menu Registry",
+            icon: <Settings size={14} />,
+            onClick: () => setShowAdminMenuModal(true),
+            title: "Configure Global Menu Registry & Navigation Nodes",
+          },
+          {
+            id: "security-classic-dlg-btn",
+            label: "Classic Dialog",
+            icon: <Shield size={14} />,
+            onClick: () => setShowClassicSecDlg(true),
+            title: "Open Classic Security Management Dialog",
+          },
+        ]}
+        rightSlot={
+          toast ? (
             <div
               role="status"
               aria-live="polite"
               className={
-                "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border shrink-0 " +
+                "flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border shrink-0 " +
                 (toast.type === "success" ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                   : toast.type === "error" ? "bg-rose-50 border-rose-200 text-rose-700"
                   : "bg-amber-50 border-amber-200 text-amber-800")
@@ -352,42 +267,32 @@ export const SecurityAccessShell: React.FC<SecurityAccessShellProps> = ({
                 <X size={12} aria-hidden="true" />
               </button>
             </div>
-          )}
-        </header>
+          ) : undefined
+        }
+      />
 
-        {/* Primary tab bar */}
-        {showPrimaryTabs && (
-          <div className="bg-white border-b border-[#e2e8f0] px-5 shrink-0" role="tablist" aria-label="Security module tabs">
-            <div className="flex items-center overflow-x-auto scrollbar-none">
-              {PRIMARY_TABS.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeSection === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setActiveSection(tab.id)}
-                    className={
-                      "flex items-center gap-1.5 px-4 py-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B2D6B] focus-visible:ring-offset-1 cursor-pointer " +
-                      (active ? "border-[#0B2D6B] text-[#0B2D6B] font-bold" : "border-transparent text-[#64748b] hover:text-[#0f172a] hover:border-[#cbd5e1]")
-                    }
-                  >
-                    <Icon size={13} aria-hidden="true" />
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+      <SubNavTabs
+        activeTabId={activeSection}
+        onChange={(id) => setActiveSection(id as SecuritySection)}
+        tabs={[
+          ...PRIMARY_TABS.map((t) => ({
+            id: t.id,
+            label: t.label,
+            icon: <t.icon size={13} />,
+          })),
+          { id: "locked-users", label: "Locked Users", icon: <Lock size={13} /> },
+        ]}
+        secondaryActions={[
+          { id: "sec-my-profile", label: "My Profile", icon: <UserCircle2 size={13} />, onClick: () => setActiveSection("my-profile") },
+          { id: "sec-change-pwd", label: "Change Password", icon: <KeyRound size={13} />, onClick: () => setActiveSection("change-password") },
+          { id: "sec-shortcuts", label: "Menu Shortcuts", icon: <Star size={13} />, onClick: () => setActiveSection("menu-shortcuts") },
+          { id: "sec-config", label: "Security Config", icon: <Settings size={13} />, onClick: () => setActiveSection("security-config") },
+        ]}
+      />
 
-        {/* Content */}
-        <main className="flex-1 overflow-hidden" aria-label={meta.title}>
-          {renderContent()}
-        </main>
-      </div>
+      <main className="w-full max-w-none flex-1 overflow-hidden" aria-label={meta.title}>
+        {renderContent()}
+      </main>
 
       {showAdminMenuModal && (
         <AdminMenuManagementModal

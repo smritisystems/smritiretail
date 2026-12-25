@@ -44,7 +44,7 @@ export const LockedUsersView: React.FC<Props> = ({ onNotification }) => {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res: any = await apiFetchV1("/users/?status=Inactive&limit=100");
+      const res: any = await apiFetchV1("/users/?status=Locked&limit=100");
       if (Array.isArray(res?.users)) {
         setUsers(res.users.map((u: any) => ({
           id: u.id || u.userId,
@@ -70,7 +70,7 @@ export const LockedUsersView: React.FC<Props> = ({ onNotification }) => {
       await apiFetchV1(`/users/${userId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "Active" }),
+        body: JSON.stringify({ status: "Active", unlockAccount: true }),
       });
       notify("success", `${name} unlocked.`);
       void load();

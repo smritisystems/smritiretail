@@ -75,14 +75,40 @@ class StaffPhotoPayload(BaseModel):
 
 class PersonnelOut(BaseModel):
     id: str
+    code: Optional[str] = None
     person_name: str
-    user_id: Optional[str]
-    participant_role: str
-    is_active: bool
-    created_at: str
+    user_id: Optional[str] = None
+    mobile: Optional[str] = None
+    roles: List[str] = []
+    participant_role: str = "SALESPERSON"
+    allow_in_billing: bool = True
+    status: str = "Active"
+    is_active: bool = True
+    deactivation_reason: Optional[str] = None
+    deactivated_at: Optional[str] = None
+    created_at: str = ""
 
     class Config:
         from_attributes = True
+
+
+class PersonnelCreate(BaseModel):
+    person_name: str
+    code: Optional[str] = None
+    mobile: Optional[str] = None
+    roles: List[str] = ["SALESPERSON"]
+    allow_in_billing: bool = True
+    user_id: Optional[str] = None
+
+
+class PersonnelUpdate(BaseModel):
+    person_name: Optional[str] = None
+    code: Optional[str] = None
+    mobile: Optional[str] = None
+    roles: Optional[List[str]] = None
+    allow_in_billing: Optional[bool] = None
+    is_active: Optional[bool] = None
+    deactivation_reason: Optional[str] = None
 
 class IncentiveOut(BaseModel):
     id: str
@@ -189,6 +215,7 @@ class CommissionSettleRequest(BaseModel):
 
 class StaffPlacementCreate(BaseModel):
     placement_type: str
+    participant_id: Optional[str] = None
     internal_branch_id: Optional[str] = None
     internal_store_id: Optional[str] = None
     host_customer_id: Optional[str] = None
@@ -213,6 +240,7 @@ def _placement_payload(row: StaffPlacementAssignment) -> dict:
     return {
         "id": row.id,
         "staff_user_id": row.staff_user_id,
+        "participant_id": getattr(row, "participant_id", None),
         "company_id": row.company_id,
         "branch_id": row.branch_id,
         "placement_type": row.placement_type,
@@ -444,6 +472,7 @@ def _merge_staff_profile(user: User, profile: Optional[StaffProfile]) -> dict:
         "preferences_json": "preferences",
         "notification_settings_json": "notificationSettings",
         "status": "status",
+        "allow_in_billing": "allowInBilling",
     }
     json_fields = {
         "salary_json": "salary",
@@ -517,10 +546,14 @@ async def _staff_directory_record(
     return _merge_staff_profile(user, profile)
 
 
+NON_BILLING_ROLES = {"AUDITOR", "ACCOUNTANT", "VIEWER", "REPORT_USER"}
+
+
 @router.get("", response_model=None)
 @router.get("/", response_model=None)
 async def list_staff_f2_lookup(
     q: Optional[str] = Query(default=None),
+    for_billing: bool = Query(default=False),
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     tenant: TenantContext = Depends(get_tenant_context),
@@ -531,8 +564,13 @@ async def list_staff_f2_lookup(
     """
     F2 Universal Lookup endpoint for sales staff and personnel.
     Returns staff items matching LOOKUP_REGISTRY contract (code, name, role, counter).
+    When for_billing=true, returns active, non-expired billing-eligible staff and
+    login-less floor salespeople (from commission_participants) with allow_in_billing=true.
     """
     cid = tenant.company_id or "COMP-001"
+    search_term = q.strip().lower() if q and q.strip() else None
+    now_utc = datetime.now(timezone.utc)
+
     stmt = select(User).where(
         or_(User.company_id == cid, User.company_id.is_(None)),
         User.is_deleted == False,
@@ -555,22 +593,83 @@ async def list_staff_f2_lookup(
     ))).scalars().all()
     profiles_by_user = {profile.user_id: profile for profile in profiles}
 
+    participants = (await company_db.execute(select(CommissionParticipant).where(
+        CommissionParticipant.company_id == cid,
+        CommissionParticipant.is_deleted == False,
+    ).order_by(CommissionParticipant.person_name.asc()))).scalars().all()
+    participants_by_user = {p.user_id: p for p in participants if p.user_id}
+
     items = []
+    seen_ids = set()
     for u in users:
         prof = profiles_by_user.get(u.id)
-        code = getattr(u, "employee_code", None) or u.username
+        linked_part = participants_by_user.get(u.id)
+        role_str = str(getattr(u, "role", None) or "Salesperson").replace("UserRole.", "").upper()
+        expires_at = getattr(u, "account_expires_at", None)
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        locked_until = getattr(u, "locked_until", None)
+        if locked_until is not None and locked_until.tzinfo is None:
+            locked_until = locked_until.replace(tzinfo=timezone.utc)
+        is_expired = bool(expires_at and now_utc >= expires_at)
+        is_locked_now = bool(locked_until and now_utc < locked_until)
+        is_active = bool(getattr(u, "is_active", True)) and not is_expired and not is_locked_now
+        allow_in_billing = bool(getattr(prof, "allow_in_billing", True)) if prof is not None else True
+        if linked_part is not None and getattr(linked_part, "allow_in_billing", True) is False:
+            allow_in_billing = False
+
+        if for_billing:
+            if not is_active or not allow_in_billing:
+                continue
+            if role_str in NON_BILLING_ROLES:
+                continue
+
+        code = getattr(u, "employee_code", None) or (linked_part.code if linked_part and linked_part.code else None) or u.username
         name = getattr(u, "full_name", None) or getattr(u, "display_name", None) or u.username
-        role = getattr(u, "role", None) or "Salesperson"
         counter = getattr(prof, "counter", None) or "Main Counter"
+        seen_ids.add(u.id)
         items.append({
             "id": u.id,
             "code": code,
             "name": name,
-            "role": str(role).replace("UserRole.", ""),
+            "role": role_str,
             "counter": counter,
             "mobile": getattr(u, "mobile", ""),
             "email": getattr(u, "email", ""),
-            "status": "Active" if getattr(u, "is_active", True) else "Inactive",
+            "status": "Active" if is_active else ("Expired" if is_expired else ("Locked" if is_locked_now else "Inactive")),
+            "allowInBilling": allow_in_billing,
+            "isSystemUser": True,
+        })
+
+    # Include floor salespeople & external personnel stored in commission_participants without a User login
+    for p in participants:
+        if p.user_id and p.user_id in seen_ids:
+            continue
+        p_active = bool(getattr(p, "is_active", True)) and str(getattr(p, "status", "Active") or "Active").upper() == "ACTIVE"
+        p_allow = bool(getattr(p, "allow_in_billing", True))
+        if for_billing and (not p_active or not p_allow):
+            continue
+        p_code = (p.code or "").strip() or p.id[-6:].upper()
+        p_name = p.person_name
+        p_mobile = p.mobile or ""
+        if search_term:
+            haystack = f"{p_code} {p_name} {p_mobile}".lower()
+            if search_term not in haystack:
+                continue
+        roles_list = p.roles if isinstance(p.roles, list) else []
+        primary_role = str(roles_list[0]) if roles_list else "SALESPERSON"
+        items.append({
+            "id": p.user_id or p.id,
+            "participantId": p.id,
+            "code": p_code,
+            "name": p_name,
+            "role": primary_role,
+            "counter": "Sales Floor",
+            "mobile": p_mobile,
+            "email": "",
+            "status": "Active" if p_active else "Inactive",
+            "allowInBilling": p_allow,
+            "isSystemUser": False,
         })
 
     paged = items[offset:offset + limit]
@@ -754,7 +853,7 @@ async def update_staff_directory_profile(
         "branch": "branch", "departmentId": "department_id", "designationId": "designation_id",
         "dateOfJoining": "date_of_joining", "reportingManager": "reporting_manager",
         "employmentType": "employment_type", "allowedBranches": "allowed_branches", "photo": "photo",
-        "status": "status",
+        "status": "status", "allowInBilling": "allow_in_billing",
     }
     values = payload.model_dump(exclude_unset=True)
     user_service = UserService(control_db, tenant)
@@ -772,6 +871,10 @@ async def update_staff_directory_profile(
 
     if "fullName" in values and values["fullName"] != user.full_name:
         user.full_name = str(values["fullName"])[:200]
+        control_user_updated = True
+
+    if "accountExpiresAt" in values:
+        user.account_expires_at = values["accountExpiresAt"]
         control_user_updated = True
 
     if "status" in values and values["status"] != user.status:
@@ -992,38 +1095,170 @@ async def get_staff_photo(filename: str):
 # GET /api/v1/staff/personnel
 # ---------------------------------------------------------------------------
 
+def _serialize_personnel(p: CommissionParticipant) -> PersonnelOut:
+    roles_list = [str(r) for r in (p.roles if isinstance(p.roles, list) else [])]
+    primary_role = roles_list[0] if roles_list else "SALESPERSON"
+    is_active = bool(getattr(p, "is_active", True)) and str(getattr(p, "status", "Active") or "Active").upper() == "ACTIVE"
+    deactivated_at_val = getattr(p, "deactivated_at", None)
+    return PersonnelOut(
+        id=p.id,
+        code=getattr(p, "code", None),
+        person_name=p.person_name,
+        user_id=getattr(p, "user_id", None),
+        mobile=getattr(p, "mobile", None),
+        roles=roles_list or ["SALESPERSON"],
+        participant_role=primary_role,
+        allow_in_billing=bool(getattr(p, "allow_in_billing", True)),
+        status=getattr(p, "status", None) or ("Active" if is_active else "Inactive"),
+        is_active=is_active,
+        deactivation_reason=getattr(p, "deactivation_reason", None),
+        deactivated_at=str(deactivated_at_val)[:10] if deactivated_at_val else None,
+        created_at=str(p.created_at)[:10] if p.created_at else "",
+    )
+
+
 @router.get("/personnel", response_model=List[PersonnelOut])
 async def list_personnel(
-    role:        Optional[str] = Query(default=None, description="Filter by role e.g. SALESPERSON, DRIVER"),
+    role: Optional[str] = Query(default=None, description="Filter by role e.g. SALESPERSON, DRIVER"),
     active_only: bool = Query(default=True),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
     """
-    STAFF-001 -- Personnel Catalogue (Shoper9: SR442900.EXE MnuNo 612/6121).
-    Lists all registered participants (salespersons, drivers, agents, referrers).
+    STAFF-001 -- Personnel Catalogue (floor salespeople, drivers, agents, referrers).
     Backed by commission_participants table.
     """
-    stmt = select(CommissionParticipant).where(CommissionParticipant.is_deleted == False)
+    stmt = select(CommissionParticipant).where(
+        CommissionParticipant.company_id == tenant.company_id,
+        CommissionParticipant.is_deleted == False,
+    )
     if active_only:
-        stmt = stmt.where(CommissionParticipant.is_active == True)
-    if role:
-        stmt = stmt.where(CommissionParticipant.participant_role.ilike(f"%{role}%"))
+        stmt = stmt.where(
+            CommissionParticipant.is_active == True,
+            func.upper(func.coalesce(CommissionParticipant.status, "Active")) == "ACTIVE",
+        )
     stmt = stmt.order_by(CommissionParticipant.person_name)
     participants = (await db.execute(stmt)).scalars().all()
 
-    return [
-        PersonnelOut(
-            id=p.id,
-            person_name=p.person_name,
-            user_id=getattr(p, "user_id", None) or p.id,
-            participant_role=getattr(p, "participant_role", "SALESPERSON") or "SALESPERSON",
-            is_active=getattr(p, "is_active", True),
-            created_at=str(p.created_at)[:10] if p.created_at else "",
-        )
-        for p in participants
-    ]
+    if role and role.strip():
+        role_needle = role.strip().upper()
+        participants = [
+            p for p in participants
+            if any(role_needle in str(r).upper() for r in (p.roles if isinstance(p.roles, list) else ["SALESPERSON"]))
+        ]
+
+    return [_serialize_personnel(p) for p in participants]
+
+
+@router.post("/personnel", response_model=PersonnelOut, status_code=201)
+async def create_personnel(
+    req: PersonnelCreate,
+    tenant: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Register a login-less floor salesperson or commission participant."""
+    _require_manager(current_user)
+    clean_name = (req.person_name or "").strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Please enter the salesperson's full name.")
+
+    clean_code = req.code.strip().upper()[:16] if req.code and req.code.strip() else None
+    if clean_code:
+        existing_code = (await db.execute(select(CommissionParticipant.id).where(
+            CommissionParticipant.company_id == tenant.company_id,
+            CommissionParticipant.is_deleted == False,
+            func.upper(CommissionParticipant.code) == clean_code,
+        ).limit(1))).scalar_one_or_none()
+        if existing_code:
+            raise HTTPException(status_code=409, detail=f"Salesperson code '{clean_code}' is already assigned. Choose a different short code.")
+
+    roles_clean = [str(r).strip().upper() for r in (req.roles or ["SALESPERSON"]) if str(r).strip()] or ["SALESPERSON"]
+    participant = CommissionParticipant(
+        id=f"cp-{uuid.uuid4().hex[:12]}",
+        company_id=tenant.company_id,
+        branch_id=tenant.branch_id,
+        person_name=clean_name[:255],
+        code=clean_code,
+        user_id=req.user_id.strip() if req.user_id and req.user_id.strip() else None,
+        mobile=req.mobile.strip()[:20] if req.mobile and req.mobile.strip() else None,
+        roles=roles_clean,
+        allow_in_billing=bool(req.allow_in_billing),
+        status="Active",
+        is_active=True,
+        created_by=str(current_user.id)[:100],
+        updated_by=str(current_user.id)[:100],
+    )
+    db.add(participant)
+    await db.commit()
+    await db.refresh(participant)
+    return _serialize_personnel(participant)
+
+
+@router.patch("/personnel/{participant_id}", response_model=PersonnelOut)
+async def update_personnel(
+    participant_id: str,
+    req: PersonnelUpdate,
+    tenant: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Update a floor salesperson / commission participant (short code, mobile, allow_in_billing, status)."""
+    _require_manager(current_user)
+    participant = (await db.execute(select(CommissionParticipant).where(
+        CommissionParticipant.id == participant_id,
+        CommissionParticipant.company_id == tenant.company_id,
+        CommissionParticipant.is_deleted == False,
+    ))).scalar_one_or_none()
+    if not participant:
+        raise HTTPException(status_code=404, detail="We couldn't find that salesperson record.")
+
+    values = req.model_dump(exclude_unset=True)
+    if "person_name" in values:
+        clean_name = (values["person_name"] or "").strip()
+        if not clean_name:
+            raise HTTPException(status_code=400, detail="Please enter the salesperson's full name.")
+        participant.person_name = clean_name[:255]
+    if "code" in values:
+        clean_code = values["code"].strip().upper()[:16] if values["code"] and values["code"].strip() else None
+        if clean_code:
+            conflict = (await db.execute(select(CommissionParticipant.id).where(
+                CommissionParticipant.company_id == tenant.company_id,
+                CommissionParticipant.is_deleted == False,
+                CommissionParticipant.id != participant.id,
+                func.upper(CommissionParticipant.code) == clean_code,
+            ).limit(1))).scalar_one_or_none()
+            if conflict:
+                raise HTTPException(status_code=409, detail=f"Salesperson code '{clean_code}' is already assigned to someone else.")
+        participant.code = clean_code
+    if "mobile" in values:
+        participant.mobile = values["mobile"].strip()[:20] if values["mobile"] and values["mobile"].strip() else None
+    if "roles" in values and values["roles"] is not None:
+        participant.roles = [str(r).strip().upper() for r in values["roles"] if str(r).strip()] or ["SALESPERSON"]
+    if "allow_in_billing" in values and values["allow_in_billing"] is not None:
+        participant.allow_in_billing = bool(values["allow_in_billing"])
+    if "is_active" in values and values["is_active"] is not None:
+        active_flag = bool(values["is_active"])
+        participant.is_active = active_flag
+        participant.status = "Active" if active_flag else "Inactive"
+        if active_flag:
+            participant.deactivated_at = None
+            participant.deactivation_reason = None
+        else:
+            participant.deactivated_at = datetime.now(timezone.utc)
+            if "deactivation_reason" in values:
+                reason_val = values["deactivation_reason"]
+                participant.deactivation_reason = reason_val.strip()[:255] if reason_val and reason_val.strip() else None
+    elif "deactivation_reason" in values and not participant.is_active:
+        reason_val = values["deactivation_reason"]
+        participant.deactivation_reason = reason_val.strip()[:255] if reason_val and reason_val.strip() else None
+
+    participant.updated_by = str(current_user.id)[:100]
+    participant.modified_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(participant)
+    return _serialize_personnel(participant)
 
 
 # ---------------------------------------------------------------------------
@@ -2610,6 +2845,7 @@ async def decide_leave_request(
 @router.get("/placements")
 async def list_staff_placements(
     user_id: Optional[str] = Query(default=None),
+    participant_id: Optional[str] = Query(default=None),
     active_only: bool = Query(default=False),
     tenant: TenantContext = Depends(get_tenant_context),
     control_db: AsyncSession = Depends(get_db),
@@ -2635,8 +2871,17 @@ async def list_staff_placements(
         StaffPlacementAssignment.company_id == tenant.company_id,
         StaffPlacementAssignment.is_deleted == False,
     )
-    if user_id:
+    if user_id and participant_id:
+        stmt = stmt.where(
+            or_(
+                StaffPlacementAssignment.staff_user_id.in_(placement_user_ids),
+                StaffPlacementAssignment.participant_id == participant_id,
+            )
+        )
+    elif user_id:
         stmt = stmt.where(StaffPlacementAssignment.staff_user_id.in_(placement_user_ids))
+    elif participant_id:
+        stmt = stmt.where(StaffPlacementAssignment.participant_id == participant_id)
     if active_only:
         today = date.today()
         stmt = stmt.where(
@@ -2665,25 +2910,14 @@ async def list_staff_placements(
     return {"placements": placements, "total": len(rows)}
 
 
-@router.post("/users/{user_id}/placements", status_code=status.HTTP_201_CREATED)
-async def create_staff_placement(
-    user_id: str,
+async def _create_placement_record(
     payload: StaffPlacementCreate,
-    tenant: TenantContext = Depends(get_tenant_context),
-    control_db: AsyncSession = Depends(get_db),
-    db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
-):
-    _require_manager(current_user)
-    control_user = (await control_db.execute(select(User).where(
-        User.id == user_id,
-        User.company_id == tenant.company_id,
-        User.is_deleted == False,
-    ))).scalar_one_or_none()
-    if not control_user:
-        raise HTTPException(status_code=404, detail="Staff identity was not found in the active company.")
-    local_user = await _resolve_company_local_user(control_user, db, tenant)
-    placement_user_id = local_user.id
+    tenant: TenantContext,
+    db: AsyncSession,
+    current_user: User,
+    placement_user_id: Optional[str] = None,
+    placement_participant_id: Optional[str] = None,
+) -> dict:
     if payload.effective_to and payload.effective_to < payload.effective_from:
         raise HTTPException(status_code=422, detail="Placement end date cannot be before its start date.")
     if payload.placement_type not in {"INTERNAL_BRANCH", "CUSTOMER_STORE", "THIRD_PARTY_STORE"}:
@@ -2703,7 +2937,6 @@ async def create_staff_placement(
         ))).scalar_one_or_none()
         if not branch:
             raise HTTPException(status_code=404, detail="Internal branch was not found in the active company.")
-        # Phase C (v1454): Store entity retired; internal_store_id retained as optional legacy reference
     else:
         if not payload.host_customer_id or not payload.host_delivery_location_id:
             raise HTTPException(status_code=422, detail="Partner placements require a host customer and store code location.")
@@ -2717,25 +2950,27 @@ async def create_staff_placement(
         if not location:
             raise HTTPException(status_code=404, detail="Active partner store code was not found for this customer.")
 
-    # Location target filter
     loc_filter = (
         StaffPlacementAssignment.internal_branch_id == payload.internal_branch_id
         if payload.placement_type == "INTERNAL_BRANCH"
         else StaffPlacementAssignment.host_delivery_location_id == payload.host_delivery_location_id
     )
+    identity_filter = (
+        StaffPlacementAssignment.staff_user_id == placement_user_id
+        if placement_user_id
+        else StaffPlacementAssignment.participant_id == placement_participant_id
+    )
 
-    # 1. Enforce that staff member is not actively placed at this exact store location twice
     existing_at_store = (await db.execute(select(StaffPlacementAssignment).where(
         StaffPlacementAssignment.company_id == tenant.company_id,
-        StaffPlacementAssignment.staff_user_id == placement_user_id,
+        identity_filter,
         loc_filter,
         StaffPlacementAssignment.status.in_(("PENDING", "ACTIVE")),
         StaffPlacementAssignment.is_deleted == False,
     ))).scalar_one_or_none()
     if existing_at_store:
-        raise HTTPException(status_code=409, detail="This staff member already has a pending or active placement at this store location.")
+        raise HTTPException(status_code=409, detail="This salesperson already has a pending or active placement at this store location.")
 
-    # 2. Enforce at most ONE active Store Manager per store location
     if payload.role_at_location == "STORE_MANAGER":
         existing_mgr = (await db.execute(select(StaffPlacementAssignment).where(
             StaffPlacementAssignment.company_id == tenant.company_id,
@@ -2747,7 +2982,6 @@ async def create_staff_placement(
         if existing_mgr:
             raise HTTPException(status_code=409, detail="This store already has an active Store Manager. Reassign or close the existing manager first.")
 
-    # 3. Enforce at most ONE active Primary Representative per partner store
     if payload.role_at_location == "PRIMARY_REPRESENTATIVE":
         existing_primary_rep = (await db.execute(select(StaffPlacementAssignment).where(
             StaffPlacementAssignment.company_id == tenant.company_id,
@@ -2764,6 +2998,7 @@ async def create_staff_placement(
         branch_id=payload.internal_branch_id if payload.placement_type == "INTERNAL_BRANCH" else tenant.branch_id,
         created_by=current_user.id,
         staff_user_id=placement_user_id,
+        participant_id=placement_participant_id,
         placement_type=payload.placement_type,
         internal_branch_id=payload.internal_branch_id,
         internal_store_id=payload.internal_store_id,
@@ -2783,9 +3018,64 @@ async def create_staff_placement(
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(status_code=409, detail="This staff member already has a pending or active placement.")
+        raise HTTPException(status_code=409, detail="This salesperson already has a pending or active placement.")
     await db.refresh(row)
     return _placement_payload(row)
+
+
+@router.post("/users/{user_id}/placements", status_code=status.HTTP_201_CREATED)
+async def create_staff_placement(
+    user_id: str,
+    payload: StaffPlacementCreate,
+    tenant: TenantContext = Depends(get_tenant_context),
+    control_db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_manager(current_user)
+    control_user = (await control_db.execute(select(User).where(
+        User.id == user_id,
+        User.company_id == tenant.company_id,
+        User.is_deleted == False,
+    ))).scalar_one_or_none()
+    if not control_user:
+        raise HTTPException(status_code=404, detail="Staff identity was not found in the active company.")
+    local_user = await _resolve_company_local_user(control_user, db, tenant)
+    return await _create_placement_record(
+        payload=payload,
+        tenant=tenant,
+        db=db,
+        current_user=current_user,
+        placement_user_id=local_user.id,
+        placement_participant_id=payload.participant_id,
+    )
+
+
+@router.post("/personnel/{participant_id}/placements", status_code=status.HTTP_201_CREATED)
+async def create_personnel_placement(
+    participant_id: str,
+    payload: StaffPlacementCreate,
+    tenant: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_company_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Assign a login-less floor salesperson to an internal branch or partner store."""
+    _require_manager(current_user)
+    participant = (await db.execute(select(CommissionParticipant).where(
+        CommissionParticipant.id == participant_id,
+        CommissionParticipant.company_id == tenant.company_id,
+        CommissionParticipant.is_deleted == False,
+    ))).scalar_one_or_none()
+    if not participant:
+        raise HTTPException(status_code=404, detail="Salesperson record was not found in the active company.")
+    return await _create_placement_record(
+        payload=payload,
+        tenant=tenant,
+        db=db,
+        current_user=current_user,
+        placement_user_id=getattr(participant, "user_id", None),
+        placement_participant_id=participant.id,
+    )
 
 
 @router.patch("/placements/{placement_id}/decision")
@@ -3230,9 +3520,12 @@ async def get_store_details(
         (StaffPlacementAssignment.effective_to.is_(None) | (StaffPlacementAssignment.effective_to >= today)),
     ))).scalars().all()
 
-    user_ids = [p.staff_user_id for p in placements]
+    user_ids = [p.staff_user_id for p in placements if p.staff_user_id]
+    participant_ids = [p.participant_id for p in placements if getattr(p, "participant_id", None)]
     users = (await control_db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all() if user_ids else []
     user_map = {u.id: u for u in users}
+    participants = (await db.execute(select(CommissionParticipant).where(CommissionParticipant.id.in_(participant_ids)))).scalars().all() if participant_ids else []
+    participant_map = {part.id: part for part in participants}
 
     att_records = (await db.execute(select(AttendanceRecord).where(
         AttendanceRecord.company_id == tenant.company_id,
@@ -3249,15 +3542,20 @@ async def get_store_details(
     primary_rep = None
 
     for p in placements:
-        u = user_map.get(p.staff_user_id)
-        att = att_map.get(p.staff_user_id)
-        name_val = getattr(u, "full_name", None) or getattr(u, "display_name", None) or getattr(u, "username", None) or (p.staff_user_id or "Unknown")
-        phone_val = getattr(u, "mobile", "") or getattr(u, "phone", "") or ""
+        u = user_map.get(p.staff_user_id) if p.staff_user_id else None
+        part = participant_map.get(getattr(p, "participant_id", None))
+        att = att_map.get(p.staff_user_id) if p.staff_user_id else None
+        name_val = (
+            (getattr(u, "full_name", None) or getattr(u, "display_name", None) or getattr(u, "username", None))
+            if u else (getattr(part, "person_name", None) if part else None)
+        ) or (p.staff_user_id or getattr(p, "participant_id", None) or "Unknown")
+        phone_val = (getattr(u, "mobile", "") or getattr(u, "phone", "") or "") if u else (getattr(part, "mobile", "") or "")
         entry = {
             "placement_id": p.id,
             "staff_user_id": p.staff_user_id,
+            "participant_id": getattr(p, "participant_id", None),
             "name": name_val,
-            "username": getattr(u, "username", "") if u else "",
+            "username": getattr(u, "username", "") if u else (getattr(part, "code", "") or ""),
             "phone": phone_val,
             "role_at_location": p.role_at_location or "Staff",
             "stock_model": p.stock_model,

@@ -29,7 +29,7 @@ from ...api.deps import (
 )
 from ...models.auth import User, UserRole
 from ...models.inventory import Product, StockMovement, ProductBatchStock, Warehouse
-from ...models.item_master import Item, ItemBarcode, ItemVariant
+from ...models.item_master import Item, ItemBarcode, ItemTaxProfile, ItemVariant
 from ...models.sales import SalesInvoice
 from ...services.stock_movement_types import (
     ALL_MOVEMENT_TYPES, INFLOW_MOVEMENT_TYPES, OUTFLOW_MOVEMENT_TYPES, SIGNED_MOVEMENT_TYPES
@@ -70,6 +70,7 @@ async def _serialize_products_with_barcodes(
     bc_by_variant: dict[str, list[ItemBarcode]] = {}
     bc_by_item: dict[str, list[ItemBarcode]] = {}
     variant_tax_map: dict[str, ItemVariant] = {}
+    variant_profile_map: dict[str, ItemTaxProfile] = {}
     item_tax_map: dict[str, Item] = {}
     all_item_ids: set[str] = {p.item_id for p in products if getattr(p, "item_id", None)}
 
@@ -107,6 +108,13 @@ async def _serialize_products_with_barcodes(
             if v_row.item_id:
                 all_item_ids.add(v_row.item_id)
 
+        tp_stmt = select(ItemTaxProfile).where(
+            ItemTaxProfile.company_id == company_id,
+            ItemTaxProfile.item_variant_id.in_(variant_ids),
+        )
+        for tp_row in (await db.execute(tp_stmt)).scalars().all():
+            variant_profile_map[tp_row.item_variant_id] = tp_row
+
     if all_item_ids:
         item_stmt = select(Item).where(
             Item.company_id == company_id,
@@ -141,6 +149,21 @@ async def _serialize_products_with_barcodes(
             cand_hsn = (v_obj.hsn_code if v_obj else None) or (i_obj.hsn_code if i_obj else None) or (i_obj.hsn_sac_code if i_obj else None)
             if cand_hsn and str(cand_hsn).strip():
                 resp.hsn_code = str(cand_hsn).strip().replace(".", "")
+
+        tp_obj = variant_profile_map.get(p.item_variant_id or "") if getattr(p, "item_variant_id", None) else None
+        if tp_obj is not None:
+            if tp_obj.cess_rate is not None:
+                resp.cess_rate = tp_obj.cess_rate
+            resp.tax_inclusive = bool(tp_obj.tax_inclusive)
+            if tp_obj.purchase_tax_rate is not None:
+                resp.purchase_tax_rate = tp_obj.purchase_tax_rate
+            if tp_obj.itc_eligibility:
+                resp.itc_eligibility = tp_obj.itc_eligibility
+            resp.tax_exempt = bool(tp_obj.tax_exempt)
+            if (not resp.hsn_code or resp.hsn_code == "0000") and tp_obj.hsn_sac_code:
+                resp.hsn_code = str(tp_obj.hsn_sac_code).strip().replace(".", "")
+        elif resp.purchase_tax_rate is None:
+            resp.purchase_tax_rate = resp.gst_percentage
         matched = (
             bc_by_variant.get(p.item_variant_id or "", [])
             if getattr(p, "item_variant_id", None)
@@ -666,8 +689,17 @@ async def update_product(
             detail=f"Immutable product identity cannot be changed after creation: {fields}",
         )
 
+    tax_fields_touched = {
+        "gst_percentage",
+        "hsn_code",
+        "cess_rate",
+        "tax_inclusive",
+        "purchase_tax_rate",
+        "itc_eligibility",
+        "tax_exempt",
+    }.intersection(update_data)
     updated_product = await repo.update(product, update_data)
-    if "gst_percentage" in update_data or "hsn_code" in update_data:
+    if tax_fields_touched:
         from ...services.gst_governance import sync_variant_tax_to_linked_records
         await sync_variant_tax_to_linked_records(
             db,
@@ -675,10 +707,16 @@ async def update_product(
             product=updated_product,
             gst_rate=updated_product.gst_percentage if "gst_percentage" in update_data else None,
             hsn_code=updated_product.hsn_code if "hsn_code" in update_data else None,
+            cess_rate=updated_product.cess_rate if "cess_rate" in update_data else None,
+            tax_inclusive=updated_product.tax_inclusive if "tax_inclusive" in update_data else None,
+            purchase_tax_rate=updated_product.purchase_tax_rate if "purchase_tax_rate" in update_data else None,
+            itc_eligibility=updated_product.itc_eligibility if "itc_eligibility" in update_data else None,
+            tax_exempt=updated_product.tax_exempt if "tax_exempt" in update_data else None,
         )
         await db.commit()
         await db.refresh(updated_product)
-    return updated_product
+    enriched = await _serialize_products_with_barcodes(db, tenant_ctx.company_id, [updated_product])
+    return enriched[0] if enriched else updated_product
 
 
 @router.delete(

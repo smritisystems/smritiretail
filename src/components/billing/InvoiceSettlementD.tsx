@@ -28,6 +28,12 @@ import {
 } from "lucide-react";
 import { Customer } from "../../types.ts";
 import { SettlementPaymentRow, PaymentMode, CashDenominationState } from "./types.ts";
+import {
+  FALLBACK_POS_PAYMENT_MODES,
+  mapModeCodeToSettlementLabel,
+  paymentModeService,
+  type PaymentModeRecord,
+} from "../../services/paymentModeService.ts";
 
 interface SmritiInvoiceSettlementModalProps {
   isOpen: boolean;
@@ -56,7 +62,21 @@ export const SmritiInvoiceSettlementModal: React.FC<SmritiInvoiceSettlementModal
 }) => {
   // Payment rows list
   const [payments, setPayments] = useState<SettlementPaymentRow[]>([]);
+  const [availableModes, setAvailableModes] = useState<PaymentModeRecord[]>(FALLBACK_POS_PAYMENT_MODES);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    paymentModeService.list({ activeOnly: true, channel: "pos" }).then((rows) => {
+      if (active && rows.length > 0) {
+        setAvailableModes(rows);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
   
   // Denomination counters
   const [denominations, setDenominations] = useState<CashDenominationState>({
@@ -285,9 +305,35 @@ export const SmritiInvoiceSettlementModal: React.FC<SmritiInvoiceSettlementModal
       }
     }
 
-    // Digital / Non-cash tenders: require reference/auth code
+    // Dynamic Payment Mode limits & reference capture rules
     for (const p of payments) {
-      if (["Credit Card", "Debit Card", "UPI", "Cheque", "Credit Note"].includes(p.mode)) {
+      const matchedDef = availableModes.find(
+        (m) => mapModeCodeToSettlementLabel(m.code, m.name).toLowerCase() === String(p.mode).toLowerCase() || m.code.toLowerCase() === String(p.mode).toLowerCase(),
+      );
+      if (matchedDef) {
+        if (matchedDef.min_amount != null && p.amount < matchedDef.min_amount) {
+          setErrorMessage(`${p.mode} payment must be at least ₹${matchedDef.min_amount.toFixed(2)}.`);
+          return;
+        }
+        if (matchedDef.max_amount != null && p.amount > matchedDef.max_amount) {
+          setErrorMessage(`${p.mode} payment cannot exceed ₹${matchedDef.max_amount.toFixed(2)}.`);
+          return;
+        }
+        if (matchedDef.percentage_of_bill_cap != null && netAmount > 0) {
+          const capAmt = (netAmount * matchedDef.percentage_of_bill_cap) / 100;
+          if (p.amount > capAmt + 0.01) {
+            setErrorMessage(`${p.mode} is capped at ${matchedDef.percentage_of_bill_cap}% of the bill (max ₹${capAmt.toFixed(2)}).`);
+            return;
+          }
+        }
+        const needsRef = (matchedDef.capture_fields_json || []).some(
+          (f) => f.required && f.key !== "bank_name",
+        );
+        if (needsRef && (!p.refNo || !p.refNo.trim())) {
+          setErrorMessage(`Reference / Auth / Serial number is required for ${p.mode} payments.`);
+          return;
+        }
+      } else if (["Credit Card", "Debit Card", "UPI", "Cheque", "Credit Note", "Gift Voucher"].includes(p.mode)) {
         if (!p.refNo || !p.refNo.trim()) {
           setErrorMessage(`Reference / Transaction / Auth number is required for ${p.mode} payments.`);
           return;
@@ -498,12 +544,14 @@ export const SmritiInvoiceSettlementModal: React.FC<SmritiInvoiceSettlementModal
                               onChange={e => handlePaymentChange(p.id, "mode", e.target.value as PaymentMode)}
                               className="w-full border border-outline-variant rounded bg-surface px-2 py-1 text-xs font-sans font-medium focus:border-secondary focus:ring-1 focus:ring-secondary outline-none"
                             >
-                              <option value="Cash">Cash</option>
-                              <option value="Credit Card">Credit Card</option>
-                              <option value="Debit Card">Debit Card</option>
-                              <option value="UPI">UPI</option>
-                              <option value="Cheque">Cheque</option>
-                              <option value="Credit Note">Credit Note</option>
+                              {availableModes.map((m) => {
+                                const label = mapModeCodeToSettlementLabel(m.code, m.name);
+                                return (
+                                  <option key={m.code} value={label}>
+                                    {label}
+                                  </option>
+                                );
+                              })}
                             </select>
                           </td>
                           <td className="p-1.5 border-r border-outline-variant">

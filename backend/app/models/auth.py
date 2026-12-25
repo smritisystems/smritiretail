@@ -15,7 +15,7 @@ import uuid as _uuid
 from datetime import datetime, timezone
 from enum import Enum as PyEnum
 from sqlalchemy import (
-    Column, String, Boolean, DateTime, ForeignKey, Enum as SAEnum, Text
+    Column, String, Boolean, DateTime, ForeignKey, Enum as SAEnum, Text, Integer, text
 )
 from sqlalchemy.orm import relationship
 from ..db.base import Base
@@ -56,8 +56,12 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
     role            = Column(SAEnum(UserRole), nullable=False, default=UserRole.CASHIER)
     role_id         = Column(String(50), ForeignKey("roles.id", ondelete="SET NULL"), nullable=True, index=True)
-    is_active       = Column(Boolean,     nullable=False, default=True)
-    is_deleted      = Column(Boolean,     nullable=False, default=False)
+    is_active             = Column(Boolean,     nullable=False, default=True)
+    is_deleted            = Column(Boolean,     nullable=False, default=False)
+    account_expires_at    = Column(DateTime(timezone=True), nullable=True)
+    failed_login_attempts = Column(Integer,     nullable=False, server_default=text("0"), default=0)
+    locked_until          = Column(DateTime(timezone=True), nullable=True)
+    password_updated_at   = Column(DateTime(timezone=True), nullable=True)
 
     # Tenant scope — NULL for SYSADMIN
     company_id = Column(String(50), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=True, index=True)

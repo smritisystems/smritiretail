@@ -65,6 +65,38 @@ def _require_seed_access(current_user: User) -> None:
         )
 
 
+def _to_response(p: Any) -> SystemParameterResponse:
+    """Serialize a SystemParameter ORM instance into API response schema."""
+    return SystemParameterResponse(
+        id=p.id,
+        uuid=p.uuid,
+        company_id=p.company_id,
+        branch_id=p.branch_id,
+        param_code=p.param_code,
+        canonical_code=p.canonical_code,
+        category=p.category,
+        category_name=p.category_name,
+        description=p.description,
+        data_type=p.data_type,
+        mutability=p.mutability,
+        profile_type=p.profile_type,
+        val_boolean=p.val_boolean,
+        val_integer=p.val_integer,
+        val_text=p.val_text,
+        val_decimal=float(p.val_decimal) if p.val_decimal is not None else None,
+        val_date=p.val_date.isoformat() if p.val_date else None,
+        effective_value=p.effective_value,
+        scope_level=p.scope_level,
+        terminal_id=p.terminal_id,
+        is_locked=p.is_locked,
+        display_order=int(getattr(p, "display_order", 0) or 0),
+        default_value=getattr(p, "default_value", None),
+        options_json=getattr(p, "options_json", None),
+        created_at=p.created_at,
+        modified_at=p.modified_at,
+    )
+
+
 @router.get("", response_model=List[SystemParameterResponse])
 async def list_system_parameters(
     category: Optional[str] = Query(None, description="Filter by category name"),
@@ -83,33 +115,7 @@ async def list_system_parameters(
         profile_type=profile_type,
         search=search,
     )
-    return [
-        SystemParameterResponse(
-            id=p.id,
-            uuid=p.uuid,
-            company_id=p.company_id,
-            branch_id=p.branch_id,
-            param_code=p.param_code,
-            category=p.category,
-            category_name=p.category_name,
-            description=p.description,
-            data_type=p.data_type,
-            mutability=p.mutability,
-            profile_type=p.profile_type,
-            val_boolean=p.val_boolean,
-            val_integer=p.val_integer,
-            val_text=p.val_text,
-            val_decimal=float(p.val_decimal) if p.val_decimal is not None else None,
-            val_date=p.val_date.isoformat() if p.val_date else None,
-            effective_value=p.effective_value,
-            scope_level=p.scope_level,
-            terminal_id=p.terminal_id,
-            is_locked=p.is_locked,
-            created_at=p.created_at,
-            modified_at=p.modified_at,
-        )
-        for p in params
-    ]
+    return [_to_response(p) for p in params]
 
 
 @router.get("/map")
@@ -190,30 +196,7 @@ async def update_single_parameter(
         scope_level=req.scope_level or "COMPANY",
         updated_by=user_id,
     )
-    return SystemParameterResponse(
-        id=param.id,
-        uuid=param.uuid,
-        company_id=param.company_id,
-        branch_id=param.branch_id,
-        param_code=param.param_code,
-        category=param.category,
-        category_name=param.category_name,
-        description=param.description,
-        data_type=param.data_type,
-        mutability=param.mutability,
-        profile_type=param.profile_type,
-        val_boolean=param.val_boolean,
-        val_integer=param.val_integer,
-        val_text=param.val_text,
-        val_decimal=float(param.val_decimal) if param.val_decimal is not None else None,
-        val_date=param.val_date.isoformat() if param.val_date else None,
-        effective_value=param.effective_value,
-        scope_level=param.scope_level,
-        terminal_id=param.terminal_id,
-        is_locked=param.is_locked,
-        created_at=param.created_at,
-        modified_at=param.modified_at,
-    )
+    return _to_response(param)
 
 
 @router.post("/save-batch")

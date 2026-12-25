@@ -29,6 +29,9 @@ export interface SystemParameterDefinition {
   scope_level: "GLOBAL" | "COMPANY" | "BRANCH" | "TERMINAL";
   terminal_id: string;
   is_locked: boolean;
+  display_order?: number;
+  default_value?: string | null;
+  options_json?: Array<{ value: string | number; label: string }> | null;
   val_boolean?: boolean | null;
   val_integer?: number | null;
   val_text?: string | null;

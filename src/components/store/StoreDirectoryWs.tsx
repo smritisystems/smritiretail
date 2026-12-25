@@ -4,16 +4,12 @@
  * Designation  : Chief Systems Architect & Creator
  * Email        : support@smritibooks.com
  * Websites     : smritibooks.com | erpnbook.com | aitdl.com
- * Version      : 3.18.0
+ * Version      : 7.4.0
  * Created      : 2026-10-18
- * Modified     : 2026-10-27
+ * Modified     : 2026-12-25
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Internal
- *
- * SMRITI Store Directory & Responsibility Matrix Workspace
- * Unified catalog of internal company branches and partner retail delivery locations
- * with live attendance tracking, role exclusivity, and historical placement audit logs.
+ * Classification: Catalogue — HO Chain Stores, Stock across Chain & Multi-Brand/Principal Visibility
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
@@ -21,55 +17,42 @@ import {
   Building2,
   Store,
   Users,
-  UserCheck,
-  Search,
-  Filter,
   RefreshCw,
   X,
   ShieldCheck,
   AlertCircle,
   MapPin,
-  Phone,
-  Mail,
   UserPlus,
   History,
-  PackageCheck,
-  Calendar,
   Layers,
-  CheckCircle2,
+  Plus,
+  Edit3,
+  Eye,
+  Package,
+  Trash2,
+  Lock,
+  ArrowLeftRight,
 } from "lucide-react";
-import { ExportButton } from "../export/ExportButton.tsx";
-import { ExportColumnDefinition } from "../export/types.ts";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
+import { PageHeader } from "../ui/PageHeader.tsx";
+import { SubNavTabs } from "../ui/SubNavTabs.tsx";
+import { FilterBar } from "../ui/FilterBar.tsx";
+import {
+  chainStoreService,
+  type ChainNetworkNode,
+  type EffectiveVisibilityScopeDto,
+  type StockAcrossChainResponse,
+  type VisibilityMetadataDto,
+  type VisibilityScopeProfileDto,
+} from "../../services/chainStoreService.ts";
+import { ChainStoreEditorModal, VisibilityProfileModal } from "./ChainStoreModals.tsx";
 
-export interface StoreDirectoryItem {
-  id: string;
-  canonical_id: string;
-  store_code: string;
-  store_name: string;
-  store_type: "INTERNAL_BRANCH" | "CUSTOMER_STORE" | "WAREHOUSE";
-  host_id: string;
-  host_name: string;
-  city: string;
-  state: string;
-  pincode: string;
-  address: string;
-  status: string;
-  store_manager?: { id: string; name: string; username: string; phone?: string; effective_from: string } | null;
-  primary_representative?: { id: string; name: string; username: string; phone?: string; effective_from: string } | null;
-  assigned_staff_count: number;
-  verified_present_today_count: number;
-  psv_active: boolean;
-}
+export type StoreDirectoryTabId = "network" | "chain-stock" | "visibility" | "franchisee";
 
-export interface StoreDirectorySummary {
-  total_stores: number;
-  total_internal_branches: number;
-  total_warehouses?: number;
-  total_partner_stores: number;
-  stores_with_manager: number;
-  total_assigned_staff: number;
-  total_verified_present_today: number;
+export interface StoreDirectoryWsProps {
+  initialTab?: StoreDirectoryTabId;
+  onNotification?: (title: string, message: string, type?: "success" | "error" | "info" | "warning") => void;
 }
 
 export interface RosterEntry {
@@ -112,38 +95,59 @@ export interface CustomerPortfolioEntry {
   status: string;
 }
 
-const EXPORT_COLUMNS: ExportColumnDefinition[] = [
-  { key: "store_code", label: "Store Code", width: 14 },
-  { key: "store_name", label: "Store Name", width: 28 },
-  { key: "store_type", label: "Store Type", width: 18 },
-  { key: "host_name", label: "Host Entity", width: 24 },
-  { key: "city", label: "City", width: 16 },
-  { key: "state", label: "State", width: 16 },
-  { key: "manager_name", label: "Store Manager", width: 22 },
-  { key: "rep_name", label: "Primary Representative", width: 22 },
-  { key: "assigned_staff_count", label: "Assigned Staff", width: 14 },
-  { key: "verified_present_today_count", label: "Present Today", width: 14 },
-  { key: "status", label: "Status", width: 12 },
-];
+const NODE_TYPE_BADGE: Record<string, { label: string; cls: string }> = {
+  HEAD_OFFICE: { label: "Head Office", cls: "bg-[#0B2D6B] text-white" },
+  COCO_RETAIL: { label: "COCO Branch", cls: "bg-blue-50 text-blue-700 border border-blue-200" },
+  FOFO_FRANCHISE: { label: "Franchisee", cls: "bg-orange-50 text-orange-700 border border-orange-200" },
+  WAREHOUSE: { label: "Warehouse", cls: "bg-amber-50 text-amber-700 border border-amber-200" },
+  DISTRIBUTION_POINT: { label: "Dist. Hub", cls: "bg-indigo-50 text-indigo-700 border border-indigo-200" },
+  SIS_PARTNER: { label: "SIS Partner", cls: "bg-purple-50 text-purple-700 border border-purple-200" },
+};
 
-export const StoreDirectoryWs: React.FC = () => {
-  const [items, setItems] = useState<StoreDirectoryItem[]>([]);
-  const [summary, setSummary] = useState<StoreDirectorySummary>({
-    total_stores: 0,
-    total_internal_branches: 0,
-    total_partner_stores: 0,
-    stores_with_manager: 0,
-    total_assigned_staff: 0,
-    total_verified_present_today: 0,
-  });
+export const StoreDirectoryWs: React.FC<StoreDirectoryWsProps> = ({
+  initialTab = "network",
+  onNotification,
+}) => {
+  const [activeTab, setActiveTab] = useState<StoreDirectoryTabId>(initialTab);
+  const [nodes, setNodes] = useState<ChainNetworkNode[]>([]);
+  const [visibilityGroups, setVisibilityGroups] = useState<string[]>(["MAIN_CHAIN"]);
+  const [myScope, setMyScope] = useState<EffectiveVisibilityScopeDto | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [search, setSearch] = useState<string>("");
-  const [storeTypeFilter, setStoreTypeFilter] = useState<string>("ALL");
-  const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
-  // Selected Store 360 State
-  const [selectedStore, setSelectedStore] = useState<StoreDirectoryItem | null>(null);
-  const [activeTab, setActiveTab] = useState<"ROSTER" | "HISTORY" | "CUSTOMERS">("ROSTER");
+  const [search, setSearch] = useState<string>("");
+  const [nodeTypeFilter, setNodeTypeFilter] = useState<string>("ALL");
+  const [visGroupFilter, setVisGroupFilter] = useState<string>("ALL");
+
+  // Stock across Chain state
+  const [chainStock, setChainStock] = useState<StockAcrossChainResponse | null>(null);
+  const [stockLoading, setStockLoading] = useState(false);
+  const [stockQuery, setStockQuery] = useState("");
+  const [stockBrand, setStockBrand] = useState("");
+  const [stockPrincipal, setStockPrincipal] = useState("");
+  const [stockVisGroup, setStockVisGroup] = useState("");
+  const [inStockOnly, setInStockOnly] = useState(false);
+
+  // Visibility Profiles & Metadata
+  const [profiles, setProfiles] = useState<VisibilityScopeProfileDto[]>([]);
+  const [profilesLoading, setProfilesLoading] = useState(false);
+  const [metadata, setMetadata] = useState<VisibilityMetadataDto>({
+    brands: [],
+    principals: [],
+    users: [],
+    customers: [],
+    branches: [],
+    warehouses: [],
+  });
+
+  // Modals
+  const [showStoreModal, setShowStoreModal] = useState(false);
+  const [editingNode, setEditingNode] = useState<ChainNetworkNode | null>(null);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<VisibilityScopeProfileDto | null>(null);
+
+  // Selected Store 360 Drawer
+  const [selectedStore, setSelectedStore] = useState<ChainNetworkNode | null>(null);
+  const [drawerTab, setDrawerTab] = useState<"ROSTER" | "HISTORY" | "CUSTOMERS">("ROSTER");
   const [drawerLoading, setDrawerLoading] = useState<boolean>(false);
   const [rosterData, setRosterData] = useState<RosterEntry[]>([]);
   const [historyData, setHistoryData] = useState<HistoryEntry[]>([]);
@@ -154,169 +158,129 @@ export const StoreDirectoryWs: React.FC = () => {
   const [assignUserId, setAssignUserId] = useState<string>("");
   const [assignRole, setAssignRole] = useState<string>("SALES_REPRESENTATIVE");
   const [assignStockModel, setAssignStockModel] = useState<string>("OUTRIGHT_SALE");
-  const [assignEffectiveFrom, setAssignEffectiveFrom] = useState<string>(
-    new Date().toISOString().split("T")[0]
-  );
+  const [assignEffectiveFrom, setAssignEffectiveFrom] = useState<string>(new Date().toISOString().split("T")[0]);
   const [assignSubmitting, setAssignSubmitting] = useState<boolean>(false);
   const [assignError, setAssignError] = useState<string | null>(null);
 
-  const fetchDirectory = useCallback(async () => {
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  const loadMetadata = useCallback(async () => {
+    try {
+      const meta = await chainStoreService.getVisibilityMetadata();
+      setMetadata(meta);
+    } catch {
+      // Optional enrichment
+    }
+  }, []);
+
+  const fetchNetwork = useCallback(async () => {
     setLoading(true);
     try {
-      // R-008: Directly fetch canonical branches and warehouses so unstaffed locations are visible
-      const [branchRes, warehouseRes, hrRes] = await Promise.allSettled([
-        apiFetchV1("/branches"),
-        apiFetchV1("/wms/warehouses"),
-        apiFetchV1("/staff/stores/directory"),
-      ]);
-
-      const hrDirectoryItems: StoreDirectoryItem[] =
-        hrRes.status === "fulfilled" && hrRes.value?.items ? hrRes.value.items : [];
-      const hrByCanonicalId = new Map<string, StoreDirectoryItem>();
-      const hrByCode = new Map<string, StoreDirectoryItem>();
-      for (const item of hrDirectoryItems) {
-        if (item.canonical_id) hrByCanonicalId.set(item.canonical_id, item);
-        if (item.store_code) hrByCode.set(item.store_code.toUpperCase(), item);
-      }
-
-      const mergedItems: StoreDirectoryItem[] = [];
-
-      // 1. Process Internal Branches from GET /branches
-      if (branchRes.status === "fulfilled" && Array.isArray(branchRes.value)) {
-        for (const b of branchRes.value) {
-          const hrMatch = hrByCanonicalId.get(b.id) || hrByCode.get((b.code || "").toUpperCase());
-          mergedItems.push({
-            id: `INTERNAL_BRANCH:${b.id}`,
-            canonical_id: b.id,
-            store_code: b.code || "",
-            store_name: b.name || "",
-            store_type: "INTERNAL_BRANCH",
-            host_id: b.company_id || "",
-            host_name: "Company Owned Branch",
-            city: b.city || hrMatch?.city || "",
-            state: b.state || hrMatch?.state || "",
-            pincode: b.pincode || hrMatch?.pincode || "",
-            address: b.address || hrMatch?.address || "",
-            status: b.is_active !== false ? "ACTIVE" : "INACTIVE",
-            store_manager: hrMatch?.store_manager || null,
-            primary_representative: hrMatch?.primary_representative || null,
-            assigned_staff_count: hrMatch?.assigned_staff_count || 0,
-            verified_present_today_count: hrMatch?.verified_present_today_count || 0,
-            psv_active: Boolean(hrMatch?.psv_active),
-          });
-        }
-      }
-
-      // 2. Process Warehouses from GET /wms/warehouses
-      if (warehouseRes.status === "fulfilled" && Array.isArray(warehouseRes.value)) {
-        for (const w of warehouseRes.value) {
-          mergedItems.push({
-            id: `WAREHOUSE:${w.id}`,
-            canonical_id: w.id,
-            store_code: w.code || "",
-            store_name: `${w.name || ""}${w.is_central_godown ? " (Central Godown)" : w.is_transit ? " (Transit)" : ""}`,
-            store_type: "WAREHOUSE",
-            host_id: w.company_id || "",
-            host_name: w.branch_id ? `Branch ${w.branch_id}` : "Company Warehouse",
-            city: w.city || "",
-            state: w.state || "",
-            pincode: w.pincode || "",
-            address: w.address || "",
-            status: w.is_active !== false ? "ACTIVE" : "INACTIVE",
-            store_manager: w.contact_person
-              ? {
-                  id: "",
-                  name: w.contact_person,
-                  username: "",
-                  phone: w.phone || "",
-                  effective_from: "",
-                }
-              : null,
-            primary_representative: null,
-            assigned_staff_count: 0,
-            verified_present_today_count: 0,
-            psv_active: false,
-          });
-        }
-      }
-
-      // 3. Include Partner Customer Stores if present in HR response
-      for (const item of hrDirectoryItems) {
-        if (item.store_type === "CUSTOMER_STORE") {
-          mergedItems.push(item);
-        }
-      }
-
-      // Filter locally based on search, store_type, status
-      let filtered = mergedItems;
-      if (search.trim()) {
-        const q = search.trim().toLowerCase();
-        filtered = filtered.filter(
-          (i) =>
-            i.store_code.toLowerCase().includes(q) ||
-            i.store_name.toLowerCase().includes(q) ||
-            i.city.toLowerCase().includes(q) ||
-            (i.store_manager?.name || "").toLowerCase().includes(q)
-        );
-      }
-      if (storeTypeFilter !== "ALL") {
-        filtered = filtered.filter((i) => i.store_type === storeTypeFilter);
-      }
-      if (statusFilter !== "ALL") {
-        filtered = filtered.filter((i) => i.status === statusFilter);
-      }
-
-      setItems(filtered);
-      setSummary({
-        total_stores: mergedItems.length,
-        total_internal_branches: mergedItems.filter((i) => i.store_type === "INTERNAL_BRANCH").length,
-        total_warehouses: mergedItems.filter((i) => i.store_type === "WAREHOUSE").length,
-        total_partner_stores: mergedItems.filter((i) => i.store_type === "CUSTOMER_STORE").length,
-        stores_with_manager: mergedItems.filter((i) => Boolean(i.store_manager)).length,
-        total_assigned_staff: mergedItems.reduce((acc, i) => acc + (i.assigned_staff_count || 0), 0),
-        total_verified_present_today: mergedItems.reduce((acc, i) => acc + (i.verified_present_today_count || 0), 0),
-      });
+      const res = await chainStoreService.getNetwork();
+      setNodes(Array.isArray(res.nodes) ? res.nodes : []);
+      setVisibilityGroups(res.visibility_groups?.length ? res.visibility_groups : ["MAIN_CHAIN"]);
+      setMyScope(res.my_visibility_scope || null);
     } catch (err) {
-      console.error("Failed to load store directory:", err);
+      onNotification?.("Unable to Load Chain Network", toFriendlyError(err), "error");
     } finally {
       setLoading(false);
     }
-  }, [search, storeTypeFilter, statusFilter]);
+  }, [onNotification]);
+
+  const fetchChainStock = useCallback(async () => {
+    setStockLoading(true);
+    try {
+      const res = await chainStoreService.getStockAcrossChain({
+        q: stockQuery,
+        brand: stockBrand,
+        principal_id: stockPrincipal,
+        visibility_group: stockVisGroup,
+        in_stock_only: inStockOnly,
+      });
+      setChainStock(res);
+    } catch (err) {
+      onNotification?.("Unable to Load Chain Stock", toFriendlyError(err), "error");
+    } finally {
+      setStockLoading(false);
+    }
+  }, [stockQuery, stockBrand, stockPrincipal, stockVisGroup, inStockOnly, onNotification]);
+
+  const fetchProfiles = useCallback(async () => {
+    setProfilesLoading(true);
+    try {
+      const res = await chainStoreService.listVisibilityProfiles();
+      setProfiles(Array.isArray(res) ? res : []);
+    } catch (err) {
+      onNotification?.("Unable to Load Visibility Policies", toFriendlyError(err), "error");
+    } finally {
+      setProfilesLoading(false);
+    }
+  }, [onNotification]);
 
   useEffect(() => {
-    fetchDirectory();
-  }, [fetchDirectory]);
+    void fetchNetwork();
+    void loadMetadata();
+  }, [fetchNetwork, loadMetadata]);
 
-  const loadStoreDetails = useCallback(async (store: StoreDirectoryItem) => {
+  useEffect(() => {
+    if (activeTab === "chain-stock") {
+      void fetchChainStock();
+    } else if (activeTab === "visibility") {
+      void fetchProfiles();
+    }
+  }, [activeTab, fetchChainStock, fetchProfiles]);
+
+  const filteredNodes = useMemo(() => {
+    let list = nodes;
+    if (activeTab === "franchisee") {
+      list = list.filter(
+        (n) =>
+          n.policy.chain_node_type === "FOFO_FRANCHISE" ||
+          n.policy.chain_node_type === "SIS_PARTNER" ||
+          n.policy.credit_limit != null ||
+          n.policy.franchise_margin_pct != null ||
+          Boolean(n.policy.shoper_comp_code),
+      );
+    }
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter(
+        (n) =>
+          n.store_code.toLowerCase().includes(q) ||
+          n.store_name.toLowerCase().includes(q) ||
+          n.city.toLowerCase().includes(q) ||
+          (n.policy.visibility_group_code || "").toLowerCase().includes(q),
+      );
+    }
+    if (nodeTypeFilter !== "ALL") {
+      list = list.filter((n) => n.policy.chain_node_type === nodeTypeFilter);
+    }
+    if (visGroupFilter !== "ALL") {
+      list = list.filter((n) => (n.policy.visibility_group_code || "MAIN_CHAIN") === visGroupFilter);
+    }
+    return list;
+  }, [nodes, activeTab, search, nodeTypeFilter, visGroupFilter]);
+
+  const loadStoreDetails = useCallback(async (store: ChainNetworkNode) => {
     setSelectedStore(store);
     setDrawerLoading(true);
     try {
-      const codeOrId = store.id;
       const [rosterRes, historyRes, customerRes] = await Promise.allSettled([
-        apiFetchV1(`/staff/stores/${encodeURIComponent(codeOrId)}/roster`),
-        apiFetchV1(`/staff/stores/${encodeURIComponent(codeOrId)}/history`),
-        apiFetchV1(`/staff/stores/${encodeURIComponent(codeOrId)}/customers`),
+        apiFetchV1(`/staff/stores/${encodeURIComponent(store.id)}/roster`),
+        apiFetchV1(`/staff/stores/${encodeURIComponent(store.id)}/history`),
+        apiFetchV1(`/staff/stores/${encodeURIComponent(store.id)}/customers`),
       ]);
-
-      if (rosterRes.status === "fulfilled" && rosterRes.value?.roster) {
-        setRosterData(rosterRes.value.roster);
-      } else {
-        setRosterData([]);
-      }
-
-      if (historyRes.status === "fulfilled" && historyRes.value?.history) {
-        setHistoryData(historyRes.value.history);
-      } else {
-        setHistoryData([]);
-      }
-
-      if (customerRes.status === "fulfilled" && customerRes.value?.customers) {
-        setCustomerData(customerRes.value.customers);
-      } else {
-        setCustomerData([]);
-      }
-    } catch (err) {
-      console.error("Error loading store 360 details:", err);
+      setRosterData(rosterRes.status === "fulfilled" && rosterRes.value?.roster ? rosterRes.value.roster : []);
+      setHistoryData(historyRes.status === "fulfilled" && historyRes.value?.history ? historyRes.value.history : []);
+      setCustomerData(
+        customerRes.status === "fulfilled" && customerRes.value?.customers ? customerRes.value.customers : [],
+      );
+    } catch {
+      setRosterData([]);
+      setHistoryData([]);
+      setCustomerData([]);
     } finally {
       setDrawerLoading(false);
     }
@@ -325,712 +289,823 @@ export const StoreDirectoryWs: React.FC = () => {
   const handleCreatePlacement = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStore || !assignUserId.trim()) {
-      setAssignError("Staff User ID is required.");
+      setAssignError("Staff user ID is required.");
       return;
     }
-
     setAssignSubmitting(true);
     setAssignError(null);
-
     try {
       const payload: Record<string, any> = {
-        placement_type: selectedStore.store_type,
+        placement_type: selectedStore.node_kind === "INTERNAL_BRANCH" ? "INTERNAL_BRANCH" : "CUSTOMER_STORE",
         role_at_location: assignRole,
         stock_model: assignStockModel,
         effective_from: assignEffectiveFrom,
       };
-
-      if (selectedStore.store_type === "INTERNAL_BRANCH") {
+      if (selectedStore.node_kind === "INTERNAL_BRANCH") {
         payload.internal_branch_id = selectedStore.canonical_id;
       } else {
         payload.host_customer_id = selectedStore.host_id;
         payload.host_delivery_location_id = selectedStore.canonical_id;
       }
-
       await apiFetchV1(`/staff/${encodeURIComponent(assignUserId.trim())}/placements`, {
         method: "POST",
         body: JSON.stringify(payload),
       });
-
+      onNotification?.("Staff Assigned", `Placement saved for ${selectedStore.store_code}.`, "success");
       setShowAssignModal(false);
       setAssignUserId("");
-      // Reload store details and directory
       await loadStoreDetails(selectedStore);
-      await fetchDirectory();
-    } catch (err: any) {
-      setAssignError(err?.message || "Failed to create placement assignment.");
+      await fetchNetwork();
+    } catch (err) {
+      setAssignError(toFriendlyError(err));
     } finally {
       setAssignSubmitting(false);
     }
   };
 
-  const exportData = useMemo(() => {
-    return items.map((i) => ({
-      store_code: i.store_code,
-      store_name: i.store_name,
-      store_type:
-        i.store_type === "INTERNAL_BRANCH"
-          ? "Company Branch"
-          : i.store_type === "WAREHOUSE"
-          ? "Warehouse / Godown"
-          : "Partner Retail Store",
-      host_name: i.host_name,
-      city: i.city,
-      state: i.state,
-      manager_name: i.store_manager?.name || "Unassigned",
-      rep_name: i.primary_representative?.name || "Unassigned",
-      assigned_staff_count: i.assigned_staff_count,
-      verified_present_today_count: i.verified_present_today_count,
-      status: i.status,
-    }));
-  }, [items]);
+  const handleDeleteProfile = async (prof: VisibilityScopeProfileDto) => {
+    try {
+      await chainStoreService.deleteVisibilityProfile(prof.id);
+      onNotification?.("Policy Removed", `${prof.profile_code} removed.`, "info");
+      await fetchProfiles();
+    } catch (err) {
+      onNotification?.("Unable to Remove Policy", toFriendlyError(err), "error");
+    }
+  };
+
+  const kpis = useMemo(() => {
+    const branches = nodes.filter((n) => n.node_kind === "INTERNAL_BRANCH").length;
+    const warehouses = nodes.filter((n) => n.node_kind === "WAREHOUSE").length;
+    const partners = nodes.filter((n) => n.node_kind === "PARTNER_STORE").length;
+    const inwardReady = nodes.filter((n) => n.policy.allow_goods_inward).length;
+    return [
+      { label: "Total Nodes", value: nodes.length },
+      { label: "Branches", value: branches },
+      { label: "Warehouses", value: warehouses },
+      { label: "SIS / Partners", value: partners },
+      { label: "Visibility Zones", value: visibilityGroups.length },
+      { label: "Inward Enabled", value: inwardReady },
+    ];
+  }, [nodes, visibilityGroups]);
 
   return (
-    <div className="flex flex-col h-full bg-theme-surface-1 text-theme-body font-sans select-none overflow-hidden">
-      {/* Workspace Header */}
-      <div className="flex items-center justify-between px-6 py-4 bg-theme-surface-2 border-b border-theme-divider shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <Store className="w-5 h-5 text-blue-500" />
-            <h1 className="text-base font-bold text-theme-primary font-display tracking-tight">
-              Store Directory & Responsibility Matrix
-            </h1>
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-950 text-blue-400 border border-blue-500/30">
-              v1.0.0
+    <div className="flex h-full w-full max-w-none flex-col overflow-hidden bg-[#F5F7FA]">
+      <PageHeader
+        title="HO Chain Stores & Multi-Brand Visibility"
+        subtitle="Manage head office & retail store network, transfer gates, franchise terms, Stock across Chain, and multi-principal isolation"
+        icon={<Building2 className="h-5 w-5" />}
+        kpis={kpis}
+        primaryAction={{
+          label: activeTab === "visibility" ? "New Visibility Policy" : "Add Chain Store",
+          icon: <Plus className="h-4 w-4" />,
+          onClick: () => {
+            if (activeTab === "visibility") {
+              setEditingProfile(null);
+              setShowProfileModal(true);
+            } else {
+              setEditingNode(null);
+              setShowStoreModal(true);
+            }
+          },
+        }}
+        secondaryActions={[
+          {
+            label: "Refresh",
+            icon: <RefreshCw className="h-3.5 w-3.5" />,
+            onClick: () => {
+              void fetchNetwork();
+              if (activeTab === "chain-stock") void fetchChainStock();
+              if (activeTab === "visibility") void fetchProfiles();
+            },
+          },
+        ]}
+      />
+
+      <SubNavTabs
+        activeTabId={activeTab}
+        onChange={(id) => setActiveTab(id as StoreDirectoryTabId)}
+        tabs={[
+          { id: "network", label: "HO Chain Stores Network", icon: <Store className="h-3.5 w-3.5" /> },
+          { id: "chain-stock", label: "Stock across Chain", icon: <Package className="h-3.5 w-3.5" /> },
+          { id: "visibility", label: "Multi-Brand & Principal Visibility", icon: <Eye className="h-3.5 w-3.5" /> },
+          { id: "franchisee", label: "Franchisee & HO Sync", icon: <ArrowLeftRight className="h-3.5 w-3.5" /> },
+        ]}
+        rightSlot={
+          myScope && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-700 whitespace-nowrap">
+              {myScope.mask_cost_and_margin ? (
+                <Lock className="h-3 w-3 text-amber-600" />
+              ) : (
+                <ShieldCheck className="h-3 w-3 text-emerald-600" />
+              )}
+              <span>
+                Active View: <strong>{myScope.profile_name}</strong>
+              </span>
             </span>
-          </div>
-          <p className="text-[12px] text-theme-muted mt-0.5">
-            Canonical catalog of internal branches and customer delivery locations with live attendance and role assignments
-          </p>
-        </div>
+          )
+        }
+      />
 
-        <div className="flex items-center gap-2.5">
-          <ExportButton
-            moduleTitle="Store Directory & Staff Responsibility Matrix"
-            columns={EXPORT_COLUMNS}
-            data={exportData}
-          />
-          <button
-            onClick={fetchDirectory}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-theme-surface-3 hover:bg-theme-surface-hover text-theme-body border border-theme-divider transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-blue-400" : ""}`} />
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      {/* KPI Cards Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-3 p-4 bg-theme-surface-1 border-b border-theme-divider">
-        <div className="bg-theme-surface-2 border border-theme-divider rounded-xl p-3 shadow-xs">
-          <div className="flex items-center justify-between text-theme-muted text-[11px] font-medium font-mono uppercase">
-            <span>Total Stores</span>
-            <Store className="w-4 h-4 text-theme-muted" />
-          </div>
-          <div className="text-xl font-bold font-mono text-theme-primary mt-1">
-            {summary.total_stores}
-          </div>
-        </div>
-
-        <div className="bg-theme-surface-2 border border-theme-divider rounded-xl p-3 shadow-xs">
-          <div className="flex items-center justify-between text-theme-muted text-[11px] font-medium font-mono uppercase">
-            <span>Company Branches</span>
-            <Building2 className="w-4 h-4 text-blue-400" />
-          </div>
-          <div className="text-xl font-bold font-mono text-blue-400 mt-1">
-            {summary.total_internal_branches}
-          </div>
-        </div>
-
-        <div className="bg-theme-surface-2 border border-theme-divider rounded-xl p-3 shadow-xs">
-          <div className="flex items-center justify-between text-theme-muted text-[11px] font-medium font-mono uppercase">
-            <span>Partner Stores</span>
-            <Layers className="w-4 h-4 text-purple-400" />
-          </div>
-          <div className="text-xl font-bold font-mono text-purple-400 mt-1">
-            {summary.total_partner_stores}
-          </div>
-        </div>
-
-        <div className="bg-theme-surface-2 border border-theme-divider rounded-xl p-3 shadow-xs">
-          <div className="flex items-center justify-between text-theme-muted text-[11px] font-medium font-mono uppercase">
-            <span>With Manager</span>
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div className="text-xl font-bold font-mono text-emerald-400 mt-1">
-            {summary.stores_with_manager}
-          </div>
-        </div>
-
-        <div className="bg-theme-surface-2 border border-theme-divider rounded-xl p-3 shadow-xs">
-          <div className="flex items-center justify-between text-theme-muted text-[11px] font-medium font-mono uppercase">
-            <span>Assigned Staff</span>
-            <Users className="w-4 h-4 text-indigo-400" />
-          </div>
-          <div className="text-xl font-bold font-mono text-indigo-400 mt-1">
-            {summary.total_assigned_staff}
-          </div>
-        </div>
-
-        <div className="bg-theme-surface-2 border border-theme-divider rounded-xl p-3 shadow-xs">
-          <div className="flex items-center justify-between text-theme-muted text-[11px] font-medium font-mono uppercase">
-            <span>Present Today</span>
-            <UserCheck className="w-4 h-4 text-teal-400" />
-          </div>
-          <div className="text-xl font-bold font-mono text-teal-400 mt-1">
-            {summary.total_verified_present_today}
-          </div>
-        </div>
-      </div>
-
-      {/* Search & Filter Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-2.5 bg-theme-surface-2/60 border-b border-theme-divider">
-        <div className="flex items-center gap-3 flex-1 min-w-[280px]">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-theme-muted" />
-            <input
-              type="text"
-              placeholder="Search store code, name, manager, city..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg bg-theme-surface-3 border border-theme-divider text-theme-body placeholder:text-theme-muted focus:outline-none focus:border-blue-500 transition-colors"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 text-xs">
-            <Filter className="w-3.5 h-3.5 text-theme-muted" />
-            <select
-              value={storeTypeFilter}
-              onChange={(e) => setStoreTypeFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs rounded-lg bg-theme-surface-3 border border-theme-divider text-theme-body focus:outline-none"
-            >
-              <option value="ALL">All Store Types</option>
-              <option value="INTERNAL_BRANCH">Company Branches</option>
-              <option value="WAREHOUSE">Warehouses & Godowns</option>
-              <option value="CUSTOMER_STORE">Partner Retail Stores</option>
-            </select>
-
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs rounded-lg bg-theme-surface-3 border border-theme-divider text-theme-body focus:outline-none"
-            >
-              <option value="ALL">All Status</option>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="text-xs text-theme-muted font-mono">
-          Showing {items.length} stores
-        </div>
-      </div>
-
-      {/* Main Store Directory Table */}
-      <div className="flex-1 overflow-auto">
-        <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-theme-surface-2 sticky top-0 z-10 border-b border-theme-divider font-mono text-[11px] text-theme-muted uppercase tracking-wider">
-            <tr>
-              <th className="py-2.5 px-4 font-semibold">Store Code</th>
-              <th className="py-2.5 px-4 font-semibold">Store / Branch Name</th>
-              <th className="py-2.5 px-4 font-semibold">Type</th>
-              <th className="py-2.5 px-4 font-semibold">Host / Customer</th>
-              <th className="py-2.5 px-4 font-semibold">Location</th>
-              <th className="py-2.5 px-4 font-semibold">Store Manager</th>
-              <th className="py-2.5 px-4 font-semibold">Primary Rep</th>
-              <th className="py-2.5 px-4 font-semibold text-center">Staffing (Assigned / Present)</th>
-              <th className="py-2.5 px-4 font-semibold text-center">Status</th>
-              <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-theme-divider/50">
-            {loading ? (
-              <tr>
-                <td colSpan={10} className="py-12 text-center text-theme-muted">
-                  <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-500" />
-                  Loading store directory...
-                </td>
-              </tr>
-            ) : items.length === 0 ? (
-              <tr>
-                <td colSpan={10} className="py-12 text-center text-theme-muted">
-                  <Store className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                  No store records matching the selected filters.
-                </td>
-              </tr>
-            ) : (
-              items.map((store) => (
-                <tr
-                  key={store.id}
-                  onClick={() => loadStoreDetails(store)}
-                  className="hover:bg-theme-surface-hover/80 cursor-pointer transition-colors"
+      {(activeTab === "network" || activeTab === "franchisee") && (
+        <div className="flex flex-1 flex-col overflow-hidden px-4 py-3 lg:px-6">
+          <FilterBar
+            searchQuery={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search store code, name, city, or visibility group... (/)"
+            activeFilterId={nodeTypeFilter}
+            onFilterChange={setNodeTypeFilter}
+            filterOptions={[
+              { id: "ALL", label: "All" },
+              { id: "HEAD_OFFICE", label: "HO" },
+              { id: "COCO_RETAIL", label: "COCO" },
+              { id: "FOFO_FRANCHISE", label: "Franchisee" },
+              { id: "WAREHOUSE", label: "Warehouse" },
+              { id: "SIS_PARTNER", label: "SIS" },
+            ]}
+            rightSlot={
+              <div className="flex items-center gap-2 text-xs">
+                <select
+                  aria-label="Filter by Visibility Group"
+                  value={visGroupFilter}
+                  onChange={(e) => setVisGroupFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
                 >
-                  <td className="py-3 px-4 font-mono font-bold text-blue-400">
-                    <span className="px-2 py-0.5 rounded bg-blue-950/60 border border-blue-500/30">
-                      {store.store_code}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4">
-                    <div className="font-semibold text-theme-primary">{store.store_name}</div>
-                    <div className="text-[11px] text-theme-muted truncate max-w-[240px]">
-                      {store.address || `${store.city}, ${store.state}`}
-                    </div>
-                  </td>
-                  <td className="py-3 px-4">
-                    {store.store_type === "INTERNAL_BRANCH" ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-950 text-blue-300 border border-blue-500/30">
-                        Company Branch
-                      </span>
-                    ) : store.store_type === "WAREHOUSE" ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-500/30">
-                        Warehouse
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-950 text-purple-300 border border-purple-500/30">
-                        Partner Store
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-3 px-4 font-medium text-theme-body truncate max-w-[200px]">
-                    {store.host_name}
-                  </td>
-                  <td className="py-3 px-4 text-theme-muted">
-                    {store.city}, {store.state}
-                  </td>
-                  <td className="py-3 px-4">
-                    {store.store_manager ? (
-                      <div className="flex items-center gap-1.5 font-medium text-theme-body">
-                        <div className="w-5 h-5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-500/40 flex items-center justify-center text-[10px] font-bold">
-                          {store.store_manager.name.charAt(0)}
-                        </div>
-                        <span className="truncate max-w-[140px]">{store.store_manager.name}</span>
-                      </div>
-                    ) : (
-                      <span className="text-theme-muted/60 text-[11px] italic">Unassigned</span>
-                    )}
-                  </td>
-                  <td className="py-3 px-4">
-                    {store.primary_representative ? (
-                      <div className="flex items-center gap-1.5 font-medium text-theme-body">
-                        <div className="w-5 h-5 rounded-full bg-indigo-950 text-indigo-400 border border-indigo-500/40 flex items-center justify-center text-[10px] font-bold">
-                          {store.primary_representative.name.charAt(0)}
-                        </div>
-                        <span className="truncate max-w-[140px]">{store.primary_representative.name}</span>
-                      </div>
-                    ) : (
-                      <span className="text-theme-muted/60 text-[11px] italic">Unassigned</span>
-                    )}
-                  </td>
-                  <td className="py-3 px-4 text-center">
-                    <div className="inline-flex items-center gap-1.5 font-mono">
-                      <span className="font-semibold text-theme-primary">{store.assigned_staff_count}</span>
-                      <span className="text-theme-muted">/</span>
-                      <span
-                        className={`font-semibold ${
-                          store.verified_present_today_count > 0 ? "text-emerald-400" : "text-theme-muted"
-                        }`}
-                      >
-                        {store.verified_present_today_count}
-                      </span>
-                      <span
-                        className={`w-2 h-2 rounded-full ${
-                          store.verified_present_today_count > 0 ? "bg-emerald-400" : "bg-slate-600"
-                        }`}
-                      />
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 text-center">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                        store.status === "ACTIVE"
-                          ? "bg-emerald-950 text-emerald-400 border border-emerald-500/30"
-                          : "bg-slate-800 text-slate-400 border border-slate-700"
-                      }`}
-                    >
-                      {store.status}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-right">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        loadStoreDetails(store);
-                      }}
-                      className="px-2.5 py-1 text-xs rounded bg-theme-surface-3 hover:bg-theme-surface-hover text-theme-body border border-theme-divider transition-colors"
-                    >
-                      Store 360
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+                  <option value="ALL">All Visibility Zones</option>
+                  {visibilityGroups.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+                <span className="font-mono text-slate-500 whitespace-nowrap">
+                  {filteredNodes.length} nodes
+                </span>
+              </div>
+            }
+          />
 
-      {/* Store 360 Slide-Over Drawer */}
+          <div className="mt-3 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+            <table className="w-full table-auto border-collapse text-left text-xs">
+              <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <tr>
+                  <th className="px-4 py-2.5">Code</th>
+                  <th className="px-4 py-2.5">Chain Store / Location</th>
+                  <th className="px-4 py-2.5">Type</th>
+                  <th className="px-4 py-2.5">Visibility Group</th>
+                  <th className="px-4 py-2.5">Movement Gates</th>
+                  <th className="px-4 py-2.5">Factors / Margin</th>
+                  <th className="px-4 py-2.5 text-center">Staff</th>
+                  <th className="px-4 py-2.5 text-center">Status</th>
+                  <th className="px-4 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading ? (
+                  <tr>
+                    <td colSpan={9} className="py-12 text-center text-slate-500">
+                      <RefreshCw className="mx-auto mb-2 h-5 w-5 animate-spin text-[#0B2D6B]" />
+                      Loading HO Chain Store network...
+                    </td>
+                  </tr>
+                ) : filteredNodes.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-12 text-center text-slate-500">
+                      No chain stores match the current filter. Click &ldquo;Add Chain Store&rdquo; to register one.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredNodes.map((node) => {
+                    const badge = NODE_TYPE_BADGE[node.policy.chain_node_type] || {
+                      label: node.policy.chain_node_type,
+                      cls: "bg-slate-100 text-slate-700",
+                    };
+                    return (
+                      <tr
+                        key={node.id}
+                        onClick={() => loadStoreDetails(node)}
+                        className="cursor-pointer transition-colors hover:bg-slate-50"
+                      >
+                        <td className="px-4 py-2.5 font-mono font-bold text-[#0B2D6B] whitespace-nowrap">
+                          {node.store_code}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-semibold text-slate-900">{node.store_name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {node.city || node.state ? `${node.city}${node.state ? `, ${node.state}` : ""}` : node.host_name}
+                            {node.policy.shoper_comp_code ? ` · Comp: ${node.policy.shoper_comp_code}` : ""}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                          {node.policy.visibility_group_code || "MAIN_CHAIN"}
+                        </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 text-[10px] font-semibold">
+                            <span
+                              className={`rounded px-1.5 py-0.5 ${
+                                node.policy.allow_goods_inward ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"
+                              }`}
+                            >
+                              IN {node.policy.allow_goods_inward ? "ON" : "OFF"}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 ${
+                                node.policy.allow_goods_outward ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"
+                              }`}
+                            >
+                              OUT {node.policy.allow_goods_outward ? "ON" : "OFF"}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                          B:{Number(node.policy.buying_factor).toFixed(2)} / S:{Number(node.policy.selling_factor).toFixed(2)}
+                          {node.policy.franchise_margin_pct != null ? ` · M:${node.policy.franchise_margin_pct}%` : ""}
+                        </td>
+                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-slate-800 whitespace-nowrap">
+                          {node.assigned_staff_count}
+                        </td>
+                        <td className="px-4 py-2.5 text-center whitespace-nowrap">
+                          <span
+                            className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              node.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            {node.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingNode(node);
+                                setShowStoreModal(true);
+                              }}
+                              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              <Edit3 className="h-3 w-3" />
+                              Policy
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void loadStoreDetails(node);
+                              }}
+                              className="rounded border border-[#0B2D6B]/30 bg-blue-50/70 px-2.5 py-1 text-[11px] font-semibold text-[#0B2D6B] hover:bg-blue-100"
+                            >
+                              Store 360
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "chain-stock" && (
+        <div className="flex flex-1 flex-col overflow-hidden px-4 py-3 lg:px-6">
+          <FilterBar
+            searchQuery={stockQuery}
+            onSearchChange={setStockQuery}
+            searchPlaceholder="Search SKU, Style, Barcode, Item Name, or Brand... (/)"
+            rightSlot={
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  aria-label="Filter by Brand"
+                  value={stockBrand}
+                  onChange={(e) => setStockBrand(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                >
+                  <option value="">All Permitted Brands</option>
+                  {metadata.brands.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter by Principal"
+                  value={stockPrincipal}
+                  onChange={(e) => setStockPrincipal(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                >
+                  <option value="">All Principals</option>
+                  {metadata.principals.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter Stock by Visibility Group"
+                  value={stockVisGroup}
+                  onChange={(e) => setStockVisGroup(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                >
+                  <option value="">All Visibility Zones</option>
+                  {visibilityGroups.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={inStockOnly}
+                    onChange={(e) => setInStockOnly(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300"
+                  />
+                  In Stock Only
+                </label>
+                {chainStock && (
+                  <span className="font-mono text-xs text-slate-600 whitespace-nowrap">
+                    {chainStock.summary.skus_shown} SKUs · {chainStock.summary.total_chain_qty} Units
+                  </span>
+                )}
+              </div>
+            }
+          />
+
+          <div className="mt-3 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+            <table className="w-full table-auto border-collapse text-left text-xs">
+              <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <tr>
+                  <th className="px-4 py-2.5">SKU / Barcode</th>
+                  <th className="px-4 py-2.5">Item & Style</th>
+                  <th className="px-4 py-2.5">Brand</th>
+                  <th className="px-4 py-2.5 text-right">MRP</th>
+                  <th className="px-4 py-2.5 text-right">Cost</th>
+                  <th className="px-4 py-2.5 text-right">Chain Qty</th>
+                  <th className="px-4 py-2.5">Warehouses / Branches</th>
+                  <th className="px-4 py-2.5">Partner Stores (SIS)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {stockLoading ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-500">
+                      <RefreshCw className="mx-auto mb-2 h-5 w-5 animate-spin text-[#0B2D6B]" />
+                      Calculating live Stock across Chain...
+                    </td>
+                  </tr>
+                ) : !chainStock || chainStock.rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-500">
+                      No matching inventory found under your active Brand / Principal visibility scope.
+                    </td>
+                  </tr>
+                ) : (
+                  chainStock.rows.map((row) => (
+                    <tr key={row.product_id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5 font-mono font-semibold text-[#0B2D6B] whitespace-nowrap">
+                        <div>{row.sku}</div>
+                        {row.barcode && <div className="text-[10px] text-slate-400">{row.barcode}</div>}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <div className="font-semibold text-slate-900">{row.name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {row.style_code || "No Style"}
+                          {row.color ? ` · ${row.color}` : ""}
+                          {row.size ? ` · Sz ${row.size}` : ""}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-800">
+                          {row.brand}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
+                        ₹{row.mrp.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
+                        {row.cost_masked ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                            <Lock className="h-2.5 w-2.5" />
+                            Masked
+                          </span>
+                        ) : (
+                          `₹${(row.cost_price ?? 0).toFixed(2)}`
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono text-sm font-bold text-emerald-700 whitespace-nowrap">
+                        {row.total_chain_qty}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {row.warehouses.length === 0 ? (
+                          <span className="text-slate-400">—</span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
+                            {row.warehouses.map((w) => (
+                              <span
+                                key={w.code}
+                                className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-800 whitespace-nowrap"
+                              >
+                                {w.code}: {w.qty}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {row.partner_stores.length === 0 ? (
+                          <span className="text-slate-400">—</span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
+                            {row.partner_stores.map((p) => (
+                              <span
+                                key={p.code}
+                                className="rounded border border-purple-200 bg-purple-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-purple-800 whitespace-nowrap"
+                              >
+                                {p.code}: {p.qty}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "visibility" && (
+        <div className="flex flex-1 flex-col overflow-hidden px-4 py-3 lg:px-6">
+          <div className="flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+            <table className="w-full table-auto border-collapse text-left text-xs">
+              <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <tr>
+                  <th className="px-4 py-2.5">Code</th>
+                  <th className="px-4 py-2.5">Policy Name</th>
+                  <th className="px-4 py-2.5">Subject</th>
+                  <th className="px-4 py-2.5">Mode</th>
+                  <th className="px-4 py-2.5">Brands & Principals Allowed</th>
+                  <th className="px-4 py-2.5">Chain Zones & Branches</th>
+                  <th className="px-4 py-2.5 text-center">Cost Masking</th>
+                  <th className="px-4 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {profilesLoading ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-500">
+                      Loading Multi-Brand & Principal Visibility policies...
+                    </td>
+                  </tr>
+                ) : profiles.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-500">
+                      No visibility scope policies defined yet. Click &ldquo;New Visibility Policy&rdquo; to add one.
+                    </td>
+                  </tr>
+                ) : (
+                  profiles.map((prof) => (
+                    <tr key={prof.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5 font-mono font-bold text-[#0B2D6B] whitespace-nowrap">
+                        {prof.profile_code}
+                      </td>
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">{prof.name}</td>
+                      <td className="px-4 py-2.5 font-mono text-[11px] whitespace-nowrap">
+                        {prof.subject_type}: {prof.subject_id}
+                      </td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                            prof.scope_mode === "ALL_ACCESS"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-blue-50 text-[#0B2D6B]"
+                          }`}
+                        >
+                          {prof.scope_mode === "ALL_ACCESS" ? "All Access" : "Scoped"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {prof.scope_mode === "ALL_ACCESS" ? (
+                          <span className="text-slate-500">All Brands & Principals</span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
+                            {(prof.allowed_brands || []).map((b) => (
+                              <span key={b} className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800">
+                                Brand: {b}
+                              </span>
+                            ))}
+                            {(prof.allowed_principal_ids || []).map((pid) => (
+                              <span key={pid} className="rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold text-orange-800">
+                                Principal: {pid}
+                              </span>
+                            ))}
+                            {!prof.allowed_brands?.length && !prof.allowed_principal_ids?.length && (
+                              <span className="text-slate-400">Any Brand / Principal</span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex flex-wrap gap-1">
+                          {(prof.allowed_visibility_groups || []).map((g) => (
+                            <span key={g} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px]">
+                              {g}
+                            </span>
+                          ))}
+                          {prof.allowed_branch_ids?.length > 0 && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">
+                              {prof.allowed_branch_ids.length} Branch(es)
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-center whitespace-nowrap">
+                        {prof.mask_cost_and_margin ? (
+                          <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">MASKED</span>
+                        ) : (
+                          <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">VISIBLE</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingProfile(prof);
+                              setShowProfileModal(true);
+                            }}
+                            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteProfile(prof)}
+                            aria-label={`Delete ${prof.profile_code}`}
+                            className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-600 hover:bg-rose-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Store 360 Slide-Over Drawer (Roster, Placement History & Outlets) */}
       {selectedStore && (
-        <div className="fixed inset-0 z-50 flex items-center justify-end bg-black/50 backdrop-blur-xs">
-          <div className="relative flex flex-col h-full w-full max-w-3xl bg-theme-surface-1 border-l border-theme-divider shadow-2xl overflow-hidden animate-in slide-in-from-right duration-200">
-            {/* Drawer Header */}
-            <div className="flex items-center justify-between px-6 py-4 bg-theme-surface-2 border-b border-theme-divider">
+        <div className="fixed inset-0 z-50 flex items-center justify-end bg-slate-950/50 backdrop-blur-xs">
+          <div className="flex h-full w-full max-w-3xl flex-col overflow-hidden border-l border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-[#0B2D6B] px-6 py-4 text-white">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-blue-950 text-blue-400 border border-blue-500/30">
+                  <span className="rounded bg-white/15 px-2 py-0.5 font-mono text-xs font-bold">
                     {selectedStore.store_code}
                   </span>
-                  <h2 className="text-base font-bold text-theme-primary font-display">
-                    {selectedStore.store_name}
-                  </h2>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                      selectedStore.store_type === "INTERNAL_BRANCH"
-                        ? "bg-blue-950 text-blue-300 border border-blue-500/30"
-                        : "bg-purple-950 text-purple-300 border border-purple-500/30"
-                    }`}
-                  >
-                    {selectedStore.store_type === "INTERNAL_BRANCH" ? "Company Branch" : "Partner Store"}
-                  </span>
+                  <h2 className="text-base font-bold">{selectedStore.store_name}</h2>
                 </div>
-                <div className="flex items-center gap-4 text-xs text-theme-muted mt-1 font-mono">
+                <div className="mt-1 flex items-center gap-4 text-xs text-slate-200">
+                  <span>{selectedStore.host_name}</span>
                   <span className="flex items-center gap-1">
-                    <Building2 className="w-3.5 h-3.5" />
-                    Host: {selectedStore.host_name}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5" />
-                    {selectedStore.city}, {selectedStore.state}
+                    <MapPin className="h-3.5 w-3.5" />
+                    {selectedStore.city || "—"}, {selectedStore.state || "—"}
                   </span>
                 </div>
               </div>
-
               <button
+                type="button"
                 onClick={() => setSelectedStore(null)}
-                className="p-1.5 rounded-lg text-theme-muted hover:text-theme-primary hover:bg-theme-surface-hover transition-colors cursor-pointer"
+                className="rounded-lg p-1.5 text-slate-200 hover:bg-white/10"
               >
-                <X className="w-5 h-5" />
+                <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* Drawer Tabs */}
-            <div className="flex items-center gap-2 px-6 pt-3 bg-theme-surface-2/40 border-b border-theme-divider">
+            <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-50 px-6 pt-3 text-xs">
               <button
-                onClick={() => setActiveTab("ROSTER")}
-                className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === "ROSTER"
-                    ? "border-blue-500 text-blue-400"
-                    : "border-transparent text-theme-muted hover:text-theme-body"
+                type="button"
+                onClick={() => setDrawerTab("ROSTER")}
+                className={`flex items-center gap-1.5 border-b-2 px-3 pb-2.5 font-semibold ${
+                  drawerTab === "ROSTER" ? "border-[#0B2D6B] text-[#0B2D6B]" : "border-transparent text-slate-500"
                 }`}
               >
-                <Users className="w-4 h-4" />
-                Staff Roster & Live Attendance ({rosterData.length})
+                <Users className="h-4 w-4" /> Staff Roster ({rosterData.length})
               </button>
-
               <button
-                onClick={() => setActiveTab("HISTORY")}
-                className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === "HISTORY"
-                    ? "border-blue-500 text-blue-400"
-                    : "border-transparent text-theme-muted hover:text-theme-body"
+                type="button"
+                onClick={() => setDrawerTab("HISTORY")}
+                className={`flex items-center gap-1.5 border-b-2 px-3 pb-2.5 font-semibold ${
+                  drawerTab === "HISTORY" ? "border-[#0B2D6B] text-[#0B2D6B]" : "border-transparent text-slate-500"
                 }`}
               >
-                <History className="w-4 h-4" />
-                Placement History ({historyData.length})
+                <History className="h-4 w-4" /> Placement History ({historyData.length})
               </button>
-
               <button
-                onClick={() => setActiveTab("CUSTOMERS")}
-                className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === "CUSTOMERS"
-                    ? "border-blue-500 text-blue-400"
-                    : "border-transparent text-theme-muted hover:text-theme-body"
+                type="button"
+                onClick={() => setDrawerTab("CUSTOMERS")}
+                className={`flex items-center gap-1.5 border-b-2 px-3 pb-2.5 font-semibold ${
+                  drawerTab === "CUSTOMERS" ? "border-[#0B2D6B] text-[#0B2D6B]" : "border-transparent text-slate-500"
                 }`}
               >
-                <Layers className="w-4 h-4" />
-                Serviced Outlets ({customerData.length})
+                <Layers className="h-4 w-4" /> Serviced Outlets ({customerData.length})
               </button>
             </div>
 
-            {/* Drawer Content */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+            <div className="flex-1 space-y-4 overflow-y-auto p-6 text-xs">
               {drawerLoading ? (
-                <div className="py-16 text-center text-theme-muted">
-                  <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-500" />
-                  Loading store 360 data...
-                </div>
-              ) : activeTab === "ROSTER" ? (
-                <div className="space-y-4">
+                <div className="py-12 text-center text-slate-500">Loading store roster & history...</div>
+              ) : drawerTab === "ROSTER" ? (
+                <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-xs font-bold text-theme-muted uppercase tracking-wider font-mono">
-                        Active Staff Placements & Physical Presence Today
-                      </h3>
-                      <p className="text-[11px] text-theme-muted">
-                        Attendance status is derived exclusively from biometric and registered daily check-in logs.
-                      </p>
-                    </div>
-
+                    <h3 className="font-bold uppercase tracking-wider text-slate-500">Active Staff Placements</h3>
                     <button
+                      type="button"
                       onClick={() => setShowAssignModal(true)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white shadow-xs transition-colors cursor-pointer"
+                      className="flex items-center gap-1.5 rounded-lg bg-[#F16906] px-3 py-1.5 font-semibold text-white"
                     >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      Assign Staff
+                      <UserPlus className="h-3.5 w-3.5" /> Assign Staff
                     </button>
                   </div>
-
                   {rosterData.length === 0 ? (
-                    <div className="bg-theme-surface-2 border border-theme-divider rounded-xl p-8 text-center text-theme-muted">
-                      <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                      No active staff currently assigned to this store.
+                    <div className="rounded-lg border border-slate-200 p-6 text-center text-slate-500">
+                      No active staff assigned to this location.
                     </div>
                   ) : (
-                    <div className="space-y-2.5">
-                      {rosterData.map((staff) => (
-                        <div
-                          key={staff.placement_id}
-                          className="bg-theme-surface-2 border border-theme-divider rounded-xl p-4 flex items-center justify-between"
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-theme-surface-3 border border-theme-divider flex items-center justify-center font-bold text-theme-primary text-sm">
-                              {staff.name.charAt(0)}
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-theme-primary text-sm">{staff.name}</span>
-                                <span className="text-[11px] font-mono text-theme-muted">@{staff.username}</span>
-                              </div>
-                              <div className="flex items-center gap-2 text-xs text-theme-muted mt-0.5">
-                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-theme-surface-3 text-theme-body border border-theme-divider">
-                                  {staff.role_at_location}
-                                </span>
-                                <span>• Effective: {staff.effective_from}</span>
-                                {staff.phone && <span>• {staff.phone}</span>}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {staff.verified_attendance.is_present ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-950 text-emerald-400 border border-emerald-500/40">
-                                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                                  Present Today
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700">
-                                  <span className="w-2 h-2 rounded-full bg-slate-500" />
-                                  Not Logged
-                                </span>
-                              )}
-                            </div>
-                            {staff.verified_attendance.check_in_at && (
-                              <div className="text-[10px] text-theme-muted font-mono mt-1">
-                                In: {new Date(staff.verified_attendance.check_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                              </div>
-                            )}
+                    rosterData.map((s) => (
+                      <div key={s.placement_id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3.5">
+                        <div>
+                          <div className="font-bold text-slate-900">{s.name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {s.role_at_location} · {s.effective_from}
                           </div>
                         </div>
-                      ))}
-                    </div>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                            s.verified_attendance.is_present
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-slate-100 text-slate-500"
+                          }`}
+                        >
+                          {s.verified_attendance.is_present ? "Present Today" : "Not Logged"}
+                        </span>
+                      </div>
+                    ))
                   )}
                 </div>
-              ) : activeTab === "HISTORY" ? (
-                <div className="space-y-4">
-                  <h3 className="text-xs font-bold text-theme-muted uppercase tracking-wider font-mono">
-                    Historical Placement Audit Trail
-                  </h3>
-                  {historyData.length === 0 ? (
-                    <div className="bg-theme-surface-2 border border-theme-divider rounded-xl p-8 text-center text-theme-muted">
-                      <History className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                      No past placement history records found for this location.
-                    </div>
-                  ) : (
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead className="bg-theme-surface-2 border-b border-theme-divider font-mono text-[11px] text-theme-muted uppercase">
-                        <tr>
-                          <th className="py-2 px-3">Staff Name</th>
-                          <th className="py-2 px-3">Role</th>
-                          <th className="py-2 px-3">Effective Range</th>
-                          <th className="py-2 px-3 text-center">Status</th>
+              ) : drawerTab === "HISTORY" ? (
+                historyData.length === 0 ? (
+                  <div className="rounded-lg border border-slate-200 p-6 text-center text-slate-500">
+                    No historical placement records found.
+                  </div>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 text-slate-500">
+                      <tr>
+                        <th className="py-2">Staff</th>
+                        <th className="py-2">Role</th>
+                        <th className="py-2">Effective Range</th>
+                        <th className="py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {historyData.map((h) => (
+                        <tr key={h.id}>
+                          <td className="py-2 font-semibold">{h.staff_name}</td>
+                          <td className="py-2 font-mono">{h.role_at_location}</td>
+                          <td className="py-2 font-mono">{h.effective_from} → {h.effective_to || "Present"}</td>
+                          <td className="py-2">{h.status}</td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-theme-divider/40">
-                        {historyData.map((h) => (
-                          <tr key={h.id} className="hover:bg-theme-surface-hover/50">
-                            <td className="py-2.5 px-3 font-medium text-theme-primary">{h.staff_name}</td>
-                            <td className="py-2.5 px-3 font-mono">{h.role_at_location}</td>
-                            <td className="py-2.5 px-3 font-mono text-theme-muted">
-                              {h.effective_from} to {h.effective_to || "Present"}
-                            </td>
-                            <td className="py-2.5 px-3 text-center">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                  h.status === "ACTIVE"
-                                    ? "bg-emerald-950 text-emerald-400 border border-emerald-500/30"
-                                    : "bg-slate-800 text-slate-400"
-                                }`}
-                              >
-                                {h.status}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
+                      ))}
+                    </tbody>
+                  </table>
+                )
+              ) : customerData.length === 0 ? (
+                <div className="rounded-lg border border-slate-200 p-6 text-center text-slate-500">
+                  No customer outlets linked to this location.
                 </div>
               ) : (
-                <div className="space-y-4">
-                  <h3 className="text-xs font-bold text-theme-muted uppercase tracking-wider font-mono">
-                    Serviced Customer Outlets & Delivery Locations
-                  </h3>
-                  {customerData.length === 0 ? (
-                    <div className="bg-theme-surface-2 border border-theme-divider rounded-xl p-8 text-center text-theme-muted">
-                      <Layers className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                      No customer delivery locations linked to this store code.
+                customerData.map((c) => (
+                  <div key={c.delivery_location_id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3.5">
+                    <div>
+                      <div className="font-bold">{c.customer_name}</div>
+                      <div className="text-[11px] text-slate-500">{c.location_name}</div>
                     </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {customerData.map((c) => (
-                        <div
-                          key={c.delivery_location_id}
-                          className="bg-theme-surface-2 border border-theme-divider rounded-xl p-4 flex items-center justify-between"
-                        >
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-theme-primary">{c.customer_name}</span>
-                              <span className="text-[11px] font-mono text-theme-muted">({c.customer_code})</span>
-                            </div>
-                            <div className="text-xs text-theme-muted mt-0.5">
-                              {c.location_name} • GSTIN: {c.gstin || "Unregistered"}
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <span className="text-xs text-theme-muted block">Outstanding</span>
-                            <span className="font-mono font-bold text-emerald-400">
-                              ₹{c.outstanding.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                    <div className="font-mono font-bold text-emerald-700">₹{c.outstanding.toFixed(2)}</div>
+                  </div>
+                ))
               )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Assign Staff Modal */}
       {showAssignModal && selectedStore && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-theme-surface-2 border border-theme-divider rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-theme-divider pb-3">
-              <div className="flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-blue-500" />
-                <h3 className="text-sm font-bold text-theme-primary font-display">
-                  Assign Staff to {selectedStore.store_code}
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowAssignModal(false)}
-                className="text-theme-muted hover:text-theme-body"
-              >
-                <X className="w-4 h-4" />
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="w-full max-w-md space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">Assign Staff to {selectedStore.store_code}</h3>
+              <button type="button" onClick={() => setShowAssignModal(false)}>
+                <X className="h-4 w-4 text-slate-500" />
               </button>
             </div>
-
             {assignError && (
-              <div className="p-3 rounded-lg bg-rose-950/80 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+              <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{assignError}</span>
               </div>
             )}
-
-            <form onSubmit={handleCreatePlacement} className="space-y-3.5 text-xs">
+            <form onSubmit={handleCreatePlacement} className="space-y-3 text-xs">
               <div>
-                <label className="block text-theme-muted font-medium mb-1">
-                  Staff User ID (e.g. usr-101) <span className="text-rose-400">*</span>
-                </label>
+                <label className="mb-1 block font-semibold">Staff User ID *</label>
                 <input
                   type="text"
                   required
-                  placeholder="Enter staff user identifier..."
                   value={assignUserId}
                   onChange={(e) => setAssignUserId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-theme-surface-3 border border-theme-divider text-theme-body focus:outline-none focus:border-blue-500"
+                  placeholder="Enter staff user ID..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
                 />
               </div>
-
               <div>
-                <label className="block text-theme-muted font-medium mb-1">
-                  Role at Store Location <span className="text-rose-400">*</span>
-                </label>
+                <label className="mb-1 block font-semibold">Role at Location *</label>
                 <select
                   value={assignRole}
                   onChange={(e) => setAssignRole(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-theme-surface-3 border border-theme-divider text-theme-body focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
                 >
-                  <option value="STORE_MANAGER">Store Manager (Sole Lead)</option>
-                  <option value="PRIMARY_REPRESENTATIVE">Primary Representative (Exclusive)</option>
-                  <option value="SALES_REPRESENTATIVE">Sales Representative (Roaming Permitted)</option>
-                  <option value="BACKUP_REPRESENTATIVE">Backup Representative</option>
-                  <option value="CASHIER">Cashier / Till Operator</option>
+                  <option value="STORE_MANAGER">Store Manager</option>
+                  <option value="PRIMARY_REPRESENTATIVE">Primary Representative</option>
+                  <option value="SALES_REPRESENTATIVE">Sales Representative / Promoter</option>
+                  <option value="CASHIER">Cashier</option>
                 </select>
               </div>
-
               <div>
-                <label className="block text-theme-muted font-medium mb-1">
-                  Commercial Stock Model
-                </label>
-                <select
-                  value={assignStockModel}
-                  onChange={(e) => setAssignStockModel(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-theme-surface-3 border border-theme-divider text-theme-body focus:outline-none"
-                >
-                  <option value="OUTRIGHT_SALE">Outright Sale</option>
-                  <option value="CONSIGNMENT">Consignment (PSV)</option>
-                  <option value="STOCK_ON_APPROVAL">Stock on Approval</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-theme-muted font-medium mb-1">
-                  Effective From Date <span className="text-rose-400">*</span>
-                </label>
+                <label className="mb-1 block font-semibold">Effective From *</label>
                 <input
                   type="date"
                   required
                   value={assignEffectiveFrom}
                   onChange={(e) => setAssignEffectiveFrom(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-theme-surface-3 border border-theme-divider text-theme-body focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
                 />
               </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-theme-divider">
+              <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowAssignModal(false)}
-                  className="px-4 py-2 rounded-lg bg-theme-surface-3 hover:bg-theme-surface-hover text-theme-muted hover:text-theme-body transition-colors"
+                  className="rounded-lg border border-slate-300 px-4 py-2 font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={assignSubmitting}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-xs transition-colors cursor-pointer"
+                  className="rounded-lg bg-[#0B2D6B] px-4 py-2 font-bold text-white"
                 >
-                  {assignSubmitting ? "Assigning..." : "Confirm Placement"}
+                  {assignSubmitting ? "Saving..." : "Confirm Placement"}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      <ChainStoreEditorModal
+        open={showStoreModal}
+        editingNode={editingNode}
+        metadata={metadata}
+        existingGroups={visibilityGroups}
+        onClose={() => setShowStoreModal(false)}
+        onSaved={() => {
+          void fetchNetwork();
+          void loadMetadata();
+        }}
+        onNotify={onNotification}
+      />
+
+      <VisibilityProfileModal
+        open={showProfileModal}
+        editingProfile={editingProfile}
+        metadata={metadata}
+        existingGroups={visibilityGroups}
+        onClose={() => setShowProfileModal(false)}
+        onSaved={() => void fetchProfiles()}
+        onNotify={onNotification}
+      />
     </div>
   );
 };

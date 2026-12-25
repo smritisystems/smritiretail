@@ -303,6 +303,7 @@ class POSCheckoutItem(BaseModel):
     brand:      Optional[str] = None
     is_tax_inclusive: Optional[bool] = None
     salesperson_id:   Optional[str] = None
+    salesperson_code: Optional[str] = None
     salesperson_name: Optional[str] = None
     batch_id:         Optional[str] = None
     serial_id:        Optional[str] = None

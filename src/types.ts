@@ -47,6 +47,18 @@ export interface Product {
   size?: string;
   mrp?: number;
   gstPercentage?: number;
+  gst_percentage?: number;
+  cessRate?: number;
+  cess_rate?: number;
+  taxInclusive?: boolean;
+  tax_inclusive?: boolean;
+  purchaseTaxRate?: number;
+  purchase_tax_rate?: number;
+  itcEligibility?: string;
+  itc_eligibility?: string;
+  taxExempt?: boolean;
+  tax_exempt?: boolean;
+  hsn_code?: string;
   barcodes?: {
     id?: string;
     type: string;
@@ -1204,6 +1216,8 @@ export interface User {
   status: "Active" | "Inactive" | "Suspended" | "Locked" | "Resigned";
   failedAttempts?: number;
   lockedUntil?: string;
+  accountExpiresAt?: string | null;
+  allowInBilling?: boolean;
 
   // Personal/Contact Info
   photo: string; // base64 or url

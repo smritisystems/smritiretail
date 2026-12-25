@@ -824,6 +824,7 @@ class HeadlessBillingCore:
                 source_line_type=item.source_line_type or ("CUSTOMER_PO" if item.customer_po_line_id else "DIRECT"),
                 source_line_id=item.source_line_id,
                 salesperson_id=getattr(item, "salesperson_id", None) or getattr(req, "salesperson_id", None) or getattr(req.context, "cashier_id", None),
+                salesperson_code=getattr(item, "salesperson_code", None) or getattr(req, "salesperson_code", None),
                 salesperson_name=getattr(item, "salesperson_name", None) or getattr(req, "salesperson_name", None),
                 batch_id=getattr(item, "batch_id", None),
                 serial_id=getattr(item, "serial_id", None),

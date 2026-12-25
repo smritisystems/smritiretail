@@ -63,6 +63,7 @@ CANONICAL_36_MENU_MATRIX: Dict[str, Dict[str, Any]] = {
 
     # 7. Configuration & Governance (Parent: menu-masters)
     "menu-masters": {"resource": "governance_masters", "view_perm": "CONFIG.GOVERNANCE.ACCESS", "parent_id": None},
+    "menu-system-parameters": {"resource": "governance_masters", "view_perm": "CONFIG.GOVERNANCE.ACCESS", "parent_id": "menu-masters"},
     "menu-ufe": {"resource": "universal_field_explorer", "view_perm": "UFE.ACCESS", "parent_id": "menu-masters"},
     "menu-formulas": {"resource": "formula_registry", "view_perm": "FORMULA.MANAGE", "parent_id": "menu-masters"},
     "menu-psv": {"resource": "channel_visibility", "view_perm": "PSV.MANAGE", "parent_id": "menu-masters"},
