@@ -655,6 +655,8 @@ async def verify_supervisor_pin(
         supervisor_id=supervisor_id,
         supervisor_role=user.role.value,
         action_type=action_type,
+        reference_id=req.reference_id,
+        max_amount=req.max_amount,
         ttl_seconds=SUPERVISOR_OVERRIDE_TTL_SECONDS,
     )
 

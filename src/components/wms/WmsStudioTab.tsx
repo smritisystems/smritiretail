@@ -26,6 +26,10 @@ import { RFIDFittingRoomStudioModal } from "../inventory/RFIDFittingRoomStudioMo
 import { LabelPrintModal } from "../warehouse/LabelPrintModal.tsx";
 import { WarehouseLocationManager } from "./WarehouseLocationManager.tsx";
 import { ConfirmDialog } from "../ui/index.ts";
+import {
+  ProPosSupervisorAuthModal,
+  SupervisorAuthResult,
+} from "../billing/propos/ProPosSupervisorAuthModal.tsx";
 import { WmsRfScanTerminal } from "./WmsRfScanTerminal.tsx";
 import { GRID_PROFILES } from "../../services/gridInput/gridProfiles.ts";
 import type { ParsedGridRow, GridImportMode } from "../../services/gridInput/types.ts";
@@ -253,6 +257,7 @@ export const WmsStudioTab: React.FC<{
     | { kind: "dispatch"; supervisorOverride: boolean }
     | null
   >(null);
+  const [showDispatchSupervisorModal, setShowDispatchSupervisorModal] = useState(false);
 
   // Transfer creation form state
   const [sourceWh, setSourceWh] = useState("");
@@ -1056,8 +1061,16 @@ export const WmsStudioTab: React.FC<{
     }
   };
 
-  const executeConfirmDispatch = async (supervisorOverride: boolean = false) => {
+  const executeConfirmDispatch = async (
+    supervisorOverride: boolean = false,
+    supervisorOverrideToken?: string,
+    overrideReason?: string
+  ) => {
     if (!selectedManifest) return;
+    if (supervisorOverride && !supervisorOverrideToken) {
+      setShowDispatchSupervisorModal(true);
+      return;
+    }
     const targetWh = selectedManifest.warehouse_id;
 
     try {
@@ -1066,7 +1079,10 @@ export const WmsStudioTab: React.FC<{
         method: "POST",
         body: JSON.stringify({
           supervisor_override: supervisorOverride,
-          override_reason: supervisorOverride ? "Authorized partial load by supervisor" : undefined,
+          supervisor_override_token: supervisorOverride ? supervisorOverrideToken : undefined,
+          override_reason: supervisorOverride
+            ? (overrideReason || "Authorized partial load by supervisor")
+            : undefined,
         }),
       });
       onNotification?.("Dispatched Successfully", `Gate Pass: ${res.gate_pass_no} issued. Vehicle ${res.vehicle_no} authorized to depart.`, "success");
@@ -1082,7 +1098,11 @@ export const WmsStudioTab: React.FC<{
 
   const handleConfirmDispatch = (supervisorOverride: boolean = false) => {
     if (!selectedManifest) return;
-    setWmsConfirmAction({ kind: "dispatch", supervisorOverride });
+    if (supervisorOverride) {
+      setShowDispatchSupervisorModal(true);
+      return;
+    }
+    setWmsConfirmAction({ kind: "dispatch", supervisorOverride: false });
   };
 
   return (
@@ -3467,12 +3487,28 @@ export const WmsStudioTab: React.FC<{
             void executeReconcileAudit(action.auditId);
           } else if (action.kind === "cycle_count") {
             void executeReconcileCycleCount();
+          } else if (action.supervisorOverride) {
+            setShowDispatchSupervisorModal(true);
           } else {
-            void executeConfirmDispatch(action.supervisorOverride);
+            void executeConfirmDispatch(false);
           }
         }}
         onCancel={() => setWmsConfirmAction(null)}
       />
+
+      {showDispatchSupervisorModal && selectedManifest && (
+        <ProPosSupervisorAuthModal
+          isOpen={showDispatchSupervisorModal}
+          onClose={() => setShowDispatchSupervisorModal(false)}
+          actionType="WMS_DISPATCH_OVERRIDE"
+          referenceId={selectedManifest.manifest_id}
+          actionDescription={`Authorize partial dispatch override for manifest ${selectedManifest.manifest_no} (${selectedManifest.scanned_cartons}/${selectedManifest.total_cartons} cartons scanned).`}
+          onAuthorized={(authResult: SupervisorAuthResult) => {
+            setShowDispatchSupervisorModal(false);
+            void executeConfirmDispatch(true, authResult.auth_token, authResult.reason);
+          }}
+        />
+      )}
     </div>
   );
 };

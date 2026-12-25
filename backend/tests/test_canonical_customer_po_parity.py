@@ -965,7 +965,7 @@ async def test_04_supervisor_authorization_override_under_allow_with_authorizati
         signed_po_token, _, _ = create_supervisor_override_token(
             company_id=TEST_COMPANY_ID,
             user_id="usr-cashier-cpo",
-            supervisor_user_id="usr-mgr-cpo",
+            supervisor_user_id="usr-manager",
             supervisor_id="MGR-01",
             action_type="PO_OVERBILLING",
         )

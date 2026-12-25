@@ -20,6 +20,7 @@ import time
 import uuid
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any, Deque, Dict, Iterable, Optional, Tuple
 
 import jwt
@@ -187,11 +188,13 @@ def create_supervisor_override_token(
     supervisor_id: str,
     action_type: str,
     supervisor_role: Optional[str] = None,
+    reference_id: Optional[str] = None,
+    max_amount: Optional[Decimal | float | int | str] = None,
     ttl_seconds: int = SUPERVISOR_OVERRIDE_TTL_SECONDS,
 ) -> Tuple[str, str, datetime]:
     """
     Mint a signed, short-lived, single-use JWT bound to company, requesting user,
-    authorizing supervisor, and normalized action type.
+    authorizing supervisor, normalized action type, and optional document/amount scope.
     """
     normalized_action = normalize_action_type(action_type)
     if not company_id or not user_id or not supervisor_user_id:
@@ -203,7 +206,7 @@ def create_supervisor_override_token(
     now = datetime.now(timezone.utc)
     exp = now + timedelta(seconds=max(1, ttl_seconds))
     jti = uuid.uuid4().hex
-    payload = {
+    payload: Dict[str, Any] = {
         "type": "supervisor_override",
         "jti": jti,
         "company_id": company_id,
@@ -215,6 +218,17 @@ def create_supervisor_override_token(
         "iat": int(now.timestamp()),
         "exp": exp,
     }
+    clean_ref = str(reference_id or "").strip()
+    if clean_ref:
+        payload["reference_id"] = clean_ref
+    if max_amount is not None:
+        try:
+            payload["max_amount"] = str(Decimal(str(max_amount)).quantize(Decimal("0.01")))
+        except (InvalidOperation, ValueError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid maximum override amount.",
+            ) from None
     token = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
     return token, jti, exp
 
@@ -269,18 +283,12 @@ async def _check_or_burn_jti_in_control_db(
                     return True
             await db.commit()
             return False
-        except IntegrityError:
-            dup = (
-                await db.execute(
-                    select(RefreshTokenBlacklist.id)
-                    .where(RefreshTokenBlacklist.token_jti == jti_db_key)
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
-            if dup is not None:
-                return True
-            logger.debug("Supervisor override DB nonce skipped FK persist in isolated test.")
-            return False
+        except IntegrityError as exc:
+            logger.warning("Supervisor override PostgreSQL nonce store failed closed on IntegrityError.")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Supervisor override authorization has already been used or could not be persisted.",
+            ) from exc
 
     try:
         async with db.begin_nested():
@@ -303,18 +311,12 @@ async def _check_or_burn_jti_in_control_db(
             await db.flush()
         await db.commit()
         return False
-    except IntegrityError:
-        dup = (
-            await db.execute(
-                select(RefreshTokenBlacklist.id)
-                .where(RefreshTokenBlacklist.token_jti == jti_db_key)
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if dup is not None:
-            return True
-        logger.debug("Supervisor override DB nonce skipped FK persist in isolated test.")
-        return False
+    except IntegrityError as exc:
+        logger.warning("Supervisor override DB nonce store failed closed on IntegrityError.")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor override authorization has already been used or could not be persisted.",
+        ) from exc
 
 
 async def verify_supervisor_override_token(
@@ -323,6 +325,10 @@ async def verify_supervisor_override_token(
     expected_company_id: str,
     expected_user_id: Optional[str],
     expected_actions: Optional[Iterable[str]] = None,
+    expected_references: Optional[Iterable[str]] = None,
+    actual_amount: Optional[Decimal | float | int | str] = None,
+    require_reference_binding: bool = False,
+    require_max_amount_binding: bool = False,
     control_db: Optional[AsyncSession] = None,
     consume: bool = True,
 ) -> Dict[str, Any]:
@@ -386,6 +392,58 @@ async def verify_supervisor_override_token(
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Supervisor override token action '{token_action}' is not permitted for this operation.",
+            )
+
+    allowed_refs = {str(r).strip() for r in (expected_references or []) if r is not None and str(r).strip()}
+    token_ref = str(payload.get("reference_id") or "").strip()
+    if require_reference_binding:
+        if not token_ref:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Supervisor override token is missing required invoice or document reference binding.",
+            )
+        if not allowed_refs or token_ref not in allowed_refs:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Supervisor override token does not match this invoice or document reference.",
+            )
+    elif expected_references is not None and token_ref and allowed_refs and token_ref not in allowed_refs:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor override token does not match this invoice or document reference.",
+        )
+
+    raw_max_amt = payload.get("max_amount")
+    if require_max_amount_binding and raw_max_amt is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor override token is missing required maximum approved amount binding.",
+        )
+    if raw_max_amt is not None:
+        try:
+            bound_max_amt = Decimal(str(raw_max_amt))
+        except (InvalidOperation, ValueError):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Supervisor override token contains an invalid maximum amount claim.",
+            ) from None
+        if actual_amount is not None:
+            try:
+                actual_dec = Decimal(str(actual_amount))
+            except (InvalidOperation, ValueError):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid transaction amount for supervisor override validation.",
+                ) from None
+            if actual_dec > bound_max_amt:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Transaction amount exceeds the supervisor override maximum approved limit.",
+                )
+        elif require_max_amount_binding:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Transaction amount is required to validate supervisor override limit.",
             )
 
     now_ts = time.time()

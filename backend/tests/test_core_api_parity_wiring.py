@@ -22,11 +22,12 @@ from app.core.security import create_access_token
 
 
 def _get_auth_headers(role: str = "MANAGER", username: str = "manager") -> dict:
-    sub_id = "usr-admin" if role == "SYSADMIN" else "usr-manager-direct"
+    sub_id = "usr-super" if role == "SYSADMIN" else "usr-manager-direct"
+    eff_username = "usr_super" if role == "SYSADMIN" else username
     token = create_access_token(
         data={
             "sub": sub_id,
-            "username": username,
+            "username": eff_username,
             "role": role,
             "company_id": "COMP-001",
             "branch_id": "BR-001",

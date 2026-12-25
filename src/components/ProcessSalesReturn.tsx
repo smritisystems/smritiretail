@@ -41,6 +41,7 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
   const [showAttachmentPanel, setShowAttachmentPanel] = useState(false);
   const [showSupervisorModal, setShowSupervisorModal] = useState(false);
   const [supervisorActionType, setSupervisorActionType] = useState<SupervisorActionType>('HIGH_VALUE_RETURN');
+  const [pendingSupervisorTokens, setPendingSupervisorTokens] = useState<Record<string, string>>({});
   const requestKeyRef = useRef<string | null>(null);
   const documentNoRef = useRef<string | null>(null);
 
@@ -110,24 +111,28 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
 
   const { baseTotal, taxTotal, grandTotal } = calculateReturnTotal();
 
-  const resolveRequiredSupervisorAction = (): SupervisorActionType | null => {
-    const threshold = returnContext?.effective_policy?.supervisor_threshold;
-    if (typeof threshold === 'number' && grandTotal > threshold) {
-      return 'HIGH_VALUE_RETURN';
-    }
+  const resolveRequiredSupervisorActions = (): SupervisorActionType[] => {
+    const required: SupervisorActionType[] = [];
     if (returnContext?.invoice_date && returnContext?.effective_policy?.return_window_days !== undefined) {
       const invDate = new Date(`${returnContext.invoice_date.slice(0, 10)}T00:00:00Z`);
       const now = new Date();
       const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
       const diffDays = Math.floor((todayUtc - invDate.getTime()) / (1000 * 60 * 60 * 24));
       if (!Number.isNaN(diffDays) && diffDays > Number(returnContext.effective_policy.return_window_days)) {
-        return 'EXPIRED_RETURN_WINDOW';
+        required.push('EXPIRED_RETURN_WINDOW');
       }
     }
-    return null;
+    const threshold = returnContext?.effective_policy?.supervisor_threshold;
+    if (typeof threshold === 'number' && grandTotal > threshold) {
+      required.push('HIGH_VALUE_RETURN');
+    }
+    return required;
   };
 
-  const submitReturnWithToken = async (supervisorAuthToken?: string) => {
+  const submitReturnWithToken = async (
+    supervisorAuthToken?: string,
+    supervisorAuthTokens?: Record<string, string>
+  ) => {
     if (grandTotal <= 0) {
       setError('Select at least 1 item quantity to return');
       return;
@@ -176,6 +181,10 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
       reason: returnReason,
       refund_mode: refundMode,
       supervisor_auth_token: supervisorAuthToken,
+      supervisor_auth_tokens:
+        supervisorAuthTokens && Object.keys(supervisorAuthTokens).length > 0
+          ? supervisorAuthTokens
+          : undefined,
       tax_total: taxTotal,
       grand_total: grandTotal,
       items: returnItems,
@@ -189,7 +198,12 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
       const msg = String(err?.message || '');
       if (!supervisorAuthToken && /supervisor authorization required/i.test(msg)) {
         invalidatePendingRequest();
-        setSupervisorActionType('SALES_RETURN_OVERRIDE');
+        const nextAction = /expired/i.test(msg)
+          ? 'EXPIRED_RETURN_WINDOW'
+          : /threshold|exceeds/i.test(msg)
+          ? 'HIGH_VALUE_RETURN'
+          : 'SALES_RETURN_OVERRIDE';
+        setSupervisorActionType(nextAction);
         setShowSupervisorModal(true);
         return;
       }
@@ -206,9 +220,10 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
       return;
     }
 
-    const requiredAction = resolveRequiredSupervisorAction();
-    if (requiredAction) {
-      setSupervisorActionType(requiredAction);
+    const requiredActions = resolveRequiredSupervisorActions();
+    if (requiredActions.length > 0) {
+      setPendingSupervisorTokens({});
+      setSupervisorActionType(requiredActions[0]);
       setShowSupervisorModal(true);
       return;
     }
@@ -394,11 +409,25 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
           isOpen={showSupervisorModal}
           onClose={() => setShowSupervisorModal(false)}
           actionType={supervisorActionType}
+          referenceId={returnContext?.invoice_id || String(invoice?.id || '').trim() || undefined}
+          maxAmount={supervisorActionType === 'HIGH_VALUE_RETURN' ? grandTotal : undefined}
           amountOrVariance={grandTotal}
           actionDescription="Supervisor verification required for expired return window or return above threshold."
           onAuthorized={(authResult: SupervisorAuthResult) => {
+            const nextTokens = {
+              ...pendingSupervisorTokens,
+              [supervisorActionType]: authResult.auth_token,
+            };
+            const requiredActions = resolveRequiredSupervisorActions();
+            const remaining = requiredActions.find((act) => !nextTokens[act]);
+            if (remaining) {
+              setPendingSupervisorTokens(nextTokens);
+              setSupervisorActionType(remaining);
+              return;
+            }
             setShowSupervisorModal(false);
-            void submitReturnWithToken(authResult.auth_token);
+            setPendingSupervisorTokens({});
+            void submitReturnWithToken(authResult.auth_token, nextTokens);
           }}
         />
       )}

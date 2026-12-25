@@ -259,6 +259,20 @@ class CanonicalSalesPostingWriter:
                 )
             )
 
+        verified_action = verified_override_action
+        raw_override_code = req.context.supervisor_override_code or getattr(req, "supervisor_override_code", None)
+        if verified_action is None and raw_override_code:
+            from .supervisor_override import BILLING_OVERRIDE_ACTIONS, verify_supervisor_override_token
+            claims = await verify_supervisor_override_token(
+                token=raw_override_code,
+                expected_company_id=company_id,
+                expected_user_id=getattr(req.context, "cashier_id", None),
+                expected_actions=BILLING_OVERRIDE_ACTIONS,
+                control_db=control_db,
+                consume=commit,
+            )
+            verified_action = claims.get("action_type")
+
         # 0B. Authoritative Company Billing Profile Policy Verification
         from .billing_profile_service import BillingProfileService
         prof_res = await BillingProfileService.get_effective_profile(session, company_id, branch_id)
@@ -286,20 +300,6 @@ class CanonicalSalesPostingWriter:
                         status_code=400,
                         detail="SMRITI-POS-003: An open cashier shift is required to process POS retail transactions under current company policy.",
                     )
-
-            verified_action = verified_override_action
-            raw_override_code = req.context.supervisor_override_code or getattr(req, "supervisor_override_code", None)
-            if verified_action is None and raw_override_code:
-                from .supervisor_override import BILLING_OVERRIDE_ACTIONS, verify_supervisor_override_token
-                claims = await verify_supervisor_override_token(
-                    token=raw_override_code,
-                    expected_company_id=company_id,
-                    expected_user_id=getattr(req.context, "cashier_id", None),
-                    expected_actions=BILLING_OVERRIDE_ACTIONS,
-                    control_db=control_db,
-                    consume=commit,
-                )
-                verified_action = claims.get("action_type")
 
             # 0C. Price Level Resolution & Authoritative Per-Line Price Enforcement
             # ── Tier resolution ────────────────────────────────────────────────

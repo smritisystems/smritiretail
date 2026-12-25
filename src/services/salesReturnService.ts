@@ -81,6 +81,7 @@ export interface SalesReturnCreatePayload {
   reason?: string;
   refund_mode?: "CASH" | "CREDIT_NOTE" | "ORIGINAL_PAYMENT" | "STORE_CREDIT";
   supervisor_auth_token?: string;
+  supervisor_auth_tokens?: Record<string, string>;
   is_blind_return?: boolean;
   tax_total?: number;
   grand_total?: number;

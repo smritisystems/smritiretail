@@ -1142,24 +1142,48 @@ class SalesService:
         )
 
         raw_sup_token = getattr(sr_in, "supervisor_auth_token", None)
-        has_sup_token = bool(raw_sup_token and str(raw_sup_token).strip())
+        sup_token_map_raw = getattr(sr_in, "supervisor_auth_tokens", None) or {}
+        sup_token_map = {
+            str(k).strip().upper(): str(v).strip()
+            for k, v in sup_token_map_raw.items()
+            if k and v and str(v).strip()
+        }
+
+        def _token_for_condition(cond_action: str) -> Optional[str]:
+            if cond_action in sup_token_map:
+                return sup_token_map[cond_action]
+            if raw_sup_token and str(raw_sup_token).strip():
+                return str(raw_sup_token).strip()
+            return None
+
+        expected_return_refs = [
+            str(ref).strip()
+            for ref in (getattr(orig_invoice, "id", None), getattr(orig_invoice, "invoice_no", None))
+            if ref is not None and str(ref).strip()
+        ]
         window_expired = False
         blind_needs_auth = False
 
-        # Return window check
+        # Return window check against authoritative server UTC date (prevents backdated return date bypass)
+        server_today = datetime.now(timezone.utc).date()
+        window_days = policy.values.get("return_window_days")
+        if window_days is None:
+            raise HTTPException(status_code=500, detail="SALES_RETURN_POLICY_NOT_CONFIGURED: missing return_window_days in the effective policy.")
         if orig_invoice.date and sr_in.date:
-            window_days = policy.values.get("return_window_days")
-            if window_days is None:
-                raise HTTPException(status_code=500, detail="SALES_RETURN_POLICY_NOT_CONFIGURED: missing return_window_days in the effective policy.")
             inv_d = orig_invoice.date if isinstance(orig_invoice.date, date) else datetime.strptime(str(orig_invoice.date), "%Y-%m-%d").date()
             sr_d = sr_in.date if isinstance(sr_in.date, date) else datetime.strptime(str(sr_in.date), "%Y-%m-%d").date()
-            days_diff = (sr_d - inv_d).days
-            if days_diff > int(window_days):
+            if sr_d < inv_d:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Return date ({sr_d}) cannot be earlier than original invoice date ({inv_d}).",
+                )
+            effective_days_diff = max((server_today - inv_d).days, (sr_d - inv_d).days)
+            if effective_days_diff > int(window_days):
                 window_expired = True
-                if not has_sup_token:
+                if not _token_for_condition("EXPIRED_RETURN_WINDOW"):
                     raise HTTPException(
                         status_code=422,
-                        detail=f"Return window of {window_days} days has expired for this invoice (issued {inv_d}, return requested {sr_d}). Supervisor authorization required.",
+                        detail=f"Return window of {window_days} days has expired for this invoice (issued {inv_d}, server date {server_today}). Supervisor authorization required.",
                     )
 
         # Blind return check
@@ -1167,19 +1191,56 @@ class SalesService:
             blind_allowed = policy.values.get("is_blind_return_allowed", False)
             if not blind_allowed:
                 blind_needs_auth = True
-                if not has_sup_token:
+                if not _token_for_condition("BLIND_RETURN"):
                     raise HTTPException(
                         status_code=422,
                         detail="Blind returns without original bill reference require supervisor authorization.",
                     )
 
-        if has_sup_token:
-            from .supervisor_override import RETURN_OVERRIDE_ACTIONS, verify_supervisor_override_token
+        from .supervisor_override import RETURN_OVERRIDE_ACTIONS, verify_supervisor_override_token
+
+        if window_expired:
             await verify_supervisor_override_token(
-                token=raw_sup_token,
+                token=_token_for_condition("EXPIRED_RETURN_WINDOW"),
                 expected_company_id=self.tenant_ctx.company_id,
                 expected_user_id=getattr(self.tenant_ctx, "user_id", None),
-                expected_actions=RETURN_OVERRIDE_ACTIONS,
+                expected_actions={"EXPIRED_RETURN_WINDOW"},
+                expected_references=expected_return_refs,
+                require_reference_binding=True,
+                control_db=self.control_db,
+                consume=False,
+            )
+
+        if blind_needs_auth:
+            await verify_supervisor_override_token(
+                token=_token_for_condition("BLIND_RETURN"),
+                expected_company_id=self.tenant_ctx.company_id,
+                expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                expected_actions={"BLIND_RETURN"},
+                expected_references=expected_return_refs,
+                require_reference_binding=True,
+                control_db=self.control_db,
+                consume=False,
+            )
+
+        # Pre-validate any unsolicited token(s) supplied for threshold or general override before opening TIE transaction
+        unsolicited_tokens = []
+        if not window_expired and not blind_needs_auth:
+            if raw_sup_token and str(raw_sup_token).strip():
+                unsolicited_tokens.append((str(raw_sup_token).strip(), RETURN_OVERRIDE_ACTIONS))
+            for act_key, tok_val in sup_token_map.items():
+                unsolicited_tokens.append((tok_val, {act_key} if act_key in RETURN_OVERRIDE_ACTIONS else RETURN_OVERRIDE_ACTIONS))
+        elif "HIGH_VALUE_RETURN" in sup_token_map:
+            unsolicited_tokens.append((sup_token_map["HIGH_VALUE_RETURN"], {"HIGH_VALUE_RETURN"}))
+
+        for pre_tok, pre_actions in unsolicited_tokens:
+            await verify_supervisor_override_token(
+                token=pre_tok,
+                expected_company_id=self.tenant_ctx.company_id,
+                expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                expected_actions=pre_actions,
+                expected_references=expected_return_refs,
+                require_reference_binding=True,
                 control_db=self.control_db,
                 consume=False,
             )
@@ -1373,7 +1434,8 @@ class SalesService:
             threshold_val = auth_policy.get("supervisor_threshold")
             supervisor_threshold = Decimal(str(threshold_val))
             threshold_needs_auth = grand_total > supervisor_threshold
-            if threshold_needs_auth and not has_sup_token:
+            hv_token = _token_for_condition("HIGH_VALUE_RETURN")
+            if threshold_needs_auth and not hv_token:
                 raise HTTPException(
                     status_code=422,
                     detail=(
@@ -1382,13 +1444,56 @@ class SalesService:
                     ),
                 )
 
-            if has_sup_token and (window_expired or blind_needs_auth or threshold_needs_auth or raw_sup_token):
-                from .supervisor_override import RETURN_OVERRIDE_ACTIONS, verify_supervisor_override_token
+            consumed_any = False
+            if window_expired:
                 await verify_supervisor_override_token(
-                    token=raw_sup_token,
+                    token=_token_for_condition("EXPIRED_RETURN_WINDOW"),
+                    expected_company_id=self.tenant_ctx.company_id,
+                    expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                    expected_actions={"EXPIRED_RETURN_WINDOW"},
+                    expected_references=expected_return_refs,
+                    require_reference_binding=True,
+                    control_db=self.control_db,
+                    consume=True,
+                )
+                consumed_any = True
+
+            if blind_needs_auth:
+                await verify_supervisor_override_token(
+                    token=_token_for_condition("BLIND_RETURN"),
+                    expected_company_id=self.tenant_ctx.company_id,
+                    expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                    expected_actions={"BLIND_RETURN"},
+                    expected_references=expected_return_refs,
+                    require_reference_binding=True,
+                    control_db=self.control_db,
+                    consume=True,
+                )
+                consumed_any = True
+
+            if threshold_needs_auth:
+                await verify_supervisor_override_token(
+                    token=hv_token,
+                    expected_company_id=self.tenant_ctx.company_id,
+                    expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                    expected_actions={"HIGH_VALUE_RETURN"},
+                    expected_references=expected_return_refs,
+                    actual_amount=grand_total,
+                    require_reference_binding=True,
+                    require_max_amount_binding=True,
+                    control_db=self.control_db,
+                    consume=True,
+                )
+                consumed_any = True
+
+            if not consumed_any and raw_sup_token and str(raw_sup_token).strip():
+                await verify_supervisor_override_token(
+                    token=str(raw_sup_token).strip(),
                     expected_company_id=self.tenant_ctx.company_id,
                     expected_user_id=getattr(self.tenant_ctx, "user_id", None),
                     expected_actions=RETURN_OVERRIDE_ACTIONS,
+                    expected_references=expected_return_refs,
+                    require_reference_binding=True,
                     control_db=self.control_db,
                     consume=True,
                 )

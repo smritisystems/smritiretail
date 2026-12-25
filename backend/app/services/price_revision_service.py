@@ -502,6 +502,7 @@ class PriceRevisionService:
                 expected_company_id=company_id,
                 expected_user_id=approver_id,
                 expected_actions={"PRICE_REVISION_APPROVAL", "PRICE_OVERRIDE"},
+                expected_references=[revision_id],
                 control_db=control_db,
                 consume=True,
             )

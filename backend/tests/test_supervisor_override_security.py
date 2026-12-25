@@ -565,6 +565,7 @@ async def test_returns_reject_missing_forged_expired_wrong_company_wrong_action_
         supervisor_user_id="usr-mgr-1",
         supervisor_id="M01",
         action_type="BLIND_RETURN",
+        reference_id="inv-ret-1",
     )
     svc, make_sr, _fg, _cdb, _ = _build_return_service_harness(invoice_date=today, blind_allowed=False)
     with pytest.raises(HTTPException) as exc_wrong_co:
@@ -578,6 +579,7 @@ async def test_returns_reject_missing_forged_expired_wrong_company_wrong_action_
         supervisor_user_id="usr-mgr-1",
         supervisor_id="M01",
         action_type="PRICE_OVERRIDE",
+        reference_id="inv-ret-1",
     )
     svc, make_sr, _fg, _cdb, _ = _build_return_service_harness(invoice_date=old_inv_date)
     with pytest.raises(HTTPException) as exc_wrong_act:
@@ -617,13 +619,15 @@ async def test_returns_reject_missing_forged_expired_wrong_company_wrong_action_
             await svc2.create_sales_return(make_sr2(ret_date=today, price="6000.00", token=wrong_act_tok, suffix="thr-wrong-act"))
         assert exc_thresh_wrong_act.value.status_code == 403
 
-        # 7. Valid HIGH_VALUE_RETURN succeeds once, then replay in SECOND worker (empty local memory cache!) fails 403
+        # 7. Valid HIGH_VALUE_RETURN (bound to invoice + max_amount) succeeds once, then replay in SECOND worker fails 403
         valid_ret_tok, _, _ = create_supervisor_override_token(
             company_id="COMP-001",
             user_id="usr-cashier-1",
             supervisor_user_id="usr-mgr-1",
             supervisor_id="M01",
             action_type="HIGH_VALUE_RETURN",
+            reference_id="inv-ret-1",
+            max_amount=Decimal("6000.00"),
         )
         svc3, make_sr3, fake_guard3, _, _ = _build_return_service_harness(
             invoice_date=today,
@@ -645,4 +649,173 @@ async def test_returns_reject_missing_forged_expired_wrong_company_wrong_action_
         with pytest.raises(HTTPException) as exc_reuse:
             await svc4.create_sales_return(make_sr4(ret_date=today, price="6000.00", token=valid_ret_tok, suffix="thr-reuse"))
         assert exc_reuse.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_nonce_store_fails_closed_on_every_integrity_error():
+    """Every IntegrityError (FK mismatch, constraint violation, duplicate race) must fail closed with 403."""
+    from contextlib import asynccontextmanager
+    from sqlalchemy.ext.asyncio import AsyncSession as SAAsyncSession
+
+    for dialect_name in ("sqlite", "postgresql"):
+        reset_supervisor_pin_security_state()
+        token, _, _ = create_supervisor_override_token(
+            company_id="COMP-001",
+            user_id="usr-cashier-1",
+            supervisor_user_id="usr-nonexistent-fk",
+            supervisor_id="M01",
+            action_type="PRICE_OVERRIDE",
+        )
+
+        class BrokenIntegritySession(SAAsyncSession):
+            def __init__(self, dname: str):
+                self._dname = dname
+
+            @property
+            def bind(self):
+                return SimpleNamespace(dialect=SimpleNamespace(name=self._dname))
+
+            async def execute(self, stmt, *args, **kwargs):
+                sql_upper = str(stmt).upper()
+                if "INSERT" in sql_upper:
+                    raise IntegrityError("fk_violation", None, None)
+                return SimpleNamespace(scalar_one_or_none=lambda: None)
+
+            def add(self, obj):
+                return None
+
+            async def flush(self):
+                raise IntegrityError("fk_violation", None, None)
+
+            async def commit(self):
+                return None
+
+            @asynccontextmanager
+            async def begin_nested(self):
+                yield
+
+        with pytest.raises(HTTPException) as exc_ie:
+            await verify_supervisor_override_token(
+                token=token,
+                expected_company_id="COMP-001",
+                expected_user_id="usr-cashier-1",
+                expected_actions={"PRICE_OVERRIDE"},
+                control_db=BrokenIntegritySession(dialect_name),
+                consume=True,
+            )
+        assert exc_ie.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_return_token_binding_exact_action_and_backdated_date_blocked():
+    """Return tokens must bind to invoice + max_amount, match exact condition action, and block backdated dates."""
+    from app.services import transaction_integrity_engine as tie_mod
+    from app.services import sales_return_refund_adapter as srra_mod
+    from app.services import sales_hook as sh_mod
+    from app.services import compliance_audit as ca_mod
+
+    server_today = datetime.now(timezone.utc).date()
+    old_inv_date = server_today - timedelta(days=45)
+    backdated_ret_date = old_inv_date + timedelta(days=1)
+
+    # 1. Backdated return date (1 day after 45-day-old invoice) must NOT bypass 30-day window
+    svc, make_sr, _, _, _ = _build_return_service_harness(invoice_date=old_inv_date, window_days=30)
+    with pytest.raises(HTTPException) as exc_backdate:
+        await svc.create_sales_return(make_sr(ret_date=backdated_ret_date, token=None, suffix="bd-miss"))
+    assert exc_backdate.value.status_code == 422
+
+    # Return date earlier than invoice date must also be rejected
+    svc_early, make_sr_early, _, _, _ = _build_return_service_harness(invoice_date=server_today, window_days=30)
+    with pytest.raises(HTTPException) as exc_early:
+        await svc_early.create_sales_return(
+            make_sr_early(ret_date=server_today - timedelta(days=2), token=None, suffix="bd-early")
+        )
+    assert exc_early.value.status_code == 422
+
+    # 2. Mismatched action (BLIND_RETURN token on expired window) rejected with 403
+    blind_tok, _, _ = create_supervisor_override_token(
+        company_id="COMP-001",
+        user_id="usr-cashier-1",
+        supervisor_user_id="usr-mgr-1",
+        supervisor_id="M01",
+        action_type="BLIND_RETURN",
+        reference_id="inv-ret-1",
+    )
+    svc_mismatch, make_sr_mm, _, _, _ = _build_return_service_harness(invoice_date=old_inv_date, window_days=30)
+    with pytest.raises(HTTPException) as exc_mm:
+        await svc_mismatch.create_sales_return(make_sr_mm(ret_date=backdated_ret_date, token=blind_tok, suffix="act-mm"))
+    assert exc_mm.value.status_code == 403
+
+    # 3. Unbound return token (missing reference_id) rejected with 403
+    unbound_tok, _, _ = create_supervisor_override_token(
+        company_id="COMP-001",
+        user_id="usr-cashier-1",
+        supervisor_user_id="usr-mgr-1",
+        supervisor_id="M01",
+        action_type="EXPIRED_RETURN_WINDOW",
+    )
+    svc_unb, make_sr_unb, _, _, _ = _build_return_service_harness(invoice_date=old_inv_date, window_days=30)
+    with pytest.raises(HTTPException) as exc_unb:
+        await svc_unb.create_sales_return(make_sr_unb(ret_date=backdated_ret_date, token=unbound_tok, suffix="unb"))
+    assert exc_unb.value.status_code == 403
+
+    # 4. Wrong invoice reference_id rejected with 403
+    wrong_ref_tok, _, _ = create_supervisor_override_token(
+        company_id="COMP-001",
+        user_id="usr-cashier-1",
+        supervisor_user_id="usr-mgr-1",
+        supervisor_id="M01",
+        action_type="EXPIRED_RETURN_WINDOW",
+        reference_id="inv-other-999",
+    )
+    svc_wref, make_sr_wref, _, _, _ = _build_return_service_harness(invoice_date=old_inv_date, window_days=30)
+    with pytest.raises(HTTPException) as exc_wref:
+        await svc_wref.create_sales_return(make_sr_wref(ret_date=backdated_ret_date, token=wrong_ref_tok, suffix="wref"))
+    assert exc_wref.value.status_code == 403
+
+    # 5. HIGH_VALUE_RETURN exceeding max_amount rejected (403)
+    from unittest.mock import patch as _patch
+    low_cap_tok, _, _ = create_supervisor_override_token(
+        company_id="COMP-001",
+        user_id="usr-cashier-1",
+        supervisor_user_id="usr-mgr-1",
+        supervisor_id="M01",
+        action_type="HIGH_VALUE_RETURN",
+        reference_id="inv-ret-1",
+        max_amount=Decimal("5500.00"),
+    )
+    svc_cap, make_sr_cap, fake_guard, _, _ = _build_return_service_harness(
+        invoice_date=server_today,
+        unit_price="6000.00",
+        supervisor_threshold=5000.0,
+    )
+    with _patch.object(tie_mod.TransactionIntegrityEngine, "guard", side_effect=fake_guard), \
+         _patch.object(srra_mod.SalesReturnRefundAdapter, "process_sales_return_refund", AsyncMock()), \
+         _patch.object(sh_mod, "write_loyalty_redeem", AsyncMock()), \
+         _patch.object(sh_mod, "write_commission_reversal", AsyncMock()), \
+         _patch.object(ca_mod.ComplianceAuditService, "record_audit_event", AsyncMock()):
+        with pytest.raises(HTTPException) as exc_cap:
+            await svc_cap.create_sales_return(
+                make_sr_cap(ret_date=server_today, price="6000.00", token=low_cap_tok, suffix="cap-low")
+            )
+        assert exc_cap.value.status_code == 403
+
+        # 6. Bound EXPIRED_RETURN_WINDOW token succeeds even on expired old invoice
+        valid_exp_tok, _, _ = create_supervisor_override_token(
+            company_id="COMP-001",
+            user_id="usr-cashier-1",
+            supervisor_user_id="usr-mgr-1",
+            supervisor_id="M01",
+            action_type="EXPIRED_RETURN_WINDOW",
+            reference_id="inv-ret-1",
+        )
+        svc_ok, make_sr_ok, fake_guard_ok, _, _ = _build_return_service_harness(
+            invoice_date=old_inv_date,
+            window_days=30,
+        )
+        with _patch.object(tie_mod.TransactionIntegrityEngine, "guard", side_effect=fake_guard_ok):
+            res_ok = await svc_ok.create_sales_return(
+                make_sr_ok(ret_date=backdated_ret_date, token=valid_exp_tok, suffix="bd-auth-ok")
+            )
+            assert res_ok.return_no == "RET-bd-auth-ok"
 

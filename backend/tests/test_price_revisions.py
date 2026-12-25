@@ -59,8 +59,8 @@ if TEST_DB_NAME in ("smriti001", "smritisys", "smriti_production", "smritiprod")
 
 
 def _get_auth_headers(role: str = "SYSADMIN") -> dict:
-    sub_user = "usr-admin" if role == "SYSADMIN" else "usr-manager"
-    username = "admin" if role == "SYSADMIN" else "usr_manager"
+    sub_user = "usr-super" if role == "SYSADMIN" else "usr-manager"
+    username = "usr_super" if role == "SYSADMIN" else "usr_manager"
     token = create_access_token(
         data={
             "sub": sub_user,
@@ -772,7 +772,7 @@ async def test_pos_billing_authoritative_price_resolution_and_override(sample_it
         signed_price_token, _, _ = create_supervisor_override_token(
             company_id="COMP-001",
             user_id="usr-cashier-rev",
-            supervisor_user_id="usr-mgr-rev",
+            supervisor_user_id="usr-manager",
             supervisor_id="MGR-01",
             action_type="PRICE_OVERRIDE",
         )

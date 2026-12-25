@@ -469,6 +469,7 @@ class SalesReturnBase(BaseModel):
     status: str = "Draft"
     refund_mode: Optional[str] = Field("CREDIT_NOTE", validation_alias=AliasChoices("refund_mode", "refundMode"))
     supervisor_auth_token: Optional[str] = Field(None, validation_alias=AliasChoices("supervisor_auth_token", "supervisorAuthToken"))
+    supervisor_auth_tokens: Optional[Dict[str, str]] = Field(None, validation_alias=AliasChoices("supervisor_auth_tokens", "supervisorAuthTokens"))
     is_blind_return: Optional[bool] = Field(False, validation_alias=AliasChoices("is_blind_return", "isBlindReturn"))
 
 class SalesReturnCreate(SalesReturnBase):

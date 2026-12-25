@@ -974,6 +974,7 @@ async def confirm_manifest_dispatch(
                 expected_company_id=tenant_ctx.company_id,
                 expected_user_id=getattr(guard, "id", None) or getattr(tenant_ctx, "user_id", None),
                 expected_actions={"WMS_DISPATCH_OVERRIDE"},
+                expected_references=[manifest_id],
                 control_db=control_db,
                 consume=True,
             )
