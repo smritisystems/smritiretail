@@ -18,10 +18,10 @@ REPO_ROOT = pathlib.Path(r"F:\SMRITRretailNX")
 BACKEND_DIR = REPO_ROOT / "backend"
 sys.path.insert(0, str(BACKEND_DIR))
 
-# Ensure required secret keys for importing core modules
-os.environ.setdefault("JWT_SECRET_KEY", "37C3C91B126196D48C576E58620F8EB6F652392E056FE6655EE14EC374F9C7E9")
-os.environ.setdefault("INTERNAL_SERVICE_KEY", "53196014DB95E1429A426AC68CBF1AB6B0E98C14432E25DD84F4B18729A759F8")
-os.environ.setdefault("SGIP_VAULT_MASTER_KEY", "CF511BC0139A3F1AF43D6B76639E933983B187C8ECBEE080F540C943E0CDB40A")
+# Ensure required synthetic test keys when importing core modules
+os.environ.setdefault("JWT_SECRET_KEY", "dev-test-jwt-secret-key-32-chars-long-smriti")
+os.environ.setdefault("INTERNAL_SERVICE_KEY", "dev-test-internal-service-key-32-chars")
+os.environ.setdefault("SGIP_VAULT_MASTER_KEY", "dev-test-sgip-vault-master-key-32-chars")
 
 import psycopg2
 from app.core.security_matrix import (

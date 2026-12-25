@@ -48,7 +48,7 @@ DB_USER = os.getenv("DB_USER", "postgres")
 DB_PASS = os.getenv("DB_PASS", "postgres")
 API_HOST = os.getenv("API_HOST", "http://localhost:1981")
 
-INTERNAL_KEY = "53196014DB95E1429A426AC68CBF1AB6B0E98C14432E25DD84F4B18729A759F8"
+INTERNAL_KEY = os.getenv("INTERNAL_SERVICE_KEY", "")
 
 
 def log(msg: str):

@@ -25,6 +25,7 @@ Validates the dynamic multi-tenant architecture beyond pre-seeded tenants:
 
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -351,7 +352,9 @@ class RuntimeTenantTester:
             return False, f"Failed to create product in {self.company_id}: HTTP {code}: {prod}"
 
         # 4. Inward stock
-        svc_key = "53196014DB95E1429A426AC68CBF1AB6B0E98C14432E25DD84F4B18729A759F8"
+        svc_key = os.getenv("INTERNAL_SERVICE_KEY", "")
+        if not svc_key:
+            return False, "INTERNAL_SERVICE_KEY environment variable is required."
         inward_payload = {
             "product_id": prod.get("id"),
             "product_name": prod_payload["name"],

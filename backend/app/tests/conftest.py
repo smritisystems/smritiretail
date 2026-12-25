@@ -24,7 +24,7 @@ except ImportError:
 
 os.environ.setdefault("JWT_SECRET_KEY", "dev-test-jwt-secret-key-32-chars-long-smriti")
 os.environ.setdefault("INTERNAL_SERVICE_KEY", "dev-test-internal-service-key-32-chars")
-os.environ.setdefault("SGIP_VAULT_MASTER_KEY", "CF511BC0139A3F1AF43D6B76639E933983B187C8ECBEE080F540C943E0CDB40A")
+os.environ.setdefault("SGIP_VAULT_MASTER_KEY", "dev-test-sgip-vault-master-key-32-chars")
 import asyncio
 import re
 import sys

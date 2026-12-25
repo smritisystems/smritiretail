@@ -26,6 +26,7 @@ Validates the complete retail lifecycle:
 
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -274,8 +275,10 @@ class RetailLifecycleTester:
         ts = int(time.time())
         doc_no = f"GRN-E2E-{ts}"
 
-        # Authoritative internal service authorization key
-        svc_key = "53196014DB95E1429A426AC68CBF1AB6B0E98C14432E25DD84F4B18729A759F8"
+        # Authoritative internal service authorization key (must come from env)
+        svc_key = os.getenv("INTERNAL_SERVICE_KEY", "")
+        if not svc_key:
+            return False, "INTERNAL_SERVICE_KEY environment variable is required."
 
         inward_payload = {
             "product_id": self.product_id,
