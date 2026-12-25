@@ -14,6 +14,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, RotateCcw, Save, ShieldCheck } from 'lucide-react';
 import { SalesReturnContext, SalesReturnContextLine, SalesReturnCreatePayload, SalesReturnService } from '../services/salesReturnService';
+import { ProPosSupervisorAuthModal, SupervisorActionType, SupervisorAuthResult } from './billing/propos/ProPosSupervisorAuthModal';
 import { TransactionAttachmentPanel } from './common/TransactionAttachmentPanel';
 import type { TransactionAttachment } from '../domain/attachment';
 
@@ -38,6 +39,8 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAttachmentPanel, setShowAttachmentPanel] = useState(false);
+  const [showSupervisorModal, setShowSupervisorModal] = useState(false);
+  const [supervisorActionType, setSupervisorActionType] = useState<SupervisorActionType>('HIGH_VALUE_RETURN');
   const requestKeyRef = useRef<string | null>(null);
   const documentNoRef = useRef<string | null>(null);
 
@@ -107,8 +110,24 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
 
   const { baseTotal, taxTotal, grandTotal } = calculateReturnTotal();
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const resolveRequiredSupervisorAction = (): SupervisorActionType | null => {
+    const threshold = returnContext?.effective_policy?.supervisor_threshold;
+    if (typeof threshold === 'number' && grandTotal > threshold) {
+      return 'HIGH_VALUE_RETURN';
+    }
+    if (returnContext?.invoice_date && returnContext?.effective_policy?.return_window_days !== undefined) {
+      const invDate = new Date(`${returnContext.invoice_date.slice(0, 10)}T00:00:00Z`);
+      const now = new Date();
+      const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const diffDays = Math.floor((todayUtc - invDate.getTime()) / (1000 * 60 * 60 * 24));
+      if (!Number.isNaN(diffDays) && diffDays > Number(returnContext.effective_policy.return_window_days)) {
+        return 'EXPIRED_RETURN_WINDOW';
+      }
+    }
+    return null;
+  };
+
+  const submitReturnWithToken = async (supervisorAuthToken?: string) => {
     if (grandTotal <= 0) {
       setError('Select at least 1 item quantity to return');
       return;
@@ -156,6 +175,7 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
       original_invoice_id: returnContext.invoice_id,
       reason: returnReason,
       refund_mode: refundMode,
+      supervisor_auth_token: supervisorAuthToken,
       tax_total: taxTotal,
       grand_total: grandTotal,
       items: returnItems,
@@ -166,10 +186,34 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
       onReturnProcessed();
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Unable to process the sales return. Please try again.');
+      const msg = String(err?.message || '');
+      if (!supervisorAuthToken && /supervisor authorization required/i.test(msg)) {
+        invalidatePendingRequest();
+        setSupervisorActionType('SALES_RETURN_OVERRIDE');
+        setShowSupervisorModal(true);
+        return;
+      }
+      setError(msg || 'Unable to process the sales return. Please try again.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (grandTotal <= 0) {
+      setError('Select at least 1 item quantity to return');
+      return;
+    }
+
+    const requiredAction = resolveRequiredSupervisorAction();
+    if (requiredAction) {
+      setSupervisorActionType(requiredAction);
+      setShowSupervisorModal(true);
+      return;
+    }
+
+    await submitReturnWithToken();
   };
 
   return (
@@ -344,6 +388,20 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
           </div>
         </form>
       </div>
+
+      {showSupervisorModal && (
+        <ProPosSupervisorAuthModal
+          isOpen={showSupervisorModal}
+          onClose={() => setShowSupervisorModal(false)}
+          actionType={supervisorActionType}
+          amountOrVariance={grandTotal}
+          actionDescription="Supervisor verification required for expired return window or return above threshold."
+          onAuthorized={(authResult: SupervisorAuthResult) => {
+            setShowSupervisorModal(false);
+            void submitReturnWithToken(authResult.auth_token);
+          }}
+        />
+      )}
     </div>
   );
 };

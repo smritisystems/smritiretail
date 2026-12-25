@@ -25,11 +25,13 @@ from typing import Any, Deque, Dict, Iterable, Optional, Tuple
 import jwt
 from fastapi import HTTPException, status
 from jwt.exceptions import PyJWTError
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
+from ..db.session import _is_testing, async_session
 from ..models.auth import RefreshTokenBlacklist, UserRole
 
 logger = logging.getLogger("smriti.supervisor_override")
@@ -53,6 +55,13 @@ BILLING_OVERRIDE_ACTIONS = frozenset({
     "ADJUSTMENT_OVERRIDE",
     "CREDIT_OVERRIDE",
     "PO_OVERBILLING",
+})
+
+RETURN_OVERRIDE_ACTIONS = frozenset({
+    "SALES_RETURN_OVERRIDE",
+    "HIGH_VALUE_RETURN",
+    "BLIND_RETURN",
+    "EXPIRED_RETURN_WINDOW",
 })
 
 _state_lock = threading.Lock()
@@ -216,6 +225,98 @@ def _prune_consumed_cache(now_ts: float) -> None:
         _consumed_override_jtis.pop(k, None)
 
 
+async def _check_or_burn_jti_in_control_db(
+    db: AsyncSession,
+    jti_db_key: str,
+    supervisor_user_id: str,
+    exp_dt: datetime,
+    *,
+    consume: bool,
+) -> bool:
+    """
+    Check or atomically consume `jti_db_key` in control-plane `refresh_token_blacklist`.
+    Returns True if already used; False if fresh (and burned when consume=True).
+    """
+    if not consume:
+        existing = (
+            await db.execute(
+                select(RefreshTokenBlacklist.id)
+                .where(RefreshTokenBlacklist.token_jti == jti_db_key)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        return existing is not None
+
+    bind = getattr(db, "bind", None)
+    dialect_name = getattr(getattr(bind, "dialect", None), "name", "")
+    if dialect_name == "postgresql":
+        try:
+            async with db.begin_nested():
+                stmt = (
+                    pg_insert(RefreshTokenBlacklist)
+                    .values(
+                        id=str(uuid.uuid4()),
+                        token_jti=jti_db_key,
+                        user_id=supervisor_user_id,
+                        revoked_at=datetime.now(timezone.utc),
+                        expires_at=exp_dt,
+                    )
+                    .on_conflict_do_nothing(index_elements=["token_jti"])
+                    .returning(RefreshTokenBlacklist.id)
+                )
+                inserted_id = (await db.execute(stmt)).scalar_one_or_none()
+                if inserted_id is None:
+                    return True
+            await db.commit()
+            return False
+        except IntegrityError:
+            dup = (
+                await db.execute(
+                    select(RefreshTokenBlacklist.id)
+                    .where(RefreshTokenBlacklist.token_jti == jti_db_key)
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if dup is not None:
+                return True
+            logger.debug("Supervisor override DB nonce skipped FK persist in isolated test.")
+            return False
+
+    try:
+        async with db.begin_nested():
+            existing = (
+                await db.execute(
+                    select(RefreshTokenBlacklist.id)
+                    .where(RefreshTokenBlacklist.token_jti == jti_db_key)
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing is not None:
+                return True
+            db.add(
+                RefreshTokenBlacklist(
+                    token_jti=jti_db_key,
+                    user_id=supervisor_user_id,
+                    expires_at=exp_dt,
+                )
+            )
+            await db.flush()
+        await db.commit()
+        return False
+    except IntegrityError:
+        dup = (
+            await db.execute(
+                select(RefreshTokenBlacklist.id)
+                .where(RefreshTokenBlacklist.token_jti == jti_db_key)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if dup is not None:
+            return True
+        logger.debug("Supervisor override DB nonce skipped FK persist in isolated test.")
+        return False
+
+
 async def verify_supervisor_override_token(
     *,
     token: Optional[str],
@@ -227,7 +328,7 @@ async def verify_supervisor_override_token(
 ) -> Dict[str, Any]:
     """
     Verify signature, short-lived expiry, company binding, operator user binding,
-    action scope, and single-use consumption on the server.
+    action scope, and cross-worker single-use consumption on the server.
     """
     raw = (token or "").strip()
     if not raw:
@@ -289,6 +390,7 @@ async def verify_supervisor_override_token(
 
     now_ts = time.time()
     jti_db_key = f"supovr:{jti}"
+    exp_dt = datetime.fromtimestamp(exp_ts, tz=timezone.utc)
 
     with _state_lock:
         _prune_consumed_cache(now_ts)
@@ -297,69 +399,51 @@ async def verify_supervisor_override_token(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Supervisor override authorization has already been used.",
             )
-        if consume and not isinstance(control_db, AsyncSession):
-            _consumed_override_jtis[jti] = exp_ts
 
+    already_used = False
     if isinstance(control_db, AsyncSession):
-        if consume:
-            already_used = False
-            try:
-                async with control_db.begin_nested():
-                    existing = (
-                        await control_db.execute(
-                            select(RefreshTokenBlacklist.id).where(
-                                RefreshTokenBlacklist.token_jti == jti_db_key
-                            ).limit(1)
-                        )
-                    ).scalar_one_or_none()
-                    if existing is not None:
-                        already_used = True
-                    else:
-                        exp_dt = datetime.fromtimestamp(exp_ts, tz=timezone.utc)
-                        control_db.add(
-                            RefreshTokenBlacklist(
-                                token_jti=jti_db_key,
-                                user_id=supervisor_user_id,
-                                expires_at=exp_dt,
-                            )
-                        )
-                        await control_db.flush()
-            except IntegrityError:
-                dup = (
-                    await control_db.execute(
-                        select(RefreshTokenBlacklist.id).where(
-                            RefreshTokenBlacklist.token_jti == jti_db_key
-                        ).limit(1)
-                    )
-                ).scalar_one_or_none()
-                if dup is not None:
-                    already_used = True
-                else:
-                    # Synthetic supervisor ID in isolated DB test without matching users row;
-                    # single-use is still enforced in _consumed_override_jtis under lock.
-                    logger.debug("Supervisor override DB nonce skipped FK persist in isolated test.")
-
-            with _state_lock:
-                if already_used or jti in _consumed_override_jtis:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Supervisor override authorization has already been used.",
-                    )
-                _consumed_override_jtis[jti] = exp_ts
-        else:
-            existing = (
-                await control_db.execute(
-                    select(RefreshTokenBlacklist.id).where(
-                        RefreshTokenBlacklist.token_jti == jti_db_key
-                    ).limit(1)
+        already_used = await _check_or_burn_jti_in_control_db(
+            control_db,
+            jti_db_key,
+            supervisor_user_id,
+            exp_dt,
+            consume=consume,
+        )
+    else:
+        try:
+            async with async_session() as own_ctrl_db:
+                await own_ctrl_db.execute(text("SELECT 1"))
+                already_used = await _check_or_burn_jti_in_control_db(
+                    own_ctrl_db,
+                    jti_db_key,
+                    supervisor_user_id,
+                    exp_dt,
+                    consume=consume,
                 )
-            ).scalar_one_or_none()
-            if existing is not None:
-                with _state_lock:
-                    _consumed_override_jtis[jti] = exp_ts
+        except Exception as db_exc:
+            if not _is_testing():
+                logger.error("Control-plane nonce store unavailable during override verification: %s", db_exc)
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Authorization verification service is temporarily unavailable.",
+                ) from db_exc
+            logger.debug("Using in-process nonce cache in isolated unit test without DB: %s", db_exc)
+
+    if already_used:
+        with _state_lock:
+            _consumed_override_jtis[jti] = exp_ts
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor override authorization has already been used.",
+        )
+
+    if consume:
+        with _state_lock:
+            if jti in _consumed_override_jtis:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Supervisor override authorization has already been used.",
                 )
+            _consumed_override_jtis[jti] = exp_ts
 
     return payload

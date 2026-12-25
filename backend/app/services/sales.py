@@ -78,6 +78,7 @@ class SalesService:
     def __init__(self, db: AsyncSession, tenant_ctx: TenantContext, control_db: Optional[AsyncSession] = None):
         self.db = db
         self.tenant_ctx = tenant_ctx
+        self.control_db = control_db
         self.crm_service = CrmService(db, tenant_ctx)
         self.inventory_service = InventoryService(db, tenant_ctx)
         self.sales_return_policy_resolver = SalesReturnPolicyResolver(control_db=control_db, company_db=db)
@@ -1140,6 +1141,11 @@ class SalesService:
             transaction_context={"is_blind_return": getattr(sr_in, "is_blind_return", False)},
         )
 
+        raw_sup_token = getattr(sr_in, "supervisor_auth_token", None)
+        has_sup_token = bool(raw_sup_token and str(raw_sup_token).strip())
+        window_expired = False
+        blind_needs_auth = False
+
         # Return window check
         if orig_invoice.date and sr_in.date:
             window_days = policy.values.get("return_window_days")
@@ -1148,20 +1154,35 @@ class SalesService:
             inv_d = orig_invoice.date if isinstance(orig_invoice.date, date) else datetime.strptime(str(orig_invoice.date), "%Y-%m-%d").date()
             sr_d = sr_in.date if isinstance(sr_in.date, date) else datetime.strptime(str(sr_in.date), "%Y-%m-%d").date()
             days_diff = (sr_d - inv_d).days
-            if days_diff > int(window_days) and not getattr(sr_in, "supervisor_auth_token", None):
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"Return window of {window_days} days has expired for this invoice (issued {inv_d}, return requested {sr_d}). Supervisor authorization required.",
-                )
+            if days_diff > int(window_days):
+                window_expired = True
+                if not has_sup_token:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Return window of {window_days} days has expired for this invoice (issued {inv_d}, return requested {sr_d}). Supervisor authorization required.",
+                    )
 
         # Blind return check
         if getattr(sr_in, "is_blind_return", False):
             blind_allowed = policy.values.get("is_blind_return_allowed", False)
-            if not blind_allowed and not getattr(sr_in, "supervisor_auth_token", None):
-                raise HTTPException(
-                    status_code=422,
-                    detail="Blind returns without original bill reference require supervisor authorization.",
-                )
+            if not blind_allowed:
+                blind_needs_auth = True
+                if not has_sup_token:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Blind returns without original bill reference require supervisor authorization.",
+                    )
+
+        if has_sup_token:
+            from .supervisor_override import RETURN_OVERRIDE_ACTIONS, verify_supervisor_override_token
+            await verify_supervisor_override_token(
+                token=raw_sup_token,
+                expected_company_id=self.tenant_ctx.company_id,
+                expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                expected_actions=RETURN_OVERRIDE_ACTIONS,
+                control_db=self.control_db,
+                consume=False,
+            )
 
         from .transaction_integrity_engine import TransactionIntegrityEngine
 
@@ -1351,8 +1372,26 @@ class SalesService:
                 raise HTTPException(status_code=500, detail="SALES_RETURN_POLICY_NOT_CONFIGURED: missing authorization_policy.supervisor_threshold in the effective policy.")
             threshold_val = auth_policy.get("supervisor_threshold")
             supervisor_threshold = Decimal(str(threshold_val))
-            if grand_total > supervisor_threshold and not getattr(sr_in, "supervisor_auth_token", None):
-                pass
+            threshold_needs_auth = grand_total > supervisor_threshold
+            if threshold_needs_auth and not has_sup_token:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Return amount ₹{grand_total:,.2f} exceeds supervisor authorization threshold "
+                        f"₹{supervisor_threshold:,.2f}. Supervisor authorization required."
+                    ),
+                )
+
+            if has_sup_token and (window_expired or blind_needs_auth or threshold_needs_auth or raw_sup_token):
+                from .supervisor_override import RETURN_OVERRIDE_ACTIONS, verify_supervisor_override_token
+                await verify_supervisor_override_token(
+                    token=raw_sup_token,
+                    expected_company_id=self.tenant_ctx.company_id,
+                    expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                    expected_actions=RETURN_OVERRIDE_ACTIONS,
+                    control_db=self.control_db,
+                    consume=True,
+                )
 
             # Credit Note is policy-driven
             credit_note_policy = (policy.values.get("credit_note_policy") or {}) if isinstance(policy.values.get("credit_note_policy"), dict) else {}

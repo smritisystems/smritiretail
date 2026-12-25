@@ -96,6 +96,7 @@ class CanonicalSalesPostingWriter:
         authorized_adjustment_override: bool = False,
         source_billing_authorized: bool = False,
         verified_override_action: Optional[str] = None,
+        control_db: Optional[AsyncSession] = None,
     ) -> CanonicalPostingResult:
         """
         Executes an atomic sales transaction posting under caller session control.
@@ -295,7 +296,7 @@ class CanonicalSalesPostingWriter:
                     expected_company_id=company_id,
                     expected_user_id=getattr(req.context, "cashier_id", None),
                     expected_actions=BILLING_OVERRIDE_ACTIONS,
-                    control_db=None,
+                    control_db=control_db,
                     consume=commit,
                 )
                 verified_action = claims.get("action_type")
@@ -1087,6 +1088,7 @@ class CanonicalSalesPostingWriter:
             authorized_adjustment_override=authorized_adjustment_override,
             source_billing_authorized=source_billing_authorized,
             verified_override_action=verified_action,
+            control_db=control_db,
         )
 
         total_gross = calc_result.gross_amount

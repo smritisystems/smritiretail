@@ -26,11 +26,12 @@ Founders
 import secrets
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
@@ -609,11 +610,28 @@ async def verify_supervisor_pin(
     # Verify PIN / credential against stored cryptographic hash (no hardcoded fallback)
     if not verify_password(req.pin, user.hashed_password):
         attempts, locked_until = record_supervisor_pin_failure(tenant.company_id, uname)
-        user.failed_login_attempts = max(int(getattr(user, "failed_login_attempts", 0) or 0) + 1, attempts)
-        if locked_until is not None:
-            user.locked_until = locked_until
-        if getattr(db, "commit", None):
+        if isinstance(db, AsyncSession):
+            from ..services.supervisor_override import PIN_LOCKOUT_SECONDS, PIN_LOCKOUT_THRESHOLD
+            lock_candidate = datetime.now(timezone.utc) + timedelta(seconds=PIN_LOCKOUT_SECONDS)
+            upd = await db.execute(
+                text(
+                    "UPDATE users SET failed_login_attempts = COALESCE(failed_login_attempts, 0) + 1, "
+                    "locked_until = CASE WHEN COALESCE(failed_login_attempts, 0) + 1 >= :thresh "
+                    "THEN :lock_ts ELSE locked_until END "
+                    "WHERE id = :uid RETURNING failed_login_attempts, locked_until"
+                ),
+                {"thresh": PIN_LOCKOUT_THRESHOLD, "lock_ts": lock_candidate, "uid": user.id},
+            )
+            row = upd.first()
             await db.commit()
+            if row and row[1] is not None:
+                locked_until = row[1]
+        else:
+            user.failed_login_attempts = max(int(getattr(user, "failed_login_attempts", 0) or 0) + 1, attempts)
+            if locked_until is not None:
+                user.locked_until = locked_until
+            if getattr(db, "commit", None):
+                await db.commit()
         if locked_until is not None:
             ensure_supervisor_not_locked(tenant.company_id, uname, locked_until)
         return SupervisorPinVerifyResponse(

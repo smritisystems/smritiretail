@@ -404,6 +404,7 @@ async def preview(
             )
         ),
         verified_override_action=verified_override_action,
+        control_db=control_db,
     )
 
 
@@ -528,6 +529,7 @@ async def checkout(
         authorized_discount_override=authorized_discount_override,
         authorized_adjustment_override=authorized_adjustment_override,
         verified_override_action=verified_override_action,
+        control_db=control_db,
     )
 
     return result

@@ -21,6 +21,7 @@ import jwt
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import TenantContext, get_company_db, get_current_user, get_db, get_tenant_context
 from app.core.config import settings
@@ -327,3 +328,321 @@ async def test_billing_preview_and_checkout_reject_unverified_override_token():
 
         chk_res = await client.post("/api/v1/billing/checkout", json=payload)
         assert chk_res.status_code == 403
+
+
+def _build_return_service_harness(
+    *,
+    invoice_date,
+    unit_price="100.00",
+    invoice_qty="2.00",
+    window_days=30,
+    blind_allowed=False,
+    supervisor_threshold=5000.0,
+    shared_blacklist=None,
+):
+    from contextlib import asynccontextmanager
+    from decimal import Decimal
+    from unittest.mock import patch
+    from sqlalchemy.ext.asyncio import AsyncSession as SAAsyncSession
+    from app.schemas.sales import SalesReturnCreate, SalesReturnItemCreate
+    from app.services.sales import SalesService
+
+    orig_item = SimpleNamespace(
+        id=101,
+        product_id="prod-1",
+        item_id="itm-1",
+        variant_id="var-1",
+        price=Decimal(unit_price),
+        gst_rate=Decimal("0.00"),
+        tax_amount=Decimal("0.00"),
+        quantity=Decimal(invoice_qty),
+    )
+    orig_inv = SimpleNamespace(
+        id="inv-ret-1",
+        invoice_no="INV-RET-1",
+        customer_id="cust-1",
+        date=invoice_date,
+        grand_total=Decimal(unit_price) * Decimal(invoice_qty),
+        items=[orig_item],
+    )
+    prod = SimpleNamespace(id="prod-1", code="SKU-1", name="Test Shoe")
+
+    call_idx = {"n": 0}
+
+    class FakeResult:
+        def __init__(self, first_val=None, all_rows=None):
+            self._first = first_val
+            self._rows = all_rows or []
+
+        def scalars(self):
+            v = self._first
+            return SimpleNamespace(first=lambda: v)
+
+        def all(self):
+            return self._rows
+
+    added_sr = {"val": None}
+
+    async def fake_execute(_stmt):
+        call_idx["n"] += 1
+        idx = call_idx["n"]
+        if idx == 1:
+            return FakeResult(first_val=orig_inv)
+        if idx == 2:
+            return FakeResult(first_val=orig_inv)
+        if idx == 3:
+            return FakeResult(first_val=None)
+        if idx == 4:
+            return FakeResult(all_rows=[])
+        if idx == 5:
+            return FakeResult(first_val=prod)
+        return FakeResult(first_val=added_sr["val"])
+
+    def fake_add(obj):
+        if hasattr(obj, "return_no"):
+            added_sr["val"] = obj
+
+    fake_db = MagicMock()
+    fake_db.execute = AsyncMock(side_effect=fake_execute)
+    fake_db.add = MagicMock(side_effect=fake_add)
+    fake_db.flush = AsyncMock()
+
+    blacklist_set = shared_blacklist if shared_blacklist is not None else set()
+
+    class FakeControlSession(SAAsyncSession):
+        def __init__(self):
+            pass
+
+        async def execute(self, stmt, *args, **kwargs):
+            compiled = str(stmt)
+            params = stmt.compile().params if hasattr(stmt, "compile") else {}
+            jti_key = next((v for k, v in params.items() if isinstance(v, str) and v.startswith("supovr:")), None)
+            if jti_key is None:
+                return SimpleNamespace(scalar_one_or_none=lambda: None)
+            if "INSERT" in compiled.upper():
+                if jti_key in blacklist_set:
+                    return SimpleNamespace(scalar_one_or_none=lambda: None)
+                blacklist_set.add(jti_key)
+                return SimpleNamespace(scalar_one_or_none=lambda: "row-1")
+            hit = "row-1" if jti_key in blacklist_set else None
+            return SimpleNamespace(scalar_one_or_none=lambda: hit)
+
+        def add(self, obj):
+            if getattr(obj, "token_jti", None):
+                if obj.token_jti in blacklist_set:
+                    raise IntegrityError("dup", None, None)
+                blacklist_set.add(obj.token_jti)
+
+        async def flush(self):
+            return None
+
+        async def commit(self):
+            return None
+
+        @asynccontextmanager
+        async def begin_nested(self):
+            yield
+
+    fake_ctrl_db = FakeControlSession()
+
+    policy_res = SimpleNamespace(
+        policy_id="pol-ret-1",
+        policy_version=1,
+        resolution_scope="GLOBAL",
+        resolution_source="DB",
+        resolved_at="2026-12-25T00:00:00Z",
+        values={
+            "return_window_days": window_days,
+            "is_blind_return_allowed": blind_allowed,
+            "refund_modes": ["CREDIT_NOTE", "CASH"],
+            "return_reasons": ["DEFECTIVE"],
+            "credit_note_policy": {"required": False, "auto_generate": False},
+            "authorization_policy": {"supervisor_threshold": supervisor_threshold},
+        },
+    )
+
+    tenant = TenantContext(company_id="COMP-001", branch_id="BR-001", user_id="usr-cashier-1")
+    svc = SalesService(fake_db, tenant, control_db=fake_ctrl_db)
+    svc.sales_return_policy_resolver = SimpleNamespace(resolve=AsyncMock(return_value=policy_res))
+
+    @asynccontextmanager
+    async def fake_guard(**kwargs):
+        yield SimpleNamespace(is_replayed=False, record=None, complete=lambda **kw: None)
+
+    def make_sr(
+        *,
+        ret_date,
+        qty="1.00",
+        price="100.00",
+        blind=False,
+        token=None,
+        suffix="1",
+    ):
+        total = Decimal(qty) * Decimal(price)
+        return SalesReturnCreate(
+            id=f"ret-{suffix}",
+            return_no=f"RET-{suffix}",
+            original_invoice_id="inv-ret-1",
+            date=ret_date,
+            reason="DEFECTIVE",
+            refund_mode="CREDIT_NOTE",
+            is_blind_return=blind,
+            supervisor_auth_token=token,
+            status="Draft",
+            tax_total=Decimal("0.00"),
+            grand_total=total,
+            items=[
+                SalesReturnItemCreate(
+                    product_id="prod-1",
+                    code="SKU-1",
+                    name="Test Shoe",
+                    quantity=Decimal(qty),
+                    price=Decimal(price),
+                    gst_rate=Decimal("0.00"),
+                    tax_amount=Decimal("0.00"),
+                    total_amount=total,
+                    sales_invoice_item_id=101,
+                )
+            ],
+        )
+
+    return svc, make_sr, fake_guard, fake_ctrl_db, patch
+
+
+@pytest.mark.asyncio
+async def test_returns_reject_missing_forged_expired_wrong_company_wrong_action_and_reused_tokens():
+    from datetime import date as dt_date
+
+    today = dt_date(2026, 12, 25)
+    old_inv_date = today - timedelta(days=45)
+
+    # 1. Expired return window rejects missing token (422) and forged "x" (403)
+    svc, make_sr, _fg, _cdb, _ = _build_return_service_harness(invoice_date=old_inv_date)
+    with pytest.raises(HTTPException) as exc_exp_missing:
+        await svc.create_sales_return(make_sr(ret_date=today, token=None, suffix="exp-miss"))
+    assert exc_exp_missing.value.status_code == 422
+
+    svc, make_sr, _fg, _cdb, _ = _build_return_service_harness(invoice_date=old_inv_date)
+    with pytest.raises(HTTPException) as exc_exp_x:
+        await svc.create_sales_return(make_sr(ret_date=today, token="x", suffix="exp-x"))
+    assert exc_exp_x.value.status_code == 403
+
+    # 2. Blind return rejects forged "x" (403) and missing token (422)
+    svc, make_sr, _fg, _cdb, _ = _build_return_service_harness(invoice_date=today, blind_allowed=False)
+    with pytest.raises(HTTPException) as exc_blind_missing:
+        await svc.create_sales_return(make_sr(ret_date=today, blind=True, token=None, suffix="blind-miss"))
+    assert exc_blind_missing.value.status_code == 422
+
+    svc, make_sr, _fg, _cdb, _ = _build_return_service_harness(invoice_date=today, blind_allowed=False)
+    with pytest.raises(HTTPException) as exc_blind_x:
+        await svc.create_sales_return(make_sr(ret_date=today, blind=True, token="x", suffix="blind-x"))
+    assert exc_blind_x.value.status_code == 403
+
+    # 3. Expired JWT token rejected for returns (403)
+    expired_tok = jwt.encode(
+        {
+            "type": "supervisor_override",
+            "jti": "ret-exp-jti",
+            "company_id": "COMP-001",
+            "user_id": "usr-cashier-1",
+            "supervisor_user_id": "usr-mgr-1",
+            "supervisor_id": "M01",
+            "action_type": "EXPIRED_RETURN_WINDOW",
+            "exp": datetime.now(timezone.utc) - timedelta(seconds=5),
+        },
+        settings.JWT_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+    svc, make_sr, _fg, _cdb, _ = _build_return_service_harness(invoice_date=old_inv_date)
+    with pytest.raises(HTTPException) as exc_expired_jwt:
+        await svc.create_sales_return(make_sr(ret_date=today, token=expired_tok, suffix="exp-jwt"))
+    assert exc_expired_jwt.value.status_code == 403
+
+    # 4. Wrong company rejected for returns (403)
+    wrong_co_tok, _, _ = create_supervisor_override_token(
+        company_id="COMP-OTHER",
+        user_id="usr-cashier-1",
+        supervisor_user_id="usr-mgr-1",
+        supervisor_id="M01",
+        action_type="BLIND_RETURN",
+    )
+    svc, make_sr, _fg, _cdb, _ = _build_return_service_harness(invoice_date=today, blind_allowed=False)
+    with pytest.raises(HTTPException) as exc_wrong_co:
+        await svc.create_sales_return(make_sr(ret_date=today, blind=True, token=wrong_co_tok, suffix="wrong-co"))
+    assert exc_wrong_co.value.status_code == 403
+
+    # 5. Wrong action (e.g. PRICE_OVERRIDE) rejected for returns (403)
+    wrong_act_tok, _, _ = create_supervisor_override_token(
+        company_id="COMP-001",
+        user_id="usr-cashier-1",
+        supervisor_user_id="usr-mgr-1",
+        supervisor_id="M01",
+        action_type="PRICE_OVERRIDE",
+    )
+    svc, make_sr, _fg, _cdb, _ = _build_return_service_harness(invoice_date=old_inv_date)
+    with pytest.raises(HTTPException) as exc_wrong_act:
+        await svc.create_sales_return(make_sr(ret_date=today, token=wrong_act_tok, suffix="wrong-act"))
+    assert exc_wrong_act.value.status_code == 403
+
+    # 6. supervisor_threshold branch enforced (no longer 'pass'): > threshold requires token (422) and rejects wrong action/"x" (403)
+    from app.services import transaction_integrity_engine as tie_mod
+    from app.services import sales_return_refund_adapter as srra_mod
+    from app.services import sales_hook as sh_mod
+    from app.services import compliance_audit as ca_mod
+
+    shared_db_blacklist = set()
+    svc, make_sr, fake_guard, _cdb, patch = _build_return_service_harness(
+        invoice_date=today,
+        unit_price="6000.00",
+        supervisor_threshold=5000.0,
+        shared_blacklist=shared_db_blacklist,
+    )
+    with patch.object(tie_mod.TransactionIntegrityEngine, "guard", side_effect=fake_guard), \
+         patch.object(srra_mod.SalesReturnRefundAdapter, "process_sales_return_refund", AsyncMock()), \
+         patch.object(sh_mod, "write_loyalty_redeem", AsyncMock()), \
+         patch.object(sh_mod, "write_commission_reversal", AsyncMock()), \
+         patch.object(ca_mod.ComplianceAuditService, "record_audit_event", AsyncMock()):
+        with pytest.raises(HTTPException) as exc_thresh_miss:
+            await svc.create_sales_return(make_sr(ret_date=today, price="6000.00", token=None, suffix="thr-miss"))
+        assert exc_thresh_miss.value.status_code == 422
+
+        # Wrong action on threshold return
+        svc2, make_sr2, fake_guard2, _, _ = _build_return_service_harness(
+            invoice_date=today,
+            unit_price="6000.00",
+            supervisor_threshold=5000.0,
+            shared_blacklist=shared_db_blacklist,
+        )
+        with pytest.raises(HTTPException) as exc_thresh_wrong_act:
+            await svc2.create_sales_return(make_sr2(ret_date=today, price="6000.00", token=wrong_act_tok, suffix="thr-wrong-act"))
+        assert exc_thresh_wrong_act.value.status_code == 403
+
+        # 7. Valid HIGH_VALUE_RETURN succeeds once, then replay in SECOND worker (empty local memory cache!) fails 403
+        valid_ret_tok, _, _ = create_supervisor_override_token(
+            company_id="COMP-001",
+            user_id="usr-cashier-1",
+            supervisor_user_id="usr-mgr-1",
+            supervisor_id="M01",
+            action_type="HIGH_VALUE_RETURN",
+        )
+        svc3, make_sr3, fake_guard3, _, _ = _build_return_service_harness(
+            invoice_date=today,
+            unit_price="6000.00",
+            supervisor_threshold=5000.0,
+            shared_blacklist=shared_db_blacklist,
+        )
+        created = await svc3.create_sales_return(make_sr3(ret_date=today, price="6000.00", token=valid_ret_tok, suffix="thr-ok"))
+        assert created.grand_total == Decimal("6000.00") if hasattr(created.grand_total, "quantize") else created.grand_total
+
+        # Simulate Worker 2 (fresh in-memory cache, same shared DB blacklist)
+        reset_supervisor_pin_security_state()
+        svc4, make_sr4, fake_guard4, _, _ = _build_return_service_harness(
+            invoice_date=today,
+            unit_price="6000.00",
+            supervisor_threshold=5000.0,
+            shared_blacklist=shared_db_blacklist,
+        )
+        with pytest.raises(HTTPException) as exc_reuse:
+            await svc4.create_sales_return(make_sr4(ret_date=today, price="6000.00", token=valid_ret_tok, suffix="thr-reuse"))
+        assert exc_reuse.value.status_code == 403
+

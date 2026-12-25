@@ -29,6 +29,7 @@ import {
   Calendar,
 } from "lucide-react";
 import { SalesReturnService, SalesReturnContext } from "../../../services/salesReturnService.ts";
+import { ProPosSupervisorAuthModal, SupervisorActionType, SupervisorAuthResult } from "./ProPosSupervisorAuthModal.tsx";
 
 interface ExtendedReturnItem extends ReturnItem {
   invoiceItemId?: string;
@@ -61,6 +62,8 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [returnContext, setReturnContext] = useState<SalesReturnContext | null>(null);
+  const [showSupervisorModal, setShowSupervisorModal] = useState<boolean>(false);
+  const [supervisorActionType, setSupervisorActionType] = useState<SupervisorActionType>("HIGH_VALUE_RETURN");
 
   // Return items list initialized empty awaiting backend context
   const [returnItems, setReturnItems] = useState<ExtendedReturnItem[]>([]);
@@ -147,7 +150,27 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
     });
   };
 
-  const handleCompleteReturn = async () => {
+  const resolveRequiredSupervisorAction = (): SupervisorActionType | null => {
+    if (returnMode === "BLIND_RETURN") {
+      return "BLIND_RETURN";
+    }
+    const threshold = returnContext?.effective_policy?.supervisor_threshold;
+    if (typeof threshold === "number" && totalRefundValue > threshold) {
+      return "HIGH_VALUE_RETURN";
+    }
+    if (returnContext?.invoice_date && returnContext?.effective_policy?.return_window_days !== undefined) {
+      const invDate = new Date(`${returnContext.invoice_date.slice(0, 10)}T00:00:00Z`);
+      const now = new Date();
+      const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const diffDays = Math.floor((todayUtc - invDate.getTime()) / (1000 * 60 * 60 * 24));
+      if (!Number.isNaN(diffDays) && diffDays > Number(returnContext.effective_policy.return_window_days)) {
+        return "EXPIRED_RETURN_WINDOW";
+      }
+    }
+    return null;
+  };
+
+  const submitSalesReturn = async (supervisorAuthToken?: string) => {
     const activeReturnItems = returnItems.filter((i) => i.returnQty > 0);
     if (activeReturnItems.length === 0) {
       setError("Please select at least 1 item quantity to return.");
@@ -168,6 +191,7 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
       credit_note_number: `CN-${returnNo}`,
       refund_mode: refundMode,
       is_blind_return: returnMode === "BLIND_RETURN",
+      supervisor_auth_token: supervisorAuthToken,
       reason: activeReturnItems[0]?.returnReason || "Customer Return",
       items: activeReturnItems.map((item) => ({
         sales_invoice_item_id: item.invoiceItemId,
@@ -193,11 +217,34 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
       });
       onClose();
     } catch (err: any) {
+      const msg = String(err?.message || "");
+      if (!supervisorAuthToken && /supervisor authorization required/i.test(msg)) {
+        setSupervisorActionType("SALES_RETURN_OVERRIDE");
+        setShowSupervisorModal(true);
+        return;
+      }
       // P1 Semantics: On API FAILURE -> display error in UI, remain open, do NOT call onProcessReturn
-      setError(err?.message || "Unable to process the sales return. Please review quantities and try again.");
+      setError(msg || "Unable to process the sales return. Please review quantities and try again.");
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleCompleteReturn = async () => {
+    const activeReturnItems = returnItems.filter((i) => i.returnQty > 0);
+    if (activeReturnItems.length === 0) {
+      setError("Please select at least 1 item quantity to return.");
+      return;
+    }
+
+    const requiredAction = resolveRequiredSupervisorAction();
+    if (requiredAction) {
+      setSupervisorActionType(requiredAction);
+      setShowSupervisorModal(true);
+      return;
+    }
+
+    await submitSalesReturn();
   };
 
   return (
@@ -512,6 +559,20 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
         </div>
 
       </div>
+
+      {showSupervisorModal && (
+        <ProPosSupervisorAuthModal
+          isOpen={showSupervisorModal}
+          onClose={() => setShowSupervisorModal(false)}
+          actionType={supervisorActionType}
+          amountOrVariance={totalRefundValue}
+          actionDescription="Supervisor verification required for blind return, expired return window, or return above threshold."
+          onAuthorized={(authResult: SupervisorAuthResult) => {
+            setShowSupervisorModal(false);
+            void submitSalesReturn(authResult.auth_token);
+          }}
+        />
+      )}
     </div>
   );
 };

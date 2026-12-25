@@ -21,7 +21,10 @@ export type SupervisorActionType =
   | "FORCED_SHIFT_RESET"
   | "PRICE_OVERRIDE"
   | "EXCESS_VARIANCE_EOD"
-  | "HIGH_VALUE_RETURN";
+  | "HIGH_VALUE_RETURN"
+  | "BLIND_RETURN"
+  | "EXPIRED_RETURN_WINDOW"
+  | "SALES_RETURN_OVERRIDE";
 
 export interface SupervisorAuthResult {
   supervisor_id: string;
@@ -67,6 +70,9 @@ export const ProPosSupervisorAuthModal: React.FC<ProPosSupervisorAuthModalProps>
     PRICE_OVERRIDE: "Supervisor PIN: Line Item Price Override",
     EXCESS_VARIANCE_EOD: "Supervisor PIN: High Cash Variance Authorization",
     HIGH_VALUE_RETURN: "Supervisor PIN: High Value Sales Return Approval",
+    BLIND_RETURN: "Supervisor PIN: Blind Sales Return Approval",
+    EXPIRED_RETURN_WINDOW: "Supervisor PIN: Expired Return Window Override",
+    SALES_RETURN_OVERRIDE: "Supervisor PIN: Sales Return Override Approval",
   };
 
   const handleKeypadPress = (val: string) => {

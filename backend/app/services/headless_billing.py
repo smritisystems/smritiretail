@@ -133,6 +133,7 @@ class HeadlessBillingCore:
         authorized_adjustment_override: bool = False,
         source_billing_authorized: bool = False,
         verified_override_action: Optional[str] = None,
+        control_db: Optional[AsyncSession] = None,
     ) -> BillingCalculationResult:
         """
         Executes the canonical billing calculation sequence:
@@ -377,7 +378,7 @@ class HeadlessBillingCore:
                 expected_company_id=company_id,
                 expected_user_id=getattr(req.context, "cashier_id", None),
                 expected_actions=BILLING_OVERRIDE_ACTIONS,
-                control_db=None,
+                control_db=control_db,
                 consume=False,
             )
             verified_action = claims.get("action_type")
