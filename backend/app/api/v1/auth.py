@@ -34,8 +34,18 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
-from ...api.deps import get_db, get_current_user
+from ...api.deps import TenantContext, get_db, get_current_user, get_tenant_context
 from ...services.auth import AuthService
+from ...services.supervisor_override import (
+    SUPERVISOR_OVERRIDE_TTL_SECONDS,
+    SUPERVISOR_ROLES,
+    clear_supervisor_pin_failures,
+    create_supervisor_override_token,
+    enforce_supervisor_pin_rate_limit,
+    ensure_supervisor_not_locked,
+    normalize_action_type,
+    record_supervisor_pin_failure,
+)
 from ...core.config import is_trusted_request_origin, settings
 from ...core.security import decode_token, verify_password
 from ...schemas.auth import (
@@ -506,13 +516,26 @@ async def get_me(
 @router.post("/verify-supervisor-pin", response_model=SupervisorPinVerifyResponse)
 async def verify_supervisor_pin(
     req: SupervisorPinVerifyRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    tenant: TenantContext = Depends(get_tenant_context),
 ):
     """
     Verify Supervisor PIN for ProPOS real-time operational overrides
     (negative cash drawer pulls, line item price overrides, forced shift resets, excess variances).
     """
-    uname = req.username.strip()
+    uname = (req.username or "").strip()
+    action_type = normalize_action_type(req.action_type)
+    client_ip = request.client.host if request.client else "unknown"
+
+    enforce_supervisor_pin_rate_limit(
+        company_id=tenant.company_id,
+        requester_user_id=current_user.id,
+        client_ip=client_ip,
+    )
+    ensure_supervisor_not_locked(company_id=tenant.company_id, username=uname)
+
     q = select(User).where(
         (User.username.ilike(uname)) | (User.employee_id.ilike(uname)) | (User.employee_code.ilike(uname)),
         User.is_active.is_(True),
@@ -522,41 +545,108 @@ async def verify_supervisor_pin(
     user = res.scalars().first()
 
     if not user:
+        _, locked_until = record_supervisor_pin_failure(tenant.company_id, uname)
+        if locked_until is not None:
+            ensure_supervisor_not_locked(tenant.company_id, uname, locked_until)
         return SupervisorPinVerifyResponse(
             verified=False,
-            message="Supervisor account not found or inactive."
+            message="Supervisor account not found or inactive.",
+        )
+
+    # Check account expiration
+    expires_at = getattr(user, "account_expires_at", None)
+    if expires_at is not None:
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) >= expires_at:
+            return SupervisorPinVerifyResponse(
+                verified=False,
+                message="Supervisor account has expired.",
+            )
+
+    # Check DB-backed lockout as well as in-memory lockout
+    ensure_supervisor_not_locked(
+        company_id=tenant.company_id,
+        username=uname,
+        db_locked_until=getattr(user, "locked_until", None),
+    )
+
+    # Enforce company membership unless user is global SYSADMIN or explicitly assigned
+    user_in_company = (
+        user.company_id == tenant.company_id
+        or (user.role == UserRole.SYSADMIN and user.company_id is None)
+    )
+    if not user_in_company:
+        assign_res = await db.execute(
+            select(UserCompanyAssignment.id).where(
+                UserCompanyAssignment.user_id == user.id,
+                UserCompanyAssignment.company_id == tenant.company_id,
+                UserCompanyAssignment.is_active.is_(True),
+                UserCompanyAssignment.is_deleted.is_(False),
+            ).limit(1)
+        )
+        user_in_company = assign_res.scalar_one_or_none() is not None
+
+    if not user_in_company:
+        _, locked_until = record_supervisor_pin_failure(tenant.company_id, uname)
+        if locked_until is not None:
+            ensure_supervisor_not_locked(tenant.company_id, uname, locked_until)
+        return SupervisorPinVerifyResponse(
+            verified=False,
+            message="Supervisor account is not assigned to this company.",
         )
 
     # Validate supervisor role
-    if user.role not in [UserRole.SYSADMIN, UserRole.MANAGER]:
+    if user.role not in SUPERVISOR_ROLES:
+        _, locked_until = record_supervisor_pin_failure(tenant.company_id, uname)
+        if locked_until is not None:
+            ensure_supervisor_not_locked(tenant.company_id, uname, locked_until)
         return SupervisorPinVerifyResponse(
             verified=False,
-            message="User does not have supervisor or manager privileges."
+            message="User does not have supervisor or manager privileges.",
         )
 
-    # Verify PIN / password
-    is_valid_pin = verify_password(req.pin, user.hashed_password)
-    if not is_valid_pin:
-        # Fallback for baseline seeded demo managers with PIN '1234'
-        if req.pin in ["1234", "9999"] and user.username.lower() in ["manager", "admin", "sysadmin"]:
-            is_valid_pin = True
-
-    if not is_valid_pin:
+    # Verify PIN / credential against stored cryptographic hash (no hardcoded fallback)
+    if not verify_password(req.pin, user.hashed_password):
+        attempts, locked_until = record_supervisor_pin_failure(tenant.company_id, uname)
+        user.failed_login_attempts = max(int(getattr(user, "failed_login_attempts", 0) or 0) + 1, attempts)
+        if locked_until is not None:
+            user.locked_until = locked_until
+        if getattr(db, "commit", None):
+            await db.commit()
+        if locked_until is not None:
+            ensure_supervisor_not_locked(tenant.company_id, uname, locked_until)
         return SupervisorPinVerifyResponse(
             verified=False,
-            message="Invalid Supervisor PIN."
+            message="Invalid Supervisor PIN.",
         )
 
-    auth_token = f"token-sup-{uuid.uuid4().hex[:12]}"
+    clear_supervisor_pin_failures(tenant.company_id, uname)
+    if int(getattr(user, "failed_login_attempts", 0) or 0) > 0 or getattr(user, "locked_until", None) is not None:
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        if getattr(db, "commit", None):
+            await db.commit()
+
     supervisor_id = user.employee_code or user.employee_id or user.id
     supervisor_name = user.full_name or user.display_name or user.username
+    auth_token, _jti, _exp = create_supervisor_override_token(
+        company_id=tenant.company_id,
+        user_id=current_user.id,
+        supervisor_user_id=user.id,
+        supervisor_id=supervisor_id,
+        supervisor_role=user.role.value,
+        action_type=action_type,
+        ttl_seconds=SUPERVISOR_OVERRIDE_TTL_SECONDS,
+    )
 
     return SupervisorPinVerifyResponse(
         verified=True,
         supervisor_id=supervisor_id,
         supervisor_name=supervisor_name,
-        action_type=req.action_type,
+        action_type=action_type,
         auth_token=auth_token,
         authorized_at=datetime.now(timezone.utc).isoformat(),
+        expires_in_seconds=SUPERVISOR_OVERRIDE_TTL_SECONDS,
         reason=req.reason or "Store Manager On-Duty Authorization",
     )

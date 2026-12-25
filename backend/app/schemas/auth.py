@@ -112,5 +112,6 @@ class SupervisorPinVerifyResponse(BaseModel):
     action_type: Optional[str] = None
     auth_token: Optional[str] = None
     authorized_at: Optional[str] = None
+    expires_in_seconds: Optional[int] = None
     reason: Optional[str] = None
     message: Optional[str] = None

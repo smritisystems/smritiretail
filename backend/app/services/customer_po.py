@@ -281,6 +281,7 @@ class CustomerPOService:
         authorized_credit_override: bool = False,
         credit_override_actor: Optional[str] = None,
         authorized_transaction_mode_change: bool = False,
+        verified_override_action: Optional[str] = None,
     ):
         """Create invoice plus allocations in one transaction, with row locks and idempotency."""
         effective_key = idempotency_key or getattr(request, "idempotency_key", None)
@@ -391,6 +392,7 @@ class CustomerPOService:
                 authorized_credit_override=authorized_credit_override,
                 credit_override_actor=credit_override_actor,
                 authorized_transaction_mode_change=authorized_transaction_mode_change,
+                verified_override_action=verified_override_action,
             )
             alloc_check = (await self.db.execute(
                 self._scope(

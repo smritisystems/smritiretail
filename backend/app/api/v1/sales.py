@@ -128,7 +128,26 @@ async def bill_customer_po(
     key = idempotency_key or payload.idempotency_key
     invoice_payload = payload.invoice
     authorized_credit_override = False
+    verified_override_action = None
+    verified_supervisor_id = None
     from ...core.security_matrix import evaluate_action_permission
+    from ...services.supervisor_override import BILLING_OVERRIDE_ACTIONS, verify_supervisor_override_token
+
+    raw_override_code = invoice_payload.get("supervisor_override_code")
+    if raw_override_code:
+        claims = await verify_supervisor_override_token(
+            token=raw_override_code,
+            expected_company_id=tenant_ctx.company_id,
+            expected_user_id=current_user.id,
+            expected_actions=BILLING_OVERRIDE_ACTIONS,
+            control_db=control_db,
+            consume=True,
+        )
+        verified_override_action = claims.get("action_type")
+        verified_supervisor_id = claims.get("supervisor_user_id")
+        if hasattr(control_db, "commit"):
+            await control_db.commit()
+
     authorized_transaction_mode_change = await evaluate_action_permission(
         control_db,
         current_user,
@@ -136,17 +155,18 @@ async def bill_customer_po(
         resource="sales_billing",
         action="CHANGE_TRANSACTION_MODE",
     )
-    if invoice_payload.get("supervisor_override_code") or invoice_payload.get("credit_override_reason"):
+    if raw_override_code or invoice_payload.get("credit_override_reason"):
         from ...services.billing_profile_service import BillingProfileService
 
-        if not await evaluate_action_permission(
+        has_rbac_credit = await evaluate_action_permission(
             control_db,
             current_user,
             tenant_ctx,
             resource="sales_billing",
             action="OVERRIDE_CREDIT",
-        ):
-            raise HTTPException(status_code=403, detail="An explicit credit-override permission is required.")
+        )
+        if not (has_rbac_credit or verified_override_action == "CREDIT_OVERRIDE"):
+            raise HTTPException(status_code=403, detail="An explicit credit-override permission or signed CREDIT_OVERRIDE token is required.")
         if not await BillingProfileService.credit_limit_override_enabled(control_db):
             raise HTTPException(status_code=403, detail="Credit-limit overrides are disabled by company policy.")
         authorized_credit_override = True
@@ -155,8 +175,9 @@ async def bill_customer_po(
         payload,
         idempotency_key=key,
         authorized_credit_override=authorized_credit_override,
-        credit_override_actor=current_user.id if authorized_credit_override else None,
+        credit_override_actor=(verified_supervisor_id or current_user.id) if authorized_credit_override else None,
         authorized_transaction_mode_change=authorized_transaction_mode_change,
+        verified_override_action=verified_override_action,
     )
 
 
@@ -207,7 +228,26 @@ async def create_sales_invoice_contract(
         or request.headers.get("Idempotency-Key")
     )
     authorized_credit_override = False
+    verified_override_action = None
+    verified_supervisor_id = None
     from ...core.security_matrix import evaluate_action_permission
+    from ...services.supervisor_override import BILLING_OVERRIDE_ACTIONS, verify_supervisor_override_token
+
+    raw_override_code = getattr(invoice_in, "supervisor_override_code", None)
+    if raw_override_code:
+        claims = await verify_supervisor_override_token(
+            token=raw_override_code,
+            expected_company_id=tenant_ctx.company_id,
+            expected_user_id=current_user.id,
+            expected_actions=BILLING_OVERRIDE_ACTIONS,
+            control_db=control_db,
+            consume=True,
+        )
+        verified_override_action = claims.get("action_type")
+        verified_supervisor_id = claims.get("supervisor_user_id")
+        if hasattr(control_db, "commit"):
+            await control_db.commit()
+
     authorized_transaction_mode_change = await evaluate_action_permission(
         control_db,
         current_user,
@@ -236,17 +276,18 @@ async def create_sales_invoice_contract(
         resource="sales_billing",
         action="MANAGE_ADJUSTMENTS",
     )
-    if invoice_in.supervisor_override_code or invoice_in.credit_override_reason:
+    if raw_override_code or invoice_in.credit_override_reason:
         from ...services.billing_profile_service import BillingProfileService
 
-        if not await evaluate_action_permission(
+        has_rbac_credit = await evaluate_action_permission(
             control_db,
             current_user,
             tenant_ctx,
             resource="sales_billing",
             action="OVERRIDE_CREDIT",
-        ):
-            raise HTTPException(status_code=403, detail="An explicit credit-override permission is required.")
+        )
+        if not (has_rbac_credit or verified_override_action == "CREDIT_OVERRIDE"):
+            raise HTTPException(status_code=403, detail="An explicit credit-override permission or signed CREDIT_OVERRIDE token is required.")
         if not await BillingProfileService.credit_limit_override_enabled(control_db):
             raise HTTPException(status_code=403, detail="Credit-limit overrides are disabled by company policy.")
         authorized_credit_override = True
@@ -254,11 +295,12 @@ async def create_sales_invoice_contract(
         invoice_in,
         idempotency_key=idempotency_key,
         authorized_credit_override=authorized_credit_override,
-        credit_override_actor=current_user.id if authorized_credit_override else None,
+        credit_override_actor=(verified_supervisor_id or current_user.id) if authorized_credit_override else None,
         authorized_transaction_mode_change=authorized_transaction_mode_change,
         authorized_price_override=authorized_price_override,
         authorized_discount_override=authorized_discount_override,
         authorized_adjustment_override=authorized_adjustment_override,
+        verified_override_action=verified_override_action,
     )
 
 

@@ -95,6 +95,7 @@ class CanonicalSalesPostingWriter:
         authorized_discount_override: bool = False,
         authorized_adjustment_override: bool = False,
         source_billing_authorized: bool = False,
+        verified_override_action: Optional[str] = None,
     ) -> CanonicalPostingResult:
         """
         Executes an atomic sales transaction posting under caller session control.
@@ -285,22 +286,36 @@ class CanonicalSalesPostingWriter:
                         detail="SMRITI-POS-003: An open cashier shift is required to process POS retail transactions under current company policy.",
                     )
 
+            verified_action = verified_override_action
+            raw_override_code = req.context.supervisor_override_code or getattr(req, "supervisor_override_code", None)
+            if verified_action is None and raw_override_code:
+                from .supervisor_override import BILLING_OVERRIDE_ACTIONS, verify_supervisor_override_token
+                claims = await verify_supervisor_override_token(
+                    token=raw_override_code,
+                    expected_company_id=company_id,
+                    expected_user_id=getattr(req.context, "cashier_id", None),
+                    expected_actions=BILLING_OVERRIDE_ACTIONS,
+                    control_db=None,
+                    consume=commit,
+                )
+                verified_action = claims.get("action_type")
+
             # 0C. Price Level Resolution & Authoritative Per-Line Price Enforcement
             # ── Tier resolution ────────────────────────────────────────────────
             # Rec 6: cashier_price_level_override is now a typed Literal on CanonicalPostingContext
             cashier_override_level = req.context.cashier_price_level_override  # None | MRP | SELLING_PRICE | WHOLESALE_PRICE | PRICE_BOOK
 
-            # AUTHORIZED_ONLY gate: cashier override requires a supervisor_override_code
+            # AUTHORIZED_ONLY gate: cashier override requires a verified PRICE_OVERRIDE token
             if (cashier_override_level and
                     str(eff_prof.get("cashier_price_override", "DISABLED")).upper() == "AUTHORIZED_ONLY" and
-                    not req.context.supervisor_override_code):
+                    verified_action != "PRICE_OVERRIDE"):
                 raise HTTPException(
                     status_code=403,
                     detail=(
                         "SMRITI-PRICE-AUTH-001: Changing the billing price level to "
-                        f"'{cashier_override_level}' requires a supervisor authorization code "
+                        f"'{cashier_override_level}' requires a verified supervisor authorization token "
                         "under current company policy (cashier_price_override = AUTHORIZED_ONLY). "
-                        "Please obtain a supervisor code and retry."
+                        "Please obtain a supervisor override token and retry."
                     ),
                 )
 
@@ -986,13 +1001,12 @@ class CanonicalSalesPostingWriter:
                             detail="Billing quantity must be greater than zero.",
                         )
                     if Decimal(str(item.quantity)) > po_line.quantity_remaining:
-                        override_code = req.context.supervisor_override_code or getattr(req, "supervisor_override_code", None)
                         if po_policy == "BLOCK":
                             raise HTTPException(
                                 status_code=409,
                                 detail=f"Overbilling blocked: Item {po_line.code} ordered {po_line.quantity_ordered} remaining {po_line.quantity_remaining}.",
                             )
-                        elif po_policy == "ALLOW_WITH_AUTHORIZATION" and not override_code:
+                        elif po_policy == "ALLOW_WITH_AUTHORIZATION" and verified_action != "PO_OVERBILLING":
                             raise HTTPException(
                                 status_code=409,
                                 detail=f"Supervisor override required for overbilling PO line {po_line.line_number}: ordered {po_line.quantity_ordered} remaining {po_line.quantity_remaining}.",
@@ -1072,6 +1086,7 @@ class CanonicalSalesPostingWriter:
             authorized_discount_override=authorized_discount_override,
             authorized_adjustment_override=authorized_adjustment_override,
             source_billing_authorized=source_billing_authorized,
+            verified_override_action=verified_action,
         )
 
         total_gross = calc_result.gross_amount

@@ -951,6 +951,7 @@ class GateScanItemResponse(BaseModel):
 
 class ManifestDispatchConfirmRequest(BaseModel):
     supervisor_override: bool = False
+    supervisor_override_token: Optional[str] = None
     override_reason: Optional[str] = None
 
 

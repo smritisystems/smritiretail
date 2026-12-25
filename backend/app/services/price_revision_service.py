@@ -476,6 +476,7 @@ class PriceRevisionService:
         approver_id: str,
         approver_role: str,
         supervisor_pin: Optional[str] = None,
+        control_db: Optional[AsyncSession] = None,
         commit: bool = True,
     ) -> ItemPriceRevision:
         """
@@ -493,17 +494,38 @@ class PriceRevisionService:
         if rev.status not in ("PENDING_APPROVAL", "DRAFT"):
             raise ValueError(f"SMRITI-PRICE-009: Revision '{revision_id}' is already in status '{rev.status}'.")
 
+        verified_override_claims: Optional[Dict[str, Any]] = None
+        if supervisor_pin is not None and str(supervisor_pin).strip():
+            from .supervisor_override import verify_supervisor_override_token
+            verified_override_claims = await verify_supervisor_override_token(
+                token=supervisor_pin,
+                expected_company_id=company_id,
+                expected_user_id=approver_id,
+                expected_actions={"PRICE_REVISION_APPROVAL", "PRICE_OVERRIDE"},
+                control_db=control_db,
+                consume=True,
+            )
+            if isinstance(control_db, AsyncSession) and hasattr(control_db, "commit"):
+                await control_db.commit()
+
         policy = await cls.get_approval_policy(session=session, company_id=company_id, branch_id=rev.branch_id)
         role_upper = (approver_role or "").upper()
-        if role_upper not in policy["authorized_roles"] and not supervisor_pin:
+        has_verified_override = verified_override_claims is not None
+        if role_upper not in policy["authorized_roles"] and not has_verified_override:
             raise ValueError(
-                f"SMRITI-PERM-001: Role '{approver_role}' is not authorized to approve price revisions. Manager role or Supervisor PIN required."
+                f"SMRITI-PERM-001: Role '{approver_role}' is not authorized to approve price revisions. Manager role or verified Supervisor override token required."
             )
 
-        # Segregation of duties: prevent non-admin submitter from self-approving
-        if rev.created_by == approver_id and role_upper not in ("SYSADMIN", "DIRECTOR") and not supervisor_pin:
+        # Segregation of duties: prevent non-admin submitter from self-approving (including self-issued override)
+        supervisor_user_id = (verified_override_claims or {}).get("supervisor_user_id")
+        supervisor_role = str((verified_override_claims or {}).get("supervisor_role") or "").upper()
+        separate_supervisor_override = (
+            has_verified_override
+            and (supervisor_user_id != rev.created_by or supervisor_role in ("SYSADMIN", "DIRECTOR"))
+        )
+        if rev.created_by == approver_id and role_upper not in ("SYSADMIN", "DIRECTOR") and not separate_supervisor_override:
             raise ValueError(
-                f"SMRITI-PERM-002: User '{approver_id}' cannot self-approve their own price revision. Separate manager approval or Supervisor PIN required."
+                f"SMRITI-PERM-002: User '{approver_id}' cannot self-approve their own price revision. Separate manager approval or Supervisor override token required."
             )
 
 

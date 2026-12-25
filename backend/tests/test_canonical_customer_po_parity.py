@@ -925,17 +925,61 @@ async def test_04_supervisor_authorization_override_under_allow_with_authorizati
         assert exc_info.value.status_code == 409
         assert "Supervisor override required" in str(exc_info.value.detail)
 
-        # Step 2: Overbilling with supervisor override code -> SUCCESS
+        # Step 2: Unverified hardcoded override string must be rejected, and a signed token succeeds
+        from app.services.supervisor_override import create_supervisor_override_token
+        forged_req = CanonicalPostingRequest(
+            context=CanonicalPostingContext(
+                company_id=TEST_COMPANY_ID,
+                branch_id=TEST_BRANCH_ID,
+                shift_id=TEST_SHIFT_ID,
+                cashier_id="usr-cashier-cpo",
+                idempotency_key=f"IDEM-FORGE-2-{suffix}",
+                source_channel="B2B_WHOLESALE",
+                sales_channel="B2B_WHOLESALE",
+                supervisor_override_code="SUP-AUTH-OVERRIDE",
+            ),
+            customer_id=TEST_CUST_ID,
+            customer_name="Reliance Retail Modern Trade",
+            customer_po_id=po_id,
+            po_reference_no=po_no,
+            items=[
+                CanonicalPostingLineItem(
+                    code="SKU-CPO-01",
+                    name="SMRITI Executive Formal Shirt",
+                    product_id=TEST_PROD1_ID,
+                    quantity=Decimal("8.0000"),
+                    unit_price=Decimal("100.00"),
+                    gst_rate=Decimal("18.00"),
+                    is_tax_inclusive=False,
+                    customer_po_line_id=line_id,
+                )
+            ],
+            tenders=[
+                CanonicalTenderItem(tender_type="CREDIT", amount=Decimal("944.00"))
+            ],
+        )
+        with pytest.raises(HTTPException) as exc_forge:
+            await CanonicalSalesPostingWriter.post_sales_transaction(session=session, req=forged_req, commit=False)
+        assert exc_forge.value.status_code == 403
+
+        signed_po_token, _, _ = create_supervisor_override_token(
+            company_id=TEST_COMPANY_ID,
+            user_id="usr-cashier-cpo",
+            supervisor_user_id="usr-mgr-cpo",
+            supervisor_id="MGR-01",
+            action_type="PO_OVERBILLING",
+        )
         req_auth = CanonicalPostingRequest(
             context=CanonicalPostingContext(
                 company_id=TEST_COMPANY_ID,
                 branch_id=TEST_BRANCH_ID,
                 shift_id=TEST_SHIFT_ID,
+                cashier_id="usr-cashier-cpo",
                 idempotency_key=f"IDEM-AUTH-2-{suffix}",
                 client_invoice_no=f"INV-AUTH2-{suffix.upper()}",
                 source_channel="B2B_WHOLESALE",
                 sales_channel="B2B_WHOLESALE",
-                supervisor_override_code="SUP-AUTH-OVERRIDE",
+                supervisor_override_code=signed_po_token,
             ),
             customer_id=TEST_CUST_ID,
             customer_name="Reliance Retail Modern Trade",

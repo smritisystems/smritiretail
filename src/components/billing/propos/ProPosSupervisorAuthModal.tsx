@@ -103,13 +103,23 @@ export const ProPosSupervisorAuthModal: React.FC<ProPosSupervisorAuthModalProps>
         },
       });
 
-      if (res && res.verified) {
+      if (res && res.verified === true) {
+        const serverToken = typeof res.auth_token === "string" ? res.auth_token.trim() : "";
+        const serverSupervisorId = typeof res.supervisor_id === "string" ? res.supervisor_id.trim() : "";
+        const serverSupervisorName =
+          typeof res.supervisor_name === "string" ? res.supervisor_name.trim() : "";
+
+        if (!serverToken || !serverSupervisorId || !serverSupervisorName) {
+          setErrorMessage("Supervisor verification did not return a valid signed authorization token.");
+          return;
+        }
+
         const authResult: SupervisorAuthResult = {
-          supervisor_id: res.supervisor_id || "SUP-001",
-          supervisor_name: res.supervisor_name || "Store Supervisor",
+          supervisor_id: serverSupervisorId,
+          supervisor_name: serverSupervisorName,
           action_type: actionType,
-          auth_token: res.auth_token || `token-sup-${Date.now()}`,
-          authorized_at: new Date().toISOString(),
+          auth_token: serverToken,
+          authorized_at: res.authorized_at || new Date().toISOString(),
           reason: reason.trim() || "Store Manager On-Duty Authorization",
         };
         onAuthorized(authResult);
@@ -127,11 +137,20 @@ export const ProPosSupervisorAuthModal: React.FC<ProPosSupervisorAuthModalProps>
         );
         onClose();
       } else {
-        setErrorMessage("Invalid Supervisor PIN or insufficient privileges.");
+        setErrorMessage(
+          typeof res?.message === "string" && res.message.trim()
+            ? res.message
+            : "Invalid Supervisor PIN or insufficient privileges."
+        );
       }
     } catch (err: any) {
       console.error("Supervisor verification failed:", err);
-      setErrorMessage("Supervisor verification is unavailable. No authorization was granted.");
+      const errStatus = err?.status;
+      if (errStatus === 429) {
+        setErrorMessage("Too many incorrect PIN attempts. Supervisor verification is temporarily locked.");
+      } else {
+        setErrorMessage("Supervisor verification is unavailable. No authorization was granted.");
+      }
     } finally {
       setVerifying(false);
     }

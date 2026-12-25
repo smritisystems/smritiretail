@@ -79,7 +79,8 @@ def dispatch_response(request: Request, exc: Exception | None, status_code: int,
             status_code=status_code
         )
         
-    return JSONResponse(status_code=status_code, content=build_enhanced_json(status_code, response_model))
+    exc_headers = getattr(exc, "headers", None) if exc else None
+    return JSONResponse(status_code=status_code, content=build_enhanced_json(status_code, response_model), headers=exc_headers)
 
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError):

@@ -24,7 +24,7 @@ from sqlalchemy.orm import selectinload, defer
 from sqlalchemy import func, text
 
 from ...api.deps import (
-    get_company_db, get_tenant_context, TenantContext,
+    get_company_db, get_db, get_tenant_context, TenantContext,
     require_role, require_permission
 )
 from ...models.auth import UserRole
@@ -962,8 +962,29 @@ async def confirm_manifest_dispatch(
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
     guard: Any = Depends(require_permission("stock_ledger", "EDIT")),
+    control_db: AsyncSession = Depends(get_db),
 ):
     """Authorizes carton dispatch and generates a gate pass; sales posts merchandise stock out."""
+    if req.supervisor_override:
+        from ...services.supervisor_override import SUPERVISOR_ROLES, verify_supervisor_override_token
+        override_token = getattr(req, "supervisor_override_token", None)
+        if override_token:
+            await verify_supervisor_override_token(
+                token=override_token,
+                expected_company_id=tenant_ctx.company_id,
+                expected_user_id=getattr(guard, "id", None) or getattr(tenant_ctx, "user_id", None),
+                expected_actions={"WMS_DISPATCH_OVERRIDE"},
+                control_db=control_db,
+                consume=True,
+            )
+            if isinstance(control_db, AsyncSession) and hasattr(control_db, "commit"):
+                await control_db.commit()
+        elif getattr(guard, "role", None) not in SUPERVISOR_ROLES:
+            raise HTTPException(
+                status_code=403,
+                detail="Supervisor override for partial dispatch requires supervisor privileges or a signed WMS_DISPATCH_OVERRIDE token.",
+            )
+
     wms_service = InventoryWmsService(db, tenant_ctx)
     res = await wms_service.confirm_manifest_dispatch(
         warehouse_id=warehouse_id,

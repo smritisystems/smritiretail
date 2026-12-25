@@ -148,9 +148,9 @@ class SalesInvoiceBase(BaseModel):
     # via getattr(invoice_in, "supervisor_override_code", None).
     supervisor_override_code: Optional[str] = Field(
         None,
-        max_length=100,
+        max_length=1024,
         validation_alias=AliasChoices("supervisor_override_code", "supervisorOverrideCode"),
-        description="Supervisor authorization code for price/credit override (API bulk import)"
+        description="Supervisor authorization token for price/credit override (API bulk import)"
     )
     adjustments: Optional[List[CanonicalAdjustmentItem]] = Field(
         default_factory=list,

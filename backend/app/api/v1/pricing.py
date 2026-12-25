@@ -18,7 +18,7 @@ from typing import Any, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db, get_current_user
+from ...api.deps import get_company_db, get_current_user, get_db
 from ...services.pricing_engine import PricingEngine
 from ...services.price_revision_service import PriceRevisionService
 from ...services.pricing_router_svc import (
@@ -576,10 +576,11 @@ async def approve_price_revision(
     revision_id: str,
     decision: Optional[PriceRevisionApprovalDecision] = None,
     db: AsyncSession = Depends(get_company_db),
+    control_db: AsyncSession = Depends(get_db),
     current_user: Any = Depends(get_current_user),
 ):
     """
-    Approves a pending price revision. Checks role authorization or supervisor PIN.
+    Approves a pending price revision. Checks role authorization or signed supervisor override token.
     Activates revision if effective date has arrived; otherwise schedules it.
     """
     try:
@@ -592,6 +593,7 @@ async def approve_price_revision(
             approver_id=user_id,
             approver_role=user_role,
             supervisor_pin=supervisor_pin,
+            control_db=control_db,
             commit=True,
         )
         return _to_revision_response(rev)

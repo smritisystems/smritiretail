@@ -1,0 +1,365 @@
+"""
+Project      : SMRITI Retail OS
+Author       : Jawahar Ramkripal Mallah
+Designation  : Chief Systems Architect & Creator
+Email        : support@smritibooks.com
+Websites     : smritibooks.com | erpnbook.com | aitdl.com
+Version      : 1.0.0
+Created      : 2026-12-25
+Modified     : 2026-12-25
+Copyright    : © SMRITIBooks.com. All Rights Reserved.
+License      : Proprietary Commercial Software
+Classification: Security Control — Supervisor Override Tokens, Rate Limiting & Lockout
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import uuid
+from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
+from typing import Any, Deque, Dict, Iterable, Optional, Tuple
+
+import jwt
+from fastapi import HTTPException, status
+from jwt.exceptions import PyJWTError
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..core.config import settings
+from ..models.auth import RefreshTokenBlacklist, UserRole
+
+logger = logging.getLogger("smriti.supervisor_override")
+
+SUPERVISOR_ROLES = frozenset({
+    UserRole.SYSADMIN,
+    UserRole.ADMIN,
+    UserRole.MANAGER,
+    UserRole.STORE_MANAGER,
+})
+
+SUPERVISOR_OVERRIDE_TTL_SECONDS = 120
+PIN_RATE_LIMIT_MAX_ATTEMPTS = 10
+PIN_RATE_LIMIT_WINDOW_SECONDS = 60
+PIN_LOCKOUT_THRESHOLD = 5
+PIN_LOCKOUT_SECONDS = 900
+
+BILLING_OVERRIDE_ACTIONS = frozenset({
+    "PRICE_OVERRIDE",
+    "DISCOUNT_OVERRIDE",
+    "ADJUSTMENT_OVERRIDE",
+    "CREDIT_OVERRIDE",
+    "PO_OVERBILLING",
+})
+
+_state_lock = threading.Lock()
+_rate_limit_windows: Dict[Tuple[str, str, str], Deque[float]] = defaultdict(deque)
+_failed_attempts: Dict[Tuple[str, str], int] = defaultdict(int)
+_lockouts: Dict[Tuple[str, str], float] = {}
+_consumed_override_jtis: Dict[str, float] = {}
+
+
+def reset_supervisor_pin_security_state() -> None:
+    """Clear in-memory rate-limit, lockout, and consumed-JTI state (for isolated unit tests)."""
+    with _state_lock:
+        _rate_limit_windows.clear()
+        _failed_attempts.clear()
+        _lockouts.clear()
+        _consumed_override_jtis.clear()
+
+
+def normalize_action_type(action_type: str) -> str:
+    """Normalize and validate an override action type string."""
+    normalized = (action_type or "").strip().upper()
+    if not normalized or len(normalized) > 64:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid supervisor override action type.",
+        )
+    return normalized
+
+
+def enforce_supervisor_pin_rate_limit(
+    company_id: str,
+    requester_user_id: str,
+    client_ip: str = "unknown",
+    *,
+    now_ts: Optional[float] = None,
+) -> None:
+    """Enforce rolling-window per-requester/IP rate limiting on supervisor PIN attempts."""
+    now = now_ts if now_ts is not None else time.time()
+    key = (company_id, requester_user_id, client_ip or "unknown")
+    with _state_lock:
+        bucket = _rate_limit_windows[key]
+        cutoff = now - PIN_RATE_LIMIT_WINDOW_SECONDS
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= PIN_RATE_LIMIT_MAX_ATTEMPTS:
+            retry_after = max(1, int(PIN_RATE_LIMIT_WINDOW_SECONDS - (now - bucket[0])) + 1)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many supervisor verification requests. Please wait before trying again.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        bucket.append(now)
+
+
+def ensure_supervisor_not_locked(
+    company_id: str,
+    username: str,
+    db_locked_until: Optional[datetime] = None,
+    *,
+    now_ts: Optional[float] = None,
+) -> None:
+    """Raise HTTP 429 if the supervisor target account is currently locked out."""
+    now = now_ts if now_ts is not None else time.time()
+    key = (company_id, (username or "").strip().lower())
+
+    lock_remaining = 0
+    with _state_lock:
+        locked_until_ts = _lockouts.get(key)
+        if locked_until_ts is not None:
+            if now < locked_until_ts:
+                lock_remaining = max(1, int(locked_until_ts - now))
+            else:
+                _lockouts.pop(key, None)
+                _failed_attempts.pop(key, None)
+
+    if db_locked_until is not None:
+        if db_locked_until.tzinfo is None:
+            db_locked_until = db_locked_until.replace(tzinfo=timezone.utc)
+        db_remaining = int(db_locked_until.timestamp() - now)
+        if db_remaining > lock_remaining:
+            lock_remaining = db_remaining
+
+    if lock_remaining > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Supervisor PIN verification is temporarily locked due to repeated invalid attempts. Try again later.",
+            headers={"Retry-After": str(lock_remaining)},
+        )
+
+
+def record_supervisor_pin_failure(
+    company_id: str,
+    username: str,
+    *,
+    now_ts: Optional[float] = None,
+) -> Tuple[int, Optional[datetime]]:
+    """Increment failure count for (company_id, username) and trigger lockout at threshold."""
+    now = now_ts if now_ts is not None else time.time()
+    key = (company_id, (username or "").strip().lower())
+    with _state_lock:
+        count = _failed_attempts[key] + 1
+        _failed_attempts[key] = count
+        if count >= PIN_LOCKOUT_THRESHOLD:
+            locked_until_ts = now + PIN_LOCKOUT_SECONDS
+            _lockouts[key] = locked_until_ts
+            return count, datetime.fromtimestamp(locked_until_ts, tz=timezone.utc)
+        return count, None
+
+
+def clear_supervisor_pin_failures(company_id: str, username: str) -> None:
+    """Clear in-memory failure/lockout state upon successful verification."""
+    key = (company_id, (username or "").strip().lower())
+    with _state_lock:
+        _failed_attempts.pop(key, None)
+        _lockouts.pop(key, None)
+
+
+def create_supervisor_override_token(
+    *,
+    company_id: str,
+    user_id: str,
+    supervisor_user_id: str,
+    supervisor_id: str,
+    action_type: str,
+    supervisor_role: Optional[str] = None,
+    ttl_seconds: int = SUPERVISOR_OVERRIDE_TTL_SECONDS,
+) -> Tuple[str, str, datetime]:
+    """
+    Mint a signed, short-lived, single-use JWT bound to company, requesting user,
+    authorizing supervisor, and normalized action type.
+    """
+    normalized_action = normalize_action_type(action_type)
+    if not company_id or not user_id or not supervisor_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor override context is incomplete.",
+        )
+
+    now = datetime.now(timezone.utc)
+    exp = now + timedelta(seconds=max(1, ttl_seconds))
+    jti = uuid.uuid4().hex
+    payload = {
+        "type": "supervisor_override",
+        "jti": jti,
+        "company_id": company_id,
+        "user_id": user_id,
+        "supervisor_user_id": supervisor_user_id,
+        "supervisor_id": supervisor_id,
+        "supervisor_role": supervisor_role or "",
+        "action_type": normalized_action,
+        "iat": int(now.timestamp()),
+        "exp": exp,
+    }
+    token = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    return token, jti, exp
+
+
+def _prune_consumed_cache(now_ts: float) -> None:
+    expired = [k for k, exp_ts in _consumed_override_jtis.items() if exp_ts <= now_ts]
+    for k in expired:
+        _consumed_override_jtis.pop(k, None)
+
+
+async def verify_supervisor_override_token(
+    *,
+    token: Optional[str],
+    expected_company_id: str,
+    expected_user_id: Optional[str],
+    expected_actions: Optional[Iterable[str]] = None,
+    control_db: Optional[AsyncSession] = None,
+    consume: bool = True,
+) -> Dict[str, Any]:
+    """
+    Verify signature, short-lived expiry, company binding, operator user binding,
+    action scope, and single-use consumption on the server.
+    """
+    raw = (token or "").strip()
+    if not raw:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor override authorization token is required.",
+        )
+
+    try:
+        payload = jwt.decode(
+            raw,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except PyJWTError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor override authorization is invalid or has expired.",
+        ) from None
+
+    if payload.get("type") != "supervisor_override":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid supervisor override token type.",
+        )
+
+    jti = str(payload.get("jti") or "").strip()
+    token_company = str(payload.get("company_id") or "").strip()
+    token_user = str(payload.get("user_id") or "").strip()
+    token_action = str(payload.get("action_type") or "").strip().upper()
+    supervisor_user_id = str(payload.get("supervisor_user_id") or "").strip()
+    exp_ts = float(payload.get("exp") or 0)
+
+    if not jti or not token_company or not token_user or not token_action or not supervisor_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor override token is missing required binding claims.",
+        )
+
+    if token_company != expected_company_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor override token does not match the active company.",
+        )
+
+    if not expected_user_id or token_user != expected_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor override token is not valid for the requesting user.",
+        )
+
+    if expected_actions is not None:
+        allowed_set = {str(a).strip().upper() for a in expected_actions if a}
+        if token_action not in allowed_set:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Supervisor override token action '{token_action}' is not permitted for this operation.",
+            )
+
+    now_ts = time.time()
+    jti_db_key = f"supovr:{jti}"
+
+    with _state_lock:
+        _prune_consumed_cache(now_ts)
+        if jti in _consumed_override_jtis:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Supervisor override authorization has already been used.",
+            )
+        if consume and not isinstance(control_db, AsyncSession):
+            _consumed_override_jtis[jti] = exp_ts
+
+    if isinstance(control_db, AsyncSession):
+        if consume:
+            already_used = False
+            try:
+                async with control_db.begin_nested():
+                    existing = (
+                        await control_db.execute(
+                            select(RefreshTokenBlacklist.id).where(
+                                RefreshTokenBlacklist.token_jti == jti_db_key
+                            ).limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    if existing is not None:
+                        already_used = True
+                    else:
+                        exp_dt = datetime.fromtimestamp(exp_ts, tz=timezone.utc)
+                        control_db.add(
+                            RefreshTokenBlacklist(
+                                token_jti=jti_db_key,
+                                user_id=supervisor_user_id,
+                                expires_at=exp_dt,
+                            )
+                        )
+                        await control_db.flush()
+            except IntegrityError:
+                dup = (
+                    await control_db.execute(
+                        select(RefreshTokenBlacklist.id).where(
+                            RefreshTokenBlacklist.token_jti == jti_db_key
+                        ).limit(1)
+                    )
+                ).scalar_one_or_none()
+                if dup is not None:
+                    already_used = True
+                else:
+                    # Synthetic supervisor ID in isolated DB test without matching users row;
+                    # single-use is still enforced in _consumed_override_jtis under lock.
+                    logger.debug("Supervisor override DB nonce skipped FK persist in isolated test.")
+
+            with _state_lock:
+                if already_used or jti in _consumed_override_jtis:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Supervisor override authorization has already been used.",
+                    )
+                _consumed_override_jtis[jti] = exp_ts
+        else:
+            existing = (
+                await control_db.execute(
+                    select(RefreshTokenBlacklist.id).where(
+                        RefreshTokenBlacklist.token_jti == jti_db_key
+                    ).limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing is not None:
+                with _state_lock:
+                    _consumed_override_jtis[jti] = exp_ts
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Supervisor override authorization has already been used.",
+                )
+
+    return payload
