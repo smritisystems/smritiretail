@@ -18,9 +18,9 @@ from typing import Optional, Dict, Any
 from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..deps import get_company_db, get_tenant_context, get_current_user, TenantContext
+from ..deps import get_company_db, get_current_user, get_tenant_context, require_role, TenantContext
 from ...services.cost_engine import CostManagementEngine
-from ...models.auth import User
+from ...models.auth import User, UserRole
 
 router = APIRouter(tags=["Cost Management & Cost Truth Engine"])
 
@@ -198,7 +198,7 @@ async def recalculate_wac_backfill(
     product_id: Optional[str] = Query(None),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ) -> Dict[str, Any]:
     """
     Recalculates rolling WAC from historical stock movements.

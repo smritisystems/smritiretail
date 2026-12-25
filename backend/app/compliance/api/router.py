@@ -237,7 +237,8 @@ async def check_compliance_health(
     "/debug/outbox",
     response_model=ComplianceOutboxOut,
     summary="Insert Debug Outbox Event",
-    description="Inserts outbox payload for integration testing. Admin-only, disabled in production."
+    description="Inserts outbox payload for integration testing. Admin-only, disabled in production.",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN))],
 )
 async def insert_debug_outbox(
     payload: DebugOutboxIn,
