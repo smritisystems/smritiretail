@@ -56,7 +56,10 @@ class LifecycleActionRequest(BaseModel):
     action: str = Field(..., description="Action: READY, SUSPEND, RESUME, ARCHIVE, RESTORE, DECOMMISSION")
 
 # Endpoints
-@router.post("/companies/validate-code")
+@router.post(
+    "/companies/validate-code",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN))],
+)
 def validate_company_code(payload: ValidateCodeRequest):
     """Validates company codes against the database naming standard."""
     code = payload.company_code.strip().upper()

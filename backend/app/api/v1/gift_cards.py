@@ -47,7 +47,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db
+from ...api.deps import get_company_db, require_role
+from ...models.auth import UserRole
 from ...models.gift_cards import GiftCard, GiftCardTransaction, GiftVoucher
 from ...schemas.gift_cards import (
     GiftCardCreate, GiftCardRead, GiftCardTopup, GiftCardRedeem,
@@ -112,7 +113,13 @@ async def list_gift_cards(
     return result.scalars().all()
 
 
-@router.post("/gift-cards", response_model=GiftCardRead, status_code=status.HTTP_201_CREATED, tags=["Gift Cards"])
+@router.post(
+    "/gift-cards",
+    response_model=GiftCardRead,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Gift Cards"],
+    dependencies=[Depends(require_role(UserRole.CASHIER, UserRole.MANAGER))],
+)
 async def issue_gift_card(
     payload: GiftCardCreate,
     db: AsyncSession = Depends(get_company_db),
@@ -162,7 +169,12 @@ async def get_gift_card(
     return await _get_card(db, card_id)
 
 
-@router.post("/gift-cards/{card_id}/topup", response_model=GiftCardRead, tags=["Gift Cards"])
+@router.post(
+    "/gift-cards/{card_id}/topup",
+    response_model=GiftCardRead,
+    tags=["Gift Cards"],
+    dependencies=[Depends(require_role(UserRole.CASHIER, UserRole.MANAGER))],
+)
 async def topup_gift_card(
     card_id: str,
     payload: GiftCardTopup,
@@ -192,7 +204,12 @@ async def topup_gift_card(
     return card
 
 
-@router.post("/gift-cards/{card_id}/redeem", response_model=GiftCardRead, tags=["Gift Cards"])
+@router.post(
+    "/gift-cards/{card_id}/redeem",
+    response_model=GiftCardRead,
+    tags=["Gift Cards"],
+    dependencies=[Depends(require_role(UserRole.CASHIER, UserRole.MANAGER))],
+)
 async def redeem_gift_card(
     card_id: str,
     payload: GiftCardRedeem,
@@ -225,7 +242,12 @@ async def redeem_gift_card(
     return card
 
 
-@router.post("/gift-cards/{card_id}/block", response_model=GiftCardRead, tags=["Gift Cards"])
+@router.post(
+    "/gift-cards/{card_id}/block",
+    response_model=GiftCardRead,
+    tags=["Gift Cards"],
+    dependencies=[Depends(require_role(UserRole.MANAGER))],
+)
 async def block_gift_card(
     card_id: str,
     db: AsyncSession = Depends(get_company_db),
@@ -290,6 +312,7 @@ async def list_gift_vouchers(
     response_model=GiftVoucherRead,
     status_code=status.HTTP_201_CREATED,
     tags=["Gift Vouchers"],
+    dependencies=[Depends(require_role(UserRole.MANAGER))],
 )
 async def issue_gift_voucher(
     payload: GiftVoucherCreate,
@@ -332,7 +355,12 @@ async def get_gift_voucher(
     return await _get_voucher(db, voucher_id)
 
 
-@router.post("/gift-vouchers/{voucher_id}/redeem", response_model=GiftVoucherRead, tags=["Gift Vouchers"])
+@router.post(
+    "/gift-vouchers/{voucher_id}/redeem",
+    response_model=GiftVoucherRead,
+    tags=["Gift Vouchers"],
+    dependencies=[Depends(require_role(UserRole.CASHIER, UserRole.MANAGER))],
+)
 async def redeem_gift_voucher(
     voucher_id: str,
     payload: GiftVoucherRedeem,
@@ -362,7 +390,12 @@ async def redeem_gift_voucher(
     return v
 
 
-@router.post("/gift-vouchers/{voucher_id}/cancel", response_model=GiftVoucherRead, tags=["Gift Vouchers"])
+@router.post(
+    "/gift-vouchers/{voucher_id}/cancel",
+    response_model=GiftVoucherRead,
+    tags=["Gift Vouchers"],
+    dependencies=[Depends(require_role(UserRole.MANAGER))],
+)
 async def cancel_gift_voucher(
     voucher_id: str,
     db: AsyncSession = Depends(get_company_db),

@@ -32,6 +32,7 @@ from ...api.deps import (
     get_company_db, get_tenant_context, get_current_user,
     TenantContext, require_role,
 )
+from ...models.auth import User, UserRole
 from ...models.system import SystemConfig  # system_configs table
 
 router = APIRouter()
@@ -40,16 +41,7 @@ router = APIRouter()
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-ADMIN_ROLES = ["SYSADMIN", "ADMIN"]
 OBSERVABILITY_ROLES = ["SYSADMIN", "ADMIN", "MANAGER"]
-
-def _require_admin(current_user):
-    role = getattr(current_user, "role", None) or getattr(current_user, "user_role", "")
-    if role not in ADMIN_ROLES:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="SMRITI-PERM-001: This operation requires ADMIN or SYSADMIN role."
-        )
 
 def _require_admin_or_manager(current_user):
     role = getattr(current_user, "role", None) or getattr(current_user, "user_role", "")
@@ -108,14 +100,13 @@ async def update_system_param(
     category: Optional[str] = Body(default=None),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
     GOV-001 -- System Parameter write (Shoper9: SR426400.EXE MnuNo 720/721).
     Upserts a single system configuration key-value pair.
     Requires ADMIN or SYSADMIN role.
     """
-    _require_admin(current_user)
     stmt = select(SystemConfig).where(
         SystemConfig.key == key,
         SystemConfig.is_deleted == False,
@@ -183,13 +174,12 @@ async def set_stock_number_method(
     method: str = Body(..., description="AUTO | MANUAL | BARCODE | EAN13 | CUSTOM"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
     GOV-002 -- Set Stock Number Methodology (Shoper9: SR123000.EXE MnuNo 720/723).
     Requires ADMIN or SYSADMIN role.
     """
-    _require_admin(current_user)
     allowed = {"AUTO", "MANUAL", "BARCODE", "EAN13", "CUSTOM"}
     if method.upper() not in allowed:
         raise HTTPException(
@@ -284,7 +274,7 @@ async def reopen_day(
     reason:      str  = Body(..., description="Business reason for re-opening"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
     GOV-004 -- Re-Open Day (Shoper9: SR333100.EXE MnuNo 750/759).
@@ -292,7 +282,6 @@ async def reopen_day(
     Records a governance audit entry; actual shift unlock is done via POS
     shift endpoint. Requires ADMIN or SYSADMIN role.
     """
-    _require_admin(current_user)
     db.add(SystemConfig(
         key=f"REOPEN_DAY_{reopen_date.isoformat()}",
         value={
@@ -477,14 +466,13 @@ async def create_promotion(
     end_date:   date = Body(..., description="Promotion end date"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
     GOV-007 -- Create Sales Promotion (Shoper9: SR430300.EXE MnuNo 600/608).
     Inserts a new promotion campaign into promotion_campaigns.
     Requires ADMIN or SYSADMIN role.
     """
-    _require_admin(current_user)
     allowed_types = {"FLAT", "PERCENT", "BUY_X_GET_Y", "COMBO"}
     if promo_type.upper() not in allowed_types:
         raise HTTPException(

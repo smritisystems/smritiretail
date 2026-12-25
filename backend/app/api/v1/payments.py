@@ -17,7 +17,8 @@ from typing import Dict, Any, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db, get_current_user
+from ...api.deps import get_company_db, get_current_user, require_role
+from ...models.auth import UserRole
 from ...services.payments_engine import PaymentsEngine
 from ...schemas.payments import (
     ProcessPaymentRequest,
@@ -47,7 +48,7 @@ def _extract_user_info(current_user: Any) -> Tuple[str, str]:
 async def process_payment(
     req: ProcessPaymentRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.CASHIER, UserRole.ACCOUNTANT)),
 ):
     """Processes a single or split multi-tender payment settlement with idempotency gating."""
     try:
@@ -69,7 +70,7 @@ async def process_payment(
 async def process_refund(
     req: PaymentRefundRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT)),
 ):
     """Processes a full or partial refund against a payment transaction with balance checks."""
     try:
@@ -92,7 +93,7 @@ async def allocate_payment(
     payment_id: str,
     req: PaymentAllocationRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT)),
 ):
     """Distributes unallocated payment balance across an invoice."""
     try:

@@ -34,10 +34,17 @@ from app.services.approval_engine import ApprovalEngine
 
 
 def _get_auth_headers(role: str = "SYSADMIN") -> dict:
+    role_upper = (role or "SYSADMIN").upper()
+    user_map = {
+        "CASHIER": ("usr-cashier", "usr_cashier"),
+        "MANAGER": ("usr-manager", "usr_manager"),
+        "STORE_MANAGER": ("usr-manager", "usr_manager"),
+    }
+    sub, username = user_map.get(role_upper, ("usr-super", "usr_super"))
     token = create_access_token(
         data={
-            "sub": "usr-super",
-            "username": "usr_super",
+            "sub": sub,
+            "username": username,
             "role": role,
             "company_id": "COMP-001",
             "branch_id": "BR-001",

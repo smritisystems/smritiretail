@@ -23,8 +23,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
-from app.api.deps import get_tenant_context, get_current_user, TenantContext
+from app.api.deps import get_tenant_context, require_role, TenantContext
 from app.api.deps import get_company_db
+from app.models.auth import UserRole
 from app.models.tenant import Company
 from app.schemas.challan_281 import Challan281Create, Challan281Response
 from app.schemas.form26q import Form26QSummaryResponse, Form26QExportResponse
@@ -41,7 +42,7 @@ async def record_challan_281(
     payload: Challan281Create,
     db: AsyncSession = Depends(get_company_db),
     tenant: TenantContext = Depends(get_tenant_context),
-    current_user = Depends(get_current_user),
+    current_user = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT)),
 ):
     """
     Records a government TDS remittance via Challan ITNS 281.
@@ -102,7 +103,7 @@ async def cancel_challan_281(
     reason: Optional[str] = Query(None, description="Reason for cancellation"),
     db: AsyncSession = Depends(get_company_db),
     tenant: TenantContext = Depends(get_tenant_context),
-    current_user = Depends(get_current_user),
+    current_user = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT)),
 ):
     """
     Cancels a recorded Challan 281 voucher and generates an exact symmetrical reversal voucher.

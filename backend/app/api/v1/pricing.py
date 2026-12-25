@@ -18,7 +18,8 @@ from typing import Any, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db, get_current_user
+from ...api.deps import get_company_db, get_current_user, require_role
+from ...models.auth import UserRole
 from ...services.pricing_engine import PricingEngine
 from ...services.price_revision_service import PriceRevisionService
 from ...services.pricing_router_svc import (
@@ -125,7 +126,7 @@ def _validate_tenant_scope(auth_company_id: str, req_company_id: Optional[str]) 
 async def create_price_book(
     req: PriceBookCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """Creates a new Price Book header with date validity and currency configuration."""
     try:
@@ -173,7 +174,7 @@ async def add_price_book_entry(
     book_id: str,
     req: PriceBookEntryCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """Adds a volume break or item price point to a specified Price Book."""
     try:
@@ -212,7 +213,7 @@ async def add_price_book_entry(
 async def create_customer_tier(
     req: CustomerPriceTierCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """Creates a Customer Price Tier with default percentage discount or Price Book link."""
     try:
@@ -254,7 +255,7 @@ async def list_customer_tiers(
 async def assign_customer_price_tier(
     req: CustomerPriceAssignmentCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """Create or replace the active price-tier assignment for a customer."""
     company_id, user_id = _extract_user_info(current_user)
@@ -302,7 +303,15 @@ async def get_sales_order_pricing_controls(
 async def resolve_pricing(
     req: PricingResolutionRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(
+        require_role(
+            UserRole.SYSADMIN,
+            UserRole.MANAGER,
+            UserRole.CASHIER,
+            UserRole.INVENTORY_MANAGER,
+            UserRole.ACCOUNTANT,
+        )
+    ),
 ):
     """Calculates hierarchical price resolution for a single item."""
     try:
@@ -339,7 +348,15 @@ async def resolve_pricing(
 async def resolve_sales_order_price(
     req: SalesOrderPriceResolutionRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(
+        require_role(
+            UserRole.SYSADMIN,
+            UserRole.MANAGER,
+            UserRole.CASHIER,
+            UserRole.INVENTORY_MANAGER,
+            UserRole.ACCOUNTANT,
+        )
+    ),
 ):
     company_id, _ = _extract_user_info(current_user)
     return await PricingRouterService.resolve_sales_order_price(db, company_id, req)
@@ -349,7 +366,15 @@ async def resolve_sales_order_price(
 async def resolve_bulk_pricing(
     req: BulkPricingRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(
+        require_role(
+            UserRole.SYSADMIN,
+            UserRole.MANAGER,
+            UserRole.CASHIER,
+            UserRole.INVENTORY_MANAGER,
+            UserRole.ACCOUNTANT,
+        )
+    ),
 ):
     """Calculates multi-line item prices and order subtotals."""
     try:
@@ -372,7 +397,15 @@ async def resolve_bulk_pricing(
 async def generate_pricing_snapshot(
     req: BulkPricingRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(
+        require_role(
+            UserRole.SYSADMIN,
+            UserRole.MANAGER,
+            UserRole.CASHIER,
+            UserRole.INVENTORY_MANAGER,
+            UserRole.ACCOUNTANT,
+        )
+    ),
 ):
     """Generates an immutable pricing snapshot for storing in sales orders/invoices."""
     try:
@@ -411,7 +444,7 @@ async def list_sales_factors(
 async def upsert_sales_factor(
     req: SalesFactorUpsertRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """Creates or updates a sales factor in PostgreSQL."""
     try:
@@ -430,7 +463,7 @@ async def upsert_sales_factor(
 async def delete_sales_factor(
     factor_id: str,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """Deactivates a sales factor in PostgreSQL."""
     try:
@@ -451,7 +484,7 @@ async def delete_sales_factor(
 async def create_price_revision(
     req: PriceRevisionCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """
     Creates a temporal price revision (MRP, Selling Price, Cost Price).
@@ -500,7 +533,15 @@ async def list_price_revisions(
 async def filter_bulk_items_endpoint(
     req: BulkItemFilterRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(
+        require_role(
+            UserRole.SYSADMIN,
+            UserRole.MANAGER,
+            UserRole.CASHIER,
+            UserRole.INVENTORY_MANAGER,
+            UserRole.ACCOUNTANT,
+        )
+    ),
 ):
     """
     Tenant-scoped query for candidate items and variants in Bulk Price Revision Studio.
@@ -576,7 +617,7 @@ async def approve_price_revision(
     revision_id: str,
     decision: Optional[PriceRevisionApprovalDecision] = None,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """
     Approves a pending price revision. Checks role authorization or supervisor PIN.
@@ -609,7 +650,7 @@ async def reject_price_revision(
     revision_id: str,
     decision: PriceRevisionApprovalDecision,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """Rejects a pending price revision with required business explanation."""
     try:
@@ -639,7 +680,7 @@ async def reject_price_revision(
 async def bulk_create_price_revisions(
     req: PriceRevisionBulkRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """Performs atomic bulk price revisions with row-level error reporting and batch tracking."""
     try:
@@ -662,7 +703,7 @@ async def bulk_create_price_revisions(
 @router.post("/revisions/activate-scheduled", summary="Activate Scheduled Price Revisions")
 async def activate_scheduled_price_revisions(
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """Triggers activation of scheduled revisions whose effective date/time has been reached."""
     try:

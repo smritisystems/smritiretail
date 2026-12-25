@@ -17,12 +17,12 @@ from decimal import Decimal
 import uuid as uuid_pkg
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import TenantContext, get_company_db, get_current_user, get_tenant_context
+from ...api.deps import TenantContext, get_company_db, get_current_user, get_tenant_context, require_role
 from ...models.auth import User, UserRole
 from ...models.inventory import Product
 from ...models.localization import HsnSacCodeRef, TaxReferenceRef
@@ -31,16 +31,7 @@ from ...services.gst_governance import sync_variant_tax_to_linked_records
 
 router = APIRouter(prefix="/tax-management", tags=["Duties & Taxes Management"])
 
-_TAX_WRITE_ROLES = {UserRole.SYSADMIN, UserRole.MANAGER}
 _VALID_ITC = {"ELIGIBLE", "CAPITAL_GOODS", "INELIGIBLE_17_5", "EXEMPT_RCM"}
-
-
-def _require_tax_admin(user: User) -> None:
-    if not user or user.role not in _TAX_WRITE_ROLES:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Modifying statutory tax slabs, HSN rules, or rate revisions requires Manager or Administrator permissions.",
-        )
 
 
 def _new_id(prefix: str) -> str:
@@ -150,9 +141,8 @@ async def list_slabs(
 async def create_slab(
     req: TaxSlabCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_tax_admin(current_user)
     clean_code = req.code.strip().upper().replace(" ", "_")
     existing = (await db.execute(select(TaxReferenceRef).where(TaxReferenceRef.code == clean_code))).scalars().first()
     if existing:
@@ -183,9 +173,8 @@ async def update_slab(
     slab_id: str,
     req: TaxSlabUpdateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_tax_admin(current_user)
     slab = (await db.execute(select(TaxReferenceRef).where(TaxReferenceRef.id == slab_id))).scalars().first()
     if not slab:
         raise HTTPException(status_code=404, detail="Tax slab not found.")
@@ -241,9 +230,8 @@ async def list_hsn_master(
 async def create_hsn_master(
     req: HsnMasterCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_tax_admin(current_user)
     clean_code = req.code.strip().replace(".", "")
     existing = (await db.execute(select(HsnSacCodeRef).where(HsnSacCodeRef.code == clean_code))).scalars().first()
     if existing:
@@ -276,9 +264,8 @@ async def update_hsn_master(
     hsn_id: str,
     req: HsnMasterUpdateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_tax_admin(current_user)
     entry = (await db.execute(select(HsnSacCodeRef).where(HsnSacCodeRef.id == hsn_id))).scalars().first()
     if not entry:
         raise HTTPException(status_code=404, detail="HSN/SAC code not found.")
@@ -343,9 +330,8 @@ async def create_hsn_rule(
     req: HsnRuleCreateRequest,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_tax_admin(current_user)
     itc_norm = req.itc_eligibility.strip().upper()
     if itc_norm not in _VALID_ITC:
         raise HTTPException(status_code=400, detail="Unsupported ITC eligibility code.")
@@ -382,9 +368,8 @@ async def delete_hsn_rule(
     rule_id: str,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_tax_admin(current_user)
     rule = (
         await db.execute(
             select(HsnClassificationRule).where(
@@ -408,9 +393,8 @@ async def apply_hsn_rule(
     only_missing_hsn: bool = Query(False),
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_tax_admin(current_user)
     rule = (
         await db.execute(
             select(HsnClassificationRule).where(
@@ -463,9 +447,8 @@ async def batch_update_purchase_itc(
     req: PurchaseItcBatchRequest,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT)),
 ):
-    _require_tax_admin(current_user)
     itc_norm = req.itc_eligibility.strip().upper()
     if itc_norm not in _VALID_ITC:
         raise HTTPException(status_code=400, detail="Unsupported ITC eligibility value.")
@@ -541,9 +524,8 @@ async def create_tax_revision(
     req: TaxRevisionCreateRequest,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_tax_admin(current_user)
     if req.target_scope != "ALL_SKUS" and not (req.scope_value and req.scope_value.strip()):
         raise HTTPException(status_code=400, detail="Scope value is required unless target scope is ALL_SKUS.")
     rev = TaxRateRevision(
@@ -578,9 +560,8 @@ async def apply_tax_revision(
     revision_id: str,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_tax_admin(current_user)
     rev = (
         await db.execute(
             select(TaxRateRevision).where(
@@ -638,9 +619,8 @@ async def cancel_tax_revision(
     revision_id: str,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_tax_admin(current_user)
     rev = (
         await db.execute(
             select(TaxRateRevision).where(

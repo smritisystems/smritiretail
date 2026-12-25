@@ -96,7 +96,7 @@ async def get_customer_po_billing_history(po_id: str, db: AsyncSession = Depends
 
 
 @router.post("/customer-pos/{po_id}/validate-billing", response_model=dict, summary="Validate Customer PO Billing")
-async def validate_customer_po_billing(po_id: str, payload: CustomerPOBillingRequest, db: AsyncSession = Depends(get_company_db), tenant_ctx: TenantContext = Depends(get_tenant_context)):
+async def validate_customer_po_billing(po_id: str, payload: CustomerPOBillingRequest, db: AsyncSession = Depends(get_company_db), tenant_ctx: TenantContext = Depends(get_tenant_context), _user=Depends(require_permission("sales_billing", "VIEW"))):
     service = CustomerPOService(db, tenant_ctx)
     po, po_lines = await service.validate_billing(po_id, payload)
     policy, policy_snapshot = await service._policy()
@@ -558,7 +558,11 @@ async def delete_sales_quotation(
     await SalesService(db, tenant_ctx).delete_sales_quotation(quotation_id)
     return Response(status_code=204)
 
-@router.post("/orders/{order_id}/lines/{line_id}/{action}", response_model=SalesOrderItemResponse)
+@router.post(
+    "/orders/{order_id}/lines/{line_id}/{action}",
+    response_model=SalesOrderItemResponse,
+    dependencies=[Depends(require_permission("sales_billing", "EDIT"))],
+)
 async def close_or_cancel_sales_order_line(
     order_id: str,
     line_id: int,
@@ -911,10 +915,10 @@ async def delete_sales_return(
 
 # ─────────────────────────── Sales Invoice UPDATE / CANCEL / VOID ───────────────────────────
 
-@router.put("/{invoice_id}", response_model=SalesInvoiceResponse)
-@router.patch("/{invoice_id}", response_model=SalesInvoiceResponse)
-@router.put("/invoices/{invoice_id}", response_model=SalesInvoiceResponse)
-@router.patch("/invoices/{invoice_id}", response_model=SalesInvoiceResponse)
+@router.put("/{invoice_id}", response_model=SalesInvoiceResponse, dependencies=[Depends(require_permission("sales_billing", "EDIT"))])
+@router.patch("/{invoice_id}", response_model=SalesInvoiceResponse, dependencies=[Depends(require_permission("sales_billing", "EDIT"))])
+@router.put("/invoices/{invoice_id}", response_model=SalesInvoiceResponse, dependencies=[Depends(require_permission("sales_billing", "EDIT"))])
+@router.patch("/invoices/{invoice_id}", response_model=SalesInvoiceResponse, dependencies=[Depends(require_permission("sales_billing", "EDIT"))])
 async def update_sales_invoice(
     invoice_id: str,
     update_in: SalesInvoiceUpdate,
@@ -1059,11 +1063,13 @@ async def get_invoice_eway_bill_payload(
     "/eway-bills",
     response_model=EWayBillResponse,
     status_code=201,
+    dependencies=[Depends(require_permission("sales_billing", "EDIT"))],
 )
 @router.post(
     "/eway-bills/",
     response_model=EWayBillResponse,
     status_code=201,
+    dependencies=[Depends(require_permission("sales_billing", "EDIT"))],
 )
 async def create_eway_bill(
     req: EWayBillCreate,

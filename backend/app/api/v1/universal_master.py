@@ -84,7 +84,13 @@ async def list_parties(
     return parties
 
 
-@router.post("/parties", response_model=PartyResponse, status_code=status.HTTP_201_CREATED, summary="Create Universal Party")
+@router.post(
+    "/parties",
+    response_model=PartyResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create Universal Party",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE))],
+)
 async def create_party(
     req: PartyCreateRequest,
     db: AsyncSession = Depends(get_company_db),
@@ -111,7 +117,11 @@ async def get_party_details(
     return party
 
 
-@router.post("/parties/{party_id}/roles", summary="Assign or toggle role on Party")
+@router.post(
+    "/parties/{party_id}/roles",
+    summary="Assign or toggle role on Party",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.PURCHASE_EXECUTIVE))],
+)
 async def assign_or_toggle_party_role(
     party_id: str,
     role_type: str = Query(..., description="Role: CUSTOMER, SUPPLIER, DEALER, DISTRIBUTOR, TRANSPORTER, SALESMAN, EMPLOYEE"),
@@ -132,7 +142,12 @@ async def assign_or_toggle_party_role(
     }
 
 
-@router.post("/parties/merge", response_model=PartyMergeResponse, summary="Merge two party entities")
+@router.post(
+    "/parties/merge",
+    response_model=PartyMergeResponse,
+    summary="Merge two party entities",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def merge_parties(
     req: PartyMergeRequest,
     db: AsyncSession = Depends(get_company_db),
@@ -174,7 +189,11 @@ async def get_legacy_supplier_view(
     return view
 
 
-@router.post("/parties/sync", summary="Synchronize legacy customers and suppliers into Universal Party Master")
+@router.post(
+    "/parties/sync",
+    summary="Synchronize legacy customers and suppliers into Universal Party Master",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def sync_legacy_parties(
     db: AsyncSession = Depends(get_company_db),
     current_user: dict = Depends(get_current_user),
@@ -213,7 +232,13 @@ async def list_items(
     return items
 
 
-@router.post("/items", response_model=ItemResponse, status_code=status.HTTP_201_CREATED, summary="Create Universal Item")
+@router.post(
+    "/items",
+    response_model=ItemResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create Universal Item",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
+)
 async def create_item(
     req: ItemCreateRequest,
     db: AsyncSession = Depends(get_company_db),
@@ -546,7 +571,11 @@ async def update_item_taxonomy(
     return item
 
 
-@router.post("/items/{item_id}/variants/matrix", summary="Generate Size x Color matrix variants")
+@router.post(
+    "/items/{item_id}/variants/matrix",
+    summary="Generate Size x Color matrix variants",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
+)
 async def generate_matrix_variants(
     item_id: str,
     req: MatrixVariantGenRequest,
@@ -566,7 +595,11 @@ async def generate_matrix_variants(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/items/{item_id}/batches", summary="Register item inventory batch")
+@router.post(
+    "/items/{item_id}/batches",
+    summary="Register item inventory batch",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
+)
 async def create_item_batch(
     item_id: str,
     req: ItemBatchItem,
@@ -585,7 +618,11 @@ async def create_item_batch(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/items/{item_id}/serials", summary="Register serialized unit numbers")
+@router.post(
+    "/items/{item_id}/serials",
+    summary="Register serialized unit numbers",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
+)
 async def register_item_serials(
     item_id: str,
     req: List[ItemSerialItem],
@@ -616,7 +653,11 @@ async def get_legacy_product_view(
     return view
 
 
-@router.post("/items/sync", summary="Synchronize legacy products into Universal Item Master")
+@router.post(
+    "/items/sync",
+    summary="Synchronize legacy products into Universal Item Master",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
 async def sync_legacy_items(
     db: AsyncSession = Depends(get_company_db),
     current_user: dict = Depends(get_current_user),

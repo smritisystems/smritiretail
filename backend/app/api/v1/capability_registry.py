@@ -16,7 +16,8 @@ from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db, get_current_user
+from ...api.deps import get_company_db, get_current_user, require_role
+from ...models.auth import UserRole
 from ...schemas.capabilities import (
     PlatformCapabilityResponse,
     CapabilityValidationRequest,
@@ -133,7 +134,7 @@ async def get_tenant_capabilities(
 async def toggle_tenant_capability(
     req: TenantCapabilityToggleRequest,
     company_db: AsyncSession = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
     Enable or disable a capability for tenant. Validates prerequisite dependencies (fail closed).
@@ -167,7 +168,7 @@ async def toggle_feature_flag(
     req: FeatureFlagToggleRequest,
     db: AsyncSession = Depends(get_company_db),
     x_company_id: Optional[str] = Header(None, alias="X-Company-ID"),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
     Set company-level feature flag override.

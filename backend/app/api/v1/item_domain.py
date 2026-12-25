@@ -78,6 +78,7 @@ async def list_item_styles(
     deprecated=True,
     status_code=status.HTTP_410_GONE,
     summary="Create Item Style (Deprecated)",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
 )
 async def create_item_style(
     req: Optional[ItemStyleCreateRequest] = None,
@@ -168,6 +169,7 @@ async def list_item_variants(
     response_model=ItemVariantResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create Physical Item Variant",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
 )
 async def create_item_variant(
     req: ItemVariantCreateRequest,
@@ -265,7 +267,12 @@ async def get_item_variant_readiness(
         raise HTTPException(status_code=404, detail=ble.message)
 
 
-@router.put("/item-variants/{variant_id}/settings", response_model=ItemVariantResponse, summary="Update Item Variant Phase 2 Settings")
+@router.put(
+    "/item-variants/{variant_id}/settings",
+    response_model=ItemVariantResponse,
+    summary="Update Item Variant Phase 2 Settings",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
+)
 async def update_item_variant_settings(
     variant_id: str,
     settings: Dict[str, Any],
@@ -363,6 +370,7 @@ async def hard_delete_item_variant(
     "/item-variants/{variant_id}",
     response_model=ItemVariantResponse,
     summary="Update Item Variant (Identity Correction or Commercial Fields)",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
 )
 async def update_item_variant(
     variant_id: str,
@@ -403,6 +411,7 @@ async def update_item_variant(
     "/item-variants/{variant_id}/status",
     response_model=ItemVariantResponse,
     summary="Toggle Variant Active Status (Deactivate / Activate)",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER))],
 )
 async def toggle_item_variant_status(
     variant_id: str,

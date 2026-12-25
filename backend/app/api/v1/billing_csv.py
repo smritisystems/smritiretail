@@ -30,9 +30,9 @@ from sqlalchemy import text
 from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db, get_tenant_context, get_current_user, TenantContext
+from ...api.deps import get_company_db, get_tenant_context, get_current_user, require_permission, require_role, TenantContext
 from ...core.gst_engine import calculate_line_item_tax, round_currency
-from ...models.auth import User
+from ...models.auth import User, UserRole
 from ...models.billing_csv import BillingCsvTemplate, BillingCsvImportLog
 
 router = APIRouter()
@@ -911,6 +911,7 @@ def _parse_input(raw_text: str, delimiter_hint: Optional[str]) -> ParsedCsv:
     response_model=CsvValidateResponse,
     summary="Validate and resolve a barcode billing CSV or PDT import with statutory tax modes",
     tags=["Barcode Billing CSV Import"],
+    dependencies=[Depends(require_permission("sales_billing", "NEW"))],
 )
 async def validate_billing_csv(
     req: CsvValidateRequest,
@@ -1100,6 +1101,7 @@ async def list_csv_templates(
     status_code=201,
     summary="Create a custom Barcode Billing CSV template",
     tags=["Barcode Billing CSV Import"],
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
 )
 async def create_csv_template(
     req: CsvTemplateCreate,

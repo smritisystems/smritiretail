@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db, get_current_user
+from ...api.deps import get_company_db, get_current_user, require_role
 from ...models.auth import User, UserRole
 from ...models.goods_receipt import GoodsReceiptNote, GoodsReceiptLine
 
@@ -160,25 +160,6 @@ class GRNCancelRequest(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# RBAC helpers
-# ---------------------------------------------------------------------------
-_WRITE_ROLES = {UserRole.SYSADMIN, UserRole.MANAGER}
-
-
-def _require_write(user: User) -> None:
-    if not user or user.role not in _WRITE_ROLES:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "SMRITI-PERM-005",
-                "title": "Access Denied",
-                "explanation": "Creating or modifying Goods Receipt Notes requires Manager or System Administrator privileges.",
-                "suggested_action": "Contact your system administrator.",
-            },
-        )
-
-
-# ---------------------------------------------------------------------------
 # Utility
 # ---------------------------------------------------------------------------
 
@@ -214,13 +195,12 @@ async def create_grn(
     company_id: Optional[str] = Header(None, alias="x-company-id"),
     branch_id: Optional[str] = Header(None, alias="x-branch-id"),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """
     Creates a Goods Receipt Note in DRAFT status.
     Requires MANAGER or SYSADMIN role.
     """
-    _require_write(current_user)
     if not company_id:
         raise HTTPException(status_code=400, detail="x-company-id header is required.")
     if not branch_id:
@@ -375,13 +355,12 @@ async def post_grn(
     grn_id: str,
     req: GRNPostRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """
     Posts a DRAFT GRN. This finalises the inward stock movement.
     Requires MANAGER or SYSADMIN role.
     """
-    _require_write(current_user)
     res = await db.execute(select(GoodsReceiptNote).where(GoodsReceiptNote.id == grn_id))
     grn = res.scalar_one_or_none()
     if not grn:
@@ -412,14 +391,13 @@ async def cancel_grn(
     grn_id: str,
     req: GRNCancelRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """
     Cancels a GRN. Only DRAFT GRNs can be cancelled without a stock reversal.
     POSTED GRNs require manual stock adjustment before cancellation.
     Requires MANAGER or SYSADMIN role.
     """
-    _require_write(current_user)
     res = await db.execute(select(GoodsReceiptNote).where(GoodsReceiptNote.id == grn_id))
     grn = res.scalar_one_or_none()
     if not grn:

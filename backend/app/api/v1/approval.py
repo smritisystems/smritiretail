@@ -19,7 +19,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from ...api.deps import get_company_db, get_current_user
+from ...api.deps import get_company_db, get_current_user, require_role
+from ...models.auth import UserRole
 from ...models.approval import ApprovalPolicy, ApprovalRequest, ApprovalAction
 from ...services.approval_engine import ApprovalEngine
 from ...schemas.approval import (
@@ -61,7 +62,7 @@ def _extract_user_info(current_user: Any) -> Tuple[str, str, str]:
 async def create_approval_policy(
     req: ApprovalPolicyCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
     """Creates a multi-tier threshold approval policy configuration."""
     try:
@@ -116,12 +117,19 @@ async def list_approval_policies(
 async def check_enforcement(
     req: ApprovalEnforcementCheckRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(
+        require_role(
+            UserRole.SYSADMIN,
+            UserRole.MANAGER,
+            UserRole.CASHIER,
+            UserRole.INVENTORY_MANAGER,
+            UserRole.ACCOUNTANT,
+        )
+    ),
 ):
     """Checks whether a transaction amount exceeds threshold limits for the caller role."""
     company_id, _, user_role = _extract_user_info(current_user)
-    if not req.caller_role:
-        req.caller_role = user_role
+    req.caller_role = user_role
     return await ApprovalEngine.check_transaction_enforcement(db, company_id, req)
 
 
@@ -133,7 +141,15 @@ async def check_enforcement(
 async def submit_approval_request(
     req: ApprovalRequestCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(
+        require_role(
+            UserRole.SYSADMIN,
+            UserRole.MANAGER,
+            UserRole.CASHIER,
+            UserRole.INVENTORY_MANAGER,
+            UserRole.ACCOUNTANT,
+        )
+    ),
 ):
     """Submits a transaction into the approval request state machine."""
     try:
@@ -200,7 +216,14 @@ async def list_approval_requests(
 async def execute_approval_action(
     req: ApprovalActionRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(
+        require_role(
+            UserRole.SYSADMIN,
+            UserRole.MANAGER,
+            UserRole.ACCOUNTANT,
+            UserRole.INVENTORY_MANAGER,
+        )
+    ),
 ):
     """Authorizes, rejects, or requests changes on an approval request with RBAC enforcement."""
     try:
@@ -223,7 +246,14 @@ async def execute_approval_action(
 async def escalate_request(
     req: ApprovalEscalationRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(
+        require_role(
+            UserRole.SYSADMIN,
+            UserRole.MANAGER,
+            UserRole.ACCOUNTANT,
+            UserRole.INVENTORY_MANAGER,
+        )
+    ),
 ):
     """Escalates a pending approval request to a senior role."""
     try:

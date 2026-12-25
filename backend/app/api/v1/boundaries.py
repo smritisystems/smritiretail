@@ -17,7 +17,8 @@ from typing import Dict, Any, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db, get_current_user
+from ...api.deps import get_company_db, get_current_user, require_role
+from ...models.auth import User, UserRole
 from ...services.stock_acct_svc import StockAccountingBoundaryService
 from ...schemas.stock_acct import (
     StockMovementRecordRequest,
@@ -43,11 +44,16 @@ def _extract_user_info(current_user: Any) -> Tuple[str, str]:
     return comp_id, user_id
 
 
-@router.post("/stock-movements", response_model=StockMovementResponse, status_code=status.HTTP_201_CREATED, summary="Record Authoritative Stock Movement")
+@router.post(
+    "/stock-movements",
+    response_model=StockMovementResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Record Authoritative Stock Movement",
+)
 async def record_stock_movement(
     req: StockMovementRecordRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """Atomically records an immutable stock movement and updates materialized on-hand stock."""
     try:
@@ -70,7 +76,7 @@ async def record_stock_movement(
 async def rebuild_stock_balances(
     fix_drift: bool = Query(False, description="Whether to rectify detected drift automatically"),
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """Calculates authoritative stock from the immutable movements ledger and checks for drift."""
     try:
@@ -90,7 +96,7 @@ async def rebuild_stock_balances(
 async def post_journal_voucher(
     req: JournalVoucherCreateRequest,
     db: AsyncSession = Depends(get_company_db),
-    current_user: Any = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT)),
 ):
     """Posts a balanced double-entry Journal Voucher (Total Debits == Total Credits)."""
     try:

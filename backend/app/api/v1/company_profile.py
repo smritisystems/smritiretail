@@ -20,6 +20,7 @@ from ...api.deps import (
     get_company_db,
     get_current_user,
     get_tenant_context,
+    require_role,
 )
 from ...models.auth import User, UserRole
 from ...schemas.company_profile import (
@@ -29,28 +30,6 @@ from ...schemas.company_profile import (
 from ...services.company_profile_service import CompanyProfileService
 
 router = APIRouter(prefix="", tags=["Company Profile & Settings"])
-
-_ALLOWED_WRITE_ROLES = {UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ADMIN}
-
-
-def _enforce_company_write_permission(user: User) -> None:
-    """Enforces role-based access control for mutating corporate identity."""
-    user_role = user.role
-    if user_role not in _ALLOWED_WRITE_ROLES:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "SMRITI-PERM-003",
-                "title": "Access Denied",
-                "explanation": (
-                    "Updating company profile and corporate settings requires Manager "
-                    "or System Administrator privileges."
-                ),
-                "suggested_action": (
-                    "Contact your system administrator to make modifications to corporate configuration."
-                ),
-            },
-        )
 
 
 @router.get("/profile", response_model=CompanyProfileResponse)
@@ -74,15 +53,13 @@ async def update_company_profile_endpoint(
     request: Request,
     tenant_ctx: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ) -> CompanyProfileResponse:
     """
     Update corporate profile, registered branches, and bank accounts.
     Protected by role checks (SYSADMIN / MANAGER) and produces a cryptographically
     chained immutable audit event.
     """
-    _enforce_company_write_permission(current_user)
-
     ip_address = request.client.host if request.client else None
 
     return await CompanyProfileService.update_company_profile(

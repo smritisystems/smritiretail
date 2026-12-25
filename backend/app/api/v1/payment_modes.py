@@ -17,18 +17,17 @@ from decimal import Decimal
 import uuid as uuid_pkg
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import TenantContext, get_company_db, get_current_user, get_tenant_context
+from ...api.deps import TenantContext, get_company_db, get_tenant_context, require_role
 from ...models.auth import User, UserRole
 from ...models.payment_mode import PaymentMode
 
 router = APIRouter(prefix="/payment-modes", tags=["Payment Modes Master"])
 
-_WRITE_ROLES = {UserRole.SYSADMIN, UserRole.MANAGER}
 _VALID_PARENTS = {
     "CASH",
     "CARD",
@@ -42,14 +41,6 @@ _VALID_PARENTS = {
     "ON_ACCOUNT",
     "WALLET",
 }
-
-
-def _require_write(user: User) -> None:
-    if not user or user.role not in _WRITE_ROLES:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Managing payment modes requires Manager or Administrator permissions.",
-        )
 
 
 def _to_dict(m: PaymentMode) -> Dict[str, Any]:
@@ -177,9 +168,8 @@ async def create_payment_mode(
     req: PaymentModeCreateRequest,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_write(current_user)
     clean_code = req.code.strip().upper().replace(" ", "_")
     parent = req.parent_tender_type.strip().upper()
     if parent not in _VALID_PARENTS:
@@ -247,9 +237,8 @@ async def update_payment_mode(
     req: PaymentModeUpdateRequest,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_write(current_user)
     mode = (
         await db.execute(
             select(PaymentMode).where(
@@ -293,9 +282,8 @@ async def toggle_payment_mode(
     mode_id: str,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_write(current_user)
     mode = (
         await db.execute(
             select(PaymentMode).where(
@@ -322,9 +310,8 @@ async def delete_payment_mode(
     mode_id: str,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
 ):
-    _require_write(current_user)
     mode = (
         await db.execute(
             select(PaymentMode).where(
