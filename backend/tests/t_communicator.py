@@ -12,6 +12,9 @@ License      : Proprietary Commercial Software
 Classification: Internal
 """
 
+import hashlib
+import hmac
+import json
 import uuid
 from datetime import datetime, timezone
 import pytest
@@ -293,8 +296,13 @@ async def test_batch_notification_dispatch_with_template():
 
 
 @pytest.mark.asyncio
-async def test_inbound_delivery_webhook_and_api_endpoints():
-    """Verify REST API communicator endpoints and inbound delivery event webhook receipt."""
+async def test_inbound_delivery_webhook_and_api_endpoints(monkeypatch):
+    """Verify REST API communicator endpoints and signed inbound delivery event webhook receipt."""
+    wh_secret = "test-meta-whatsapp-webhook-secret"
+    monkeypatch.setenv(
+        "COMMUNICATOR_WEBHOOK_CONFIG",
+        json.dumps({"meta_whatsapp_cloud": {"company_id": "COMP-001", "secret": wh_secret}}),
+    )
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -340,16 +348,23 @@ async def test_inbound_delivery_webhook_and_api_endpoints():
         assert send_data["success"] == True
         gw_msg_id = send_data["gateway_message_id"]
 
-        # 4. POST /webhook/meta_whatsapp (Inbound Delivery Status)
-        wh_res = await client.post(
-            "/api/v1/communicator/webhook/meta_whatsapp",
-            json={
+        # 4. POST /webhook/meta_whatsapp (Signed Inbound Delivery Status — no JWT needed)
+        wh_payload = json.dumps(
+            {
                 "provider": "META_WHATSAPP_CLOUD",
                 "gateway_message_id": gw_msg_id,
                 "status": "DELIVERED",
                 "recipient": "+919876501234",
+            }
+        ).encode("utf-8")
+        wh_sig = "sha256=" + hmac.new(wh_secret.encode("utf-8"), wh_payload, hashlib.sha256).hexdigest()
+        wh_res = await client.post(
+            "/api/v1/communicator/webhook/meta_whatsapp",
+            content=wh_payload,
+            headers={
+                "Content-Type": "application/json",
+                "X-Hub-Signature-256": wh_sig,
             },
-            headers=_get_auth_headers(role="STORE_MANAGER"),
         )
         assert wh_res.status_code == 200
         assert wh_res.json()["acknowledged"] == True
