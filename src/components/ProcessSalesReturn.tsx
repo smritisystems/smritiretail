@@ -13,7 +13,14 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { X, RotateCcw, Save, ShieldCheck } from 'lucide-react';
-import { SalesReturnContext, SalesReturnContextLine, SalesReturnCreatePayload, SalesReturnService } from '../services/salesReturnService';
+import {
+  SalesReturnContext,
+  SalesReturnContextLine,
+  SalesReturnCreatePayload,
+  SalesReturnPreviewResponse,
+  SalesReturnService,
+} from '../services/salesReturnService';
+import { ProPosSupervisorAuthModal, SupervisorActionType, SupervisorAuthResult } from './billing/propos/ProPosSupervisorAuthModal';
 import { TransactionAttachmentPanel } from './common/TransactionAttachmentPanel';
 import type { TransactionAttachment } from '../domain/attachment';
 
@@ -33,11 +40,16 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
   const [returnReason, setReturnReason] = useState('Customer Return - Size Fit Issue');
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
   const [returnContext, setReturnContext] = useState<SalesReturnContext | null>(null);
+  const [serverPreview, setServerPreview] = useState<SalesReturnPreviewResponse | null>(null);
   const [contextLoading, setContextLoading] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [refundMode, setRefundMode] = useState<SalesReturnCreatePayload['refund_mode']>('CREDIT_NOTE');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAttachmentPanel, setShowAttachmentPanel] = useState(false);
+  const [showSupervisorModal, setShowSupervisorModal] = useState(false);
+  const [supervisorActionType, setSupervisorActionType] = useState<SupervisorActionType>('HIGH_VALUE_RETURN');
+  const [pendingSupervisorTokens, setPendingSupervisorTokens] = useState<Record<string, string>>({});
   const requestKeyRef = useRef<string | null>(null);
   const documentNoRef = useRef<string | null>(null);
 
@@ -53,6 +65,7 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
     setContextLoading(true);
     setError(null);
     setReturnContext(null);
+    setServerPreview(null);
     setReturnQuantities({});
     setReturnReason('');
     requestKeyRef.current = null;
@@ -75,6 +88,47 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
     return () => { active = false; };
   }, [isOpen, invoice?.id]);
 
+  useEffect(() => {
+    const invId = returnContext?.invoice_id;
+    const contextLines = returnContext?.lines || [];
+    const activeItems = contextLines
+      .map((item) => {
+        const key = item.invoice_item_id || item.product_id;
+        const qty = returnQuantities[key] ?? returnQuantities[item.product_id] ?? 0;
+        return {
+          product_id: item.product_id,
+          sales_invoice_item_id: item.invoice_item_id,
+          quantity: qty,
+        };
+      })
+      .filter((it) => it.quantity > 0);
+
+    if (!isOpen || !invId || activeItems.length === 0) {
+      setServerPreview(null);
+      setPreviewLoading(false);
+      return;
+    }
+
+    let active = true;
+    setPreviewLoading(true);
+    SalesReturnService.previewReturn(invId, activeItems, false)
+      .then((preview) => {
+        if (active) setServerPreview(preview);
+      })
+      .catch((err: any) => {
+        if (active) {
+          setServerPreview(null);
+          setError(err?.message || 'Could not compute the return refund amount.');
+        }
+      })
+      .finally(() => {
+        if (active) setPreviewLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, returnContext?.invoice_id, returnQuantities]);
+
   if (!isOpen || !invoice) return null;
 
   const items = returnContext?.lines || [];
@@ -84,31 +138,28 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
     documentNoRef.current = null;
   };
 
-  const handleQuantityChange = (productId: string, maxQty: number, val: number) => {
+  const handleQuantityChange = (rowKey: string, maxQty: number, val: number) => {
     invalidatePendingRequest();
+    setError(null);
+    setServerPreview(null);
     const qty = Math.max(0, Math.min(maxQty, val));
-    setReturnQuantities({ ...returnQuantities, [productId]: qty });
+    setReturnQuantities({ ...returnQuantities, [rowKey]: qty });
   };
 
-  const calculateReturnTotal = () => {
-    const baseTotal = items.reduce((sum, item) => sum + (returnQuantities[item.product_id] || 0) * Number(item.unit_price || 0), 0);
-    const taxTotal = items.reduce((sum, item) => {
-      const qty = returnQuantities[item.product_id] || 0;
-      const perUnitTax = Number(item.original_quantity) > 0 ? Number(item.tax_amount || 0) / Number(item.original_quantity) : 0;
-      return sum + qty * perUnitTax;
-    }, 0);
-    const grandTotal = items.reduce((sum, item) => {
-      const qty = returnQuantities[item.product_id] || 0;
-      const perUnitTotal = Number(item.original_quantity) > 0 ? Number(item.total_amount || 0) / Number(item.original_quantity) : Number(item.unit_price || 0);
-      return sum + qty * perUnitTotal;
-    }, 0);
-    return { baseTotal, taxTotal, grandTotal };
+  const taxTotal = serverPreview ? Number(serverPreview.tax_total) : 0;
+  const grandTotal = serverPreview ? Number(serverPreview.grand_total) : 0;
+
+  const resolveRequiredSupervisorActions = (): SupervisorActionType[] => {
+    if (serverPreview && Array.isArray(serverPreview.required_actions)) {
+      return serverPreview.required_actions as SupervisorActionType[];
+    }
+    return [];
   };
 
-  const { baseTotal, taxTotal, grandTotal } = calculateReturnTotal();
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitReturnWithToken = async (
+    supervisorAuthToken?: string,
+    supervisorAuthTokens?: Record<string, string>
+  ) => {
     if (grandTotal <= 0) {
       setError('Select at least 1 item quantity to return');
       return;
@@ -134,18 +185,23 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
     const returnItems = items
       .map((item: SalesReturnContextLine) => {
         const pid = item.product_id;
-        const qty = returnQuantities[pid] || 0;
-        const price = Number(item.unit_price || 0);
-        const taxAmount = Number(item.original_quantity) > 0 ? qty * Number(item.tax_amount || 0) / Number(item.original_quantity) : 0;
+        const rowKey = item.invoice_item_id || pid;
+        const qty = returnQuantities[rowKey] ?? returnQuantities[pid] ?? 0;
+        const previewLine = serverPreview?.lines.find(
+          (pl) =>
+            (item.invoice_item_id && pl.invoice_item_id === String(item.invoice_item_id)) ||
+            pl.product_id === pid
+        );
         return {
+          sales_invoice_item_id: item.invoice_item_id,
           product_id: pid,
           code: item.code,
           name: item.name,
           quantity: qty,
-          price: price,
+          price: Number(item.unit_price || 0),
           gst_rate: Number(item.gst_rate || 0),
-          tax_amount: taxAmount,
-          total_amount: qty * price + taxAmount,
+          tax_amount: previewLine ? Number(previewLine.tax_amount) : 0,
+          total_amount: previewLine ? Number(previewLine.total_amount) : 0,
         };
       })
       .filter((i: any) => i.quantity > 0);
@@ -156,6 +212,11 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
       original_invoice_id: returnContext.invoice_id,
       reason: returnReason,
       refund_mode: refundMode,
+      supervisor_auth_token: supervisorAuthToken,
+      supervisor_auth_tokens:
+        supervisorAuthTokens && Object.keys(supervisorAuthTokens).length > 0
+          ? supervisorAuthTokens
+          : undefined,
       tax_total: taxTotal,
       grand_total: grandTotal,
       items: returnItems,
@@ -166,10 +227,40 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
       onReturnProcessed();
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Unable to process the sales return. Please try again.');
+      const msg = String(err?.message || '');
+      if (!supervisorAuthToken && /supervisor authorization required/i.test(msg)) {
+        invalidatePendingRequest();
+        const nextAction = /expired/i.test(msg)
+          ? 'EXPIRED_RETURN_WINDOW'
+          : /threshold|exceeds/i.test(msg)
+          ? 'HIGH_VALUE_RETURN'
+          : 'SALES_RETURN_OVERRIDE';
+        setSupervisorActionType(nextAction);
+        setShowSupervisorModal(true);
+        return;
+      }
+      setError(msg || 'Unable to process the sales return. Please try again.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (grandTotal <= 0) {
+      setError('Select at least 1 item quantity to return');
+      return;
+    }
+
+    const requiredActions = resolveRequiredSupervisorActions();
+    if (requiredActions.length > 0) {
+      setPendingSupervisorTokens({});
+      setSupervisorActionType(requiredActions[0]);
+      setShowSupervisorModal(true);
+      return;
+    }
+
+    await submitReturnWithToken();
   };
 
   return (
@@ -249,14 +340,17 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
                     <tr><td colSpan={4} className="px-3 py-5 text-center text-theme-muted">Loading invoice return context…</td></tr>
                   ) : items.map((item: SalesReturnContextLine) => {
                     const pid = item.product_id;
+                    const rowKey = item.invoice_item_id || pid;
                     const maxQty = Number(item.remaining_quantity || 0);
-                    const qty = returnQuantities[pid] || 0;
-                    const perUnitTotal = Number(item.original_quantity) > 0
-                      ? Number(item.total_amount || 0) / Number(item.original_quantity)
-                      : Number(item.unit_price || 0);
-                    const lineVal = qty * perUnitTotal;
+                    const qty = returnQuantities[rowKey] ?? returnQuantities[pid] ?? 0;
+                    const previewLine = serverPreview?.lines.find(
+                      (pl) =>
+                        (item.invoice_item_id && pl.invoice_item_id === String(item.invoice_item_id)) ||
+                        pl.product_id === pid
+                    );
+                    const lineVal = qty > 0 && previewLine ? Number(previewLine.total_amount) : 0;
                     return (
-                      <tr key={pid} className="hover:bg-theme-surface-hover">
+                      <tr key={rowKey} className="hover:bg-theme-surface-hover">
                         <td className="px-3 py-2 font-medium">{item.name || item.code}</td>
                         <td className="px-3 py-2 text-right font-mono text-theme-muted">{item.remaining_quantity} <span className="text-[10px]">of {item.original_quantity}</span></td>
                         <td className="px-3 py-2 text-center">
@@ -265,13 +359,13 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
                             min="0"
                             max={maxQty}
                             value={qty}
-                            onChange={(e) => handleQuantityChange(pid, maxQty, Number(e.target.value) || 0)}
+                            onChange={(e) => handleQuantityChange(rowKey, maxQty, Number(e.target.value) || 0)}
                             disabled={contextLoading || loading || maxQty <= 0}
                             className="w-16 bg-theme-surface-2 border border-theme-divider rounded px-2 py-1 text-center font-mono text-theme-primary focus:outline-none focus:border-purple-500"
                           />
                         </td>
                         <td className="px-3 py-2 text-right font-mono font-bold text-purple-400">
-                          ₹{lineVal.toFixed(2)}
+                          {qty > 0 && previewLoading ? '…' : `₹${lineVal.toFixed(2)}`}
                         </td>
                       </tr>
                     );
@@ -335,15 +429,43 @@ export const ProcessSalesReturnModal: React.FC<ProcessSalesReturnModalProps> = (
             </button>
             <button
               type="submit"
-              disabled={loading || contextLoading || !returnContext || !items.some((item) => (returnQuantities[item.product_id] || 0) > 0)}
+              disabled={loading || contextLoading || previewLoading || !returnContext || !serverPreview || grandTotal <= 0}
               className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-lg transition-colors flex items-center justify-center gap-2 shadow"
             >
               <Save className="w-4 h-4" />
-              {contextLoading ? 'Loading policy…' : loading ? 'Processing...' : `Process Return · ${(refundMode || 'credit note').replaceAll('_', ' ')}`}
+              {contextLoading ? 'Loading policy…' : previewLoading ? 'Calculating…' : loading ? 'Processing...' : `Process Return · ${(refundMode || 'credit note').replaceAll('_', ' ')}`}
             </button>
           </div>
         </form>
       </div>
+
+      {showSupervisorModal && (
+        <ProPosSupervisorAuthModal
+          isOpen={showSupervisorModal}
+          onClose={() => setShowSupervisorModal(false)}
+          actionType={supervisorActionType}
+          referenceId={returnContext?.invoice_id || String(invoice?.id || '').trim() || undefined}
+          maxAmount={supervisorActionType === 'HIGH_VALUE_RETURN' ? grandTotal : undefined}
+          amountOrVariance={grandTotal}
+          actionDescription="Supervisor verification required for expired return window or return above threshold."
+          onAuthorized={(authResult: SupervisorAuthResult) => {
+            const nextTokens = {
+              ...pendingSupervisorTokens,
+              [supervisorActionType]: authResult.auth_token,
+            };
+            const requiredActions = resolveRequiredSupervisorActions();
+            const remaining = requiredActions.find((act) => !nextTokens[act]);
+            if (remaining) {
+              setPendingSupervisorTokens(nextTokens);
+              setSupervisorActionType(remaining);
+              return;
+            }
+            setShowSupervisorModal(false);
+            setPendingSupervisorTokens({});
+            void submitReturnWithToken(authResult.auth_token, nextTokens);
+          }}
+        />
+      )}
     </div>
   );
 };

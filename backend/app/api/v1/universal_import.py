@@ -30,7 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from ...api.deps import get_company_db, get_current_user, get_tenant_context, require_role, TenantContext
+from ...api.deps import get_company_db, get_current_user, get_db, get_tenant_context, require_role, TenantContext
 from ...models.auth import UserRole
 from ...models.audit import ComplianceImmutableAuditLog
 from ...models.item_master import Item, ItemVariant, ItemBarcode, ItemWarehouseLocation
@@ -962,6 +962,7 @@ async def preview_universal_import(
 async def commit_universal_import(
     request: ImportCommitRequest,
     db: AsyncSession = Depends(get_company_db),
+    control_db: AsyncSession = Depends(get_db),
     current_user: Any = Depends(get_current_user),
     tenant: TenantContext = Depends(get_tenant_context),
 ) -> Dict[str, Any]:
@@ -2217,7 +2218,7 @@ async def commit_universal_import(
                 for row, item in zip(request.rows, purchase_items)
             ]
         if target == "SALES_RETURN":
-            sales_return = await SalesService(db, tenant).create_sales_return(
+            sales_return = await SalesService(db, tenant, control_db=control_db).create_sales_return(
                 SalesReturnCreate(
                     id=f"imp-ret-{payload_hash[:12]}",
                     return_no=request.return_no,

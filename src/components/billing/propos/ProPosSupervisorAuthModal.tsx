@@ -20,8 +20,13 @@ export type SupervisorActionType =
   | "NEGATIVE_CASH_DRAWER"
   | "FORCED_SHIFT_RESET"
   | "PRICE_OVERRIDE"
+  | "PRICE_REVISION_APPROVAL"
   | "EXCESS_VARIANCE_EOD"
-  | "HIGH_VALUE_RETURN";
+  | "HIGH_VALUE_RETURN"
+  | "BLIND_RETURN"
+  | "EXPIRED_RETURN_WINDOW"
+  | "SALES_RETURN_OVERRIDE"
+  | "WMS_DISPATCH_OVERRIDE";
 
 export interface SupervisorAuthResult {
   supervisor_id: string;
@@ -39,6 +44,8 @@ interface ProPosSupervisorAuthModalProps {
   actionTitle?: string;
   actionDescription?: string;
   amountOrVariance?: number;
+  referenceId?: string;
+  maxAmount?: number;
   onAuthorized: (authResult: SupervisorAuthResult) => void;
   onNotification?: (title: string, msg: string, type: "success" | "error") => void;
 }
@@ -50,6 +57,8 @@ export const ProPosSupervisorAuthModal: React.FC<ProPosSupervisorAuthModalProps>
   actionTitle,
   actionDescription,
   amountOrVariance,
+  referenceId,
+  maxAmount,
   onAuthorized,
   onNotification,
 }) => {
@@ -65,8 +74,13 @@ export const ProPosSupervisorAuthModal: React.FC<ProPosSupervisorAuthModalProps>
     NEGATIVE_CASH_DRAWER: "Supervisor PIN: Negative Cash Drawer Pull",
     FORCED_SHIFT_RESET: "Supervisor PIN: Forced Day-End Shift Reset",
     PRICE_OVERRIDE: "Supervisor PIN: Line Item Price Override",
+    PRICE_REVISION_APPROVAL: "Supervisor PIN: Price Revision Approval",
     EXCESS_VARIANCE_EOD: "Supervisor PIN: High Cash Variance Authorization",
     HIGH_VALUE_RETURN: "Supervisor PIN: High Value Sales Return Approval",
+    BLIND_RETURN: "Supervisor PIN: Blind Sales Return Approval",
+    EXPIRED_RETURN_WINDOW: "Supervisor PIN: Expired Return Window Override",
+    SALES_RETURN_OVERRIDE: "Supervisor PIN: Sales Return Override Approval",
+    WMS_DISPATCH_OVERRIDE: "Supervisor PIN: WMS Partial Dispatch Override",
   };
 
   const handleKeypadPress = (val: string) => {
@@ -100,16 +114,31 @@ export const ProPosSupervisorAuthModal: React.FC<ProPosSupervisorAuthModalProps>
           pin: pin.trim(),
           action_type: actionType,
           reason: reason.trim() || "Store Manager On-Duty Authorization",
+          reference_id: referenceId?.trim() || undefined,
+          max_amount:
+            typeof maxAmount === "number" && !Number.isNaN(maxAmount)
+              ? Number(maxAmount.toFixed(2))
+              : undefined,
         },
       });
 
-      if (res && res.verified) {
+      if (res && res.verified === true) {
+        const serverToken = typeof res.auth_token === "string" ? res.auth_token.trim() : "";
+        const serverSupervisorId = typeof res.supervisor_id === "string" ? res.supervisor_id.trim() : "";
+        const serverSupervisorName =
+          typeof res.supervisor_name === "string" ? res.supervisor_name.trim() : "";
+
+        if (!serverToken || !serverSupervisorId || !serverSupervisorName) {
+          setErrorMessage("Supervisor verification did not return a valid signed authorization token.");
+          return;
+        }
+
         const authResult: SupervisorAuthResult = {
-          supervisor_id: res.supervisor_id || "SUP-001",
-          supervisor_name: res.supervisor_name || "Store Supervisor",
+          supervisor_id: serverSupervisorId,
+          supervisor_name: serverSupervisorName,
           action_type: actionType,
-          auth_token: res.auth_token || `token-sup-${Date.now()}`,
-          authorized_at: new Date().toISOString(),
+          auth_token: serverToken,
+          authorized_at: res.authorized_at || new Date().toISOString(),
           reason: reason.trim() || "Store Manager On-Duty Authorization",
         };
         onAuthorized(authResult);
@@ -127,11 +156,20 @@ export const ProPosSupervisorAuthModal: React.FC<ProPosSupervisorAuthModalProps>
         );
         onClose();
       } else {
-        setErrorMessage("Invalid Supervisor PIN or insufficient privileges.");
+        setErrorMessage(
+          typeof res?.message === "string" && res.message.trim()
+            ? res.message
+            : "Invalid Supervisor PIN or insufficient privileges."
+        );
       }
     } catch (err: any) {
       console.error("Supervisor verification failed:", err);
-      setErrorMessage("Supervisor verification is unavailable. No authorization was granted.");
+      const errStatus = err?.status;
+      if (errStatus === 429) {
+        setErrorMessage("Too many incorrect PIN attempts. Supervisor verification is temporarily locked.");
+      } else {
+        setErrorMessage("Supervisor verification is unavailable. No authorization was granted.");
+      }
     } finally {
       setVerifying(false);
     }

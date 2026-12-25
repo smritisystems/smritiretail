@@ -37,6 +37,7 @@ from ...services.headless_billing import HeadlessBillingCore
 from ...services.billing_catalog_service import BillingCatalogService
 from ...services.billing_profile_service import BillingProfileService
 from ...services.billing_router_svc import BillingRouterService
+from ...services.supervisor_override import BILLING_OVERRIDE_ACTIONS, verify_supervisor_override_token
 from ...schemas.source_billing import (
     SourceBillingCommitRequest,
     SourceBillingCommitResponse,
@@ -105,42 +106,69 @@ async def commit_source_billing(
     tenant: TenantContext = Depends(get_tenant_context),
     current_user: User = Depends(get_current_user),
 ):
-    credit_override_requested = bool(request.invoice.credit_override_reason) and (
+    verified_override_action: Optional[str] = None
+    verified_supervisor_id: Optional[str] = None
+    raw_override_code = getattr(request.invoice, "supervisor_override_code", None)
+    if raw_override_code:
+        claims = await verify_supervisor_override_token(
+            token=raw_override_code,
+            expected_company_id=tenant.company_id,
+            expected_user_id=current_user.id,
+            expected_actions=BILLING_OVERRIDE_ACTIONS,
+            control_db=control_db,
+            consume=True,
+        )
+        verified_override_action = claims.get("action_type")
+        verified_supervisor_id = claims.get("supervisor_user_id")
+        if hasattr(control_db, "commit"):
+            await control_db.commit()
+
+    credit_override_requested = bool(request.invoice.credit_override_reason or raw_override_code) and (
         (request.invoice.payment_mode or "").strip().upper() in {"CREDIT", "ON_ACCOUNT"}
     )
     authorized_credit_override = False
     if credit_override_requested:
-        authorized_credit_override = await evaluate_action_permission(
+        has_rbac_credit = await evaluate_action_permission(
             control_db, current_user, tenant,
             resource="sales_billing", action="OVERRIDE_CREDIT",
         )
-        if not authorized_credit_override:
-            raise HTTPException(status_code=403, detail="An explicit credit-override permission is required.")
+        if not (has_rbac_credit or verified_override_action == "CREDIT_OVERRIDE"):
+            raise HTTPException(status_code=403, detail="An explicit credit-override permission or signed CREDIT_OVERRIDE token is required.")
         if not await BillingProfileService.credit_limit_override_enabled(control_db):
             raise HTTPException(status_code=403, detail="Credit-limit overrides are disabled by company policy.")
+        authorized_credit_override = True
 
     authorized_transaction_mode_change = await evaluate_action_permission(
         control_db, current_user, tenant,
         resource="sales_billing", action="CHANGE_TRANSACTION_MODE",
     )
-    authorized_price_override = await evaluate_action_permission(
-        control_db, current_user, tenant,
-        resource="sales_billing", action="OVERRIDE_PRICE",
+    authorized_price_override = (
+        await evaluate_action_permission(
+            control_db, current_user, tenant,
+            resource="sales_billing", action="OVERRIDE_PRICE",
+        )
+        or verified_override_action == "PRICE_OVERRIDE"
     )
-    authorized_discount_override = await evaluate_action_permission(
-        control_db, current_user, tenant,
-        resource="sales_billing", action="OVERRIDE_DISCOUNT",
+    authorized_discount_override = (
+        await evaluate_action_permission(
+            control_db, current_user, tenant,
+            resource="sales_billing", action="OVERRIDE_DISCOUNT",
+        )
+        or verified_override_action == "DISCOUNT_OVERRIDE"
     )
-    authorized_adjustment_override = await evaluate_action_permission(
-        control_db, current_user, tenant,
-        resource="sales_billing", action="MANAGE_ADJUSTMENTS",
+    authorized_adjustment_override = (
+        await evaluate_action_permission(
+            control_db, current_user, tenant,
+            resource="sales_billing", action="MANAGE_ADJUSTMENTS",
+        )
+        or verified_override_action == "ADJUSTMENT_OVERRIDE"
     )
 
     return await SourceBillingService(db, tenant).commit(
         request,
         idempotency_key or "",
         authorized_credit_override=authorized_credit_override,
-        credit_override_actor=current_user.id if authorized_credit_override else None,
+        credit_override_actor=(verified_supervisor_id or current_user.id) if authorized_credit_override else None,
         authorized_transaction_mode_change=authorized_transaction_mode_change,
         authorized_price_override=authorized_price_override,
         authorized_discount_override=authorized_discount_override,
@@ -322,6 +350,19 @@ async def preview(
             detail="SMRITI-TENANT-001: Cross-tenant transaction access forbidden. Company ID mismatch.",
         )
 
+    # 1b. Verify signed supervisor override token if supplied (read-only preview check, do not burn)
+    verified_override_action: Optional[str] = None
+    if req.context.supervisor_override_code:
+        claims = await verify_supervisor_override_token(
+            token=req.context.supervisor_override_code,
+            expected_company_id=tenant.company_id,
+            expected_user_id=current_user.id,
+            expected_actions=BILLING_OVERRIDE_ACTIONS,
+            control_db=control_db,
+            consume=False,
+        )
+        verified_override_action = claims.get("action_type")
+
     authorized_price_override = await evaluate_action_permission(
         control_db,
         current_user,
@@ -363,6 +404,8 @@ async def preview(
                 for item in req.items
             )
         ),
+        verified_override_action=verified_override_action,
+        control_db=control_db,
     )
 
 
@@ -407,23 +450,43 @@ async def checkout(
             detail="SMRITI-IDEMP-003: Mandatory Idempotency-Key missing from header or context payload.",
         )
 
+    verified_override_action: Optional[str] = None
+    verified_supervisor_id: Optional[str] = None
+    if req.context.supervisor_override_code:
+        claims = await verify_supervisor_override_token(
+            token=req.context.supervisor_override_code,
+            expected_company_id=tenant.company_id,
+            expected_user_id=current_user.id,
+            expected_actions=BILLING_OVERRIDE_ACTIONS,
+            control_db=control_db,
+            consume=True,
+        )
+        verified_override_action = claims.get("action_type")
+        verified_supervisor_id = claims.get("supervisor_user_id")
+        if hasattr(control_db, "commit"):
+            await control_db.commit()
+
     credit_override_requested = bool(req.credit_override_reason or req.context.supervisor_override_code) and (
         (req.payment_mode or "").strip().upper() in {"CREDIT", "ON_ACCOUNT"}
         or any(tender.tender_type.strip().upper() == "CREDIT" for tender in req.tenders)
     )
     authorized_credit_override = False
+    credit_override_actor = None
     if credit_override_requested:
-        if not await evaluate_action_permission(
+        has_rbac_credit_override = await evaluate_action_permission(
             control_db,
             current_user,
             tenant,
             resource="sales_billing",
             action="OVERRIDE_CREDIT",
-        ):
-            raise HTTPException(status_code=403, detail="An explicit credit-override permission is required.")
+        )
+        has_token_credit_override = verified_override_action == "CREDIT_OVERRIDE"
+        if not (has_rbac_credit_override or has_token_credit_override):
+            raise HTTPException(status_code=403, detail="An explicit credit-override permission or signed CREDIT_OVERRIDE token is required.")
         if not await BillingProfileService.credit_limit_override_enabled(control_db):
             raise HTTPException(status_code=403, detail="Credit-limit overrides are disabled by company policy.")
         authorized_credit_override = True
+        credit_override_actor = verified_supervisor_id or current_user.id
 
     authorized_transaction_mode_change = await evaluate_action_permission(
         control_db,
@@ -462,11 +525,13 @@ async def checkout(
         idempotency_key=idempotency_key,
         commit=True,
         authorized_credit_override=authorized_credit_override,
-        credit_override_actor=current_user.id if authorized_credit_override else None,
+        credit_override_actor=credit_override_actor if authorized_credit_override else None,
         authorized_transaction_mode_change=authorized_transaction_mode_change,
         authorized_price_override=authorized_price_override,
         authorized_discount_override=authorized_discount_override,
         authorized_adjustment_override=authorized_adjustment_override,
+        verified_override_action=verified_override_action,
+        control_db=control_db,
     )
 
     return result

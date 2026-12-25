@@ -138,8 +138,9 @@ async def evaluate_action_permission(
         return bool(user_perm.is_active)
 
     # 2. Role Permissions in roles.permissions_json
-    if current_user.role_id:
-        res_role = await db.execute(select(Role).where(Role.id == current_user.role_id, Role.is_deleted == False))
+    role_id = getattr(current_user, "role_id", None)
+    if role_id:
+        res_role = await db.execute(select(Role).where(Role.id == role_id, Role.is_deleted.is_(False)))
         role_obj = res_role.scalars().first()
         if role_obj and role_obj.permissions_json:
             try:

@@ -59,8 +59,8 @@ if TEST_DB_NAME in ("smriti001", "smritisys", "smriti_production", "smritiprod")
 
 
 def _get_auth_headers(role: str = "SYSADMIN") -> dict:
-    sub_user = "usr-admin" if role == "SYSADMIN" else "usr-manager"
-    username = "admin" if role == "SYSADMIN" else "usr_manager"
+    sub_user = "usr-super" if role == "SYSADMIN" else "usr-manager"
+    username = "usr_super" if role == "SYSADMIN" else "usr_manager"
     token = create_access_token(
         data={
             "sub": sub_user,
@@ -744,13 +744,45 @@ async def test_pos_billing_authoritative_price_resolution_and_override(sample_it
         assert exc.value.status_code == 400
         assert exc.value.detail["code"] == "SMRITI-PRICE-OVERRIDE-REQ"
 
-        # 3. Legitimate override: Cashier provides supervisor_override_code
+        # 3. Hardcoded string is rejected (403); signed PRICE_OVERRIDE token succeeds
+        from app.services.supervisor_override import create_supervisor_override_token
+        forged_req = CanonicalPostingRequest(
+            context=CanonicalPostingContext(
+                company_id="COMP-001",
+                branch_id="BR-001",
+                cashier_id="usr-cashier-rev",
+                source_channel="POS_RETAIL",
+                supervisor_override_code="SUP-PIN-1234",
+            ),
+            items=[
+                CanonicalPostingLineItem(
+                    code=barcode,
+                    variant_id=var_id,
+                    item_id=item_id,
+                    quantity=Decimal("1.0"),
+                    unit_price=Decimal("800.00"),
+                    mrp=Decimal("1200.00"),
+                )
+            ],
+        )
+        with pytest.raises(HTTPException) as exc_forged:
+            await HeadlessBillingCore.calculate_billing(session=session, req=forged_req)
+        assert exc_forged.value.status_code == 403
+
+        signed_price_token, _, _ = create_supervisor_override_token(
+            company_id="COMP-001",
+            user_id="usr-cashier-rev",
+            supervisor_user_id="usr-manager",
+            supervisor_id="MGR-01",
+            action_type="PRICE_OVERRIDE",
+        )
         authorized_req = CanonicalPostingRequest(
             context=CanonicalPostingContext(
                 company_id="COMP-001",
                 branch_id="BR-001",
+                cashier_id="usr-cashier-rev",
                 source_channel="POS_RETAIL",
-                supervisor_override_code="SUP-PIN-1234",
+                supervisor_override_code=signed_price_token,
             ),
             items=[
                 CanonicalPostingLineItem(
@@ -1070,7 +1102,8 @@ async def test_billing_fails_closed_when_pricing_resolver_fails(sample_item_and_
                 await HeadlessBillingCore.calculate_billing(session=session, req=req)
             assert exc.value.status_code == 400
             assert exc.value.detail["code"] == "SMRITI-PRICE-RESOLVE-FAILED"
-            assert "Database pricing lock timeout" in exc.value.detail["explanation"]
+            assert "Unable to resolve a valid catalog price or statutory MRP" in exc.value.detail["explanation"]
+            assert "Database pricing lock timeout" not in exc.value.detail["explanation"]
 
 
 # ============================================================================

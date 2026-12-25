@@ -58,6 +58,7 @@ async def create_sales_invoice_via_canonical(
     authorized_discount_override: bool = False,
     authorized_adjustment_override: bool = False,
     source_billing_authorized: bool = False,
+    verified_override_action: Optional[str] = None,
 ) -> SalesInvoice:
     """
     Canonical ingress adapter for SalesInvoiceCreate payloads.
@@ -301,6 +302,7 @@ async def create_sales_invoice_via_canonical(
         authorized_discount_override=authorized_discount_override,
         authorized_adjustment_override=authorized_adjustment_override,
         source_billing_authorized=source_billing_authorized,
+        verified_override_action=verified_override_action,
     )
 
     res = await db.execute(

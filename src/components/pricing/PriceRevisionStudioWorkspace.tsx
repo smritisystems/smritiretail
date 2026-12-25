@@ -43,6 +43,10 @@ import {
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetchV1";
 import { toFriendlyError } from "../../utils/userMessages";
+import {
+  ProPosSupervisorAuthModal,
+  SupervisorAuthResult,
+} from "../billing/propos/ProPosSupervisorAuthModal";
 import { BulkPriceRevisionWorkflow } from "./BulkPriceRevisionWorkflow";
 import { PageHeader, SubNavTabs, FilterBar } from "../ui/index.ts";
 
@@ -140,7 +144,7 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
 
   // Approval Modal Prompt
   const [approvalTarget, setApprovalTarget] = useState<PriceRevisionRecord | null>(null);
-  const [supervisorPin, setSupervisorPin] = useState<string>("");
+  const [showSupervisorAuthModal, setShowSupervisorAuthModal] = useState<boolean>(false);
   const [rejectionTarget, setRejectionTarget] = useState<PriceRevisionRecord | null>(null);
   const [rejectionReasonInput, setRejectionReasonInput] = useState<string>("");
 
@@ -343,24 +347,33 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
     }
   };
 
-  // Approve Action
-  const handleApprove = async () => {
+  // Approve Action (uses signed PRICE_REVISION_APPROVAL token when supervisor override is used; never raw PIN)
+  const submitApproval = async (overrideToken?: string) => {
     if (!approvalTarget) return;
     try {
       await apiFetchV1(`/pricing/revisions/${approvalTarget.id}/approve`, {
         method: "POST",
         body: JSON.stringify({
           action: "APPROVE",
-          supervisor_pin: supervisorPin.trim() || undefined,
+          supervisor_pin: overrideToken || undefined,
         }),
       });
       onNotification?.("Revision Approved", "Price change approved.", "success");
       setApprovalTarget(null);
-      setSupervisorPin("");
+      setShowSupervisorAuthModal(false);
       fetchRevisions();
     } catch (err: any) {
+      const rawMsg = String(err?.message || "");
+      if (!overrideToken && (err?.status === 403 || /SMRITI-PERM-001|SMRITI-PERM-002|supervisor override token required/i.test(rawMsg))) {
+        setShowSupervisorAuthModal(true);
+        return;
+      }
       onNotification?.("Approval Failed", toFriendlyError(err, "We couldn't approve this price change. Please try again."), "error");
     }
+  };
+
+  const handleApprove = async () => {
+    await submitApproval();
   };
 
   // Reject Action
@@ -1359,20 +1372,25 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
               Authorizing revision <span className="font-mono font-bold text-blue-600">{approvalTarget.id}</span> for{" "}
               <span className="font-bold text-slate-900 dark:text-white">{approvalTarget.item_name || approvalTarget.variant_sku}</span>.
             </p>
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Supervisor PIN (if required):</label>
-              <input
-                type="password"
-                value={supervisorPin}
-                onChange={(e) => setSupervisorPin(e.target.value)}
-                placeholder="Enter PIN if cashier or elevated..."
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-              />
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 flex items-center justify-between gap-3">
+              <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                Requires manager role or signed supervisor override authorization.
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSupervisorAuthModal(true)}
+                className="shrink-0 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white text-[11px] font-bold"
+              >
+                Supervisor Authorize
+              </button>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setApprovalTarget(null)}
+                onClick={() => {
+                  setShowSupervisorAuthModal(false);
+                  setApprovalTarget(null);
+                }}
                 className="px-4 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-white"
               >
                 Cancel
@@ -1387,6 +1405,21 @@ export const PriceRevisionStudioWorkspace: React.FC<PriceRevisionStudioWorkspace
             </div>
           </div>
         </div>
+      )}
+
+      {showSupervisorAuthModal && approvalTarget && (
+        <ProPosSupervisorAuthModal
+          isOpen={showSupervisorAuthModal}
+          onClose={() => setShowSupervisorAuthModal(false)}
+          actionType="PRICE_REVISION_APPROVAL"
+          referenceId={approvalTarget.id}
+          amountOrVariance={approvalTarget.revised_selling_price}
+          actionDescription={`Authorize approval for price revision ${approvalTarget.id} (${approvalTarget.item_name || approvalTarget.variant_sku}).`}
+          onAuthorized={(authResult: SupervisorAuthResult) => {
+            setShowSupervisorAuthModal(false);
+            void submitApproval(authResult.auth_token);
+          }}
+        />
       )}
 
       {/* ── REJECT PROMPT MODAL ── */}

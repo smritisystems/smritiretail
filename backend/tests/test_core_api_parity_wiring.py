@@ -22,11 +22,12 @@ from app.core.security import create_access_token
 
 
 def _get_auth_headers(role: str = "MANAGER", username: str = "manager") -> dict:
-    sub_id = "usr-admin" if role == "SYSADMIN" else "usr-manager-direct"
+    sub_id = "usr-super" if role == "SYSADMIN" else "usr-manager-direct"
+    eff_username = "usr_super" if role == "SYSADMIN" else username
     token = create_access_token(
         data={
             "sub": sub_id,
-            "username": username,
+            "username": eff_username,
             "role": role,
             "company_id": "COMP-001",
             "branch_id": "BR-001",
@@ -43,56 +44,194 @@ def _get_auth_headers(role: str = "MANAGER", username: str = "manager") -> dict:
 
 @pytest.mark.asyncio
 async def test_supervisor_pin_verification_success():
-    """Verify that POST /api/v1/auth/verify-supervisor-pin approves manager overrides."""
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        payload = {
-            "username": "manager",
-            "pin": "1234",
-            "action_type": "PRICE_OVERRIDE",
-            "reason": "Manager discount approval for loyalty customer"
-        }
-        res = await client.post("/api/v1/auth/verify-supervisor-pin", json=payload)
-        assert res.status_code == 200, f"Unexpected status: {res.status_code}, {res.text}"
-        data = res.json()
-        assert data["verified"] is True
-        assert "token-sup-" in data["auth_token"]
-        assert data["action_type"] == "PRICE_OVERRIDE"
+    """Verify /verify-supervisor-pin requires auth, rejects 1234 fallback, and mints a signed token bound to company/user/action."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+    from app.api.deps import get_current_user, get_db, get_tenant_context, TenantContext
+    from app.core.security import decode_token, hash_password
+    from app.models.auth import UserRole
+    from app.services.supervisor_override import (
+        reset_supervisor_pin_security_state,
+        verify_supervisor_override_token,
+    )
+
+    reset_supervisor_pin_security_state()
+    mgr_user = SimpleNamespace(
+        id="usr-mgr-1",
+        username="manager",
+        employee_id="MGR01",
+        employee_code="MGR01",
+        full_name="Store Manager",
+        display_name="Store Manager",
+        role=UserRole.MANAGER,
+        company_id="COMP-001",
+        is_active=True,
+        is_deleted=False,
+        account_expires_at=None,
+        locked_until=None,
+        failed_login_attempts=0,
+        hashed_password=hash_password("847291"),
+    )
+    cashier_user = SimpleNamespace(
+        id="usr-cashier-1",
+        username="cashier",
+        role=UserRole.CASHIER,
+        company_id="COMP-001",
+        is_active=True,
+        is_deleted=False,
+    )
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.first.return_value = mgr_user
+    mock_db = AsyncMock()
+    mock_db.execute.return_value = mock_result
+
+    app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[get_current_user] = lambda: cashier_user
+    app.dependency_overrides[get_tenant_context] = lambda: TenantContext(company_id="COMP-001", branch_id="BR-001", user_id="usr-cashier-1")
+
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. Hardcoded fallback '1234' MUST be rejected
+            res_fallback = await client.post("/api/v1/auth/verify-supervisor-pin", json={
+                "username": "manager",
+                "pin": "1234",
+                "action_type": "PRICE_OVERRIDE",
+            })
+            assert res_fallback.status_code == 200
+            assert res_fallback.json()["verified"] is False
+
+            # 2. Valid supervisor credential issues a signed, single-use token
+            res = await client.post("/api/v1/auth/verify-supervisor-pin", json={
+                "username": "manager",
+                "pin": "847291",
+                "action_type": "PRICE_OVERRIDE",
+                "reason": "Manager discount approval for loyalty customer",
+            })
+            assert res.status_code == 200, f"Unexpected status: {res.status_code}, {res.text}"
+            data = res.json()
+            assert data["verified"] is True
+            assert data["action_type"] == "PRICE_OVERRIDE"
+            claims = decode_token(data["auth_token"])
+            assert claims["company_id"] == "COMP-001"
+            assert claims["user_id"] == "usr-cashier-1"
+            assert claims["action_type"] == "PRICE_OVERRIDE"
+
+            # 3. Single-use token verifies once and rejects replay
+            await verify_supervisor_override_token(
+                token=data["auth_token"],
+                expected_company_id="COMP-001",
+                expected_user_id="usr-cashier-1",
+                expected_actions={"PRICE_OVERRIDE"},
+                consume=True,
+            )
+            with pytest.raises(Exception):
+                await verify_supervisor_override_token(
+                    token=data["auth_token"],
+                    expected_company_id="COMP-001",
+                    expected_user_id="usr-cashier-1",
+                    expected_actions={"PRICE_OVERRIDE"},
+                    consume=True,
+                )
+    finally:
+        app.dependency_overrides.clear()
+        reset_supervisor_pin_security_state()
 
 
 @pytest.mark.asyncio
 async def test_supervisor_pin_verification_invalid_pin():
-    """Verify that POST /api/v1/auth/verify-supervisor-pin rejects wrong PIN."""
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        payload = {
-            "username": "manager",
-            "pin": "0099",
-            "action_type": "NEGATIVE_CASH_DRAWER",
-            "reason": "Test invalid pin"
-        }
-        res = await client.post("/api/v1/auth/verify-supervisor-pin", json=payload)
-        assert res.status_code == 200
-        data = res.json()
-        assert data["verified"] is False
-        assert "Invalid Supervisor PIN" in data["message"]
+    """Verify /verify-supervisor-pin rejects wrong PIN and locks out after 5 attempts."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+    from app.api.deps import get_current_user, get_db, get_tenant_context, TenantContext
+    from app.core.security import hash_password
+    from app.models.auth import UserRole
+    from app.services.supervisor_override import reset_supervisor_pin_security_state
+
+    reset_supervisor_pin_security_state()
+    mgr_user = SimpleNamespace(
+        id="usr-mgr-1",
+        username="manager",
+        role=UserRole.MANAGER,
+        company_id="COMP-001",
+        is_active=True,
+        is_deleted=False,
+        account_expires_at=None,
+        locked_until=None,
+        failed_login_attempts=0,
+        hashed_password=hash_password("847291"),
+    )
+    cashier_user = SimpleNamespace(id="usr-cashier-1", username="cashier", role=UserRole.CASHIER, company_id="COMP-001")
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.first.return_value = mgr_user
+    mock_db = AsyncMock()
+    mock_db.execute.return_value = mock_result
+
+    app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[get_current_user] = lambda: cashier_user
+    app.dependency_overrides[get_tenant_context] = lambda: TenantContext(company_id="COMP-001", branch_id="BR-001", user_id="usr-cashier-1")
+
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            payload = {
+                "username": "manager",
+                "pin": "0099",
+                "action_type": "NEGATIVE_CASH_DRAWER",
+                "reason": "Test invalid pin",
+            }
+            for _ in range(4):
+                res = await client.post("/api/v1/auth/verify-supervisor-pin", json=payload)
+                assert res.status_code == 200
+                assert res.json()["verified"] is False
+            res_locked = await client.post("/api/v1/auth/verify-supervisor-pin", json=payload)
+            assert res_locked.status_code == 429
+    finally:
+        app.dependency_overrides.clear()
+        reset_supervisor_pin_security_state()
 
 
 @pytest.mark.asyncio
 async def test_supervisor_pin_non_existent_user():
-    """Verify that non-existent username is rejected."""
+    """Verify unauthenticated request is 401 and non-existent supervisor is rejected."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+    from app.api.deps import get_current_user, get_db, get_tenant_context, TenantContext
+    from app.models.auth import UserRole
+    from app.services.supervisor_override import reset_supervisor_pin_security_state
+
+    reset_supervisor_pin_security_state()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        payload = {
-            "username": "non_existent_supervisor_999",
+        unauth = await client.post("/api/v1/auth/verify-supervisor-pin", json={
+            "username": "manager",
             "pin": "1234",
             "action_type": "FORCED_SHIFT_RESET",
-            "reason": "Test non-existent user"
-        }
-        res = await client.post("/api/v1/auth/verify-supervisor-pin", json=payload)
-        assert res.status_code == 200
-        data = res.json()
-        assert data["verified"] is False
+        })
+        assert unauth.status_code == 401
+
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.first.return_value = None
+    mock_db = AsyncMock()
+    mock_db.execute.return_value = mock_result
+    cashier_user = SimpleNamespace(id="usr-cashier-1", username="cashier", role=UserRole.CASHIER, company_id="COMP-001")
+    app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[get_current_user] = lambda: cashier_user
+    app.dependency_overrides[get_tenant_context] = lambda: TenantContext(company_id="COMP-001", branch_id="BR-001", user_id="usr-cashier-1")
+
+    try:
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            res = await client.post("/api/v1/auth/verify-supervisor-pin", json={
+                "username": "non_existent_supervisor_999",
+                "pin": "1234",
+                "action_type": "FORCED_SHIFT_RESET",
+                "reason": "Test non-existent user",
+            })
+            assert res.status_code == 200
+            assert res.json()["verified"] is False
+    finally:
+        app.dependency_overrides.clear()
+        reset_supervisor_pin_security_state()
 
 
 @pytest.mark.asyncio

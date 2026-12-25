@@ -70,4 +70,5 @@ async def test_customer_po_billing_forwards_authorized_credit_override(monkeypat
         authorized_credit_override=True,
         credit_override_actor="user-1",
         authorized_transaction_mode_change=True,
+        verified_override_action=None,
     )

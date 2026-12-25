@@ -23,8 +23,9 @@ Founders
 * License    : Proprietary Commercial Software
 """
 
+from decimal import Decimal
 from typing import Optional
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, Field
 from ..models.auth import UserRole
 
 
@@ -103,6 +104,8 @@ class SupervisorPinVerifyRequest(BaseModel):
     pin: str
     action_type: str
     reason: Optional[str] = "Store Manager On-Duty Authorization"
+    reference_id: Optional[str] = None
+    max_amount: Optional[Decimal] = Field(None, ge=0)
 
 
 class SupervisorPinVerifyResponse(BaseModel):
@@ -112,5 +115,6 @@ class SupervisorPinVerifyResponse(BaseModel):
     action_type: Optional[str] = None
     auth_token: Optional[str] = None
     authorized_at: Optional[str] = None
+    expires_in_seconds: Optional[int] = None
     reason: Optional[str] = None
     message: Optional[str] = None

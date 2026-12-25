@@ -132,6 +132,8 @@ class HeadlessBillingCore:
         authorized_discount_override: bool = False,
         authorized_adjustment_override: bool = False,
         source_billing_authorized: bool = False,
+        verified_override_action: Optional[str] = None,
+        control_db: Optional[AsyncSession] = None,
     ) -> BillingCalculationResult:
         """
         Executes the canonical billing calculation sequence:
@@ -367,10 +369,24 @@ class HeadlessBillingCore:
             place_of_supply_code = req.place_of_supply[:2] if req.place_of_supply else None
 
         # 4. Calculation Variables & Override Permissions
-        has_supervisor_override = bool(getattr(req.context, "supervisor_override_code", None))
-        price_override_allowed = authorized_price_override or has_supervisor_override
-        discount_override_allowed = authorized_discount_override or has_supervisor_override
-        adjustment_override_allowed = authorized_adjustment_override or has_supervisor_override
+        verified_action = verified_override_action
+        raw_override_code = getattr(req.context, "supervisor_override_code", None)
+        if verified_action is None and raw_override_code:
+            from .supervisor_override import BILLING_OVERRIDE_ACTIONS, verify_supervisor_override_token
+            claims = await verify_supervisor_override_token(
+                token=raw_override_code,
+                expected_company_id=company_id,
+                expected_user_id=getattr(req.context, "cashier_id", None),
+                expected_actions=BILLING_OVERRIDE_ACTIONS,
+                control_db=control_db,
+                consume=False,
+            )
+            verified_action = claims.get("action_type")
+
+        price_override_allowed = authorized_price_override or (verified_action == "PRICE_OVERRIDE")
+        discount_override_allowed = authorized_discount_override or (verified_action == "DISCOUNT_OVERRIDE")
+        _adjustment_override_allowed = authorized_adjustment_override or (verified_action == "ADJUSTMENT_OVERRIDE")
+        _ = _adjustment_override_allowed
 
         raw_adjustments = list(req.adjustments or [])
         pre_tax_composite_addons = [

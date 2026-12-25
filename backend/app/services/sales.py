@@ -36,6 +36,7 @@ from ..models.tenant import Company, Branch
 from ..models.crm import CustomerCreditLedgerEntry
 from ..core.gst_engine import (
     GST_STATE_CODES,
+    round_currency,
 )
 from ..schemas.sales import (
     SalesInvoiceCreate,
@@ -46,6 +47,7 @@ from ..schemas.sales import (
     SalesOrderUpdate,
     SalesOrderLineActionRequest,
     SalesReturnCreate,
+    SalesReturnPreviewRequest,
     SalesReturnUpdate,
 )
 from .crm import CrmService
@@ -74,10 +76,84 @@ def _integrity_error_detail(error: IntegrityError) -> str:
     return f"Invoice could not be saved because of a database integrity conflict: {message}"
 
 
+_ACTIVE_RETURN_STATUSES = (
+    "approved",
+    "processed",
+    "completed",
+    "submitted",
+    "draft",
+    "confirmed",
+    "active",
+)
+
+
+def _resolve_invoice_line_charge_totals(
+    orig_invoice: SalesInvoice,
+) -> Dict[str, tuple[Decimal, Decimal]]:
+    """
+    Determine authoritative charged (line_total, line_tax) per SalesInvoiceItem.
+    Apportions negative invoice-level deltas (post-tax deductions or negative round-off)
+    and positive rounding adjustments proportionally across positive lines so cumulative
+    full returns match orig_invoice.grand_total.
+    """
+    items = list(orig_invoice.items or [])
+    raw_totals: Dict[str, Decimal] = {}
+    raw_taxes: Dict[str, Decimal] = {}
+    for item in items:
+        key = str(item.id)
+        raw_total_attr = getattr(item, "total_amount", None)
+        if raw_total_attr is not None:
+            raw_tot = Decimal(str(raw_total_attr))
+        else:
+            raw_tot = round_currency(
+                Decimal(str(item.quantity or 0)) * Decimal(str(item.price or 0))
+                + Decimal(str(getattr(item, "tax_amount", 0) or 0))
+            )
+        raw_totals[key] = raw_tot
+        raw_taxes[key] = max(Decimal("0.00"), Decimal(str(getattr(item, "tax_amount", 0) or 0)))
+
+    lines_sum = sum(raw_totals.values(), Decimal("0.00"))
+    inv_grand = (
+        Decimal(str(orig_invoice.grand_total))
+        if orig_invoice.grand_total is not None
+        else lines_sum
+    )
+    inv_delta = inv_grand - lines_sum
+    round_off = Decimal(str(getattr(orig_invoice, "rounding_amount", None) or 0))
+
+    apportion_delta = Decimal("0.00")
+    if inv_delta < Decimal("0.00"):
+        apportion_delta = inv_delta
+    elif inv_delta > Decimal("0.00") and round_off > Decimal("0.00"):
+        apportion_delta = min(inv_delta, round_off)
+
+    eligible_keys = [k for k, v in raw_totals.items() if v > Decimal("0.00")]
+    eligible_sum = sum((raw_totals[k] for k in eligible_keys), Decimal("0.00"))
+
+    adjustments: Dict[str, Decimal] = {k: Decimal("0.00") for k in raw_totals}
+    if apportion_delta != Decimal("0.00") and eligible_keys and eligible_sum > Decimal("0.00"):
+        allocated = Decimal("0.00")
+        for idx, key in enumerate(eligible_keys):
+            if idx == len(eligible_keys) - 1:
+                adj = apportion_delta - allocated
+            else:
+                adj = round_currency(apportion_delta * raw_totals[key] / eligible_sum)
+                allocated += adj
+            adjustments[key] = adj
+
+    resolved: Dict[str, tuple[Decimal, Decimal]] = {}
+    for key, raw_tot in raw_totals.items():
+        eff_total = max(Decimal("0.00"), raw_tot + adjustments[key])
+        eff_tax = max(Decimal("0.00"), min(eff_total, raw_taxes[key]))
+        resolved[key] = (eff_total, eff_tax)
+    return resolved
+
+
 class SalesService:
     def __init__(self, db: AsyncSession, tenant_ctx: TenantContext, control_db: Optional[AsyncSession] = None):
         self.db = db
         self.tenant_ctx = tenant_ctx
+        self.control_db = control_db
         self.crm_service = CrmService(db, tenant_ctx)
         self.inventory_service = InventoryService(db, tenant_ctx)
         self.sales_return_policy_resolver = SalesReturnPolicyResolver(control_db=control_db, company_db=db)
@@ -99,6 +175,7 @@ class SalesService:
         authorized_discount_override: bool = False,
         authorized_adjustment_override: bool = False,
         source_billing_authorized: bool = False,
+        verified_override_action: Optional[str] = None,
     ) -> SalesInvoice:
         """
         Delegates to CanonicalSalesPostingWriter as the sole authoritative transactional writer.
@@ -118,6 +195,7 @@ class SalesService:
             authorized_discount_override=authorized_discount_override,
             authorized_adjustment_override=authorized_adjustment_override,
             source_billing_authorized=source_billing_authorized,
+            verified_override_action=verified_override_action,
         )
 
 
@@ -1014,23 +1092,9 @@ class SalesService:
         if invoice.branch_id and self.tenant_ctx.branch_id and invoice.branch_id != self.tenant_ctx.branch_id:
             raise HTTPException(status_code=403, detail="Cross-branch return access denied without inter-branch authorization.")
 
-        # Find previous successful returns for this invoice
-        previous_returns = await self.db.execute(
-            select(SalesReturnItem.product_id, func.sum(SalesReturnItem.quantity).label("total_returned"))
-            .join(SalesReturn, SalesReturn.id == SalesReturnItem.return_id)
-            .where(
-                SalesReturn.original_invoice_id == invoice.id,
-                SalesReturn.company_id == self.tenant_ctx.company_id,
-                SalesReturn.is_deleted == False,
-                func.coalesce(func.lower(SalesReturn.status), "completed").in_(
-                    ["approved", "processed", "completed", "submitted", "draft", "confirmed", "active"]
-                ),
-                SalesReturnItem.product_id.is_not(None),
-            )
-            .group_by(SalesReturnItem.product_id)
-        )
-        returned_quantities = {r[0]: Decimal(str(r[1] or 0)) for r in previous_returns.all()}
-
+        line_aggregates = await self._load_previous_return_aggregates(invoice)
+        returned_quantities = line_aggregates["qty_by_line"]
+        charge_totals = _resolve_invoice_line_charge_totals(invoice)
 
         # Resolve policy with full contextual scope
         policy = await self.sales_return_policy_resolver.resolve(
@@ -1043,8 +1107,12 @@ class SalesService:
         lines = []
         for item in invoice.items:
             orig_qty = item.quantity or Decimal("1.0")
-            ret_qty = returned_quantities.get(item.product_id, Decimal("0.0"))
+            ret_qty = returned_quantities.get(str(item.id), Decimal("0.0"))
             rem_qty = max(Decimal("0.0"), orig_qty - ret_qty)
+            eff_total, eff_tax = charge_totals[str(item.id)] if str(item.id) in charge_totals else (
+                Decimal(str(getattr(item, "total_amount", None) or (orig_qty * item.price))),
+                Decimal(str(getattr(item, "tax_amount", 0) or 0.0)),
+            )
             lines.append({
                 "invoice_item_id": str(item.id),
                 "product_id": item.product_id or item.code,
@@ -1055,8 +1123,8 @@ class SalesService:
                 "remaining_quantity": float(rem_qty),
                 "unit_price": float(item.price),
                 "gst_rate": float(item.gst_rate or 0.0),
-                "tax_amount": float(item.tax_amount or 0.0),
-                "total_amount": float(item.total_amount or (orig_qty * item.price)),
+                "tax_amount": float(eff_tax),
+                "total_amount": float(eff_total),
             })
 
         # Fetch customer details if exists
@@ -1115,6 +1183,372 @@ class SalesService:
             },
         }
 
+    async def _load_previous_return_aggregates(
+        self, orig_invoice: SalesInvoice
+    ) -> Dict[str, Dict[str, Decimal]]:
+        """Aggregate previously returned quantity, total_amount, and tax_amount per invoice line."""
+        qty_by_product: Dict[str, Decimal] = {}
+        qty_by_line: Dict[str, Decimal] = {}
+        total_by_line: Dict[str, Decimal] = {}
+        tax_by_line: Dict[str, Decimal] = {}
+        unlinked_by_product: Dict[str, tuple[Decimal, Decimal, Decimal]] = {}
+
+        previous_returns = await self.db.execute(
+            select(
+                SalesReturnItem.product_id,
+                SalesReturnItem.sales_invoice_item_id,
+                func.sum(SalesReturnItem.quantity).label("total_returned"),
+                func.sum(SalesReturnItem.total_amount).label("total_refunded"),
+                func.sum(SalesReturnItem.tax_amount).label("total_tax_refunded"),
+            )
+            .join(SalesReturn, SalesReturn.id == SalesReturnItem.return_id)
+            .where(
+                SalesReturn.original_invoice_id == orig_invoice.id,
+                SalesReturn.company_id == self.tenant_ctx.company_id,
+                SalesReturn.is_deleted.is_(False),
+                func.coalesce(func.lower(SalesReturn.status), "completed").in_(
+                    _ACTIVE_RETURN_STATUSES
+                ),
+                SalesReturnItem.product_id.is_not(None),
+            )
+            .group_by(SalesReturnItem.product_id, SalesReturnItem.sales_invoice_item_id)
+        )
+        for product_id, line_id, quantity, total_amt, tax_amt in previous_returns.all():
+            qty = Decimal(str(quantity or 0))
+            tot = Decimal(str(total_amt or 0))
+            tx = Decimal(str(tax_amt or 0))
+            qty_by_product[product_id] = qty_by_product.get(product_id, Decimal("0")) + qty
+            if line_id is not None:
+                lk = str(line_id)
+                qty_by_line[lk] = qty_by_line.get(lk, Decimal("0")) + qty
+                total_by_line[lk] = total_by_line.get(lk, Decimal("0.00")) + tot
+                tax_by_line[lk] = tax_by_line.get(lk, Decimal("0.00")) + tx
+            else:
+                prev_q, prev_t, prev_tx = unlinked_by_product.get(
+                    product_id, (Decimal("0"), Decimal("0.00"), Decimal("0.00"))
+                )
+                unlinked_by_product[product_id] = (prev_q + qty, prev_t + tot, prev_tx + tx)
+
+        # Distribute any unlinked prior returns deterministically across matching lines
+        for prod_id, (u_qty, u_tot, u_tx) in unlinked_by_product.items():
+            matching = [it for it in (orig_invoice.items or []) if it.product_id == prod_id]
+            rem_q = u_qty
+            rem_tot = u_tot
+            rem_tx = u_tx
+            for idx, it in enumerate(matching):
+                lk = str(it.id)
+                cap = max(Decimal("0"), Decimal(str(it.quantity or 0)) - qty_by_line.get(lk, Decimal("0")))
+                take_q = rem_q if idx == len(matching) - 1 else min(cap, rem_q)
+                if take_q > Decimal("0") and rem_q > Decimal("0"):
+                    share_tot = rem_tot if idx == len(matching) - 1 or take_q == rem_q else round_currency(u_tot * take_q / u_qty)
+                    share_tx = rem_tx if idx == len(matching) - 1 or take_q == rem_q else round_currency(u_tx * take_q / u_qty)
+                else:
+                    share_tot = Decimal("0.00")
+                    share_tx = Decimal("0.00")
+                qty_by_line[lk] = qty_by_line.get(lk, Decimal("0")) + take_q
+                total_by_line[lk] = total_by_line.get(lk, Decimal("0.00")) + share_tot
+                tax_by_line[lk] = tax_by_line.get(lk, Decimal("0.00")) + share_tx
+                rem_q -= take_q
+                rem_tot -= share_tot
+                rem_tx -= share_tx
+
+        return {
+            "qty_by_product": qty_by_product,
+            "qty_by_line": qty_by_line,
+            "total_by_line": total_by_line,
+            "tax_by_line": tax_by_line,
+        }
+
+    def _resolve_and_price_return_lines(
+        self,
+        orig_invoice: SalesInvoice,
+        req_items: List[Any],
+        aggregates: Dict[str, Dict[str, Decimal]],
+    ) -> tuple[List[Dict[str, Any]], Decimal, Decimal]:
+        """
+        Validate return lines against orig_invoice and compute authoritative per-line refunds
+        and GST via cumulative differential proration against stored line totals:
+          refund = round(effective_line_total * cum_returned_qty / billed_qty) - already_refunded
+        """
+        invoice_items_by_id = {
+            str(item.id): item for item in (orig_invoice.items or [])
+        }
+        charge_totals = _resolve_invoice_line_charge_totals(orig_invoice)
+
+        returned_qty_by_product = dict(aggregates["qty_by_product"])
+        returned_qty_by_line = dict(aggregates["qty_by_line"])
+        refunded_total_by_line = dict(aggregates["total_by_line"])
+        refunded_tax_by_line = dict(aggregates["tax_by_line"])
+        requested_quantities_by_line: Dict[str, Decimal] = {}
+        requested_quantities_by_product: Dict[str, Decimal] = {}
+
+        priced_lines: List[Dict[str, Any]] = []
+        tax_total = Decimal("0.00")
+        grand_total = Decimal("0.00")
+
+        for item in req_items:
+            matching_lines = [
+                it for it in (orig_invoice.items or []) if it.product_id == item.product_id
+            ]
+            if not matching_lines:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Product {item.product_id} is not present on the original invoice",
+                )
+
+            total_prod_qty = sum(
+                Decimal(str(line_item.quantity or 0)) for line_item in matching_lines
+            )
+            prod_returned = returned_qty_by_product.get(item.product_id, Decimal("0"))
+            prod_remaining = max(Decimal("0"), total_prod_qty - prod_returned)
+            requested_quantities_by_product[item.product_id] = (
+                requested_quantities_by_product.get(item.product_id, Decimal("0"))
+                + Decimal(str(item.quantity))
+            )
+            if (
+                Decimal(str(item.quantity)) <= Decimal("0")
+                or requested_quantities_by_product[item.product_id] > prod_remaining
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Return quantity {item.quantity} exceeds remaining quantity "
+                        f"{prod_remaining} for product {item.product_id}"
+                    ),
+                )
+
+            req_inv_item_id = getattr(item, "sales_invoice_item_id", None) or getattr(
+                item, "invoice_item_id", None
+            )
+            if req_inv_item_id:
+                if str(req_inv_item_id) not in invoice_items_by_id:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=(
+                            f"INVOICE_LINE_NOT_FOUND: Specified invoice item "
+                            f"{req_inv_item_id} not found on invoice {orig_invoice.id}"
+                        ),
+                    )
+                invoice_item = invoice_items_by_id[str(req_inv_item_id)]
+                if invoice_item.product_id != item.product_id:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=(
+                            f"INVOICE_LINE_PRODUCT_MISMATCH: Specified invoice item "
+                            f"{req_inv_item_id} belongs to product {invoice_item.product_id}, "
+                            f"not {item.product_id}"
+                        ),
+                    )
+
+                line_key = str(req_inv_item_id)
+                line_orig_qty = Decimal(str(invoice_item.quantity or 0))
+                line_returned = returned_qty_by_line.get(line_key, Decimal("0"))
+                line_remaining = max(Decimal("0"), line_orig_qty - line_returned)
+                requested_quantities_by_line[line_key] = (
+                    requested_quantities_by_line.get(line_key, Decimal("0"))
+                    + Decimal(str(item.quantity))
+                )
+                if requested_quantities_by_line[line_key] > line_remaining:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=(
+                            f"Return quantity {item.quantity} exceeds remaining quantity "
+                            f"{line_remaining} for invoice line {req_inv_item_id}"
+                        ),
+                    )
+                persisted_inv_item_id = (
+                    int(req_inv_item_id)
+                    if str(req_inv_item_id).isdigit()
+                    else invoice_item.id
+                )
+                inv_item_id_val = str(req_inv_item_id)
+            else:
+                if len(matching_lines) > 1:
+                    distinct_prices = {
+                        Decimal(str(ln_it.price or 0)) for ln_it in matching_lines
+                    }
+                    distinct_taxes = {
+                        Decimal(str(ln_it.gst_rate or 0)) for ln_it in matching_lines
+                    }
+                    if len(distinct_prices) > 1 or len(distinct_taxes) > 1:
+                        raise HTTPException(
+                            status_code=422,
+                            detail=(
+                                f"AMBIGUOUS_MULTI_LINE_RETURN: Product {item.product_id} appears on multiple lines "
+                                f"with differing prices or tax rates on invoice {orig_invoice.id}. "
+                                f"Exact 'sales_invoice_item_id' must be specified."
+                            ),
+                        )
+                invoice_item = next(
+                    (
+                        ln_it
+                        for ln_it in matching_lines
+                        if max(
+                            Decimal("0"),
+                            Decimal(str(ln_it.quantity or 0))
+                            - returned_qty_by_line.get(str(ln_it.id), Decimal("0"))
+                            - requested_quantities_by_line.get(str(ln_it.id), Decimal("0")),
+                        )
+                        >= Decimal(str(item.quantity))
+                    ),
+                    matching_lines[0],
+                )
+                line_key = str(invoice_item.id)
+                persisted_inv_item_id = None
+                inv_item_id_val = None
+
+            billed_qty = Decimal(str(invoice_item.quantity or 0))
+            eff_line_total, eff_line_tax = charge_totals[str(invoice_item.id)] if str(invoice_item.id) in charge_totals else (
+                Decimal(str(getattr(invoice_item, "total_amount", None) or 0)),
+                Decimal(str(getattr(invoice_item, "tax_amount", 0) or 0)),
+            )
+            prev_qty = returned_qty_by_line.get(line_key, Decimal("0"))
+            prev_refunded_total = refunded_total_by_line.get(line_key, Decimal("0.00"))
+            prev_refunded_tax = refunded_tax_by_line.get(line_key, Decimal("0.00"))
+            req_qty = Decimal(str(item.quantity))
+            cum_qty = prev_qty + req_qty
+
+            if billed_qty > Decimal("0"):
+                cum_target_total = round_currency(eff_line_total * cum_qty / billed_qty)
+                cum_target_tax = round_currency(eff_line_tax * cum_qty / billed_qty)
+            else:
+                cum_target_total = Decimal("0.00")
+                cum_target_tax = Decimal("0.00")
+
+            item_total = max(Decimal("0.00"), cum_target_total - prev_refunded_total)
+            item_tax = max(
+                Decimal("0.00"),
+                min(item_total, cum_target_tax - prev_refunded_tax),
+            )
+
+            returned_qty_by_line[line_key] = cum_qty
+            refunded_total_by_line[line_key] = prev_refunded_total + item_total
+            refunded_tax_by_line[line_key] = prev_refunded_tax + item_tax
+            returned_qty_by_product[item.product_id] = (
+                returned_qty_by_product.get(item.product_id, Decimal("0")) + req_qty
+            )
+
+            tax_total += item_tax
+            grand_total += item_total
+
+            priced_lines.append(
+                {
+                    "req_item": item,
+                    "invoice_item": invoice_item,
+                    "persisted_inv_item_id": persisted_inv_item_id,
+                    "inv_item_id_val": inv_item_id_val,
+                    "item_tax": item_tax,
+                    "item_total": item_total,
+                }
+            )
+
+        return priced_lines, tax_total, grand_total
+
+    async def preview_sales_return(
+        self, invoice_id: str, preview_in: SalesReturnPreviewRequest
+    ) -> Dict[str, Any]:
+        """Server-authoritative return refund quote used by UI before submission."""
+        inv_res = await self.db.execute(
+            select(SalesInvoice)
+            .options(selectinload(SalesInvoice.items))
+            .filter(
+                (SalesInvoice.id == invoice_id) | (SalesInvoice.invoice_no == invoice_id),
+                SalesInvoice.company_id == self.tenant_ctx.company_id,
+                SalesInvoice.is_deleted.is_(False),
+            )
+        )
+        orig_invoice = inv_res.scalars().first()
+        if not orig_invoice:
+            raise HTTPException(
+                status_code=404, detail=f"Sales invoice '{invoice_id}' not found."
+            )
+        if (
+            orig_invoice.branch_id
+            and self.tenant_ctx.branch_id
+            and orig_invoice.branch_id != self.tenant_ctx.branch_id
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Cross-branch return access denied without inter-branch authorization.",
+            )
+
+        policy = await self.sales_return_policy_resolver.resolve(
+            tenant=self.tenant_ctx.company_id,
+            branch=self.tenant_ctx.branch_id,
+            document_type="SALES_INVOICE",
+            customer_context=(
+                {"customer_id": orig_invoice.customer_id}
+                if orig_invoice.customer_id
+                else None
+            ),
+            transaction_context={"is_blind_return": preview_in.is_blind_return},
+        )
+        window_days = policy.values.get("return_window_days")
+        if window_days is None:
+            raise HTTPException(
+                status_code=500,
+                detail="SALES_RETURN_POLICY_NOT_CONFIGURED: missing return_window_days in the effective policy.",
+            )
+        auth_policy = policy.values.get("authorization_policy")
+        if not isinstance(auth_policy, dict) or "supervisor_threshold" not in auth_policy:
+            raise HTTPException(
+                status_code=500,
+                detail="SALES_RETURN_POLICY_NOT_CONFIGURED: missing authorization_policy.supervisor_threshold in the effective policy.",
+            )
+        supervisor_threshold = Decimal(str(auth_policy["supervisor_threshold"]))
+
+        active_items = [
+            it for it in (preview_in.items or []) if Decimal(str(it.quantity or 0)) > Decimal("0")
+        ]
+        if active_items:
+            aggregates = await self._load_previous_return_aggregates(orig_invoice)
+            priced_lines, tax_total, grand_total = self._resolve_and_price_return_lines(
+                orig_invoice, active_items, aggregates
+            )
+        else:
+            priced_lines = []
+            tax_total = Decimal("0.00")
+            grand_total = Decimal("0.00")
+
+        required_actions: List[str] = []
+        if preview_in.is_blind_return and not policy.values.get(
+            "is_blind_return_allowed", False
+        ):
+            required_actions.append("BLIND_RETURN")
+
+        server_today = datetime.now(timezone.utc).date()
+        if orig_invoice.date:
+            inv_d = (
+                orig_invoice.date
+                if isinstance(orig_invoice.date, date)
+                else datetime.strptime(str(orig_invoice.date), "%Y-%m-%d").date()
+            )
+            if (server_today - inv_d).days > int(window_days):
+                required_actions.append("EXPIRED_RETURN_WINDOW")
+
+        threshold_exceeded = grand_total > supervisor_threshold
+        if threshold_exceeded:
+            required_actions.append("HIGH_VALUE_RETURN")
+
+        return {
+            "invoice_id": orig_invoice.id,
+            "lines": [
+                {
+                    "invoice_item_id": str(pl["invoice_item"].id),
+                    "product_id": str(pl["invoice_item"].product_id or pl["invoice_item"].code),
+                    "quantity": Decimal(str(pl["req_item"].quantity)),
+                    "tax_amount": pl["item_tax"],
+                    "total_amount": pl["item_total"],
+                }
+                for pl in priced_lines
+            ],
+            "tax_total": tax_total,
+            "grand_total": grand_total,
+            "supervisor_threshold": supervisor_threshold,
+            "threshold_exceeded": threshold_exceeded,
+            "required_actions": required_actions,
+        }
+
     async def create_sales_return(self, sr_in: SalesReturnCreate, idempotency_key: Optional[str] = None) -> SalesReturn:
         # Lock the invoice while validating returnable quantities and creating effects.
         inv_res = await self.db.execute(
@@ -1138,28 +1572,109 @@ class SalesService:
             transaction_context={"is_blind_return": getattr(sr_in, "is_blind_return", False)},
         )
 
-        # Return window check
+        raw_sup_token = getattr(sr_in, "supervisor_auth_token", None)
+        sup_token_map_raw = getattr(sr_in, "supervisor_auth_tokens", None) or {}
+        sup_token_map = {
+            str(k).strip().upper(): str(v).strip()
+            for k, v in sup_token_map_raw.items()
+            if k and v and str(v).strip()
+        }
+
+        def _token_for_condition(cond_action: str) -> Optional[str]:
+            if cond_action in sup_token_map:
+                return sup_token_map[cond_action]
+            if raw_sup_token and str(raw_sup_token).strip():
+                return str(raw_sup_token).strip()
+            return None
+
+        expected_return_refs = [
+            str(ref).strip()
+            for ref in (getattr(orig_invoice, "id", None), getattr(orig_invoice, "invoice_no", None))
+            if ref is not None and str(ref).strip()
+        ]
+        window_expired = False
+        blind_needs_auth = False
+
+        # Return window check against authoritative server UTC date (prevents backdated return date bypass)
+        server_today = datetime.now(timezone.utc).date()
+        window_days = policy.values.get("return_window_days")
+        if window_days is None:
+            raise HTTPException(status_code=500, detail="SALES_RETURN_POLICY_NOT_CONFIGURED: missing return_window_days in the effective policy.")
         if orig_invoice.date and sr_in.date:
-            window_days = policy.values.get("return_window_days")
-            if window_days is None:
-                raise HTTPException(status_code=500, detail="SALES_RETURN_POLICY_NOT_CONFIGURED: missing return_window_days in the effective policy.")
             inv_d = orig_invoice.date if isinstance(orig_invoice.date, date) else datetime.strptime(str(orig_invoice.date), "%Y-%m-%d").date()
             sr_d = sr_in.date if isinstance(sr_in.date, date) else datetime.strptime(str(sr_in.date), "%Y-%m-%d").date()
-            days_diff = (sr_d - inv_d).days
-            if days_diff > int(window_days) and not getattr(sr_in, "supervisor_auth_token", None):
+            if sr_d < inv_d:
                 raise HTTPException(
                     status_code=422,
-                    detail=f"Return window of {window_days} days has expired for this invoice (issued {inv_d}, return requested {sr_d}). Supervisor authorization required.",
+                    detail=f"Return date ({sr_d}) cannot be earlier than original invoice date ({inv_d}).",
                 )
+            effective_days_diff = max((server_today - inv_d).days, (sr_d - inv_d).days)
+            if effective_days_diff > int(window_days):
+                window_expired = True
+                if not _token_for_condition("EXPIRED_RETURN_WINDOW"):
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Return window of {window_days} days has expired for this invoice (issued {inv_d}, server date {server_today}). Supervisor authorization required.",
+                    )
 
         # Blind return check
         if getattr(sr_in, "is_blind_return", False):
             blind_allowed = policy.values.get("is_blind_return_allowed", False)
-            if not blind_allowed and not getattr(sr_in, "supervisor_auth_token", None):
-                raise HTTPException(
-                    status_code=422,
-                    detail="Blind returns without original bill reference require supervisor authorization.",
-                )
+            if not blind_allowed:
+                blind_needs_auth = True
+                if not _token_for_condition("BLIND_RETURN"):
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Blind returns without original bill reference require supervisor authorization.",
+                    )
+
+        from .supervisor_override import RETURN_OVERRIDE_ACTIONS, verify_supervisor_override_token
+
+        if window_expired:
+            await verify_supervisor_override_token(
+                token=_token_for_condition("EXPIRED_RETURN_WINDOW"),
+                expected_company_id=self.tenant_ctx.company_id,
+                expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                expected_actions={"EXPIRED_RETURN_WINDOW"},
+                expected_references=expected_return_refs,
+                require_reference_binding=True,
+                control_db=self.control_db,
+                consume=False,
+            )
+
+        if blind_needs_auth:
+            await verify_supervisor_override_token(
+                token=_token_for_condition("BLIND_RETURN"),
+                expected_company_id=self.tenant_ctx.company_id,
+                expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                expected_actions={"BLIND_RETURN"},
+                expected_references=expected_return_refs,
+                require_reference_binding=True,
+                control_db=self.control_db,
+                consume=False,
+            )
+
+        # Pre-validate any unsolicited token(s) supplied for threshold or general override before opening TIE transaction
+        unsolicited_tokens = []
+        if not window_expired and not blind_needs_auth:
+            if raw_sup_token and str(raw_sup_token).strip():
+                unsolicited_tokens.append((str(raw_sup_token).strip(), RETURN_OVERRIDE_ACTIONS))
+            for act_key, tok_val in sup_token_map.items():
+                unsolicited_tokens.append((tok_val, {act_key} if act_key in RETURN_OVERRIDE_ACTIONS else RETURN_OVERRIDE_ACTIONS))
+        elif "HIGH_VALUE_RETURN" in sup_token_map:
+            unsolicited_tokens.append((sup_token_map["HIGH_VALUE_RETURN"], {"HIGH_VALUE_RETURN"}))
+
+        for pre_tok, pre_actions in unsolicited_tokens:
+            await verify_supervisor_override_token(
+                token=pre_tok,
+                expected_company_id=self.tenant_ctx.company_id,
+                expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                expected_actions=pre_actions,
+                expected_references=expected_return_refs,
+                require_reference_binding=True,
+                control_db=self.control_db,
+                consume=False,
+            )
 
         from .transaction_integrity_engine import TransactionIntegrityEngine
 
@@ -1208,123 +1723,35 @@ class SalesService:
                     detail=f"Duplicate document number: Sales return '{sr_in.return_no}' already exists under active company context."
                 )
 
-            tax_total = Decimal("0.00")
-            grand_total = Decimal("0.00")
-            sr_items = []
-
-            successful_statuses = {"approved", "processed", "completed", "submitted", "draft"}
-            returned_quantities_by_product = {}
-            returned_quantities_by_line = {}
-            previous_returns = await self.db.execute(
-                select(
-                    SalesReturnItem.product_id,
-                    SalesReturnItem.sales_invoice_item_id,
-                    func.sum(SalesReturnItem.quantity).label("total_returned"),
-                )
-                .join(SalesReturn, SalesReturn.id == SalesReturnItem.return_id)
-                .where(
-                    SalesReturn.original_invoice_id == sr_in.original_invoice_id,
-                    SalesReturn.company_id == self.tenant_ctx.company_id,
-                    SalesReturn.is_deleted == False,
-                    func.lower(SalesReturn.status).in_(successful_statuses),
-                    SalesReturnItem.product_id.is_not(None),
-                )
-                .group_by(SalesReturnItem.product_id, SalesReturnItem.sales_invoice_item_id)
-            )
-            for product_id, line_id, quantity in previous_returns.all():
-                qty = Decimal(str(quantity or 0))
-                returned_quantities_by_product[product_id] = returned_quantities_by_product.get(product_id, Decimal("0")) + qty
-                if line_id is not None:
-                    returned_quantities_by_line[str(line_id)] = returned_quantities_by_line.get(str(line_id), Decimal("0")) + qty
-
-            invoice_items_by_id = {str(item.id): item for item in orig_invoice.items} if orig_invoice and orig_invoice.items else {}
-            requested_quantities_by_line = {}
-            requested_quantities_by_product = {}
-            inventory_return_lines = []
-
-            for item in sr_in.items:
-                # Check product
-                res = await self.db.execute(
+            aggregates = await self._load_previous_return_aggregates(orig_invoice)
+            for req_item in sr_in.items:
+                p_res = await self.db.execute(
                     select(Product).where(
-                        Product.id == item.product_id,
+                        Product.id == req_item.product_id,
                         Product.company_id == self.tenant_ctx.company_id,
-                        Product.is_deleted == False
+                        Product.is_deleted.is_(False),
                     )
                 )
-                product = res.scalars().first()
-                if not product:
-                    raise HTTPException(status_code=404, detail=f"Product with ID {item.product_id} not found")
-
-                matching_lines = [it for it in (orig_invoice.items or []) if it.product_id == item.product_id]
-                if not matching_lines:
-                    raise HTTPException(status_code=422, detail=f"Product {item.product_id} is not present on the original invoice")
-
-                # Product-level total quantity limit across all invoice lines for this product
-                total_prod_qty = sum(Decimal(str(line_item.quantity or 0)) for line_item in matching_lines)
-                prod_returned = returned_quantities_by_product.get(item.product_id, Decimal("0"))
-                prod_remaining = max(Decimal("0"), total_prod_qty - prod_returned)
-                requested_quantities_by_product[item.product_id] = (
-                    requested_quantities_by_product.get(item.product_id, Decimal("0")) + item.quantity
-                )
-                if item.quantity <= Decimal("0") or requested_quantities_by_product[item.product_id] > prod_remaining:
+                if not p_res.scalars().first():
                     raise HTTPException(
-                        status_code=422,
-                        detail=f"Return quantity {item.quantity} exceeds remaining quantity {prod_remaining} for product {item.product_id}"
+                        status_code=404,
+                        detail=f"Product with ID {req_item.product_id} not found",
                     )
 
-                req_inv_item_id = getattr(item, "sales_invoice_item_id", None) or getattr(item, "invoice_item_id", None)
-                if req_inv_item_id:
-                    if str(req_inv_item_id) not in invoice_items_by_id:
-                        raise HTTPException(
-                            status_code=422,
-                            detail=f"INVOICE_LINE_NOT_FOUND: Specified invoice item {req_inv_item_id} not found on invoice {orig_invoice.id}"
-                        )
-                    invoice_item = invoice_items_by_id[str(req_inv_item_id)]
-                    if invoice_item.product_id != item.product_id:
-                        raise HTTPException(
-                            status_code=422,
-                            detail=f"INVOICE_LINE_PRODUCT_MISMATCH: Specified invoice item {req_inv_item_id} belongs to product {invoice_item.product_id}, not {item.product_id}"
-                        )
+            priced_lines, tax_total, grand_total = self._resolve_and_price_return_lines(
+                orig_invoice, sr_in.items, aggregates
+            )
 
-                    # Exact-line quantity limit check
-                    line_key = str(req_inv_item_id)
-                    line_orig_qty = Decimal(str(invoice_item.quantity or 0))
-                    line_returned = returned_quantities_by_line.get(line_key, Decimal("0"))
-                    line_remaining = max(Decimal("0"), line_orig_qty - line_returned)
-                    requested_quantities_by_line[line_key] = requested_quantities_by_line.get(line_key, Decimal("0")) + item.quantity
-                    if requested_quantities_by_line[line_key] > line_remaining:
-                        raise HTTPException(
-                            status_code=422,
-                            detail=f"Return quantity {item.quantity} exceeds remaining quantity {line_remaining} for invoice line {req_inv_item_id}"
-                        )
-                    persisted_inv_item_id = int(req_inv_item_id) if str(req_inv_item_id).isdigit() else invoice_item.id
-                    inv_item_id_val = str(req_inv_item_id)
-                else:
-                    # Line is unspecified: verify prices and taxes across matching lines are uniform
-                    if len(matching_lines) > 1:
-                        distinct_prices = {Decimal(str(l.price or 0)) for l in matching_lines}
-                        distinct_taxes = {Decimal(str(l.gst_rate or 0)) for l in matching_lines}
-                        if len(distinct_prices) > 1 or len(distinct_taxes) > 1:
-                            raise HTTPException(
-                                status_code=422,
-                                detail=(
-                                    f"AMBIGUOUS_MULTI_LINE_RETURN: Product {item.product_id} appears on multiple lines "
-                                    f"with differing prices or tax rates on invoice {orig_invoice.id}. "
-                                    f"Exact 'sales_invoice_item_id' must be specified."
-                                ),
-                            )
-                    invoice_item = matching_lines[0]
-                    persisted_inv_item_id = None
-                    inv_item_id_val = None
-
+            sr_items = []
+            inventory_return_lines = []
+            for pl in priced_lines:
+                item = pl["req_item"]
+                invoice_item = pl["invoice_item"]
+                persisted_inv_item_id = pl["persisted_inv_item_id"]
+                item_tax = pl["item_tax"]
+                item_total = pl["item_total"]
                 original_unit_price = invoice_item.price
                 original_gst_rate = invoice_item.gst_rate or Decimal("0.00")
-                line_unit_qty = Decimal(str(invoice_item.quantity)) if invoice_item.quantity else Decimal("1.00")
-                original_tax_per_unit = (invoice_item.tax_amount or Decimal("0.00")) / line_unit_qty if line_unit_qty > 0 else Decimal("0.00")
-                item_tax = (item.quantity * original_tax_per_unit).quantize(Decimal("0.01"))
-                item_total = (item.quantity * original_unit_price + item_tax).quantize(Decimal("0.01"))
-                tax_total += item_tax
-                grand_total += item_total
 
                 sr_items.append(SalesReturnItem(
                     company_id=self.tenant_ctx.company_id,
@@ -1349,8 +1776,70 @@ class SalesService:
                 raise HTTPException(status_code=500, detail="SALES_RETURN_POLICY_NOT_CONFIGURED: missing authorization_policy.supervisor_threshold in the effective policy.")
             threshold_val = auth_policy.get("supervisor_threshold")
             supervisor_threshold = Decimal(str(threshold_val))
-            if grand_total > supervisor_threshold and not getattr(sr_in, "supervisor_auth_token", None):
-                pass
+            threshold_needs_auth = grand_total > supervisor_threshold
+            hv_token = _token_for_condition("HIGH_VALUE_RETURN")
+            if threshold_needs_auth and not hv_token:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Return amount ₹{grand_total:,.2f} exceeds supervisor authorization threshold "
+                        f"₹{supervisor_threshold:,.2f}. Supervisor authorization required."
+                    ),
+                )
+
+            consumed_any = False
+            if window_expired:
+                await verify_supervisor_override_token(
+                    token=_token_for_condition("EXPIRED_RETURN_WINDOW"),
+                    expected_company_id=self.tenant_ctx.company_id,
+                    expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                    expected_actions={"EXPIRED_RETURN_WINDOW"},
+                    expected_references=expected_return_refs,
+                    require_reference_binding=True,
+                    control_db=self.control_db,
+                    consume=True,
+                )
+                consumed_any = True
+
+            if blind_needs_auth:
+                await verify_supervisor_override_token(
+                    token=_token_for_condition("BLIND_RETURN"),
+                    expected_company_id=self.tenant_ctx.company_id,
+                    expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                    expected_actions={"BLIND_RETURN"},
+                    expected_references=expected_return_refs,
+                    require_reference_binding=True,
+                    control_db=self.control_db,
+                    consume=True,
+                )
+                consumed_any = True
+
+            if threshold_needs_auth:
+                await verify_supervisor_override_token(
+                    token=hv_token,
+                    expected_company_id=self.tenant_ctx.company_id,
+                    expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                    expected_actions={"HIGH_VALUE_RETURN"},
+                    expected_references=expected_return_refs,
+                    actual_amount=grand_total,
+                    require_reference_binding=True,
+                    require_max_amount_binding=True,
+                    control_db=self.control_db,
+                    consume=True,
+                )
+                consumed_any = True
+
+            if not consumed_any and raw_sup_token and str(raw_sup_token).strip():
+                await verify_supervisor_override_token(
+                    token=str(raw_sup_token).strip(),
+                    expected_company_id=self.tenant_ctx.company_id,
+                    expected_user_id=getattr(self.tenant_ctx, "user_id", None),
+                    expected_actions=RETURN_OVERRIDE_ACTIONS,
+                    expected_references=expected_return_refs,
+                    require_reference_binding=True,
+                    control_db=self.control_db,
+                    consume=True,
+                )
 
             # Credit Note is policy-driven
             credit_note_policy = (policy.values.get("credit_note_policy") or {}) if isinstance(policy.values.get("credit_note_policy"), dict) else {}

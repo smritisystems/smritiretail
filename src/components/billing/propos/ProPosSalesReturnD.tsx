@@ -12,7 +12,7 @@
  * Classification: Internal
  */
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { ReturnItem } from "./types.ts";
 import {
   X,
@@ -28,7 +28,12 @@ import {
   User,
   Calendar,
 } from "lucide-react";
-import { SalesReturnService, SalesReturnContext } from "../../../services/salesReturnService.ts";
+import {
+  SalesReturnService,
+  SalesReturnContext,
+  SalesReturnPreviewResponse,
+} from "../../../services/salesReturnService.ts";
+import { ProPosSupervisorAuthModal, SupervisorActionType, SupervisorAuthResult } from "./ProPosSupervisorAuthModal.tsx";
 
 interface ExtendedReturnItem extends ReturnItem {
   invoiceItemId?: string;
@@ -58,20 +63,89 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
   const [billNumberInput, setBillNumberInput] = useState<string>("");
   const [refundMode, setRefundMode] = useState<"CASH" | "CREDIT_NOTE" | "ORIGINAL_PAYMENT">("CREDIT_NOTE");
   const [loadingContext, setLoadingContext] = useState<boolean>(false);
+  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [returnContext, setReturnContext] = useState<SalesReturnContext | null>(null);
+  const [serverPreview, setServerPreview] = useState<SalesReturnPreviewResponse | null>(null);
+  const [showSupervisorModal, setShowSupervisorModal] = useState<boolean>(false);
+  const [supervisorActionType, setSupervisorActionType] = useState<SupervisorActionType>("HIGH_VALUE_RETURN");
+  const [pendingSupervisorTokens, setPendingSupervisorTokens] = useState<Record<string, string>>({});
 
   // Return items list initialized empty awaiting backend context
   const [returnItems, setReturnItems] = useState<ExtendedReturnItem[]>([]);
 
-  const totalRefundValue = useMemo(() => {
-    return returnItems.reduce((acc, item) => acc + (item.returnQty * (item.unitPrice ?? 0)), 0);
-  }, [returnItems]);
-
   const totalReturnedQty = useMemo(() => {
     return returnItems.reduce((acc, item) => acc + item.returnQty, 0);
   }, [returnItems]);
+
+  const previewSelectionKey = useMemo(
+    () =>
+      JSON.stringify({
+        invoiceId: returnContext?.invoice_id || "",
+        isBlind: returnMode === "BLIND_RETURN",
+        items: returnItems
+          .filter((i) => i.returnQty > 0)
+          .map((i) => ({
+            product_id: i.productId || i.sku || "PROD-GEN",
+            sales_invoice_item_id: i.invoiceItemId,
+            quantity: i.returnQty,
+          })),
+      }),
+    [returnContext?.invoice_id, returnMode, returnItems]
+  );
+
+  useEffect(() => {
+    const parsed = JSON.parse(previewSelectionKey) as {
+      invoiceId: string;
+      isBlind: boolean;
+      items: Array<{ product_id: string; sales_invoice_item_id?: string; quantity: number }>;
+    };
+    if (!parsed.invoiceId || parsed.items.length === 0) {
+      setServerPreview(null);
+      setPreviewLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setPreviewLoading(true);
+    SalesReturnService.previewReturn(parsed.invoiceId, parsed.items, parsed.isBlind)
+      .then((preview) => {
+        if (cancelled) return;
+        setServerPreview(preview);
+        setReturnItems((prev) =>
+          prev.map((row) => {
+            if (row.returnQty <= 0) {
+              return { ...row, refundAmount: 0 };
+            }
+            const matched = preview.lines.find(
+              (pl) =>
+                (row.invoiceItemId && pl.invoice_item_id === String(row.invoiceItemId)) ||
+                pl.product_id === (row.productId || row.sku)
+            );
+            return {
+              ...row,
+              refundAmount: matched ? Number(matched.total_amount) : 0,
+            };
+          })
+        );
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setServerPreview(null);
+        setError(err?.message || "Unable to compute return refund quote.");
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [previewSelectionKey]);
+
+  const totalTaxValue = serverPreview ? Number(serverPreview.tax_total) : 0;
+  const totalRefundValue = serverPreview ? Number(serverPreview.grand_total) : 0;
 
   const handleLoadBill = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -118,6 +192,8 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
   };
 
   const handleQtyChange = (index: number, qty: number) => {
+    setError(null);
+    setServerPreview(null);
     setReturnItems((prev) => {
       const next = [...prev];
       const maxAllowed = next[index].remainingQty ?? next[index].originalQty ?? 1;
@@ -125,7 +201,7 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
       next[index] = {
         ...next[index],
         returnQty: validQty,
-        refundAmount: validQty * (next[index].unitPrice ?? 0),
+        refundAmount: 0,
       };
       return next;
     });
@@ -147,7 +223,17 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
     });
   };
 
-  const handleCompleteReturn = async () => {
+  const resolveRequiredSupervisorActions = (): SupervisorActionType[] => {
+    if (serverPreview && Array.isArray(serverPreview.required_actions)) {
+      return serverPreview.required_actions as SupervisorActionType[];
+    }
+    return [];
+  };
+
+  const submitSalesReturn = async (
+    supervisorAuthToken?: string,
+    supervisorAuthTokens?: Record<string, string>
+  ) => {
     const activeReturnItems = returnItems.filter((i) => i.returnQty > 0);
     if (activeReturnItems.length === 0) {
       setError("Please select at least 1 item quantity to return.");
@@ -168,16 +254,32 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
       credit_note_number: `CN-${returnNo}`,
       refund_mode: refundMode,
       is_blind_return: returnMode === "BLIND_RETURN",
+      supervisor_auth_token: supervisorAuthToken,
+      supervisor_auth_tokens:
+        supervisorAuthTokens && Object.keys(supervisorAuthTokens).length > 0
+          ? supervisorAuthTokens
+          : undefined,
       reason: activeReturnItems[0]?.returnReason || "Customer Return",
-      items: activeReturnItems.map((item) => ({
-        sales_invoice_item_id: item.invoiceItemId,
-        product_id: item.productId || item.sku || "PROD-GEN",
-        code: item.sku || "CODE",
-        name: item.name || "Item",
-        quantity: item.returnQty,
-        price: item.unitPrice || 0,
-        gst_rate: item.gstRate || 0,
-      })),
+      tax_total: totalTaxValue,
+      grand_total: totalRefundValue,
+      items: activeReturnItems.map((item) => {
+        const previewLine = serverPreview?.lines.find(
+          (pl) =>
+            (item.invoiceItemId && pl.invoice_item_id === String(item.invoiceItemId)) ||
+            pl.product_id === (item.productId || item.sku)
+        );
+        return {
+          sales_invoice_item_id: item.invoiceItemId,
+          product_id: item.productId || item.sku || "PROD-GEN",
+          code: item.sku || "CODE",
+          name: item.name || "Item",
+          quantity: item.returnQty,
+          price: item.unitPrice || 0,
+          gst_rate: item.gstRate || 0,
+          tax_amount: previewLine ? Number(previewLine.tax_amount) : 0,
+          total_amount: previewLine ? Number(previewLine.total_amount) : 0,
+        };
+      }),
     };
 
     try {
@@ -193,11 +295,42 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
       });
       onClose();
     } catch (err: any) {
+      const msg = String(err?.message || "");
+      if (!supervisorAuthToken && /supervisor authorization required/i.test(msg)) {
+        const nextAction = /expired/i.test(msg)
+          ? "EXPIRED_RETURN_WINDOW"
+          : /blind/i.test(msg)
+          ? "BLIND_RETURN"
+          : /threshold|exceeds/i.test(msg)
+          ? "HIGH_VALUE_RETURN"
+          : "SALES_RETURN_OVERRIDE";
+        setSupervisorActionType(nextAction);
+        setShowSupervisorModal(true);
+        return;
+      }
       // P1 Semantics: On API FAILURE -> display error in UI, remain open, do NOT call onProcessReturn
-      setError(err?.message || "Unable to process the sales return. Please review quantities and try again.");
+      setError(msg || "Unable to process the sales return. Please review quantities and try again.");
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleCompleteReturn = async () => {
+    const activeReturnItems = returnItems.filter((i) => i.returnQty > 0);
+    if (activeReturnItems.length === 0) {
+      setError("Please select at least 1 item quantity to return.");
+      return;
+    }
+
+    const requiredActions = resolveRequiredSupervisorActions();
+    if (requiredActions.length > 0) {
+      setPendingSupervisorTokens({});
+      setSupervisorActionType(requiredActions[0]);
+      setShowSupervisorModal(true);
+      return;
+    }
+
+    await submitSalesReturn();
   };
 
   return (
@@ -501,17 +634,45 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
             </button>
             <button
               type="button"
-              disabled={totalReturnedQty === 0 || submitting}
+              disabled={totalReturnedQty === 0 || submitting || previewLoading || !serverPreview}
               onClick={handleCompleteReturn}
               className="px-6 py-2.5 bg-[#ba1a1a] hover:bg-[#93000a] text-white rounded-xl text-xs font-bold transition flex items-center gap-2 shadow-sm disabled:opacity-40"
             >
-              {submitting ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle size={15} />}
-              <span>Issue Return &amp; Refund</span>
+              {submitting || previewLoading ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle size={15} />}
+              <span>{previewLoading ? "Calculating..." : "Issue Return & Refund"}</span>
             </button>
           </div>
         </div>
 
       </div>
+
+      {showSupervisorModal && (
+        <ProPosSupervisorAuthModal
+          isOpen={showSupervisorModal}
+          onClose={() => setShowSupervisorModal(false)}
+          actionType={supervisorActionType}
+          referenceId={returnContext?.invoice_id || billNumberInput.trim() || undefined}
+          maxAmount={supervisorActionType === "HIGH_VALUE_RETURN" ? totalRefundValue : undefined}
+          amountOrVariance={totalRefundValue}
+          actionDescription="Supervisor verification required for blind return, expired return window, or return above threshold."
+          onAuthorized={(authResult: SupervisorAuthResult) => {
+            const nextTokens = {
+              ...pendingSupervisorTokens,
+              [supervisorActionType]: authResult.auth_token,
+            };
+            const requiredActions = resolveRequiredSupervisorActions();
+            const remaining = requiredActions.find((act) => !nextTokens[act]);
+            if (remaining) {
+              setPendingSupervisorTokens(nextTokens);
+              setSupervisorActionType(remaining);
+              return;
+            }
+            setShowSupervisorModal(false);
+            setPendingSupervisorTokens({});
+            void submitSalesReturn(authResult.auth_token, nextTokens);
+          }}
+        />
+      )}
     </div>
   );
 };
