@@ -12,7 +12,7 @@
  * Classification: Internal
  */
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { ReturnItem } from "./types.ts";
 import {
   X,
@@ -28,7 +28,11 @@ import {
   User,
   Calendar,
 } from "lucide-react";
-import { SalesReturnService, SalesReturnContext } from "../../../services/salesReturnService.ts";
+import {
+  SalesReturnService,
+  SalesReturnContext,
+  SalesReturnPreviewResponse,
+} from "../../../services/salesReturnService.ts";
 import { ProPosSupervisorAuthModal, SupervisorActionType, SupervisorAuthResult } from "./ProPosSupervisorAuthModal.tsx";
 
 interface ExtendedReturnItem extends ReturnItem {
@@ -51,42 +55,6 @@ interface SmritiProPosSalesReturnModalProps {
   onClose: () => void;
 }
 
-export function roundHalfEven2(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  const sign = value < 0 ? -1 : 1;
-  const absScaled = Math.abs(value) * 100;
-  const floorVal = Math.floor(absScaled);
-  const frac = absScaled - floorVal;
-  const eps = 1e-8;
-  let rounded: number;
-  if (Math.abs(frac - 0.5) <= eps) {
-    rounded = floorVal % 2 === 0 ? floorVal : floorVal + 1;
-  } else if (frac > 0.5) {
-    rounded = floorVal + 1;
-  } else {
-    rounded = floorVal;
-  }
-  return (sign * rounded) / 100;
-}
-
-export function computeReturnLineAmounts(line: {
-  returnQty: number;
-  unitPrice?: number;
-  originalQty?: number;
-  taxAmount?: number;
-}): { itemTax: number; refundAmount: number } {
-  const qty = line.returnQty || 0;
-  if (qty <= 0) {
-    return { itemTax: 0, refundAmount: 0 };
-  }
-  const unitPrice = line.unitPrice ?? 0;
-  const lineUnitQty = line.originalQty && line.originalQty > 0 ? line.originalQty : 1;
-  const originalTaxPerUnit = (line.taxAmount ?? 0) / lineUnitQty;
-  const itemTax = roundHalfEven2(qty * originalTaxPerUnit);
-  const refundAmount = roundHalfEven2(qty * unitPrice + itemTax);
-  return { itemTax, refundAmount };
-}
-
 export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModalProps> = ({
   onProcessReturn,
   onClose,
@@ -95,9 +63,11 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
   const [billNumberInput, setBillNumberInput] = useState<string>("");
   const [refundMode, setRefundMode] = useState<"CASH" | "CREDIT_NOTE" | "ORIGINAL_PAYMENT">("CREDIT_NOTE");
   const [loadingContext, setLoadingContext] = useState<boolean>(false);
+  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [returnContext, setReturnContext] = useState<SalesReturnContext | null>(null);
+  const [serverPreview, setServerPreview] = useState<SalesReturnPreviewResponse | null>(null);
   const [showSupervisorModal, setShowSupervisorModal] = useState<boolean>(false);
   const [supervisorActionType, setSupervisorActionType] = useState<SupervisorActionType>("HIGH_VALUE_RETURN");
   const [pendingSupervisorTokens, setPendingSupervisorTokens] = useState<Record<string, string>>({});
@@ -105,23 +75,77 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
   // Return items list initialized empty awaiting backend context
   const [returnItems, setReturnItems] = useState<ExtendedReturnItem[]>([]);
 
-  const { totalTaxValue, totalRefundValue } = useMemo(() => {
-    let taxAcc = 0;
-    let grandAcc = 0;
-    for (const item of returnItems) {
-      const { itemTax, refundAmount } = computeReturnLineAmounts(item);
-      taxAcc += itemTax;
-      grandAcc += refundAmount;
-    }
-    return {
-      totalTaxValue: roundHalfEven2(taxAcc),
-      totalRefundValue: roundHalfEven2(grandAcc),
-    };
-  }, [returnItems]);
-
   const totalReturnedQty = useMemo(() => {
     return returnItems.reduce((acc, item) => acc + item.returnQty, 0);
   }, [returnItems]);
+
+  const previewSelectionKey = useMemo(
+    () =>
+      JSON.stringify({
+        invoiceId: returnContext?.invoice_id || "",
+        isBlind: returnMode === "BLIND_RETURN",
+        items: returnItems
+          .filter((i) => i.returnQty > 0)
+          .map((i) => ({
+            product_id: i.productId || i.sku || "PROD-GEN",
+            sales_invoice_item_id: i.invoiceItemId,
+            quantity: i.returnQty,
+          })),
+      }),
+    [returnContext?.invoice_id, returnMode, returnItems]
+  );
+
+  useEffect(() => {
+    const parsed = JSON.parse(previewSelectionKey) as {
+      invoiceId: string;
+      isBlind: boolean;
+      items: Array<{ product_id: string; sales_invoice_item_id?: string; quantity: number }>;
+    };
+    if (!parsed.invoiceId || parsed.items.length === 0) {
+      setServerPreview(null);
+      setPreviewLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setPreviewLoading(true);
+    SalesReturnService.previewReturn(parsed.invoiceId, parsed.items, parsed.isBlind)
+      .then((preview) => {
+        if (cancelled) return;
+        setServerPreview(preview);
+        setReturnItems((prev) =>
+          prev.map((row) => {
+            if (row.returnQty <= 0) {
+              return { ...row, refundAmount: 0 };
+            }
+            const matched = preview.lines.find(
+              (pl) =>
+                (row.invoiceItemId && pl.invoice_item_id === String(row.invoiceItemId)) ||
+                pl.product_id === (row.productId || row.sku)
+            );
+            return {
+              ...row,
+              refundAmount: matched ? Number(matched.total_amount) : 0,
+            };
+          })
+        );
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setServerPreview(null);
+        setError(err?.message || "Unable to compute return refund quote.");
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [previewSelectionKey]);
+
+  const totalTaxValue = serverPreview ? Number(serverPreview.tax_total) : 0;
+  const totalRefundValue = serverPreview ? Number(serverPreview.grand_total) : 0;
 
   const handleLoadBill = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -168,18 +192,16 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
   };
 
   const handleQtyChange = (index: number, qty: number) => {
+    setError(null);
+    setServerPreview(null);
     setReturnItems((prev) => {
       const next = [...prev];
       const maxAllowed = next[index].remainingQty ?? next[index].originalQty ?? 1;
       const validQty = Math.max(0, Math.min(maxAllowed, qty));
-      const updatedItem = {
+      next[index] = {
         ...next[index],
         returnQty: validQty,
-      };
-      const { refundAmount } = computeReturnLineAmounts(updatedItem);
-      next[index] = {
-        ...updatedItem,
-        refundAmount,
+        refundAmount: 0,
       };
       return next;
     });
@@ -202,24 +224,10 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
   };
 
   const resolveRequiredSupervisorActions = (): SupervisorActionType[] => {
-    const required: SupervisorActionType[] = [];
-    if (returnMode === "BLIND_RETURN") {
-      required.push("BLIND_RETURN");
+    if (serverPreview && Array.isArray(serverPreview.required_actions)) {
+      return serverPreview.required_actions as SupervisorActionType[];
     }
-    if (returnContext?.invoice_date && returnContext?.effective_policy?.return_window_days !== undefined) {
-      const invDate = new Date(`${returnContext.invoice_date.slice(0, 10)}T00:00:00Z`);
-      const now = new Date();
-      const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-      const diffDays = Math.floor((todayUtc - invDate.getTime()) / (1000 * 60 * 60 * 24));
-      if (!Number.isNaN(diffDays) && diffDays > Number(returnContext.effective_policy.return_window_days)) {
-        required.push("EXPIRED_RETURN_WINDOW");
-      }
-    }
-    const threshold = returnContext?.effective_policy?.supervisor_threshold;
-    if (typeof threshold === "number" && totalRefundValue > threshold) {
-      required.push("HIGH_VALUE_RETURN");
-    }
-    return required;
+    return [];
   };
 
   const submitSalesReturn = async (
@@ -255,7 +263,11 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
       tax_total: totalTaxValue,
       grand_total: totalRefundValue,
       items: activeReturnItems.map((item) => {
-        const { itemTax, refundAmount } = computeReturnLineAmounts(item);
+        const previewLine = serverPreview?.lines.find(
+          (pl) =>
+            (item.invoiceItemId && pl.invoice_item_id === String(item.invoiceItemId)) ||
+            pl.product_id === (item.productId || item.sku)
+        );
         return {
           sales_invoice_item_id: item.invoiceItemId,
           product_id: item.productId || item.sku || "PROD-GEN",
@@ -264,8 +276,8 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
           quantity: item.returnQty,
           price: item.unitPrice || 0,
           gst_rate: item.gstRate || 0,
-          tax_amount: itemTax,
-          total_amount: refundAmount,
+          tax_amount: previewLine ? Number(previewLine.tax_amount) : 0,
+          total_amount: previewLine ? Number(previewLine.total_amount) : 0,
         };
       }),
     };
@@ -622,12 +634,12 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
             </button>
             <button
               type="button"
-              disabled={totalReturnedQty === 0 || submitting}
+              disabled={totalReturnedQty === 0 || submitting || previewLoading || !serverPreview}
               onClick={handleCompleteReturn}
               className="px-6 py-2.5 bg-[#ba1a1a] hover:bg-[#93000a] text-white rounded-xl text-xs font-bold transition flex items-center gap-2 shadow-sm disabled:opacity-40"
             >
-              {submitting ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle size={15} />}
-              <span>Issue Return &amp; Refund</span>
+              {submitting || previewLoading ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle size={15} />}
+              <span>{previewLoading ? "Calculating..." : "Issue Return & Refund"}</span>
             </button>
           </div>
         </div>

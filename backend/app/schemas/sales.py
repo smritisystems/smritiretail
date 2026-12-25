@@ -512,6 +512,7 @@ class SalesReturnResponse(SalesReturnBase):
 
 
 class SalesReturnContextLine(BaseModel):
+    invoice_item_id: Optional[str] = None
     product_id: str
     code: str
     name: str
@@ -540,6 +541,43 @@ class SalesReturnContextResponse(BaseModel):
     effective_policy: Dict[str, Any] = {}
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class SalesReturnPreviewItem(BaseModel):
+    product_id: str = Field(..., max_length=50)
+    sales_invoice_item_id: Optional[Union[int, str]] = Field(
+        None,
+        validation_alias=AliasChoices(
+            "sales_invoice_item_id",
+            "salesInvoiceItemId",
+            "invoice_item_id",
+            "invoiceItemId",
+        ),
+    )
+    quantity: Decimal = Decimal("0.0000")
+
+
+class SalesReturnPreviewRequest(BaseModel):
+    items: List[SalesReturnPreviewItem] = []
+    is_blind_return: bool = False
+
+
+class SalesReturnPreviewLineResult(BaseModel):
+    invoice_item_id: str
+    product_id: str
+    quantity: Decimal
+    tax_amount: Decimal
+    total_amount: Decimal
+
+
+class SalesReturnPreviewResponse(BaseModel):
+    invoice_id: str
+    lines: List[SalesReturnPreviewLineResult] = []
+    tax_total: Decimal
+    grand_total: Decimal
+    supervisor_threshold: Decimal
+    threshold_exceeded: bool
+    required_actions: List[str] = []
 
 
 class EWayBillCreate(BaseModel):

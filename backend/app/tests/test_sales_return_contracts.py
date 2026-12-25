@@ -1416,7 +1416,7 @@ async def test_sr_rollback_001(db_session, db_engine):
     s = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, s)
     comp_id = comp.id
-    cashier = await _make_cashier(db_session, s, comp_id, br.id)
+    await _make_cashier(db_session, s, comp_id, br.id)
     customer = await _make_customer(db_session, s, comp_id, br.id)
     product = await _make_product(db_session, s, comp_id, br.id, stock=5)
     invoice = await _make_invoice(db_session, s, comp_id, br.id, product.id, customer.id)

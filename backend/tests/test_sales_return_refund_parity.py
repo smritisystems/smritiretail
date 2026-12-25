@@ -33,12 +33,13 @@ from app.models.pos import CashRegister, Shift
 from app.models.sales import SalesInvoice, SalesReturn
 from app.models.tenant import Branch, Company
 from app.schemas.canonical_posting import (
+    CanonicalAdjustmentItem,
     CanonicalPostingContext,
     CanonicalPostingLineItem,
     CanonicalPostingRequest,
     CanonicalTenderItem,
 )
-from app.schemas.sales import SalesReturnCreate, SalesReturnItemCreate
+from app.schemas.sales import SalesReturnCreate, SalesReturnItemCreate, SalesReturnPreviewItem, SalesReturnPreviewRequest
 from app.services.canonical_sales_writer import CanonicalSalesPostingWriter
 from app.services.sales import SalesService
 
@@ -332,6 +333,7 @@ async def _bill_canonical_invoice(
     gst_rate: Decimal,
     is_tax_inclusive: bool,
     disc_pct: Decimal = Decimal("0.00"),
+    adjustments: list | None = None,
 ):
     s = uuid.uuid4().hex[:8]
     prod: Product = env["product"]
@@ -355,6 +357,7 @@ async def _bill_canonical_invoice(
         customer_id=cust.id,
         customer_name=cust.name,
         customer_gstin="27AAACA9999Z1Z5",
+        adjustments=adjustments or [],
         items=[
             CanonicalPostingLineItem(
                 code=prod.code,
@@ -476,15 +479,15 @@ async def test_a_canonical_bill_then_return_tax_inclusive_never_exceeds_paid():
 
         sr = await _return_quantity(session, env, inv, qty=Decimal("2.0000"), step_tag="inc")
         total_refunded = Decimal(str(sr.grand_total))
-        assert total_refunded <= amount_paid, (
-            f"Tax-inclusive refund {total_refunded} exceeded amount paid {amount_paid} "
-            f"(item tax={sr.tax_total}, stored inv line total={inv.items[0].total_amount})"
+        assert total_refunded == amount_paid, (
+            f"Tax-inclusive full return {total_refunded} != amount paid {amount_paid}"
         )
+        assert Decimal(str(sr.tax_total)) == Decimal(str(inv.tax_total))
 
 
 @pytest.mark.asyncio
 async def test_b_canonical_bill_then_return_tax_exclusive_never_exceeds_paid():
-    """(b) Tax-exclusive canonical invoice (2 x ₹1,000 + 18% GST = ₹2,360 paid): full return must not exceed ₹2,360."""
+    """(b) Tax-exclusive canonical invoice (2 x ₹1,000 + 18% GST = ₹2,360 paid): full return must equal ₹2,360."""
     session_factory = get_company_sessionmaker(TEST_DB_NAME)
     async with session_factory() as session:
         env = await _provision_billing_and_return_env(
@@ -507,14 +510,15 @@ async def test_b_canonical_bill_then_return_tax_exclusive_never_exceeds_paid():
 
         sr = await _return_quantity(session, env, inv, qty=Decimal("2.0000"), step_tag="exc")
         total_refunded = Decimal(str(sr.grand_total))
-        assert total_refunded <= amount_paid, (
-            f"Tax-exclusive refund {total_refunded} exceeded amount paid {amount_paid}"
+        assert total_refunded == amount_paid, (
+            f"Tax-exclusive full return {total_refunded} != amount paid {amount_paid}"
         )
+        assert Decimal(str(sr.tax_total)) == Decimal(str(inv.tax_total))
 
 
 @pytest.mark.asyncio
 async def test_c_canonical_bill_then_return_discounted_never_exceeds_paid():
-    """(c) Discounted canonical invoice (2 x ₹1,000 less 10% disc + 18% GST = ₹2,124 paid): full return must not exceed ₹2,124."""
+    """(c) Discounted canonical invoice (2 x ₹1,000 less 10% disc + 18% GST = ₹2,124 paid): full return must equal ₹2,124."""
     session_factory = get_company_sessionmaker(TEST_DB_NAME)
     async with session_factory() as session:
         env = await _provision_billing_and_return_env(
@@ -539,15 +543,15 @@ async def test_c_canonical_bill_then_return_discounted_never_exceeds_paid():
 
         sr = await _return_quantity(session, env, inv, qty=Decimal("2.0000"), step_tag="disc")
         total_refunded = Decimal(str(sr.grand_total))
-        assert total_refunded <= amount_paid, (
-            f"Discounted refund {total_refunded} exceeded amount paid {amount_paid} "
-            f"(stored inv line total={inv.items[0].total_amount}, disc_pct={inv.items[0].disc_pct})"
+        assert total_refunded == amount_paid, (
+            f"Discounted full return {total_refunded} != amount paid {amount_paid}"
         )
+        assert Decimal(str(sr.tax_total)) == Decimal(str(inv.tax_total))
 
 
 @pytest.mark.asyncio
 async def test_d_canonical_bill_then_partial_returns_in_several_steps_never_exceed_paid():
-    """(d) Multi-step partial returns (3 units returned 1 + 1 + 1): cumulative refunded must never exceed paid."""
+    """(d) Multi-step partial returns (3 units returned 1 + 1 + 1): cumulative refunded must equal paid exactly."""
     session_factory = get_company_sessionmaker(TEST_DB_NAME)
     async with session_factory() as session:
         # Case d1: tax-exclusive with fractional tax rounding (3 x ₹2.82 + 18% GST = ₹8.46 + ₹1.52 = ₹9.98)
@@ -570,14 +574,16 @@ async def test_d_canonical_bill_then_partial_returns_in_several_steps_never_exce
         assert paid_ex == Decimal("9.98")
 
         ex_refunds = []
+        ex_taxes = []
         for idx in range(3):
             sr_step = await _return_quantity(session, env_ex, inv_ex, qty=Decimal("1.0000"), step_tag=f"p-ex-{idx+1}")
             ex_refunds.append(Decimal(str(sr_step.grand_total)))
+            ex_taxes.append(Decimal(str(sr_step.tax_total)))
         cum_ex = sum(ex_refunds, Decimal("0.00"))
-        assert cum_ex <= paid_ex, (
-            f"Multi-step tax-exclusive partial refunds {ex_refunds} (sum={cum_ex}) "
-            f"exceeded amount paid {paid_ex}"
+        assert cum_ex == paid_ex, (
+            f"Multi-step tax-exclusive partial refunds {ex_refunds} (sum={cum_ex}) != amount paid {paid_ex}"
         )
+        assert sum(ex_taxes, Decimal("0.00")) == Decimal(str(inv_ex.tax_total))
 
         # Case d2: tax-inclusive 3 units (3 x ₹100.00 incl. 18% GST = ₹300.00) returned in 3 steps
         env_inc = await _provision_billing_and_return_env(
@@ -599,11 +605,223 @@ async def test_d_canonical_bill_then_partial_returns_in_several_steps_never_exce
         assert paid_inc == Decimal("300.00")
 
         inc_refunds = []
+        inc_taxes = []
         for idx in range(3):
             sr_step = await _return_quantity(session, env_inc, inv_inc, qty=Decimal("1.0000"), step_tag=f"p-inc-{idx+1}")
             inc_refunds.append(Decimal(str(sr_step.grand_total)))
+            inc_taxes.append(Decimal(str(sr_step.tax_total)))
         cum_inc = sum(inc_refunds, Decimal("0.00"))
-        assert cum_inc <= paid_inc, (
-            f"Multi-step tax-inclusive partial refunds {inc_refunds} (sum={cum_inc}) "
-            f"exceeded amount paid {paid_inc}"
+        assert cum_inc == paid_inc, (
+            f"Multi-step tax-inclusive partial refunds {inc_refunds} (sum={cum_inc}) != amount paid {paid_inc}"
         )
+        assert sum(inc_taxes, Decimal("0.00")) == Decimal(str(inv_inc.tax_total))
+
+
+@pytest.mark.asyncio
+async def test_e_canonical_bill_level_discount_return_exact_equality():
+    """(e) Bill-level pre-tax and post-tax deductions: full return (single or multi-step) must equal amount paid."""
+    session_factory = get_company_sessionmaker(TEST_DB_NAME)
+    async with session_factory() as session:
+        # e1: Post-tax bill-level allowance / deduction (2 x ₹590 incl. GST = ₹1,180 less ₹80 post-tax deduction = ₹1,100 paid)
+        env_post = await _provision_billing_and_return_env(
+            session,
+            unit_price=Decimal("590.00"),
+            mrp=Decimal("590.00"),
+            gst_rate=Decimal("18.00"),
+        )
+        res_post, inv_post = await _bill_canonical_invoice(
+            session,
+            env_post,
+            quantity=Decimal("2.0000"),
+            unit_price=Decimal("590.00"),
+            mrp=Decimal("590.00"),
+            gst_rate=Decimal("18.00"),
+            is_tax_inclusive=True,
+            adjustments=[
+                CanonicalAdjustmentItem(
+                    code="BILL_DISC",
+                    name="Bill Level Cash Allowance",
+                    adjustment_type="DEDUCTION",
+                    timing="POST_TAX",
+                    tax_treatment="EXEMPT",
+                    amount=Decimal("80.00"),
+                )
+            ],
+        )
+        paid_post = Decimal(str(res_post.paid_amount - res_post.change_amount))
+        assert paid_post == Decimal("1100.00")
+
+        step1 = await _return_quantity(session, env_post, inv_post, qty=Decimal("1.0000"), step_tag="bd-post-1")
+        step2 = await _return_quantity(session, env_post, inv_post, qty=Decimal("1.0000"), step_tag="bd-post-2")
+        total_post = Decimal(str(step1.grand_total)) + Decimal(str(step2.grand_total))
+        assert total_post == paid_post
+
+        # e2: Pre-tax composite deduction (2 x ₹590 incl. GST less ₹100 composite adjustment)
+        env_pre = await _provision_billing_and_return_env(
+            session,
+            unit_price=Decimal("590.00"),
+            mrp=Decimal("590.00"),
+            gst_rate=Decimal("18.00"),
+        )
+        res_pre, inv_pre = await _bill_canonical_invoice(
+            session,
+            env_pre,
+            quantity=Decimal("2.0000"),
+            unit_price=Decimal("590.00"),
+            mrp=Decimal("590.00"),
+            gst_rate=Decimal("18.00"),
+            is_tax_inclusive=True,
+            adjustments=[
+                CanonicalAdjustmentItem(
+                    code="BULK_REBATE",
+                    name="Pre-Tax Bill Deduction",
+                    adjustment_type="DEDUCTION",
+                    timing="PRE_TAX",
+                    tax_treatment="COMPOSITE",
+                    amount=Decimal("100.00"),
+                )
+            ],
+        )
+        paid_pre = Decimal(str(res_pre.paid_amount - res_pre.change_amount))
+        assert paid_pre == Decimal("1080.00")
+
+        sr_pre = await _return_quantity(session, env_pre, inv_pre, qty=Decimal("2.0000"), step_tag="bd-pre-full")
+        assert Decimal(str(sr_pre.grand_total)) == paid_pre
+
+
+@pytest.mark.asyncio
+async def test_f_canonical_bill_round_off_return_exact_equality():
+    """(f) Invoice round-off (fractional canonical round_off + negative/positive rounding_amount) returns exact paid total."""
+    session_factory = get_company_sessionmaker(TEST_DB_NAME)
+    async with session_factory() as session:
+        # f1: Canonical invoice with 3-decimal post-tax deduction producing non-zero rounding_amount
+        env_canon = await _provision_billing_and_return_env(
+            session,
+            unit_price=Decimal("500.00"),
+            mrp=Decimal("500.00"),
+            gst_rate=Decimal("18.00"),
+        )
+        res_canon, inv_canon = await _bill_canonical_invoice(
+            session,
+            env_canon,
+            quantity=Decimal("2.0000"),
+            unit_price=Decimal("500.00"),
+            mrp=Decimal("500.00"),
+            gst_rate=Decimal("18.00"),
+            is_tax_inclusive=True,
+            adjustments=[
+                CanonicalAdjustmentItem(
+                    code="ROUND_ADJ",
+                    name="Sub-paisa Adjustment",
+                    adjustment_type="DEDUCTION",
+                    timing="POST_TAX",
+                    tax_treatment="EXEMPT",
+                    amount=Decimal("10.004"),
+                )
+            ],
+        )
+        paid_canon = Decimal(str(res_canon.paid_amount - res_canon.change_amount))
+        assert res_canon.round_off != Decimal("0")
+        sr_canon = await _return_quantity(session, env_canon, inv_canon, qty=Decimal("2.0000"), step_tag="rnd-canon")
+        assert Decimal(str(sr_canon.grand_total)) == paid_canon
+
+        # f2: Multi-step return on an invoice rounded to whole rupee (negative round-off: 100.35 -> 100.00 paid)
+        env_neg = await _provision_billing_and_return_env(
+            session,
+            unit_price=Decimal("50.17"),
+            mrp=Decimal("60.00"),
+            gst_rate=Decimal("0.00"),
+        )
+        _, inv_neg = await _bill_canonical_invoice(
+            session,
+            env_neg,
+            quantity=Decimal("2.0000"),
+            unit_price=Decimal("50.17"),
+            mrp=Decimal("60.00"),
+            gst_rate=Decimal("0.00"),
+            is_tax_inclusive=True,
+        )
+        # Simulate whole-rupee round-off (-0.34 -> 100.00 paid)
+        inv_neg.rounding_amount = Decimal("-0.3400")
+        inv_neg.grand_total = Decimal("100.00")
+        inv_neg.net_amount = Decimal("100.00")
+        inv_neg.paid_amount = Decimal("100.00")
+        await session.commit()
+
+        r1 = await _return_quantity(session, env_neg, inv_neg, qty=Decimal("1.0000"), step_tag="rnd-neg-1")
+        r2 = await _return_quantity(session, env_neg, inv_neg, qty=Decimal("1.0000"), step_tag="rnd-neg-2")
+        assert Decimal(str(r1.grand_total)) + Decimal(str(r2.grand_total)) == Decimal("100.00")
+
+        # f3: Positive round-off (99.60 -> 100.00 paid)
+        env_pos = await _provision_billing_and_return_env(
+            session,
+            unit_price=Decimal("49.80"),
+            mrp=Decimal("60.00"),
+            gst_rate=Decimal("0.00"),
+        )
+        _, inv_pos = await _bill_canonical_invoice(
+            session,
+            env_pos,
+            quantity=Decimal("2.0000"),
+            unit_price=Decimal("49.80"),
+            mrp=Decimal("60.00"),
+            gst_rate=Decimal("0.00"),
+            is_tax_inclusive=True,
+        )
+        inv_pos.rounding_amount = Decimal("0.4000")
+        inv_pos.grand_total = Decimal("100.00")
+        inv_pos.net_amount = Decimal("100.00")
+        inv_pos.paid_amount = Decimal("100.00")
+        await session.commit()
+
+        sr_pos = await _return_quantity(session, env_pos, inv_pos, qty=Decimal("2.0000"), step_tag="rnd-pos")
+        assert Decimal(str(sr_pos.grand_total)) == Decimal("100.00")
+
+
+@pytest.mark.asyncio
+async def test_g_preview_sales_return_matches_create_sales_return():
+    """(g) Server preview_sales_return computes identical line totals, tax_total, grand_total, and threshold check."""
+    session_factory = get_company_sessionmaker(TEST_DB_NAME)
+    async with session_factory() as session:
+        env = await _provision_billing_and_return_env(
+            session,
+            unit_price=Decimal("1000.00"),
+            mrp=Decimal("1180.00"),
+            gst_rate=Decimal("18.00"),
+            max_discount_percent=Decimal("15.00"),
+        )
+        _, inv = await _bill_canonical_invoice(
+            session,
+            env,
+            quantity=Decimal("3.0000"),
+            unit_price=Decimal("1000.00"),
+            mrp=Decimal("1180.00"),
+            gst_rate=Decimal("18.00"),
+            is_tax_inclusive=False,
+            disc_pct=Decimal("10.00"),
+        )
+        tenant = TenantContext(
+            company_id=TEST_COMPANY_ID,
+            branch_id=TEST_BRANCH_ID,
+            user_id=env["user"].id,
+            role=UserRole.CASHIER,
+        )
+        svc = SalesService(db=session, tenant_ctx=tenant)
+        inv_item = inv.items[0]
+        preview = await svc.preview_sales_return(
+            inv.id,
+            SalesReturnPreviewRequest(
+                items=[
+                    SalesReturnPreviewItem(
+                        product_id=env["product"].id,
+                        sales_invoice_item_id=inv_item.id,
+                        quantity=Decimal("1.0000"),
+                    )
+                ]
+            ),
+        )
+        sr = await _return_quantity(session, env, inv, qty=Decimal("1.0000"), step_tag="prev-1")
+        assert Decimal(str(preview["grand_total"])) == Decimal(str(sr.grand_total))
+        assert Decimal(str(preview["tax_total"])) == Decimal(str(sr.tax_total))
+        assert len(preview["lines"]) == 1
+        assert Decimal(str(preview["lines"][0]["total_amount"])) == Decimal(str(sr.items[0].total_amount))

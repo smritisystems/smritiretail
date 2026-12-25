@@ -25,6 +25,8 @@ from ...schemas.sales import (
     SalesOrderCreate, SalesOrderUpdate, SalesOrderResponse, SalesOrderItemResponse, SalesOrderInvoiceAllocationResponse, SalesOrderLineActionRequest,
     SalesReturnCreate, SalesReturnUpdate, SalesReturnResponse, SalesReturnItemResponse,
     SalesReturnContextResponse,
+    SalesReturnPreviewRequest,
+    SalesReturnPreviewResponse,
     EWayBillCreate, EWayBillResponse,
 )
 
@@ -860,6 +862,30 @@ async def get_sales_invoice_return_context(
     """Retrieve authoritative sales invoice return context including remaining quantities and effective policy."""
     service = SalesService(db, tenant_ctx, control_db=control_db)
     return await service.get_sales_return_context(invoice_id)
+
+
+@router.post(
+    "/invoices/{invoice_id}/return-preview",
+    response_model=SalesReturnPreviewResponse,
+    summary="Compute Authoritative Server Refund Preview for Sales Return",
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
+)
+@router.post(
+    "/{invoice_id}/return-preview",
+    response_model=SalesReturnPreviewResponse,
+    summary="Compute Authoritative Server Refund Preview for Sales Return (Direct Route)",
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
+)
+async def preview_sales_invoice_return(
+    invoice_id: str,
+    preview_in: SalesReturnPreviewRequest,
+    control_db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Compute exact server refund amounts, GST split, and required supervisor actions without mutating DB."""
+    service = SalesService(db, tenant_ctx, control_db=control_db)
+    return await service.preview_sales_return(invoice_id, preview_in)
 
 
 @router.post(

@@ -68,6 +68,41 @@ describe("SalesReturnService — Authoritative Sales Return API Client", () => {
     expect(result.effective_policy.return_window_days).toBe(30);
   });
 
+  it("previewReturn posts selected return items and receives authoritative server quote", async () => {
+    const mockPreview = {
+      invoice_id: "INV-2026-001",
+      lines: [
+        {
+          invoice_item_id: "101",
+          product_id: "PRD-001",
+          quantity: 1,
+          tax_amount: 179.82,
+          total_amount: 1178.82,
+        },
+      ],
+      tax_total: 179.82,
+      grand_total: 1178.82,
+      supervisor_threshold: 5000,
+      threshold_exceeded: false,
+      required_actions: [],
+    };
+    const spy = vi.spyOn(apiModule, "apiFetchV1").mockResolvedValueOnce(mockPreview);
+
+    const result = await SalesReturnService.previewReturn(
+      "INV-2026-001",
+      [{ product_id: "PRD-001", sales_invoice_item_id: "101", quantity: 1 }],
+      false
+    );
+    expect(spy).toHaveBeenCalledWith("/sales/invoices/INV-2026-001/return-preview", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [{ product_id: "PRD-001", sales_invoice_item_id: "101", quantity: 1 }],
+        is_blind_return: false,
+      }),
+    });
+    expect(result.grand_total).toBe(1178.82);
+  });
+
   it("createSalesReturn posts return payload with optional Idempotency-Key", async () => {
     const mockResponse = {
       id: "RET-001",

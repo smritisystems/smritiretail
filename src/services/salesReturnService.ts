@@ -89,6 +89,30 @@ export interface SalesReturnCreatePayload {
   items: SalesReturnItemPayload[];
 }
 
+export interface SalesReturnPreviewRequestItem {
+  product_id: string;
+  sales_invoice_item_id?: string | number;
+  quantity: number;
+}
+
+export interface SalesReturnPreviewLineResult {
+  invoice_item_id: string;
+  product_id: string;
+  quantity: number;
+  tax_amount: number;
+  total_amount: number;
+}
+
+export interface SalesReturnPreviewResponse {
+  invoice_id: string;
+  lines: SalesReturnPreviewLineResult[];
+  tax_total: number;
+  grand_total: number;
+  supervisor_threshold: number;
+  threshold_exceeded: boolean;
+  required_actions: string[];
+}
+
 export interface SalesReturnResponse {
   id: string;
   return_no: string;
@@ -117,6 +141,21 @@ export class SalesReturnService {
   static async getReturnContext(invoiceId: string): Promise<SalesReturnContext> {
     const cleanId = encodeURIComponent(invoiceId.trim());
     return await apiFetchV1<SalesReturnContext>(`/sales/invoices/${cleanId}/return-context`);
+  }
+
+  /**
+   * Computes server-authoritative return amounts, GST split, and required supervisor actions.
+   */
+  static async previewReturn(
+    invoiceId: string,
+    items: SalesReturnPreviewRequestItem[],
+    isBlindReturn: boolean = false
+  ): Promise<SalesReturnPreviewResponse> {
+    const cleanId = encodeURIComponent(invoiceId.trim());
+    return await apiFetchV1<SalesReturnPreviewResponse>(`/sales/invoices/${cleanId}/return-preview`, {
+      method: "POST",
+      body: JSON.stringify({ items, is_blind_return: isBlindReturn }),
+    });
   }
 
   /**
