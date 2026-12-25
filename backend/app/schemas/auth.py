@@ -25,7 +25,7 @@ Founders
 
 from decimal import Decimal
 from typing import Optional
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 from ..models.auth import UserRole
 
 
