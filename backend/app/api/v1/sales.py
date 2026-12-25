@@ -1059,11 +1059,13 @@ async def get_invoice_eway_bill_payload(
     "/eway-bills",
     response_model=EWayBillResponse,
     status_code=201,
+    dependencies=[Depends(require_permission("sales_billing", "EDIT"))],
 )
 @router.post(
     "/eway-bills/",
     response_model=EWayBillResponse,
     status_code=201,
+    dependencies=[Depends(require_permission("sales_billing", "EDIT"))],
 )
 async def create_eway_bill(
     req: EWayBillCreate,

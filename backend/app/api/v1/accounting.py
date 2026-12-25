@@ -105,7 +105,7 @@ async def post_journal_voucher(
     req: JournalVoucherCreate,
     db: AsyncSession = Depends(get_company_db),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER)),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.ACCOUNTANT)),
 ):
     """Post an authoritative balanced double-entry Journal Voucher (Debit == Credit)."""
     lines_data = [l.model_dump() for l in req.lines]

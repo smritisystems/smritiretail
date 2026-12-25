@@ -36,7 +36,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...api.deps import get_company_db
+from ...api.deps import get_company_db, require_role
+from ...models.auth import UserRole
 from ...models.einvoice import EInvoice, EInvoiceBatch
 from ...schemas.einvoice import (
     EInvoiceRead, EInvoiceGenerate, EInvoiceCancel,
@@ -90,6 +91,7 @@ async def list_einvoices(
     response_model=EInvoiceRead,
     status_code=status.HTTP_201_CREATED,
     tags=["E-Invoice Studio"],
+    dependencies=[Depends(require_role(UserRole.CASHIER, UserRole.MANAGER, UserRole.ACCOUNTANT))],
 )
 async def generate_einvoice(
     payload: EInvoiceGenerate,
@@ -133,7 +135,12 @@ async def generate_einvoice(
 
 # --- Cancel IRN --------------------------------------------------------------
 
-@router.post("/einvoice/cancel", response_model=EInvoiceRead, tags=["E-Invoice Studio"])
+@router.post(
+    "/einvoice/cancel",
+    response_model=EInvoiceRead,
+    tags=["E-Invoice Studio"],
+    dependencies=[Depends(require_role(UserRole.MANAGER, UserRole.ACCOUNTANT))],
+)
 async def cancel_einvoice(
     payload: EInvoiceCancel,
     db: AsyncSession = Depends(get_company_db),
@@ -196,6 +203,7 @@ async def get_einvoice(
     response_model=EInvoiceBatchRead,
     status_code=status.HTTP_201_CREATED,
     tags=["E-Invoice Studio"],
+    dependencies=[Depends(require_role(UserRole.MANAGER, UserRole.ACCOUNTANT))],
 )
 async def submit_einvoice_batch(
     payload: EInvoiceBatchCreate,

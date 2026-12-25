@@ -22,7 +22,15 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import TenantContext, get_company_db, get_db, get_tenant_context, require_permission
+from app.api.deps import (
+    TenantContext,
+    get_company_db,
+    get_db,
+    get_tenant_context,
+    require_permission,
+    require_role,
+)
+from app.models.auth import UserRole
 from app.compliance.exceptions import PolicyViolationException
 from app.compliance.schemas.compliance import (
     CancelComplianceDocRequest,
@@ -441,7 +449,8 @@ async def list_connectors(
     "/einvoice/generate",
     response_model=EInvoiceResponse,
     summary="Generate GSTN E-Invoice (IRN & QR)",
-    description="Transforms sales tax invoice into GSTN INV-01 format, computes IRN hash, and generates signed QR code."
+    description="Transforms sales tax invoice into GSTN INV-01 format, computes IRN hash, and generates signed QR code.",
+    dependencies=[Depends(require_role(UserRole.CASHIER, UserRole.MANAGER, UserRole.ACCOUNTANT))],
 )
 async def generate_einvoice_endpoint(
     payload: EInvoiceGenerationRequest,
@@ -459,7 +468,8 @@ async def generate_einvoice_endpoint(
 @router.post(
     "/einvoice/cancel",
     summary="Cancel GSTN E-Invoice (IRN)",
-    description="Cancels an active IRN within the statutory 24-hour window."
+    description="Cancels an active IRN within the statutory 24-hour window.",
+    dependencies=[Depends(require_role(UserRole.MANAGER, UserRole.ACCOUNTANT))],
 )
 async def cancel_einvoice_endpoint(
     payload: CancelComplianceDocRequest,
@@ -478,7 +488,8 @@ async def cancel_einvoice_endpoint(
     "/ewaybill/generate",
     response_model=EWayBillResponse,
     summary="Generate NIC E-Way Bill",
-    description="Generates statutory 12-digit E-Way Bill Part A and Part B with distance-based validity."
+    description="Generates statutory 12-digit E-Way Bill Part A and Part B with distance-based validity.",
+    dependencies=[Depends(require_permission("sales_billing", "EDIT"))],
 )
 async def generate_ewaybill_endpoint(
     payload: EWayBillGenerationRequest,
@@ -496,7 +507,8 @@ async def generate_ewaybill_endpoint(
 @router.post(
     "/ewaybill/cancel",
     summary="Cancel NIC E-Way Bill",
-    description="Cancels an active E-Way Bill within 24 hours of generation."
+    description="Cancels an active E-Way Bill within 24 hours of generation.",
+    dependencies=[Depends(require_role(UserRole.MANAGER, UserRole.ACCOUNTANT))],
 )
 async def cancel_ewaybill_endpoint(
     payload: CancelComplianceDocRequest,
