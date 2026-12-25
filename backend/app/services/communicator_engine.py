@@ -12,15 +12,23 @@ License      : Proprietary Commercial Software
 Classification: Internal
 """
 
+import base64
+import hashlib
+import hmac
+import json
+import os
 import re
 import uuid
-import json
-from datetime import datetime, timezone, timedelta
-from typing import Optional, List, Dict, Any, Tuple
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, desc
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import parse_qsl
 
-from app.models.communicator import CommunicatorTemplate, CommunicatorLog
+from fastapi import HTTPException, status
+from sqlalchemy import desc, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.communicator import CommunicatorLog, CommunicatorTemplate
+from app.models.integration_hub import IntegrationCredentialReference, IntegrationRegistry
 from app.models.party import Party
 from app.schemas.communicator import (
     CommChannel,
@@ -571,8 +579,263 @@ class CommunicatorEngine:
         )
 
     # -----------------------------------------------------------------------
-    # Inbound Webhook Delivery Receipt Processing
+    # Inbound Webhook Delivery Receipt Processing & Signature Verification
     # -----------------------------------------------------------------------
+    _PROVIDER_CANONICAL_MAP: dict[str, str] = {
+        "meta_whatsapp": "META_WHATSAPP_CLOUD",
+        "meta_whatsapp_cloud": "META_WHATSAPP_CLOUD",
+        "whatsapp": "META_WHATSAPP_CLOUD",
+        "gupshup": "GUPSHUP_SMS",
+        "gupshup_sms": "GUPSHUP_SMS",
+        "sms": "GUPSHUP_SMS",
+        "twilio": "TWILIO",
+        "twilio_sms": "TWILIO",
+        "aws_ses": "AWS_SES",
+        "ses": "AWS_SES",
+        "email": "AWS_SES",
+        "firebase_fcm": "FIREBASE_FCM",
+        "fcm": "FIREBASE_FCM",
+        "push": "FIREBASE_FCM",
+    }
+
+    @classmethod
+    def canonicalize_provider(cls, provider: str) -> str:
+        raw = str(provider or "").strip().lower().replace("-", "_").replace(" ", "_")
+        return cls._PROVIDER_CANONICAL_MAP.get(raw, raw.upper())
+
+    @staticmethod
+    def verify_provider_signature(
+        *,
+        canonical_provider: str,
+        raw_body: bytes,
+        headers: dict[str, str],
+        secret: str,
+        request_url: str | None = None,
+    ) -> bool:
+        """
+        Verify inbound webhook cryptographic signatures using constant-time comparison.
+        Supports X-Hub-Signature-256 (Meta), generic HMAC-SHA256 headers
+        (X-Communicator-Signature, X-Webhook-Signature, X-Signature-256),
+        and X-Twilio-Signature (HMAC-SHA1 Base64) when provider is TWILIO.
+        """
+        if not secret or not headers:
+            return False
+
+        norm = {k.lower(): v.strip() for k, v in headers.items() if v}
+
+        if canonical_provider == "TWILIO" and "x-twilio-signature" in norm and request_url:
+            twilio_sig = norm["x-twilio-signature"]
+            content_type = norm.get("content-type", "").lower()
+            signed_payload = request_url
+            if "application/x-www-form-urlencoded" in content_type:
+                params = sorted(parse_qsl(raw_body.decode("utf-8", errors="replace"), keep_blank_values=True))
+                signed_payload = request_url + "".join(f"{k}{v}" for k, v in params)
+            expected_twilio = base64.b64encode(
+                hmac.new(secret.encode("utf-8"), signed_payload.encode("utf-8"), hashlib.sha1).digest()
+            ).decode("utf-8")
+            if hmac.compare_digest(expected_twilio, twilio_sig):
+                return True
+
+        sig_header = (
+            norm.get("x-hub-signature-256")
+            or norm.get("x-communicator-signature")
+            or norm.get("x-webhook-signature")
+            or norm.get("x-signature-256")
+        )
+        if not sig_header:
+            return False
+
+        clean_sig = sig_header[7:].strip() if sig_header.lower().startswith("sha256=") else sig_header
+        secret_bytes = secret.encode("utf-8")
+        computed_hex = hmac.new(secret_bytes, raw_body, hashlib.sha256).hexdigest()
+        if hmac.compare_digest(computed_hex.lower(), clean_sig.lower()):
+            return True
+
+        computed_b64 = base64.b64encode(
+            hmac.new(secret_bytes, raw_body, hashlib.sha256).digest()
+        ).decode("utf-8")
+        return hmac.compare_digest(computed_b64, clean_sig)
+
+    @classmethod
+    async def _load_trusted_webhook_routes(
+        cls,
+        control_db: AsyncSession,
+        canonical_provider: str,
+    ) -> list[tuple[str, str]]:
+        """
+        Resolve trusted (company_id, webhook_secret) pairs for a provider from:
+          1. COMMUNICATOR_WEBHOOK_CONFIG JSON env setting
+          2. Provider-scoped env pair (COMMUNICATOR_WEBHOOK_<PROVIDER>_COMPANY_ID + _SECRET)
+          3. Control-plane IntegrationRegistry + IntegrationCredentialReference
+        Never returns COMP-001 as an implicit default.
+        """
+        routes: list[tuple[str, str]] = []
+
+        # 1. Explicit JSON config mapping
+        raw_cfg = (os.getenv("COMMUNICATOR_WEBHOOK_CONFIG") or "").strip()
+        if raw_cfg:
+            try:
+                parsed = json.loads(raw_cfg)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Invalid COMMUNICATOR_WEBHOOK_CONFIG configuration.",
+                ) from exc
+
+            if isinstance(parsed, dict):
+                for cfg_key, cfg_val in parsed.items():
+                    if cls.canonicalize_provider(cfg_key) != canonical_provider:
+                        continue
+                    items = cfg_val if isinstance(cfg_val, list) else [cfg_val]
+                    for entry in items:
+                        if not isinstance(entry, dict):
+                            continue
+                        if "company_id" in entry:
+                            cid = str(entry.get("company_id") or "").strip()
+                            sec = str(entry.get("secret") or "").strip()
+                            if not sec and entry.get("secret_env"):
+                                sec = str(os.getenv(str(entry["secret_env"])) or "").strip()
+                            if cid and sec:
+                                routes.append((cid, sec))
+                        else:
+                            for cid_k, sub in entry.items():
+                                if not isinstance(sub, dict):
+                                    continue
+                                cid = str(cid_k).strip()
+                                sec = str(sub.get("secret") or "").strip()
+                                if not sec and sub.get("secret_env"):
+                                    sec = str(os.getenv(str(sub["secret_env"])) or "").strip()
+                                if cid and sec:
+                                    routes.append((cid, sec))
+
+        # 2. Explicit per-provider environment variable pair
+        prov_env_prefix = f"COMMUNICATOR_WEBHOOK_{canonical_provider}"
+        env_cid = (os.getenv(f"{prov_env_prefix}_COMPANY_ID") or "").strip()
+        env_sec = (os.getenv(f"{prov_env_prefix}_SECRET") or "").strip()
+        if env_cid and env_sec:
+            routes.append((env_cid, env_sec))
+
+        # 3. Control-plane IntegrationRegistry + IntegrationCredentialReference
+        reg_stmt = select(IntegrationRegistry).where(
+            IntegrationRegistry.integration_category == "COMMUNICATION",
+            IntegrationRegistry.trigger_mode == "WEBHOOK",
+            IntegrationRegistry.is_active.is_(True),
+            IntegrationRegistry.is_deleted.is_(False),
+        )
+        registries = (await control_db.execute(reg_stmt)).scalars().all()
+        for reg in registries:
+            cfg = reg.config_defaults if isinstance(reg.config_defaults, dict) else {}
+            candidates = [
+                reg.provider_code,
+                reg.connector_code,
+                cfg.get("webhook_provider"),
+            ]
+            if not any(c and cls.canonicalize_provider(str(c)) == canonical_provider for c in candidates):
+                continue
+
+            cred_stmt = select(IntegrationCredentialReference).where(
+                IntegrationCredentialReference.integration_code == reg.code,
+                IntegrationCredentialReference.is_active.is_(True),
+            )
+            creds = (await control_db.execute(cred_stmt)).scalars().all()
+            cred_by_key = {c.credential_key: c for c in creds}
+
+            company_routes = cfg.get("company_routes")
+            if isinstance(company_routes, dict):
+                for cid_raw, r_cfg in company_routes.items():
+                    if not isinstance(r_cfg, dict):
+                        continue
+                    cid = str(cid_raw).strip()
+                    cred_key = str(r_cfg.get("credential_key") or "webhook_secret")
+                    env_name = r_cfg.get("secret_env") or (
+                        cred_by_key[cred_key].env_var_name if cred_key in cred_by_key else None
+                    )
+                    sec = str(os.getenv(str(env_name)) or "").strip() if env_name else ""
+                    if cid and sec:
+                        routes.append((cid, sec))
+
+            single_cid = str(cfg.get("company_id") or "").strip()
+            if single_cid:
+                cred_ref = (
+                    cred_by_key.get("webhook_secret")
+                    or cred_by_key.get("signing_secret")
+                    or (creds[0] if creds else None)
+                )
+                env_name = cfg.get("secret_env") or (cred_ref.env_var_name if cred_ref else None)
+                sec = str(os.getenv(str(env_name)) or "").strip() if env_name else ""
+                if sec:
+                    routes.append((single_cid, sec))
+
+        # Deduplicate preserving order
+        seen = set()
+        unique_routes: list[tuple[str, str]] = []
+        for item in routes:
+            if item not in seen:
+                seen.add(item)
+                unique_routes.append(item)
+        return unique_routes
+
+    @classmethod
+    async def resolve_and_verify_webhook(
+        cls,
+        *,
+        control_db: AsyncSession,
+        provider: str,
+        raw_body: bytes,
+        headers: dict[str, str],
+        request_url: str | None = None,
+        company_hint: str | None = None,
+    ) -> str:
+        """
+        Verify provider signature against trusted configuration and return the validated company_id.
+        Fails closed with 401/403 when configuration is absent, hint is untrusted, or signature fails.
+        """
+        canonical_provider = cls.canonicalize_provider(provider)
+        trusted_routes = await cls._load_trusted_webhook_routes(control_db, canonical_provider)
+
+        if not trusted_routes:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Webhook authentication failed: provider is not configured for signed intake.",
+            )
+
+        if company_hint:
+            clean_hint = str(company_hint).strip().upper()
+            trusted_routes = [
+                (cid, sec)
+                for cid, sec in trusted_routes
+                if cid.strip().upper() == clean_hint
+            ]
+            if not trusted_routes:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Webhook target company is not authorized in trusted provider configuration.",
+                )
+
+        matched_companies: list[str] = []
+        for cid, sec in trusted_routes:
+            if cls.verify_provider_signature(
+                canonical_provider=canonical_provider,
+                raw_body=raw_body,
+                headers=headers,
+                secret=sec,
+                request_url=request_url,
+            ):
+                if cid not in matched_companies:
+                    matched_companies.append(cid)
+
+        if not matched_companies:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or missing provider webhook signature.",
+            )
+        if len(matched_companies) > 1:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Ambiguous webhook target company; provide an authorized company identifier.",
+            )
+        return matched_companies[0]
+
     @classmethod
     async def process_delivery_webhook(
         cls,
@@ -584,12 +847,23 @@ class CommunicatorEngine:
         Processes inbound delivery status callbacks from providers (e.g. Meta WhatsApp, Twilio, SES).
         Updates corresponding CommunicatorLog state.
         """
-        # Look up log by gateway response containing gateway_message_id
+        if not company_id or not str(company_id).strip():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Target company_id is required for webhook delivery processing.",
+            )
+        escaped_msg_id = (
+            str(event.gateway_message_id or "")
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
         stmt = (
             select(CommunicatorLog)
             .where(
                 CommunicatorLog.company_id == company_id,
-                CommunicatorLog.gateway_response.ilike(f"%{event.gateway_message_id}%"),
+                CommunicatorLog.is_deleted.is_(False),
+                CommunicatorLog.gateway_response.ilike(f"%{escaped_msg_id}%", escape="\\"),
             )
             .order_by(desc(CommunicatorLog.created_at))
         )
