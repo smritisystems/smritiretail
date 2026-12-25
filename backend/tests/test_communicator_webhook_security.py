@@ -53,6 +53,14 @@ async def _ensure_company_registry(company_id: str, db_name: str, branch_id: str
             await ctrl.flush()
         br = await ctrl.get(Branch, branch_id)
         if not br:
+            existing_default = (
+                await ctrl.execute(
+                    select(Branch).where(
+                        Branch.company_id == company_id,
+                        Branch.is_default.is_(True),
+                    )
+                )
+            ).scalars().first()
             ctrl.add(
                 Branch(
                     id=branch_id,
@@ -61,7 +69,7 @@ async def _ensure_company_registry(company_id: str, db_name: str, branch_id: str
                     code=branch_id,
                     is_active=True,
                     is_deleted=False,
-                    is_default=True,
+                    is_default=existing_default is None,
                 )
             )
         reg = (
@@ -99,6 +107,14 @@ async def _ensure_company_registry(company_id: str, db_name: str, branch_id: str
             await tenant_db.flush()
         t_br = await tenant_db.get(Branch, branch_id)
         if not t_br:
+            t_existing_default = (
+                await tenant_db.execute(
+                    select(Branch).where(
+                        Branch.company_id == company_id,
+                        Branch.is_default.is_(True),
+                    )
+                )
+            ).scalars().first()
             tenant_db.add(
                 Branch(
                     id=branch_id,
@@ -107,7 +123,7 @@ async def _ensure_company_registry(company_id: str, db_name: str, branch_id: str
                     code=branch_id,
                     is_active=True,
                     is_deleted=False,
-                    is_default=True,
+                    is_default=t_existing_default is None,
                 )
             )
         await tenant_db.commit()
@@ -138,20 +154,21 @@ async def test_webhook_rejects_unsigned_and_invalid_signature_even_with_jwt(monk
     even if a logged-in user JWT or COMP-001 log exists.
     """
     await _ensure_company_registry("COMP-001", "smriti_test_001", "BR-MAIN-001")
+    signing_key = f"unit-key-{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv(
         "COMMUNICATOR_WEBHOOK_CONFIG",
         json.dumps(
             {
                 "meta_whatsapp_cloud": {
                     "company_id": "COMP-001",
-                    "secret": "whsec-test-comp001-key-999",
+                    "secret": signing_key,
                 }
             }
         ),
     )
 
     gw_id = f"wamid.unauth_{uuid.uuid4().hex[:10]}"
-    session_factory = get_company_sessionmaker("smriti001")
+    session_factory = get_company_sessionmaker("smriti_test_001")
     async with session_factory() as db:
         db.add(
             CommunicatorLog(
@@ -215,7 +232,7 @@ async def test_webhook_resolves_non_comp001_company_from_trusted_config_without_
     await _ensure_company_registry("COMP-001", "smriti_test_001", "BR-MAIN-001")
     await _ensure_company_registry("COMP-002", "smriti_test_002", "BR-002")
 
-    secret_comp002 = "whsec-meta-comp002-trusted-secret"
+    secret_comp002 = f"unit-comp002-{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv(
         "COMMUNICATOR_WEBHOOK_CONFIG",
         json.dumps(
@@ -320,7 +337,7 @@ async def test_webhook_resolves_company_from_control_plane_integration_registry(
     await _ensure_company_registry("COMP-002", "smriti_test_002", "BR-002")
     monkeypatch.delenv("COMMUNICATOR_WEBHOOK_CONFIG", raising=False)
     secret_env_name = "TEST_GUPSHUP_COMP002_WEBHOOK_SECRET"
-    secret_val = "whsec-gupshup-registry-comp002"
+    secret_val = f"unit-gupshup-{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv(secret_env_name, secret_val)
 
     int_code = f"COMM_WH_GUPSHUP_{uuid.uuid4().hex[:6].upper()}"
@@ -426,7 +443,7 @@ async def test_webhook_rejects_provider_mismatch_and_unconfigured_provider(monke
     targets an unconfigured provider must fail closed.
     """
     await _ensure_company_registry("COMP-002", "smriti_test_002", "BR-002")
-    secret = "whsec-meta-mismatch-test"
+    secret = f"unit-mismatch-{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv(
         "COMMUNICATOR_WEBHOOK_CONFIG",
         json.dumps({"meta_whatsapp_cloud": {"company_id": "COMP-002", "secret": secret}}),
