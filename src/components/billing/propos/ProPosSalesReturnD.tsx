@@ -51,6 +51,42 @@ interface SmritiProPosSalesReturnModalProps {
   onClose: () => void;
 }
 
+export function roundHalfEven2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const sign = value < 0 ? -1 : 1;
+  const absScaled = Math.abs(value) * 100;
+  const floorVal = Math.floor(absScaled);
+  const frac = absScaled - floorVal;
+  const eps = 1e-8;
+  let rounded: number;
+  if (Math.abs(frac - 0.5) <= eps) {
+    rounded = floorVal % 2 === 0 ? floorVal : floorVal + 1;
+  } else if (frac > 0.5) {
+    rounded = floorVal + 1;
+  } else {
+    rounded = floorVal;
+  }
+  return (sign * rounded) / 100;
+}
+
+export function computeReturnLineAmounts(line: {
+  returnQty: number;
+  unitPrice?: number;
+  originalQty?: number;
+  taxAmount?: number;
+}): { itemTax: number; refundAmount: number } {
+  const qty = line.returnQty || 0;
+  if (qty <= 0) {
+    return { itemTax: 0, refundAmount: 0 };
+  }
+  const unitPrice = line.unitPrice ?? 0;
+  const lineUnitQty = line.originalQty && line.originalQty > 0 ? line.originalQty : 1;
+  const originalTaxPerUnit = (line.taxAmount ?? 0) / lineUnitQty;
+  const itemTax = roundHalfEven2(qty * originalTaxPerUnit);
+  const refundAmount = roundHalfEven2(qty * unitPrice + itemTax);
+  return { itemTax, refundAmount };
+}
+
 export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModalProps> = ({
   onProcessReturn,
   onClose,
@@ -69,8 +105,18 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
   // Return items list initialized empty awaiting backend context
   const [returnItems, setReturnItems] = useState<ExtendedReturnItem[]>([]);
 
-  const totalRefundValue = useMemo(() => {
-    return returnItems.reduce((acc, item) => acc + (item.returnQty * (item.unitPrice ?? 0)), 0);
+  const { totalTaxValue, totalRefundValue } = useMemo(() => {
+    let taxAcc = 0;
+    let grandAcc = 0;
+    for (const item of returnItems) {
+      const { itemTax, refundAmount } = computeReturnLineAmounts(item);
+      taxAcc += itemTax;
+      grandAcc += refundAmount;
+    }
+    return {
+      totalTaxValue: roundHalfEven2(taxAcc),
+      totalRefundValue: roundHalfEven2(grandAcc),
+    };
   }, [returnItems]);
 
   const totalReturnedQty = useMemo(() => {
@@ -126,10 +172,14 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
       const next = [...prev];
       const maxAllowed = next[index].remainingQty ?? next[index].originalQty ?? 1;
       const validQty = Math.max(0, Math.min(maxAllowed, qty));
-      next[index] = {
+      const updatedItem = {
         ...next[index],
         returnQty: validQty,
-        refundAmount: validQty * (next[index].unitPrice ?? 0),
+      };
+      const { refundAmount } = computeReturnLineAmounts(updatedItem);
+      next[index] = {
+        ...updatedItem,
+        refundAmount,
       };
       return next;
     });
@@ -202,15 +252,22 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
           ? supervisorAuthTokens
           : undefined,
       reason: activeReturnItems[0]?.returnReason || "Customer Return",
-      items: activeReturnItems.map((item) => ({
-        sales_invoice_item_id: item.invoiceItemId,
-        product_id: item.productId || item.sku || "PROD-GEN",
-        code: item.sku || "CODE",
-        name: item.name || "Item",
-        quantity: item.returnQty,
-        price: item.unitPrice || 0,
-        gst_rate: item.gstRate || 0,
-      })),
+      tax_total: totalTaxValue,
+      grand_total: totalRefundValue,
+      items: activeReturnItems.map((item) => {
+        const { itemTax, refundAmount } = computeReturnLineAmounts(item);
+        return {
+          sales_invoice_item_id: item.invoiceItemId,
+          product_id: item.productId || item.sku || "PROD-GEN",
+          code: item.sku || "CODE",
+          name: item.name || "Item",
+          quantity: item.returnQty,
+          price: item.unitPrice || 0,
+          gst_rate: item.gstRate || 0,
+          tax_amount: itemTax,
+          total_amount: refundAmount,
+        };
+      }),
     };
 
     try {

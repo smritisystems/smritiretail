@@ -955,11 +955,12 @@ async def test_sr_inventory_001(db_session):
     """TEST-SR-INVENTORY-001: Returned items increment batch/product stock with RETURN_INWARD movement."""
     s = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, s)
-    cashier = await _make_cashier(db_session, s, comp.id, br.id)
-    customer = await _make_customer(db_session, s, comp.id, br.id)
-    product = await _make_product(db_session, s, comp.id, br.id, stock=5)
-    invoice = await _make_invoice(db_session, s, comp.id, br.id, product.id, customer.id)
-    _set_tenant(comp.id, br.id)
+    comp_id = comp.id
+    cashier = await _make_cashier(db_session, s, comp_id, br.id)
+    customer = await _make_customer(db_session, s, comp_id, br.id)
+    product = await _make_product(db_session, s, comp_id, br.id, stock=5)
+    invoice = await _make_invoice(db_session, s, comp_id, br.id, product.id, customer.id)
+    _set_tenant(comp_id, br.id)
 
     headers = _bearer(cashier, comp.id, br.id)
     sr_id = f"sr-inv-{s}"
@@ -1414,11 +1415,12 @@ async def test_sr_rollback_001(db_session, db_engine):
     """TEST-SR-ROLLBACK-001: a real internal effect created inside a transaction is rolled back when the transaction fails."""
     s = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, s)
-    cashier = await _make_cashier(db_session, s, comp.id, br.id)
-    customer = await _make_customer(db_session, s, comp.id, br.id)
-    product = await _make_product(db_session, s, comp.id, br.id, stock=5)
-    invoice = await _make_invoice(db_session, s, comp.id, br.id, product.id, customer.id)
-    _set_tenant(comp.id, br.id)
+    comp_id = comp.id
+    cashier = await _make_cashier(db_session, s, comp_id, br.id)
+    customer = await _make_customer(db_session, s, comp_id, br.id)
+    product = await _make_product(db_session, s, comp_id, br.id, stock=5)
+    invoice = await _make_invoice(db_session, s, comp_id, br.id, product.id, customer.id)
+    _set_tenant(comp_id, br.id)
 
     return_id = f"sr-rollback-{s}"
     return_no = f"RET-ROLLBACK-{s}"
@@ -1483,21 +1485,21 @@ async def test_sr_rollback_001(db_session, db_engine):
     async with async_session() as fresh_session:
         sr_after = (await fresh_session.execute(select(SalesReturn).where(
             SalesReturn.id == return_id,
-            SalesReturn.company_id == comp.id,
+            SalesReturn.company_id == comp_id,
         ))).scalars().first()
         item_after = (await fresh_session.execute(select(SalesReturnItem).where(
             SalesReturnItem.return_id == return_id,
         ))).scalars().first()
         movement_after = (await fresh_session.execute(select(StockMovement).where(
             StockMovement.reference_doc_id == return_id,
-            StockMovement.company_id == comp.id,
+            StockMovement.company_id == comp_id,
         ))).scalars().first()
         payment_after = (await fresh_session.execute(select(PaymentTransaction).where(
             PaymentTransaction.reference_doc_id == return_id,
-            PaymentTransaction.company_id == comp.id,
+            PaymentTransaction.company_id == comp_id,
         ))).scalars().first()
         audit_after = (await fresh_session.execute(select(ComplianceImmutableAuditLog).where(
-            ComplianceImmutableAuditLog.company_id == comp.id,
+            ComplianceImmutableAuditLog.company_id == comp_id,
             ComplianceImmutableAuditLog.entity_id == return_id,
             ComplianceImmutableAuditLog.event_type == "RETURN_CREATED",
         ))).scalars().first()
@@ -1702,15 +1704,16 @@ async def test_sr_err_001(db_session):
     assert res.status_code == 404
 
 
-async def test_sr_rollback_001(db_session):
-    """TEST-SR-ROLLBACK-001: Internal failure rolls back entire atomic transaction leaving no phantom records."""
+async def test_sr_rollback_002(db_session):
+    """TEST-SR-ROLLBACK-002: Internal failure rolls back entire atomic transaction leaving no phantom records."""
     s = uuid.uuid4().hex[:6]
     comp, br = await _make_tenant(db_session, s)
-    cashier = await _make_cashier(db_session, s, comp.id, br.id)
-    customer = await _make_customer(db_session, s, comp.id, br.id)
-    product = await _make_product(db_session, s, comp.id, br.id, stock=5)
-    invoice = await _make_invoice(db_session, s, comp.id, br.id, product.id, customer.id)
-    _set_tenant(comp.id, br.id)
+    comp_id = comp.id
+    cashier = await _make_cashier(db_session, s, comp_id, br.id)
+    customer = await _make_customer(db_session, s, comp_id, br.id)
+    product = await _make_product(db_session, s, comp_id, br.id, stock=5)
+    invoice = await _make_invoice(db_session, s, comp_id, br.id, product.id, customer.id)
+    _set_tenant(comp_id, br.id)
 
     headers = _bearer(cashier, comp.id, br.id)
     payload = {

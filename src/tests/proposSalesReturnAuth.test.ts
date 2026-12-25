@@ -18,7 +18,11 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { SmritiProPosSalesReturnModal } from "../components/billing/propos/ProPosSalesReturnD";
+import {
+  SmritiProPosSalesReturnModal,
+  roundHalfEven2,
+  computeReturnLineAmounts,
+} from "../components/billing/propos/ProPosSalesReturnD";
 import { ProcessSalesReturnModal } from "../components/ProcessSalesReturn";
 import * as apiFetchModule from "../lib/apiFetchV1";
 import { SalesReturnService } from "../services/salesReturnService";
@@ -287,6 +291,267 @@ describe("Frontend Return Flow — Supervisor PIN & Token Enforcement", () => {
         supervisor_auth_token: "signed.expired.window.jwt",
       }),
       expect.any(String)
+    );
+    await act(async () => root.unmount());
+  });
+
+  it("includes tax in threshold check, modal amount, maxAmount, and refund total (crossing threshold only after tax)", async () => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    vi.spyOn(SalesReturnService, "getReturnContext").mockResolvedValue({
+      invoice_id: "inv-ret-tax-hv",
+      invoice_no: "INV-TAX-HV-1",
+      invoice_date: todayStr,
+      status: "PAID",
+      lines: [
+        {
+          invoice_item_id: "201",
+          product_id: "prod-tax-1",
+          code: "SKU-TAX-HV",
+          name: "Taxable Jacket",
+          original_quantity: 2,
+          returned_quantity: 0,
+          remaining_quantity: 2,
+          unit_price: 4500,
+          gst_rate: 18,
+          tax_amount: 1620,
+          total_amount: 10620,
+        },
+      ],
+      effective_policy: {
+        policy_id: "pol-tax-1",
+        policy_version: 1,
+        resolution_scope: "GLOBAL",
+        return_window_days: 30,
+        allowed_refund_modes: ["CREDIT_NOTE", "CASH"],
+        allowed_return_reasons: ["Size Mismatch / Fit Issue"],
+        supervisor_threshold: 5000,
+      },
+    });
+
+    const createReturnSpy = vi.spyOn(SalesReturnService, "createSalesReturn").mockResolvedValue({
+      id: "RET-TAX-HV-1",
+      return_no: "RET-TAX-HV-1",
+      original_invoice_id: "inv-ret-tax-hv",
+      credit_note_number: "CN-RET-TAX-HV-1",
+      date: todayStr,
+      tax_total: 810,
+      grand_total: 5310,
+      status: "Completed",
+      items: [],
+    });
+
+    const verifyPinSpy = vi.spyOn(apiFetchModule, "apiFetchV1").mockResolvedValue({
+      verified: true,
+      supervisor_id: "MGR-01",
+      supervisor_name: "Store Manager",
+      action_type: "HIGH_VALUE_RETURN",
+      auth_token: "signed.tax.hv.override.jwt",
+      authorized_at: new Date().toISOString(),
+    });
+
+    const root = createRoot(container);
+    const onProcessReturn = vi.fn();
+    await act(async () => {
+      root.render(
+        React.createElement(SmritiProPosSalesReturnModal, {
+          onProcessReturn,
+          onClose: vi.fn(),
+        })
+      );
+    });
+
+    const billInput = container.querySelector('input[placeholder*="INV-001"]') as HTMLInputElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      nativeSetter?.call(billInput, "INV-TAX-HV-1");
+      billInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      billInput.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    // Qty 1: Pre-tax 4500 <= threshold 5000, but Post-tax 4500 + (1620/2 = 810) = 5310 > threshold 5000
+    const qtyInput = container.querySelector('input[type="number"]') as HTMLInputElement;
+    await act(async () => {
+      nativeSetter?.call(qtyInput, "1");
+      qtyInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    // Both row refund and footer total display tax-inclusive -₹5310.00
+    expect(container.textContent).toContain("-₹5310.00");
+
+    const submitBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Issue Return")
+    );
+    await act(async () => {
+      submitBtn!.click();
+    });
+
+    // Threshold check must have triggered supervisor modal despite pre-tax 4500 <= 5000
+    expect(createReturnSpy).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Supervisor PIN: High Value Sales Return Approval");
+    expect(container.textContent).toContain("₹5310.00");
+
+    for (const d of ["8", "4", "7", "2", "9", "1"]) {
+      const kbtn = Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === d
+      );
+      await act(async () => {
+        kbtn!.click();
+      });
+    }
+    const authBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Authorize Override")
+    );
+    await act(async () => {
+      authBtn!.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(verifyPinSpy).toHaveBeenCalledWith(
+      "/auth/verify-supervisor-pin",
+      expect.objectContaining({
+        method: "POST",
+        body: expect.objectContaining({
+          action_type: "HIGH_VALUE_RETURN",
+          reference_id: "inv-ret-tax-hv",
+          max_amount: 5310,
+        }),
+      })
+    );
+    expect(createReturnSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        original_invoice_id: "inv-ret-tax-hv",
+        supervisor_auth_token: "signed.tax.hv.override.jwt",
+        tax_total: 810,
+        grand_total: 5310,
+        items: [
+          expect.objectContaining({
+            sales_invoice_item_id: "201",
+            quantity: 1,
+            price: 4500,
+            gst_rate: 18,
+            tax_amount: 810,
+            total_amount: 5310,
+          }),
+        ],
+      })
+    );
+    await act(async () => root.unmount());
+  });
+
+  it("matches sales.py Decimal ROUND_HALF_EVEN rounding for prorated taxable return lines", async () => {
+    expect(roundHalfEven2(2.505)).toBe(2.5);
+    expect(roundHalfEven2(2.515)).toBe(2.52);
+    expect(
+      computeReturnLineAmounts({
+        returnQty: 1,
+        unitPrice: 100,
+        originalQty: 2,
+        taxAmount: 5.01,
+      })
+    ).toEqual({ itemTax: 2.5, refundAmount: 102.5 });
+    expect(
+      computeReturnLineAmounts({
+        returnQty: 1,
+        unitPrice: 100,
+        originalQty: 2,
+        taxAmount: 5.03,
+      })
+    ).toEqual({ itemTax: 2.52, refundAmount: 102.52 });
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    vi.spyOn(SalesReturnService, "getReturnContext").mockResolvedValue({
+      invoice_id: "inv-ret-round",
+      invoice_no: "INV-RND-1",
+      invoice_date: todayStr,
+      status: "PAID",
+      lines: [
+        {
+          invoice_item_id: "301",
+          product_id: "prod-rnd-1",
+          code: "SKU-RND",
+          name: "Rounded Item",
+          original_quantity: 2,
+          returned_quantity: 0,
+          remaining_quantity: 2,
+          unit_price: 100,
+          gst_rate: 2.5,
+          tax_amount: 5.01,
+          total_amount: 205.01,
+        },
+      ],
+      effective_policy: {
+        policy_id: "pol-rnd-1",
+        policy_version: 1,
+        resolution_scope: "GLOBAL",
+        return_window_days: 30,
+        allowed_refund_modes: ["CREDIT_NOTE", "CASH"],
+        allowed_return_reasons: ["Size Mismatch / Fit Issue"],
+        supervisor_threshold: 5000,
+      },
+    });
+
+    const createReturnSpy = vi.spyOn(SalesReturnService, "createSalesReturn").mockResolvedValue({
+      id: "RET-RND-1",
+      return_no: "RET-RND-1",
+      original_invoice_id: "inv-ret-round",
+      credit_note_number: "CN-RET-RND-1",
+      date: todayStr,
+      tax_total: 2.5,
+      grand_total: 102.5,
+      status: "Completed",
+      items: [],
+    });
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        React.createElement(SmritiProPosSalesReturnModal, {
+          onProcessReturn: vi.fn(),
+          onClose: vi.fn(),
+        })
+      );
+    });
+
+    const billInput = container.querySelector('input[placeholder*="INV-001"]') as HTMLInputElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      nativeSetter?.call(billInput, "INV-RND-1");
+      billInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      billInput.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    const qtyInput = container.querySelector('input[type="number"]') as HTMLInputElement;
+    await act(async () => {
+      nativeSetter?.call(qtyInput, "1");
+      qtyInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    expect(container.textContent).toContain("-₹102.50");
+
+    const submitBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Issue Return")
+    );
+    await act(async () => {
+      submitBtn!.click();
+    });
+
+    expect(createReturnSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        original_invoice_id: "inv-ret-round",
+        tax_total: 2.5,
+        grand_total: 102.5,
+        items: [
+          expect.objectContaining({
+            quantity: 1,
+            price: 100,
+            tax_amount: 2.5,
+            total_amount: 102.5,
+          }),
+        ],
+      })
     );
     await act(async () => root.unmount());
   });

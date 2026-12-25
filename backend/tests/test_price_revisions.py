@@ -1102,7 +1102,8 @@ async def test_billing_fails_closed_when_pricing_resolver_fails(sample_item_and_
                 await HeadlessBillingCore.calculate_billing(session=session, req=req)
             assert exc.value.status_code == 400
             assert exc.value.detail["code"] == "SMRITI-PRICE-RESOLVE-FAILED"
-            assert "Database pricing lock timeout" in exc.value.detail["explanation"]
+            assert "Unable to resolve a valid catalog price or statutory MRP" in exc.value.detail["explanation"]
+            assert "Database pricing lock timeout" not in exc.value.detail["explanation"]
 
 
 # ============================================================================

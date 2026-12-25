@@ -380,11 +380,23 @@ async def setup_cpo_parity_master_data():
                 branch_id=TEST_BRANCH_ID,
                 name="Main Distribution Warehouse",
                 code="WH-CPO-01",
+                pincode="400001",
+                state="Maharashtra",
                 is_active=True,
                 is_deleted=False,
             )
             session.add(wh)
             await session.flush()
+        else:
+            updated = False
+            if not wh.pincode or not str(wh.pincode).strip().isdigit() or len(str(wh.pincode).strip()) != 6:
+                wh.pincode = "400001"
+                updated = True
+            if not wh.state:
+                wh.state = "Maharashtra"
+                updated = True
+            if updated:
+                await session.flush()
 
         for pid in [TEST_PROD1_ID, TEST_PROD2_ID]:
             pbs = (await session.execute(
