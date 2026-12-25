@@ -11,6 +11,7 @@ Copyright    : © SMRITIBooks.com. All Rights Reserved.
 License      : Proprietary Commercial Software
 """
 
+import logging
 from typing import List, Dict, Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Body, Response
@@ -43,6 +44,15 @@ from ...services.printer_service import PrinterService
 from ...services.qz_security import QzSecurityService
 
 router = APIRouter()
+logger = logging.getLogger("smriti.barcode")
+
+QZ_SIGN_ALLOWED_ROLES = (
+    UserRole.SYSADMIN,
+    UserRole.MANAGER,
+    UserRole.INVENTORY_MANAGER,
+    UserRole.PURCHASE_EXECUTIVE,
+    UserRole.CASHIER,
+)
 
 __all__ = [
     "router",
@@ -301,29 +311,33 @@ async def get_qz_certificate():
     "/qz/sign",
     summary="Cryptographically Sign QZ Tray Request (GET)",
     response_class=Response,
+    dependencies=[Depends(require_role(*QZ_SIGN_ALLOWED_ROLES))],
 )
 @router.post(
     "/qz/sign",
     summary="Cryptographically Sign QZ Tray Request (POST)",
     response_class=Response,
+    dependencies=[Depends(require_role(*QZ_SIGN_ALLOWED_ROLES))],
 )
 async def sign_qz_request(
     request: Optional[str] = None,
     req_body: Optional[Dict[str, Any]] = Body(default=None),
+    current_user: User = Depends(get_current_user),
 ):
-    """Cryptographically signs the QZ Tray request payload using the server's private RSA key."""
+    """Cryptographically signs the QZ Tray request payload for authorized printing roles."""
     to_sign = request
     if not to_sign and req_body:
         to_sign = req_body.get("request") or req_body.get("data") or req_body.get("to_sign")
 
-    if not to_sign:
+    if not to_sign or not isinstance(to_sign, str) or not to_sign.strip():
         raise HTTPException(status_code=400, detail="Missing request string to sign.")
 
     try:
         signature = QzSecurityService.sign_request(to_sign)
         return Response(content=signature, media_type="text/plain")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate QZ signature: {str(e)}")
+    except Exception:
+        logger.exception("Failed to generate QZ signature for user=%s", current_user.username)
+        raise HTTPException(status_code=500, detail="Failed to generate QZ signature.")
 
 
 @router.get(
