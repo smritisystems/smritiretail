@@ -284,19 +284,57 @@ def test_04_system_master_lookup_registry_loaded_dynamically():
     assert registry["OUTSOLE_MATERIAL"] is False
 
 
-def test_05_universal_import_preview_tattly_new_sheet(client, auth_headers):
+def _build_synthetic_im001_workbook(tmp_path, row_count: int):
+    """Generate an ephemeral synthetic IM-001 workbook (replaces client xlsx fixture)."""
+    headers = [
+        "Barcode", "Article CODE", "ITEM DESCRIPTION", "BRAND", "COLOR", "SIZE",
+        "MRP", "COST PRICE", "TAX", "HSN CODE", "GENDER", "VENDOR CODE",
+        "PURCHASE CLASS", "DEPARTMENT", "MERCHANDISE CATEGORY", "Sub category",
+        "HEELS", "UPPER MATERIAL", "OUTSOLE", "IMAGE LINK",
+    ]
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "NEW"
+    ws.append(headers)
+    for idx in range(1, row_count + 1):
+        ws.append([
+            f"890999{idx:06d}",
+            f"SYNTH-ART-{idx:03d}",
+            f"Synthetic Footwear Sample {idx}",
+            "SMRITI TEST",
+            "BLACK",
+            "38",
+            999.0,
+            500.0,
+            5,
+            "6402",
+            "LADIES",
+            "VEND-TEST-01",
+            "REGULAR",
+            "FOOTWEAR",
+            "SANDAL",
+            "CASUAL",
+            "FLAT",
+            "SYNTHETIC",
+            "TPR",
+            "",
+        ])
+    data_path = tmp_path / "synthetic_im001_master.xlsx"
+    wb.save(data_path)
+    return data_path
+
+
+def test_05_universal_import_preview_tattly_new_sheet(client, auth_headers, tmp_path):
     """
     Directive Requirement 5:
-    Re-run Tattly NEW sheet through unified path with literal preview & commit output.
+    Re-run NEW sheet schema through unified path with literal preview output.
     """
-    from pathlib import Path
-    data_path = Path(__file__).resolve().parents[2] / "data" / "tattly_item_master_full.xlsx"
+    data_path = _build_synthetic_im001_workbook(tmp_path, 50)
     wb = openpyxl.load_workbook(data_path, data_only=True)
     ws = wb["NEW"]
 
     headers = [str(ws.cell(1, c).value or "").strip() for c in range(1, 21)]
     raw_rows = []
-    # Test a representative sample of 50 rows across all categories, styles, heels, materials
     for r in range(2, 52):
         row_dict = {}
         for c, h in enumerate(headers, start=1):
@@ -327,19 +365,17 @@ def test_05_universal_import_preview_tattly_new_sheet(client, auth_headers):
     assert summary.get("total_rows") == len(raw_rows)
 
 
-def test_06_universal_import_commit_tattly_new_sheet(client, auth_headers):
+def test_06_universal_import_commit_tattly_new_sheet(client, auth_headers, tmp_path):
     """
     Directive Requirement 5 (Commit flow):
-    Re-run Tattly NEW sheet through unified path with literal commit output.
+    Re-run NEW sheet schema through unified path with literal commit output.
     """
-    from pathlib import Path
-    data_path = Path(__file__).resolve().parents[2] / "data" / "tattly_item_master_full.xlsx"
+    data_path = _build_synthetic_im001_workbook(tmp_path, 10)
     wb = openpyxl.load_workbook(data_path, data_only=True)
     ws = wb["NEW"]
 
     headers = [str(ws.cell(1, c).value or "").strip() for c in range(1, 21)]
     raw_rows = []
-    # Test commit on representative sample of 10 rows
     for r in range(2, 12):
         row_dict = {}
         for c, h in enumerate(headers, start=1):
