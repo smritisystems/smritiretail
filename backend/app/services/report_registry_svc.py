@@ -15,7 +15,7 @@ SMRITI Reporting & BI Engine — Report Registry Service Layer.
 Enforces Invariants 1, 2, 3, 4, and 7:
 - Validates all requests against central registry
 - Enforces Governed Metric Dictionary formula contracts
-- Resolves Shoper 9 aliases without polluting core domain models
+- Resolves legacy report aliases without polluting core domain models
 - Constructs forensic Execution Identity Envelopes
 """
 
@@ -75,7 +75,7 @@ class ReportRegistryService:
     @classmethod
     def resolve_legacy_alias(cls, query_code: str) -> LegacyAliasResolutionResponse:
         """
-        Resolve a legacy Shoper 9 jump-code (e.g., '411', '412', 'SR202000', 'SR236300')
+        Resolve a legacy report jump-code (e.g., '411', '412', 'SR202000', 'SR236300')
         to its canonical modern SMRITI report contract.
         """
         clean_query = query_code.strip().upper()
@@ -88,8 +88,8 @@ class ReportRegistryService:
                 break
         
         for report in CANONICAL_REPORT_REGISTRY.values():
-            # Match directly against shoper_aliases
-            aliases_upper = [a.upper() for a in report.shoper_aliases]
+            # Match directly against legacy_aliases
+            aliases_upper = [a.upper() for a in report.legacy_aliases]
             if clean_query in aliases_upper:
                 return LegacyAliasResolutionResponse(
                     query_code=query_code,
@@ -115,11 +115,11 @@ class ReportRegistryService:
         )
 
     @classmethod
-    def get_all_shoper_aliases(cls) -> Dict[str, str]:
-        """Returns flat mapping of all legacy Shoper jump-codes to canonical report IDs."""
+    def get_all_legacy_aliases(cls) -> Dict[str, str]:
+        """Returns flat mapping of all legacy jump-codes to canonical report IDs."""
         mapping: Dict[str, str] = {}
         for report in CANONICAL_REPORT_REGISTRY.values():
-            for alias in report.shoper_aliases:
+            for alias in report.legacy_aliases:
                 mapping[alias] = report.report_id
         return mapping
 

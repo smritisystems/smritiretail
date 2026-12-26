@@ -15,7 +15,7 @@ SMRITI Reporting & BI Engine — Phase 1 Governance & Data Contracts Test Suite.
 Verifies Invariants 1–10:
 - Single Source of Truth Registry
 - Governed Metric Dictionary Formulas
-- Decoupled Shoper 9 Legacy Alias Resolution
+- Decoupled Legacy Alias Resolution
 - Server-Side RBAC Validation
 - Forensic 5-Vector Execution Envelope
 """
@@ -131,10 +131,10 @@ def test_pure_metric_calculations():
 
 
 # ---------------------------------------------------------------------------
-# Test 3: Decoupled Shoper 9 Legacy Alias Resolution
+# Test 3: Decoupled Legacy Alias Resolution
 # ---------------------------------------------------------------------------
 
-def test_shoper9_legacy_alias_resolution():
+def test_smrt_legacy_alias_resolution():
     """Verify legacy codes resolve without polluting the core domain."""
     # Test MnuNo aliases
     r411 = ReportRegistryService.resolve_legacy_alias("411")

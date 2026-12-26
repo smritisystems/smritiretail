@@ -28,18 +28,18 @@ from pydantic import BaseModel, Field
 class LegacyMenuItemResponse(BaseModel):
     """
     Single smriti_legacy_menu_map record.
-    Represents one Shoper9 vaMenu entry and its SMRITI mapping.
+    Represents one legacy vaMenu entry and its SMRITI mapping.
     """
     id:              str
     uuid:            str
 
-    # Shoper9 identity
-    sh9_mnu_no:      int   = Field(..., description="Shoper parent group code (MnuNo)")
-    sh9_menu_opt:    int   = Field(..., description="Shoper leaf action code (MenuOpt)")
-    sh9_mnu_name:    Optional[str] = Field(None, description="Shoper group label (MnuName)")
-    sh9_mnu_cap:     Optional[str] = Field(None, description="Shoper display caption (MnuCap)")
-    sh9_exe_name:    Optional[str] = Field(None, description="Shoper executable (ExeName)")
-    sh9_pgm_opt:     Optional[int] = Field(None, description="Shoper sub-function code (pgmopt)")
+    # Legacy identity
+    sh9_mnu_no:      int   = Field(..., description="Legacy parent group code (MnuNo)")
+    sh9_menu_opt:    int   = Field(..., description="Legacy leaf action code (MenuOpt)")
+    sh9_mnu_name:    Optional[str] = Field(None, description="Legacy group label (MnuName)")
+    sh9_mnu_cap:     Optional[str] = Field(None, description="Legacy display caption (MnuCap)")
+    sh9_exe_name:    Optional[str] = Field(None, description="Legacy executable (ExeName)")
+    sh9_pgm_opt:     Optional[int] = Field(None, description="Legacy sub-function code (pgmopt)")
     sh9_allow_closed:Optional[int] = Field(None, description="AllowWhenTrnClosed flag")
     sh9_multi_inst:  Optional[int] = Field(None, description="MultiInstance flag")
 

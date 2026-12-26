@@ -229,7 +229,7 @@ class UXFieldGovernanceGuard:
             "tags", "data"
         }
         MIGRATION_COLUMNS = {
-            "shoper_code", "legacy_code", "cst_number", "cst_date", "lst_number",
+            "smrt_code", "legacy_code", "cst_number", "cst_date", "lst_number",
             "lst_date", "flat_file_format", "delimiter", "pre_sale_form_name",
             "post_sale_form_name", "environment", "company_code", "vendor_code",
             "category_code", "style_code", "workflow_status", "tracking_mode",
@@ -262,7 +262,7 @@ class UXFieldGovernanceGuard:
                     technical_fk_count += 1
                 elif c_name in FRAMEWORK_COLUMNS or c_name.endswith("_json") or c_name.endswith("_blob"):
                     framework_count += 1
-                elif c_name in MIGRATION_COLUMNS or c_name.startswith("shoper_") or c_name.startswith("legacy_"):
+                elif c_name in MIGRATION_COLUMNS or c_name.startswith("smrt_") or c_name.startswith("legacy_"):
                     migration_count += 1
                 else:
                     unregistered_business_count += 1
@@ -717,7 +717,7 @@ All business fields in SMRITI are declared authoritatively in `backend/app/gover
 | **Audit & Temporal Columns** | {self.stats['db_columns_audit']} | `id`, `created_at`, `updated_at`, `modified_at`, `deleted_at`, `created_by`, `updated_by`, `deleted_by`, `version`, `is_deleted` |
 | **Technical & Foreign Key Columns** | {self.stats['db_columns_technical_fk']} | Foreign keys (`*_id`), technical tokens, passwords, nonces |
 | **Framework & Internal Columns** | {self.stats['db_columns_framework']} | `identity_code`, `*_json`, `metadata`, `attributes`, `extra_data`, media attachments |
-| **Migration & Support Columns** | {self.stats['db_columns_migration']} | Legacy Shoper 9 migration columns and flat file import buffers |
+| **Migration & Support Columns** | {self.stats['db_columns_migration']} | Legacy migration columns and flat file import buffers |
 | **Unregistered Business Columns** | {self.stats['db_columns_unregistered_business']} | Unmapped business columns on governed tables |
 
 ---

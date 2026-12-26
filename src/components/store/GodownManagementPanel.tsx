@@ -9,7 +9,7 @@
  * Modified     : 2026-12-26
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Internal — Simple Shoper-Style Godown & Branch Default Management
+ * Classification: Internal — Simple SMRITI-Style Godown & Branch Default Management
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";

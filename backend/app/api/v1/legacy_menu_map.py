@@ -24,9 +24,9 @@ Endpoints:
   GET /api/v1/legacy-menu-map/{id}
       Single entry by SMRITI id
   GET /api/v1/legacy-menu-map/sh9/{mnu_no}/{menu_opt}
-      Lookup by Shoper9 natural key (MnuNo, MenuOpt)
+      Lookup by legacy natural key (MnuNo, MenuOpt)
   GET /api/v1/legacy-menu-map/by-workspace/{smriti_menu_id}
-      All Shoper entries that map to a given SMRITI workspace
+      All legacy entries that map to a given SMRITI workspace
 
 Auth: All endpoints require authenticated user. Stats requires MANAGER+.
 """
@@ -223,9 +223,9 @@ async def get_legacy_entry(
 @router.get(
     "/sh9/{mnu_no}/{menu_opt}",
     response_model=LegacyMenuItemResponse,
-    summary="Lookup by Shoper9 natural key (MnuNo, MenuOpt)",
+    summary="Lookup by legacy natural key (MnuNo, MenuOpt)",
     description=(
-        "Resolve a Shoper9 vaMenu entry to its SMRITI equivalent "
+        "Resolve a legacy vaMenu entry to its SMRITI equivalent "
         "using the original MnuNo and MenuOpt keys."
     ),
 )
@@ -246,8 +246,8 @@ async def get_by_sh9_key(
         raise HTTPException(
             status_code=404,
             detail=(
-                f"No mapping found for Shoper9 MnuNo={mnu_no}, MenuOpt={menu_opt}. "
-                f"This entry may have been removed in a Shoper patch "
+                f"No mapping found for legacy MnuNo={mnu_no}, MenuOpt={menu_opt}. "
+                f"This entry may have been removed in a legacy patch "
                 f"(see SH9_MENU_DELETES.csv) or is not yet classified."
             )
         )
@@ -259,11 +259,11 @@ async def get_by_sh9_key(
 @router.get(
     "/by-workspace/{smriti_menu_id:path}",
     response_model=List[LegacyMenuSummary],
-    summary="All Shoper entries mapping to a given SMRITI workspace",
+    summary="All legacy entries mapping to a given SMRITI workspace",
     description=(
-        "Returns all legacy Shoper9 actions that map to the specified "
+        "Returns all legacy menu actions that map to the specified "
         "SMRITI menu_id (e.g. 'menu-sales', 'menu-inventory'). "
-        "Useful for validating that every required Shoper action has a "
+        "Useful for validating that every required legacy action has a "
         "SMRITI workspace equivalent before decommissioning."
     ),
 )

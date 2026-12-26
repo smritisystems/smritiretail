@@ -28,14 +28,14 @@ from app.models.payment_mode import PaymentMode
 
 
 def test_payment_modes_table_ownership_and_model():
-    """Verify payment_modes is tenant-owned and carries required Shoper 9 parity columns."""
+    """Verify payment_modes is tenant-owned and carries required SMRITI POS tender columns."""
     assert TABLE_OWNERSHIP["payment_modes"] == TableOwner.TENANT
     cols = set(PaymentMode.__table__.columns.keys())
     for required in {
         "code",
         "name",
         "parent_tender_type",
-        "shoper_pay_mode_type",
+        "smrt_pay_mode_type",
         "is_enabled",
         "is_default",
         "allow_in_pos",
@@ -63,7 +63,7 @@ def test_payment_mode_create_request_validation():
         code="HDFC_EDC",
         name="HDFC Bank Card EDC",
         parent_tender_type="CARD",
-        shoper_pay_mode_type=2,
+        smrt_pay_mode_type=2,
         mdr_pct=Decimal("1.75"),
         acquirer_name="HDFC Bank",
         requires_submission=True,

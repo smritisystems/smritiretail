@@ -11,7 +11,7 @@
  * Modified     : 2026-09-17
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Description  : Enterprise Bill Prefix & Document Serialization Service (Shoper 9 Parity & GST Rule 46b Compliance)
+ * Description  : Enterprise Bill Prefix & Document Serialization Service (SMRITI Retail OS & GST Rule 46b Compliance)
  */
 
 import { apiFetchV1 } from "../lib/apiFetchV1.ts";

@@ -9,7 +9,7 @@ Created      : 2026-12-24
 Modified     : 2026-12-24
 Copyright    : © SMRITIBooks.com. All Rights Reserved.
 License      : Proprietary Commercial Software
-Classification: Shoper 9 Parity F9 Business Analysis Dashboard Backend Unit Tests
+Classification: SMRITI Retail OS F9 Business Analysis Dashboard Backend Unit Tests
 """
 
 from datetime import date
@@ -20,7 +20,7 @@ import pytest
 from app.services.f9_dashboard_service import (
     DEFAULT_AREA_SLOTS,
     F9DashboardService,
-    SHOPER_F9_CHART_CATALOG,
+    SMRT_F9_CHART_CATALOG,
     get_financial_year_bounds,
 )
 
@@ -37,12 +37,12 @@ def _mock_exec_result(rows=None, first=None, one=None):
     return res
 
 
-def test_shoper_f9_catalog_has_all_25_charts_including_gp_discount_and_comparisons():
-    codes = [item["code"] for item in SHOPER_F9_CHART_CATALOG]
+def test_smrt_f9_catalog_has_all_25_charts_including_gp_discount_and_comparisons():
+    codes = [item["code"] for item in SMRT_F9_CHART_CATALOG]
     assert len(codes) == 25
     assert codes[0] == "CHART0"
     assert codes[-1] == "CHART24"
-    names = {item["code"]: item["name"] for item in SHOPER_F9_CHART_CATALOG}
+    names = {item["code"]: item["name"] for item in SMRT_F9_CHART_CATALOG}
     assert names["CHART20"] == "Gross Profit Monthly"
     assert names["CHART21"] == "Gross Profit Yearly"
     assert names["CHART22"] == "Discount Details (Top 20)"

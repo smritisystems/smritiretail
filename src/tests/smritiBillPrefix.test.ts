@@ -76,7 +76,7 @@ describe("SMRITI Bill Prefix & Statutory GST Rule 46(b) Suite", () => {
   });
 
   describe("Standard Out-of-the-Box Default Prefix Schemas", () => {
-    it("should provide complete Shoper 9 transaction categories and all defaults must be GST Rule 46(b) compliant", () => {
+    it("should provide complete SMRITI Retail OS transaction categories and all defaults must be GST Rule 46(b) compliant", () => {
       const defaults = SmritiBillPrefixService.getDefaultDefinitions("COMMON", true);
 
       // Must cover Sales, Cash, and Slips groups

@@ -304,6 +304,8 @@ export const mapModuleId = (id: string): string => {
     "sales_orders": "sales-orders",
     "sales_order": "sales-orders",
     "menu-sales-orders": "sales-orders",
+    "sales-order-conversion": "sales-order-conversion",
+    "pending-order-closure": "pending-order-closure",
     "supplier-dashboard": "supplier-dashboard",
     "supplier_dashboard": "supplier-dashboard",
     "supplier-dash": "supplier-dashboard",
@@ -849,7 +851,29 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
       return <CommunicatorStudioTab onNotification={addNotification} />;
     case "sales-orders":
     case "sales-order":
-      return <SalesOrderTab onClose={() => setActiveTab("sales")} />;
+    case "sales-order-conversion":
+    case "pending-order-closure":
+      return (
+        <SalesOrderTab
+          initialWorkspace={
+            tabId === "sales-order-conversion"
+              ? "conversion"
+              : tabId === "pending-order-closure"
+                ? "closure"
+                : "console"
+          }
+          onPushToBilling={(selection) => {
+            try {
+              sessionStorage.setItem("smriti_pending_so_billing", JSON.stringify(selection));
+            } catch {
+              // ignore storage quota errors
+            }
+            setActiveTab("billing-workspace");
+          }}
+          onNotification={addNotification}
+          onClose={() => setActiveTab("sales")}
+        />
+      );
     case "supplier-dashboard":
     case "supplier_dashboard":
     case "supplier-dash":

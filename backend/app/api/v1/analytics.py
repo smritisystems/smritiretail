@@ -208,7 +208,7 @@ async def trigger_analytics_daemon_cycle(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Shoper 9 Parity F9 Business Analysis Dashboard Endpoints
+# SMRITI Retail OS F9 Business Analysis Dashboard Endpoints
 # ─────────────────────────────────────────────────────────────────────────────
 
 class F9SlotConfigSchema(BaseModel):

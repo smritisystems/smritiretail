@@ -16,7 +16,7 @@ Founders
 * License    : Proprietary Commercial Software
 
 Sprint 12 -- Physical Stock Management parity.
-Shoper9 MnuNo 350/351/352 (SR323400/SR211000).
+SMRITI Retail OS MnuNo 350/351/352 (SR323400/SR211000).
 stock_takes and stock_count_lines tables now present (v1372 migration).
 """
 
@@ -97,7 +97,7 @@ async def list_stock_takes(
     current_user=Depends(get_current_user),
 ):
     """
-    PHY-001 -- Physical Stock Take Sessions (Shoper9: SR323400.EXE MnuNo 350/351).
+    PHY-001 -- Physical Stock Take Sessions (SMRITI: SR323400.EXE MnuNo 350/351).
     Lists all stock-take sessions with summary variance figures.
     """
     cmp_clause, params = _tenant_clause(tenant)
@@ -167,7 +167,7 @@ async def create_stock_take(
     current_user=Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER, UserRole.INVENTORY_MANAGER)),
 ):
     """
-    PHY-002 -- Create Physical Stock Take (Shoper9: SR323400.EXE MnuNo 350/351).
+    PHY-002 -- Create Physical Stock Take (SMRITI: SR323400.EXE MnuNo 350/351).
     Creates a new stock-take session with optional pre-populated count lines.
     """
     company_id = tenant.company_id if tenant else None
@@ -344,7 +344,7 @@ async def physical_vs_computed(
     current_user=Depends(get_current_user),
 ):
     """
-    PHY-004 -- Physical vs Computed Variance (Shoper9: SR211000.EXE MnuNo 350/352).
+    PHY-004 -- Physical vs Computed Variance (SMRITI: SR211000.EXE MnuNo 350/352).
     Joins stock_count_lines with stock_takes to show item-level discrepancies.
     """
     cmp_clause, params = _tenant_clause(tenant)

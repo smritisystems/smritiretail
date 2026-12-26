@@ -24,8 +24,8 @@
  * * Classification: Internal
  *
  * SMRITI "Define Sales Promotions" Catalogue Modal
- * Matches Shoper 9 Enterprise Specification:
- *   Catalogue > Define Sales Promotions (SP_Defining_Sales_Promotions.htm & SP_View_Manage_Sales_Promotions.htm)
+ * Matches SMRITI Retail OS Enterprise Specification:
+ *   Catalogue > Define Sales Promotions
  *
  * Capabilities:
  *   - Add, Edit, Delete, and Priority-order Sales Promotion Schemes

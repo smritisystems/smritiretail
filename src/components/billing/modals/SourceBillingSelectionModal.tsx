@@ -51,6 +51,9 @@ export interface PreparedSource {
   customer_name: string;
   sales_order_number?: string | null;
   po_reference?: string | null;
+  advance_available_total?: number | string;
+  allow_rate_edit_on_conversion?: boolean;
+  allow_extra_items_with_recall?: boolean;
   lines: PreparedLine[];
 }
 
@@ -396,6 +399,11 @@ export function SourceBillingSelectionModal({
             {prepared && eligibleLines.length > 0 && prepared.source_documents?.length !== 1 && prepared.source_type === "SALES_ORDER" && (
               <p className="mb-2 rounded border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">
                 Order lines remain separate so each invoice line keeps its source Sales Order and order-line allocation.
+              </p>
+            )}
+            {prepared && eligibleLines.length > 0 && Number(prepared.advance_available_total || 0) > 0 && (
+              <p className="mb-2 rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+                Advance deposit available on selected order(s): <strong>₹{Number(prepared.advance_available_total).toFixed(2)}</strong> (auto-adjusted upon invoice commit).
               </p>
             )}
             {prepared && eligibleLines.length > 0 && prepared.source_type === "SALES_ORDER" && !commitEnabled && (

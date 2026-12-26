@@ -101,8 +101,8 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
       setTransferMarkup(String(editingNode.policy.transfer_markup_pct ?? 0));
       setCreditLimit(editingNode.policy.credit_limit != null ? String(editingNode.policy.credit_limit) : "");
       setFranchiseMargin(editingNode.policy.franchise_margin_pct != null ? String(editingNode.policy.franchise_margin_pct) : "");
-      setCompCode(editingNode.policy.shoper_comp_code || "");
-      setEnvironment(editingNode.policy.shoper_environment || "Retail");
+      setCompCode(editingNode.policy.smrt_comp_code || "");
+      setEnvironment(editingNode.policy.smrt_environment || "Retail");
       setSyncMode(editingNode.policy.sync_mode || "ONLINE");
       setBankName(String(editingNode.policy.settlement_bank_json?.bank_name || ""));
       setBankAcct(String(editingNode.policy.settlement_bank_json?.account_no || ""));
@@ -165,8 +165,8 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
         transfer_markup_pct: Number(transferMarkup) || 0,
         credit_limit: creditLimit.trim() ? Number(creditLimit) : null,
         franchise_margin_pct: franchiseMargin.trim() ? Number(franchiseMargin) : null,
-        shoper_comp_code: compCode.trim().toUpperCase() || null,
-        shoper_environment: environment,
+        smrt_comp_code: compCode.trim().toUpperCase() || null,
+        smrt_environment: environment,
         sync_mode: syncMode,
         settlement_bank_json: {
           ...(editingNode?.policy?.settlement_bank_json || {}),
@@ -409,7 +409,7 @@ export const ChainStoreEditorModal: React.FC<ChainStoreEditorModalProps> = ({
                 <label className="mb-1 block font-semibold">Partner Comp Code</label>
                 <input
                   type="text"
-                  data-field-key="shoper_comp_code"
+                  data-field-key="smrt_comp_code"
                   value={compCode}
                   onChange={(e) => setCompCode(e.target.value.toUpperCase())}
                   placeholder="e.g. A01"

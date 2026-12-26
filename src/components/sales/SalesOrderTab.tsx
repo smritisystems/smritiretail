@@ -1,318 +1,649 @@
 /**
  * Project      : SMRITI Retail OS
- * Module       : Sales Order Module Tab
- * Author       : Jawahar Ramkripal Mallah
+ * Module       : Sales Order Suite Console
+ * Author       : Jawahar Ramkripal Mallah <AITDL-Architect>
  * Designation  : Chief Systems Architect & Creator
  * Email        : support@smritibooks.com
  * Websites     : smritibooks.com | erpnbook.com | aitdl.com
- * 
- * Description  : Tab component for Sales Order module in the main dashboard
- * 
- * Version      : 3.30.0
+ * Version      : 4.0.0
  * Created      : 2026-08-31
- * Modified     : 2026-08-31
+ * Modified     : 2026-12-26
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
  * Classification: Internal
  */
 
-import React, { useState, useEffect } from "react";
-import { motion } from "motion/react";
-import { Plus, Eye, FileText } from "lucide-react";
-import SalesOrderFormPremium, { SalesOrderFormData } from "./SalesOrderFormPremium";
-import { apiFetchV1 } from "../../lib/apiFetchV1";
-import { PageHeader } from "../ui/index.ts";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Plus,
+  Search,
+  Printer,
+  Edit3,
+  Wallet,
+  Lock,
+  Unlock,
+  ArrowRightLeft,
+  Download,
+  RefreshCw,
+  AlertCircle,
+  CheckCircle2,
+  X,
+} from "lucide-react";
+import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { formatCurrency } from "../../utils/formatters.ts";
+import SalesOrderFormPremium, { SalesOrderFormData, SalesOrderItem } from "./SalesOrderFormPremium.tsx";
+import { SalesOrderAdvanceModal } from "./SalesOrderAdvanceModal.tsx";
+import { SalesOrderConversionView } from "./SalesOrderConversionView.tsx";
+import { PendingOrderClosureView } from "./PendingOrderClosureView.tsx";
+import type { SalesOrderRecord } from "./SalesOrderSuiteTypes.ts";
+import type { SelectedSourceBilling } from "../billing/modals/SourceBillingSelectionModal.tsx";
 
-type ViewMode = "list" | "create" | "view" | "edit";
+export type SalesOrderWorkspaceTab = "console" | "conversion" | "closure";
 
-interface SalesOrderTab {
+interface SalesOrderTabProps {
   onClose?: () => void;
+  initialWorkspace?: SalesOrderWorkspaceTab;
+  onPushToBilling?: (selection: SelectedSourceBilling) => void;
+  onNotification?: (title: string, msg: string, type?: "success" | "error" | "info") => void;
 }
 
-export const SalesOrderTab: React.FC<SalesOrderTab> = ({ onClose }) => {
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
-  const [salesOrders, setSalesOrders] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
+type StatusFilter = "ALL" | "UNFULFILLED" | "PARTIALLY_BILLED" | "RESERVED" | "WITH_ADVANCE";
 
-  // Load sales orders from API
+export const SalesOrderTab: React.FC<SalesOrderTabProps> = ({
+  onClose,
+  initialWorkspace = "console",
+  onPushToBilling,
+  onNotification,
+}) => {
+  const [workspaceTab, setWorkspaceTab] = useState<SalesOrderWorkspaceTab>(initialWorkspace);
+  const [viewMode, setViewMode] = useState<"list" | "create" | "edit" | "view">("list");
+  const [orders, setOrders] = useState<SalesOrderRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filterMode, setFilterMode] = useState<StatusFilter>("ALL");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedOrder, setSelectedOrder] = useState<SalesOrderRecord | null>(null);
+  const [advanceOrder, setAdvanceOrder] = useState<SalesOrderRecord | null>(null);
+  const [conversionFocusId, setConversionFocusId] = useState<string | null>(null);
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
   useEffect(() => {
-    if (viewMode === "list") {
-      loadSalesOrders();
-    }
-  }, [viewMode]);
+    setWorkspaceTab(initialWorkspace);
+    setViewMode("list");
+  }, [initialWorkspace]);
 
-  const loadSalesOrders = async () => {
-    setLoading(true);
+  const fetchOrders = useCallback(async () => {
     try {
-      const data = await apiFetchV1("/sales/orders");
-      setSalesOrders(data || []);
+      setLoading(true);
+      const data = await apiFetchV1<SalesOrderRecord[] | { data?: SalesOrderRecord[] }>("/sales/orders");
+      const list = Array.isArray(data) ? data : data?.data || [];
+      setOrders(list);
     } catch (err) {
-      console.error("Failed to load sales orders:", err);
-      setSalesOrders([]);
+      setBanner({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not load Sales Orders.",
+      });
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const handleCreateOrder = async (formData: SalesOrderFormData) => {
-    try {
-      const response = await apiFetchV1("/sales/orders", {
-        method: "POST",
-        body: JSON.stringify({
-          order_no: formData.docNumber || `${formData.docPrefix}-${formData.docDate.replace(/-/g, "")}`,
-          date: formData.docDate,
-          customer_id: formData.customerId,
-          customer_name: formData.customerName,
-          po_number: formData.referenceNo || null,
-          po_metadata: {
-            source: "SALES_ORDER_FORM",
-            reference_no: formData.referenceNo || null,
-            delivery_terms: formData.deliveryTerms || null,
-            payment_terms: formData.paymentTerms || null,
-          },
-          status: formData.orderStatus || "Draft",
-          tax_total: formData.totalTax,
-          grand_total: formData.netAmount,
-          items: formData.items.map((item) => ({
-            product_id: item.id || item.stockNo,
-            code: item.stockNo,
-            ean: item.barcode || item.stockNo,
-            name: item.description,
-            price: item.rate,
-            quantity: item.quantity,
-            gst_rate: item.gstRate ?? item.taxPercent ?? 18,
-            tax_amount: item.taxAmount || 0,
-            total_amount: item.total,
-          })),
-        }),
-      });
+  useEffect(() => {
+    void fetchOrders();
+  }, [fetchOrders]);
 
-      // Success - return to list
-      await loadSalesOrders();
-      setViewMode("list");
-    } catch (err: any) {
-      throw new Error(err.message || "Failed to create sales order");
+  const notify = (title: string, msg: string, type: "success" | "error" | "info" = "info") => {
+    if (onNotification) {
+      onNotification(title, msg, type);
+    } else {
+      setBanner({ type: type === "error" ? "error" : "success", text: `${title}: ${msg}` });
     }
   };
 
-  return (
-    <div className="w-full h-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-auto">
-      {/* List View */}
-      {viewMode === "list" && (
-        <div className="flex flex-col h-full">
-          <PageHeader
-            icon={<FileText className="w-5 h-5" />}
-            title="Sales Orders"
-            subtitle="Create, review, and convert retail & B2B customer sales orders"
-            primaryAction={{
-              label: "New Sales Order",
-              icon: <Plus className="w-3.5 h-3.5" />,
-              onClick: () => setViewMode("create"),
+  const toFormInitialData = (ord: SalesOrderRecord): Partial<SalesOrderFormData> => ({
+    id: ord.id,
+    docPrefix: "SO",
+    docNumber: ord.order_no,
+    docDate: ord.date,
+    deliveryDate: ord.delivery_date || undefined,
+    trialDate: ord.trial_date || undefined,
+    referenceNo: ord.po_number || "",
+    deliveryTerms: ord.delivery_terms || "Counter Pickup",
+    paymentTerms: ord.payment_terms || "Net 30",
+    orderStatus: ord.status || "Confirmed",
+    customerId: ord.customer_id || "",
+    customerCode: ord.customer_id || "",
+    customerName: ord.customer_name || "",
+    customerGstin: ord.customer_gstin || "",
+    salesStaff: ord.salesperson_id || "",
+    remarks: ord.remarks || "",
+    items: (ord.items || []).map((it): SalesOrderItem => ({
+      id: `item-${it.id}`,
+      productId: it.product_id,
+      itemId: it.item_id || undefined,
+      variantId: it.variant_id || undefined,
+      stockNo: it.code,
+      barcode: it.ean || it.code,
+      description: it.name,
+      hsn: it.hsn_code || undefined,
+      uom: it.uom || "EA",
+      rate: Number(it.price || 0),
+      quantity: Number(it.quantity || 1),
+      value: Number(it.quantity || 0) * Number(it.price || 0),
+      discPercent: Number(it.discount_percent || 0),
+      discAmount: Number(it.discount_amount || 0),
+      taxPercent: Number(it.gst_rate || 18),
+      taxAmount: Number(it.tax_amount || 0),
+      total: Number(it.total_amount || 0),
+      gstRate: Number(it.gst_rate || 18),
+    })),
+  });
+
+  const buildOrderPayload = (formData: SalesOrderFormData) => ({
+    order_no: formData.docNumber && formData.docNumber !== "Auto" ? formData.docNumber : `SO-${Date.now().toString().slice(-6)}`,
+    date: formData.docDate,
+    delivery_date: formData.deliveryDate || null,
+    trial_date: formData.trialDate || null,
+    po_number: formData.referenceNo || null,
+    customer_id: formData.customerId || null,
+    customer_name: formData.customerName || "Walk-in Customer",
+    customer_gstin: formData.customerGstin || null,
+    salesperson_id: formData.salesStaff || null,
+    delivery_terms: formData.deliveryTerms || null,
+    payment_terms: formData.paymentTerms || null,
+    remarks: formData.remarks || null,
+    status: formData.orderStatus || "Confirmed",
+    items: (formData.items || []).map((item) => ({
+      product_id: item.productId || item.stockNo,
+      item_id: item.itemId || undefined,
+      variant_id: item.variantId || undefined,
+      code: item.stockNo,
+      name: item.description,
+      ean: item.barcode || undefined,
+      hsn_code: item.hsn || undefined,
+      uom: item.uom || "EA",
+      quantity: Number(item.quantity || 1),
+      price: Number(item.rate || 0),
+      discount_percent: Number(item.discPercent || 0),
+      discount_amount: Number(item.discAmount || 0),
+      gst_rate: Number(item.gstRate || item.taxPercent || 18),
+      tax_amount: Number(item.taxAmount || 0),
+      total_amount: Number(item.total || 0),
+    })),
+    tax_total: formData.totalTax || 0,
+    grand_total: formData.netAmount || 0,
+  });
+
+  const handleSaveOrder = async (formData: SalesOrderFormData) => {
+    const payload = buildOrderPayload(formData);
+    if (viewMode === "edit" && selectedOrder?.id) {
+      const updated = await apiFetchV1<SalesOrderRecord>(`/sales/orders/${encodeURIComponent(selectedOrder.id)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      notify("Sales Order Updated", `Saved changes to ${updated.order_no}.`, "success");
+    } else {
+      const created = await apiFetchV1<SalesOrderRecord>("/sales/orders", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      setOrders((prev) => [created, ...prev]);
+      notify("Sales Order Created", `Created order ${created.order_no}.`, "success");
+    }
+    setViewMode("list");
+    setSelectedOrder(null);
+  };
+
+  const handleToggleReservation = async (ord: SalesOrderRecord) => {
+    setBusyOrderId(ord.id);
+    setBanner(null);
+    const hasReserved = Number(ord.reserved_qty_total || 0) > 0;
+    try {
+      if (hasReserved) {
+        await apiFetchV1(`/sales/orders/${encodeURIComponent(ord.id)}/release-reservation`, {
+          method: "POST",
+          body: JSON.stringify({ reason: "Released from Sales Order Console" }),
+        });
+        notify("Stock Released", `Released reserved stock for ${ord.order_no}.`, "success");
+      } else {
+        await apiFetchV1(`/sales/orders/${encodeURIComponent(ord.id)}/reserve`, {
+          method: "POST",
+          body: JSON.stringify({ idempotency_key: `res-${ord.id}-${Date.now()}` }),
+        });
+        notify("Stock Reserved", `Reserved barcode stock for ${ord.order_no}.`, "success");
+      }
+      await fetchOrders();
+    } catch (err) {
+      notify("Reservation Action Failed", err instanceof Error ? err.message : "Could not update stock reservation.", "error");
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const filteredOrders = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return orders.filter((o) => {
+      const fs = String(o.fulfillment_status || "UNFULFILLED").toUpperCase();
+      if (filterMode === "UNFULFILLED" && fs !== "UNFULFILLED") return false;
+      if (filterMode === "PARTIALLY_BILLED" && fs !== "PARTIALLY_BILLED") return false;
+      if (filterMode === "RESERVED" && Number(o.reserved_qty_total || 0) <= 0) return false;
+      if (filterMode === "WITH_ADVANCE" && Number(o.advance_available_total || 0) <= 0) return false;
+      if (q) {
+        const hay = `${o.order_no} ${o.customer_name} ${o.po_number || ""} ${o.customer_gstin || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [orders, filterMode, searchTerm]);
+
+  const kpis = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    let openCount = 0;
+    let pendingQty = 0;
+    let pendingVal = 0;
+    let reservedQty = 0;
+    let advanceHeld = 0;
+    let overdueCount = 0;
+    for (const o of orders) {
+      const st = String(o.status || "").toUpperCase();
+      const fs = String(o.fulfillment_status || "UNFULFILLED").toUpperCase();
+      const pq = Number(o.pending_qty || 0);
+      if (!["CANCELLED", "CLOSED", "COMPLETED"].includes(st) && fs !== "FULLY_BILLED") {
+        openCount += 1;
+        pendingQty += pq;
+        pendingVal += Number(o.pending_value ?? o.grand_total ?? 0);
+        if (o.delivery_date && o.delivery_date < todayIso && pq > 0) {
+          overdueCount += 1;
+        }
+      }
+      reservedQty += Number(o.reserved_qty_total || 0);
+      advanceHeld += Number(o.advance_available_total || 0);
+    }
+    return { openCount, pendingQty, pendingVal, reservedQty, advanceHeld, overdueCount };
+  }, [orders]);
+
+  const handleExportCsv = () => {
+    const headers = ["Order No", "Date", "Delivery Date", "Customer", "PO Ref", "Ordered Qty", "Billed Qty", "Pending Qty", "Order Value", "Advance Available", "Reserved Qty", "Status"];
+    const rows = filteredOrders.map((o) => [
+      o.order_no,
+      o.date,
+      o.delivery_date || "",
+      `"${String(o.customer_name || "").replace(/"/g, '""')}"`,
+      o.po_number || "",
+      Number(o.total_qty || 0),
+      Number(o.billed_qty || 0),
+      Number(o.pending_qty || 0),
+      Number(o.grand_total || 0).toFixed(2),
+      Number(o.advance_available_total || 0).toFixed(2),
+      Number(o.reserved_qty_total || 0),
+      o.status,
+    ]);
+    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `smriti-sales-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  if (viewMode === "create" || viewMode === "edit" || viewMode === "view") {
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-slate-100">
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
+          <div className="flex items-center gap-2">
+            <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700">
+              #SL-ORD-001
+            </span>
+            <h2 className="text-sm font-bold text-slate-900">
+              {viewMode === "edit" ? `Edit Sales Order · ${selectedOrder?.order_no}` : viewMode === "view" ? `View Sales Order · ${selectedOrder?.order_no}` : "New Sales Order Booking"}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode("list");
+              setSelectedOrder(null);
             }}
-          />
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-5 flex-1 overflow-y-auto">
-
-          {loading ? (
-            <div className="text-center py-12">
-              <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-              <p className="mt-4 text-slate-600">Loading sales orders...</p>
-            </div>
-          ) : salesOrders.length === 0 ? (
-            <div className="text-center py-12 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
-              <FileText className="w-12 h-12 text-slate-400 mx-auto mb-4" />
-              <h3 className="text-lg font-semibold text-slate-700 mb-2">No Sales Orders</h3>
-              <p className="text-slate-600 mb-4">Create your first sales order to get started.</p>
-              <button
-                onClick={() => setViewMode("create")}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#F16906] hover:bg-[#d95b00] text-white rounded-lg text-xs font-bold transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                Create Sales Order
-              </button>
-            </div>
-          ) : (
-            <div className="grid gap-4">
-              {salesOrders.map((order) => (
-                <motion.div
-                  key={order.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 hover:shadow-md transition cursor-pointer"
-                  onClick={() => {
-                    setSelectedOrder(order);
-                    setViewMode("view");
-                  }}
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-semibold text-slate-900">{order.order_no || order.order_number}</h3>
-                      <p className="text-sm text-slate-600">
-                        Customer: {order.customer_name || order.customer_code}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1">
-                        {new Date(order.date).toLocaleDateString()} • {order.items?.length || 0} items
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-bold text-lg text-slate-900">₹{(order.grand_total ?? order.net_amount ?? 0).toLocaleString("en-IN")}</p>
-                      <p className={`text-xs font-semibold ${
-                        order.status === "OPEN" ? "text-blue-600" : 
-                        order.status === "COMPLETED" ? "text-green-600" :
-                        "text-slate-600"
-                      }`}>
-                        {order.status}
-                      </p>
-                    </div>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          )}
-          </motion.div>
+            className="h-8 rounded border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            ← Back to Sales Orders
+          </button>
         </div>
-      )}
+        <div className="flex-1 min-h-0 overflow-y-auto p-3">
+          <SalesOrderFormPremium
+            initialData={selectedOrder ? toFormInitialData(selectedOrder) : undefined}
+            onSubmit={handleSaveOrder}
+            onCancel={() => {
+              setViewMode("list");
+              setSelectedOrder(null);
+            }}
+            readOnly={viewMode === "view"}
+            workspaceFill
+          />
+        </div>
+      </div>
+    );
+  }
 
-      {/* Create View */}
-      {viewMode === "create" && (
-        <SalesOrderFormPremium
-          onSubmit={handleCreateOrder}
-          onCancel={() => setViewMode("list")}
-        />
-      )}
-
-      {/* View / Audit View */}
-      {viewMode === "view" && selectedOrder && (
-        <SalesOrderFormPremium
-          initialData={{
-            docNumber: selectedOrder.order_no || selectedOrder.order_number,
-            customerName: selectedOrder.customer_name,
-            customerCode: selectedOrder.customer_code,
-            docDate: selectedOrder.date,
-            orderStatus: selectedOrder.status,
-            deliveryTerms: selectedOrder.delivery_terms || "Door Delivery",
-            paymentTerms: selectedOrder.payment_terms || "Net 30",
-            remarks: selectedOrder.remarks || "",
-            items: selectedOrder.items?.map((item: any) => ({
-              id: item.id || `${selectedOrder.order_no || selectedOrder.order_number}-${item.product_id}`,
-              stockNo: item.stock_no || item.code || item.product_id,
-              description: item.description || item.name || "Item",
-              rate: Number(item.rate ?? item.price ?? 0),
-              quantity: Number(item.quantity ?? 1),
-              value: Number(item.value ?? item.total_amount ?? 0),
-              discPercent: Number(item.disc_percent ?? 0),
-              discAmount: Number(item.disc_amount ?? 0),
-              taxPercent: Number(item.tax_percent ?? 18),
-              taxAmount: Number(item.tax_amount ?? 0),
-              total: Number(item.total ?? item.total_amount ?? 0),
-            })) || [],
-          }}
-          onCancel={() => setViewMode("list")}
-          readOnly={true}
-        />
-      )}
-
-      {false && viewMode === "view" && selectedOrder && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-6">
-          <div className="w-full max-w-none">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-2xl font-bold text-slate-900 flex items-center gap-3">
-                <Eye className="w-6 h-6 text-blue-600" />
-                {selectedOrder.order_number}
-              </h2>
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-slate-100">
+      {/* Single-Row Standardized Workspace Header */}
+      <header className="flex h-[50px] shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 whitespace-nowrap">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700">
+            {workspaceTab === "conversion" ? "#SL-CONV-002" : workspaceTab === "closure" ? "#SL-CLS-003" : "#SL-ORD-001"}
+          </span>
+          <h1 className="truncate text-[15px] font-bold text-slate-900">
+            {workspaceTab === "conversion"
+              ? "Sales Order Conversion Workbench"
+              : workspaceTab === "closure"
+                ? "Pending Order & Line Short-Closure"
+                : "Sales Order Management & Advance Booking"}
+          </h1>
+          <div className="ml-2 hidden md:flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 p-0.5">
+            {([
+              { id: "console", label: "Orders Console" },
+              { id: "conversion", label: "Order Conversion" },
+              { id: "closure", label: "Pending Line Closure" },
+            ] as const).map((tab) => (
               <button
-                onClick={() => setViewMode("list")}
-                className="px-4 py-2 bg-slate-300 text-slate-900 rounded font-medium hover:bg-slate-400 transition"
+                key={tab.id}
+                type="button"
+                onClick={() => setWorkspaceTab(tab.id)}
+                className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
+                  workspaceTab === tab.id
+                    ? "bg-white text-blue-700 shadow-2xs border border-slate-200"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
               >
-                Back to List
+                {tab.label}
               </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void fetchOrders()}
+            className="inline-flex h-8 items-center gap-1.5 rounded border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedOrder(null);
+              setViewMode("create");
+            }}
+            className="inline-flex h-8 items-center gap-1.5 rounded bg-blue-700 px-3 text-xs font-semibold text-white hover:bg-blue-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Sales Order
+          </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-8 items-center rounded border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Close
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+        {banner && (
+          <div className={`flex items-center justify-between rounded-md border px-3 py-2 text-xs ${
+            banner.type === "error"
+              ? "border-rose-200 bg-rose-50 text-rose-700"
+              : "border-emerald-200 bg-emerald-50 text-emerald-700"
+          }`}>
+            <div className="flex items-center gap-2">
+              {banner.type === "error" ? <AlertCircle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+              <span>{banner.text}</span>
+            </div>
+            <button type="button" onClick={() => setBanner(null)} aria-label="Dismiss banner"><X className="h-3.5 w-3.5" /></button>
+          </div>
+        )}
+
+        {workspaceTab === "conversion" && (
+          <SalesOrderConversionView
+            orders={orders}
+            initialOrderId={conversionFocusId}
+            onRefresh={fetchOrders}
+            onPushToBilling={onPushToBilling}
+            onNotification={notify}
+          />
+        )}
+
+        {workspaceTab === "closure" && (
+          <PendingOrderClosureView
+            orders={orders}
+            onRefresh={fetchOrders}
+            onNotification={notify}
+          />
+        )}
+
+        {workspaceTab === "console" && (
+          <>
+            {/* 5-Card Summary Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Open / Pending Orders</div>
+                <div className="mt-1 text-lg font-extrabold text-slate-900 font-mono">{kpis.openCount}</div>
+                <div className="text-[11px] text-slate-500">{kpis.pendingQty} Units Pending</div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Pending Order Value</div>
+                <div className="mt-1 text-lg font-extrabold text-slate-900 font-mono">{formatCurrency(kpis.pendingVal)}</div>
+                <div className="text-[11px] text-slate-500">Across active bookings</div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Reserved Stock Held</div>
+                <div className="mt-1 text-lg font-extrabold text-slate-900 font-mono">{kpis.reservedQty}</div>
+                <div className="text-[11px] text-slate-500">Barcode-locked inventory</div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Advance Deposits Held</div>
+                <div className="mt-1 text-lg font-extrabold text-emerald-700 font-mono">{formatCurrency(kpis.advanceHeld)}</div>
+                <div className="text-[11px] text-slate-500">Unadjusted customer credits</div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Overdue Delivery</div>
+                <div className="mt-1 text-lg font-extrabold text-amber-700 font-mono">{kpis.overdueCount} Orders</div>
+                <div className="text-[11px] text-slate-500">Past promised delivery date</div>
+              </div>
             </div>
 
-            {/* Order Details */}
-            <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-6 mb-6">
-              <div className="grid grid-cols-2 gap-4 mb-6">
-                <div>
-                  <p className="text-xs font-semibold text-slate-600 uppercase">Customer</p>
-                  <p className="text-lg font-semibold text-slate-900">{selectedOrder.customer_name}</p>
+            {/* Filter & Table Panel */}
+            <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-1">
+                  {([
+                    { id: "ALL", label: "All Orders" },
+                    { id: "UNFULFILLED", label: "Open / Unfulfilled" },
+                    { id: "PARTIALLY_BILLED", label: "Partially Billed" },
+                    { id: "RESERVED", label: "Stock Reserved" },
+                    { id: "WITH_ADVANCE", label: "With Advance Deposit" },
+                  ] as const).map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setFilterMode(pill.id)}
+                      className={`rounded px-2.5 py-1 text-xs font-semibold border ${
+                        filterMode === pill.id
+                          ? "border-slate-300 bg-white text-slate-900 shadow-2xs"
+                          : "border-transparent text-slate-600 hover:bg-slate-200/70"
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
                 </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-600 uppercase">Date</p>
-                  <p className="text-lg font-semibold text-slate-900">
-                    {new Date(selectedOrder.date).toLocaleDateString()}
-                  </p>
+
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2" />
+                    <input
+                      type="text"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      placeholder="Search Order #, Customer, PO Ref..."
+                      className="h-8 w-64 rounded border border-slate-300 bg-white pl-8 pr-2.5 text-xs text-slate-900"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="inline-flex h-8 items-center gap-1 rounded border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Export CSV
+                  </button>
                 </div>
               </div>
 
-              {/* Items Table */}
               <div className="overflow-x-auto">
-                <table className="w-full text-sm mb-6">
-                  <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
-                    <tr className="text-xs font-semibold text-slate-700 uppercase">
-                      <th className="px-4 py-3 text-left">Stock No.</th>
-                      <th className="px-4 py-3 text-left">Description</th>
-                      <th className="px-4 py-3 text-right">Rate</th>
-                      <th className="px-4 py-3 text-right">Qty</th>
-                      <th className="px-4 py-3 text-right">Value</th>
-                      <th className="px-4 py-3 text-right">Discount</th>
-                      <th className="px-4 py-3 text-right">Total</th>
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2">Order #</th>
+                      <th className="px-3 py-2">Booking / Delivery</th>
+                      <th className="px-3 py-2">Customer</th>
+                      <th className="px-3 py-2">PO / Ref</th>
+                      <th className="px-3 py-2 text-right">Ord / Bil / Pend</th>
+                      <th className="px-3 py-2 text-right">Order Value</th>
+                      <th className="px-3 py-2 text-right">Advance Avail</th>
+                      <th className="px-3 py-2">Reservation</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {selectedOrder.items?.map((item: any) => (
-                      <tr key={item.id} className="border-b border-slate-200 hover:bg-blue-50">
-                        <td className="px-4 py-3">{item.stock_no}</td>
-                        <td className="px-4 py-3">{item.description}</td>
-                        <td className="px-4 py-3 text-right font-mono">₹{item.rate?.toFixed(2)}</td>
-                        <td className="px-4 py-3 text-right font-mono">{item.quantity}</td>
-                        <td className="px-4 py-3 text-right font-mono">₹{(item.quantity * item.rate)?.toFixed(2)}</td>
-                        <td className="px-4 py-3 text-right font-mono text-red-600">
-                          -{item.disc_amount?.toFixed(2) || "0.00"}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold">
-                          ₹{item.total?.toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
+                  <tbody className="divide-y divide-slate-200">
+                    {loading ? (
+                      <tr><td colSpan={10} className="px-4 py-10 text-center text-slate-500">Loading Sales Orders...</td></tr>
+                    ) : filteredOrders.length === 0 ? (
+                      <tr><td colSpan={10} className="px-4 py-10 text-center text-slate-500">No Sales Orders match the current filter.</td></tr>
+                    ) : (
+                      filteredOrders.map((ord) => {
+                        const resQty = Number(ord.reserved_qty_total || 0);
+                        const advAvail = Number(ord.advance_available_total || 0);
+                        const isTerminal = ["CANCELLED", "CLOSED", "COMPLETED"].includes(String(ord.status || "").toUpperCase());
+                        return (
+                          <tr key={ord.id} className="hover:bg-slate-50">
+                            <td className="px-3 py-2 font-mono font-bold text-blue-700">{ord.order_no}</td>
+                            <td className="px-3 py-2">
+                              <div className="font-mono text-slate-800">{ord.date}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {ord.delivery_date ? `Del: ${ord.delivery_date}` : "No delivery date"}
+                                {ord.trial_date ? ` · Trial: ${ord.trial_date}` : ""}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2">
+                              <div className="font-semibold text-slate-900">{ord.customer_name}</div>
+                              {ord.customer_gstin && <div className="text-[10px] font-mono text-slate-500">{ord.customer_gstin}</div>}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-slate-600">{ord.po_number || "—"}</td>
+                            <td className="px-3 py-2 text-right font-mono">
+                              <strong>{Number(ord.total_qty || 0)}</strong> / {Number(ord.billed_qty || 0)} /{" "}
+                              <span className="font-bold text-blue-700">{Number(ord.pending_qty || 0)}</span>
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-semibold">{formatCurrency(Number(ord.grand_total || 0))}</td>
+                            <td className="px-3 py-2 text-right font-mono font-semibold text-emerald-700">{formatCurrency(advAvail)}</td>
+                            <td className="px-3 py-2">
+                              {resQty > 0 ? (
+                                <span className="inline-flex rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
+                                  Reserved ({resQty})
+                                </span>
+                              ) : (
+                                <span className="inline-flex rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                                  Unreserved
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2">
+                              <span className="inline-flex rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-blue-800">
+                                {ord.fulfillment_status || ord.status}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedOrder(ord);
+                                  setViewMode("edit");
+                                }}
+                                title="Edit Sales Order"
+                                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                              >
+                                <Edit3 className="h-3 w-3" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setAdvanceOrder(ord)}
+                                title="Collect or View Advance Deposits"
+                                className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <Wallet className="h-3 w-3" />
+                                Advance
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isTerminal || busyOrderId === ord.id}
+                                onClick={() => void handleToggleReservation(ord)}
+                                title={resQty > 0 ? "Release Barcode Reservation" : "Reserve Barcode Stock"}
+                                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                              >
+                                {resQty > 0 ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                                {resQty > 0 ? "Release" : "Reserve"}
+                              </button>
+                              <a
+                                href={`/api/v1/sales/orders/${encodeURIComponent(ord.id)}/pdf`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Download Order PDF"
+                                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                              >
+                                <Printer className="h-3 w-3" />
+                                PDF
+                              </a>
+                              <button
+                                type="button"
+                                disabled={isTerminal || Number(ord.pending_qty || 0) <= 0}
+                                onClick={() => {
+                                  setConversionFocusId(ord.id);
+                                  setWorkspaceTab("conversion");
+                                }}
+                                className="inline-flex items-center gap-1 rounded bg-blue-700 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-800 disabled:opacity-40"
+                              >
+                                <ArrowRightLeft className="h-3 w-3" />
+                                Convert
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
-
-              {/* Totals */}
-              <div className="grid grid-cols-2 gap-6">
-                <div />
-                <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
-                  <table className="w-full text-sm">
-                    <tbody>
-                      <tr className="border-b border-blue-200">
-                        <td className="py-2 font-medium">Total Items</td>
-                        <td className="py-2 text-right font-mono">{selectedOrder.items?.length || 0}</td>
-                      </tr>
-                      <tr className="border-b border-blue-200">
-                        <td className="py-2 font-medium">Subtotal</td>
-                        <td className="py-2 text-right font-mono">₹{selectedOrder.subtotal?.toFixed(2)}</td>
-                      </tr>
-                      <tr className="border-b border-blue-200">
-                        <td className="py-2 font-medium">Discount</td>
-                        <td className="py-2 text-right font-mono text-red-600">-₹{selectedOrder.total_discount?.toFixed(2)}</td>
-                      </tr>
-                      <tr className="border-b border-blue-200">
-                        <td className="py-2 font-medium">Tax</td>
-                        <td className="py-2 text-right font-mono">₹{selectedOrder.total_tax?.toFixed(2)}</td>
-                      </tr>
-                      <tr className="bg-blue-100">
-                        <td className="py-2 font-bold">Net Amount</td>
-                        <td className="py-2 text-right font-mono font-bold text-lg">
-                          ₹{selectedOrder.net_amount?.toFixed(2)}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
             </div>
-          </div>
-        </motion.div>
-      )}
+          </>
+        )}
+      </div>
+
+      <SalesOrderAdvanceModal
+        order={advanceOrder}
+        onClose={() => setAdvanceOrder(null)}
+        onUpdated={fetchOrders}
+      />
     </div>
   );
 };

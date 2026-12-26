@@ -412,7 +412,7 @@ async def rfq_quotation_register_report(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Sprint 8a P1 Endpoints — Tax & Compliance (Shoper9 parity: SR202300/202400/202200/210200/202000)
+# Sprint 8a P1 Endpoints — Tax & Compliance (SMRITI parity: SR202300/202400/202200/210200/202000)
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/bill-wise-sales", response_model=BillWiseSalesReport)
@@ -462,7 +462,7 @@ async def cancelled_bills(
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
-    """RPT-TAX-004 — Cancelled Bills (Shoper9: SR210200.EXE)."""
+    """RPT-TAX-004 — Cancelled Bills (SMRITI: SR210200.EXE)."""
     return await ReportsService(db, tenant).cancelled_bills(from_date, to_date)
 
 @router.get("/salesperson-discount", response_model=SalespersonDiscountReport)
@@ -473,7 +473,7 @@ async def salesperson_discount(
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
-    """RPT-MIS-005 — Salesperson-wise Discount (Shoper9: SR238400.EXE)."""
+    """RPT-MIS-005 — Salesperson-wise Discount (SMRITI: SR238400.EXE)."""
     return await ReportsService(db, tenant).salesperson_discount(from_date, to_date)
 
 @router.get("/bill-wise-items", response_model=BillWiseItemsReport)
@@ -497,7 +497,7 @@ async def discount_summary(
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
-    """RPT-OPS-001 — Discount Given Summary (Shoper9: SR202100.EXE)."""
+    """RPT-OPS-001 — Discount Given Summary (SMRITI: SR202100.EXE)."""
     return await ReportsService(db, tenant).discount_summary(from_date, to_date)
 
 @router.get("/item-wise-returns", response_model=ItemWiseReturnsReport)
@@ -508,7 +508,7 @@ async def item_wise_returns(
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
-    """RPT-MRC-003 — Item-wise Sales Returns (Shoper9: SR214100.EXE)."""
+    """RPT-MRC-003 — Item-wise Sales Returns (SMRITI: SR214100.EXE)."""
     return await ReportsService(db, tenant).item_wise_returns(from_date, to_date)
 
 @router.get("/attribute-size-sales", response_model=AttributeSizeSalesReport)

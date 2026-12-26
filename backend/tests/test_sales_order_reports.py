@@ -145,8 +145,8 @@ async def test_invoice_allocation_report_endpoint():
 
 
 @pytest.mark.asyncio
-async def test_shoper9_sales_reports_endpoints():
-    """Verify Shoper9 Sales Report endpoints run with valid 200 responses."""
+async def test_smrt_sales_reports_endpoints():
+    """Verify SMRITI Sales Report endpoints run with valid 200 responses."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         endpoints = [

@@ -28,7 +28,7 @@ from ..models.sales import (
     SalesInvoice, SalesInvoiceItem,
     SalesQuotation, SalesQuotationItem,
     SalesOrder, SalesOrderItem, SalesOrderInvoiceAllocation,
-    SalesOrderReservation,
+    SalesOrderReservation, SalesOrderAdvanceReceipt,
     SalesReturn, SalesReturnItem,
     CreditNote,
 )
@@ -48,6 +48,7 @@ from ..schemas.sales import (
     SalesOrderCreate,
     SalesOrderUpdate,
     SalesOrderLineActionRequest,
+    SalesOrderAdvanceReceiptCreate,
     SalesReturnCreate,
     SalesReturnPreviewRequest,
     SalesReturnUpdate,
@@ -605,6 +606,9 @@ class SalesService:
                     closure_reason=item.closure_reason,
                     closed_at=item.closed_at,
                     closed_by=item.closed_by,
+                    measurements_json=item.measurements_json,
+                    item_remarks=item.item_remarks,
+                    linked_purchase_order_id=item.linked_purchase_order_id,
                 ))
 
             if getattr(so_in, "id", None):
@@ -631,12 +635,17 @@ class SalesService:
                 po_number=so_in.po_number,
                 po_date=so_in.po_date,
                 delivery_date=so_in.delivery_date,
+                trial_date=so_in.trial_date,
                 site_code=so_in.site_code,
                 site_name=so_in.site_name,
                 delivery_address=so_in.delivery_address,
                 vendor_code=so_in.vendor_code,
                 customer_id=so_in.customer_id,
                 customer_gstin=so_in.customer_gstin,
+                salesperson_id=so_in.salesperson_id,
+                remarks=so_in.remarks,
+                delivery_terms=so_in.delivery_terms,
+                payment_terms=so_in.payment_terms,
                 basic_total=sum((item.quantity * item.price for item in so_in.items), Decimal("0.00")).quantize(Decimal("0.01")),
                 is_interstate=so_in.is_interstate,
                 total_qty=sum((item.quantity for item in so_in.items), Decimal("0.0000")),
@@ -664,7 +673,9 @@ class SalesService:
             select(SalesOrder)
             .options(
                 selectinload(SalesOrder.items),
-                selectinload(SalesOrder.allocations)
+                selectinload(SalesOrder.allocations),
+                selectinload(SalesOrder.advances),
+                selectinload(SalesOrder.reservations),
             )
             .where(SalesOrder.id == db_so.id)
         )
@@ -687,7 +698,9 @@ class SalesService:
             select(SalesOrder)
             .options(
                 selectinload(SalesOrder.items),
-                selectinload(SalesOrder.allocations)
+                selectinload(SalesOrder.allocations),
+                selectinload(SalesOrder.advances),
+                selectinload(SalesOrder.reservations),
             )
             .where(
                 SalesOrder.is_deleted == False
@@ -711,11 +724,18 @@ class SalesService:
             stmt = stmt.where(SalesOrder.status == status)
         if search_term:
             term = f"%{search_term.strip()}%"
+            phone_matches = select(Customer.id).where(
+                Customer.company_id == self.tenant_ctx.company_id,
+                Customer.is_deleted == False,
+                or_(Customer.mobile.ilike(term), Customer.name.ilike(term)),
+            )
             stmt = stmt.where(or_(
                 SalesOrder.order_no.ilike(term),
+                SalesOrder.po_number.ilike(term),
                 SalesOrder.customer_name.ilike(term),
                 SalesOrder.site_code.ilike(term),
                 SalesOrder.site_name.ilike(term),
+                SalesOrder.customer_id.in_(phone_matches),
                 func.cast(SalesOrder.date, String).ilike(term),
             ))
         if fulfillment_status:
@@ -800,7 +820,9 @@ class SalesService:
             select(SalesOrder)
             .options(
                 selectinload(SalesOrder.items),
-                selectinload(SalesOrder.allocations)
+                selectinload(SalesOrder.allocations),
+                selectinload(SalesOrder.advances),
+                selectinload(SalesOrder.reservations),
             )
             .where(
                 (SalesOrder.id == so_id) | (SalesOrder.order_no == so_id) | (SalesOrder.po_number == so_id),
@@ -3106,32 +3128,56 @@ class SalesService:
     async def update_sales_order(
         self, so_id: str, update_in: SalesOrderUpdate
     ) -> SalesOrder:
+        from .sales_order_calculations import calculate_sales_order_line_amounts
+
         res = await self.db.execute(
             select(SalesOrder)
-            .options(selectinload(SalesOrder.items))
+            .options(selectinload(SalesOrder.items), selectinload(SalesOrder.reservations))
             .where(
-                SalesOrder.id         == so_id,
+                SalesOrder.id == so_id,
                 SalesOrder.company_id == self.tenant_ctx.company_id,
-                SalesOrder.branch_id  == self.tenant_ctx.branch_id,
+                SalesOrder.branch_id == self.tenant_ctx.branch_id,
                 SalesOrder.is_deleted == False,
             )
+            .with_for_update()
         )
         so = res.scalars().first()
         if not so:
             raise HTTPException(status_code=404, detail="Sales order not found")
 
-        for attr in ("order_no", "date", "customer_name", "status", "source_quotation_id"):
-            val = getattr(update_in, attr)
+        for attr in (
+            "order_no", "date", "customer_name", "status", "source_quotation_id",
+            "po_number", "po_date", "delivery_date", "trial_date", "site_code",
+            "site_name", "delivery_address", "vendor_code", "customer_id",
+            "customer_gstin", "salesperson_id", "remarks", "delivery_terms",
+            "payment_terms", "po_metadata", "is_interstate",
+        ):
+            val = getattr(update_in, attr, None)
             if val is not None:
                 setattr(so, attr, val)
 
         if update_in.items is not None:
-            await self.db.execute(
-                delete(SalesOrderItem).where(SalesOrderItem.order_id == so.id)
-            )
-            tax_total   = Decimal("0.00")
+            if Decimal(str(so.billed_qty or 0)) > 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Cannot replace line items on a Sales Order that already has billed quantities. Use line closure or create a new order.",
+                )
+            active_res = [
+                r for r in (so.reservations or [])
+                if not r.is_deleted and str(r.status) in {"ACTIVE", "PARTIAL"}
+            ]
+            if active_res:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Release active stock reservations before modifying Sales Order items.",
+                )
+            so.items.clear()
+            await self.db.flush()
+            tax_total = Decimal("0.00")
             grand_total = Decimal("0.00")
-            for item in update_in.items:
+            basic_total = Decimal("0.00")
+            total_qty = Decimal("0.0000")
+            for idx, item in enumerate(update_in.items, start=1):
                 item_product_id = (item.product_id or item.code or "").strip()
                 item_code = (item.code or "").strip()
                 product = (await self.db.execute(select(Product).filter(
@@ -3142,26 +3188,64 @@ class SalesService:
                 if not product:
                     raise HTTPException(status_code=400, detail=f"Product '{item_product_id or item_code}' not found in active tenant.")
                 gst_rate = item.gst_rate if item.gst_rate != Decimal("18.00") or not product.gst_percentage else Decimal(str(product.gst_percentage))
-                item_tax   = (item.quantity * item.price
-                               * (gst_rate / Decimal("100.00"))).quantize(Decimal("0.01"))
-                item_total = (item.quantity * item.price + item_tax).quantize(Decimal("0.01"))
-                tax_total   += item_tax
+                discount_amount, taxable_value, item_tax, item_total = calculate_sales_order_line_amounts(
+                    item.quantity,
+                    item.price,
+                    item.discount_percent,
+                    item.discount_amount,
+                    gst_rate,
+                )
+                tax_total += item_tax
                 grand_total += item_total
-                self.db.add(SalesOrderItem(
+                basic_total += (Decimal(str(item.quantity)) * Decimal(str(item.price))).quantize(Decimal("0.01"))
+                total_qty += Decimal(str(item.quantity))
+                so.items.append(SalesOrderItem(
                     order_id=so.id,
                     company_id=self.tenant_ctx.company_id,
                     branch_id=self.tenant_ctx.branch_id,
-                    product_id=product.id, item_id=product.item_id, variant_id=item.variant_id or product.item_variant_id,
-                    code=product.code, name=product.name,
-                    quantity=item.quantity, price=item.price,
-                    hsn_code=item.hsn_code or product.hsn_code, gst_rate=gst_rate,
-                    tax_amount=item_tax, total_amount=item_total,
+                    product_id=product.id,
+                    item_id=product.item_id,
+                    variant_id=item.variant_id or product.item_variant_id,
+                    code=product.code,
+                    name=product.name,
+                    quantity=item.quantity,
+                    price=item.price,
+                    discount_percent=item.discount_percent,
+                    discount_amount=discount_amount,
+                    hsn_code=item.hsn_code or product.hsn_code,
+                    gst_rate=gst_rate,
+                    tax_amount=item_tax,
+                    total_amount=item_total,
+                    sr_no=item.sr_no or idx,
+                    article_no=item.article_no,
+                    ean=item.ean or product.barcode,
+                    vendor_style=item.vendor_style,
+                    color=item.color,
+                    size=item.size,
+                    uom=item.uom or "EA",
+                    mrp=item.mrp or product.mrp,
+                    taxable_value=taxable_value,
+                    line_total=item_total,
+                    delivery_date=item.delivery_date or so.delivery_date,
+                    site_code=item.site_code or so.site_code,
+                    billed_quantity=Decimal("0.0000"),
+                    pending_quantity=item.quantity,
+                    line_status="OPEN",
+                    measurements_json=item.measurements_json,
+                    item_remarks=item.item_remarks,
+                    linked_purchase_order_id=item.linked_purchase_order_id,
                 ))
-            so.tax_total   = tax_total
+            so.basic_total = basic_total
+            so.tax_total = tax_total
             so.grand_total = grand_total
+            so.total_qty = total_qty
+            so.pending_qty = total_qty
+            so.pending_value = grand_total
         else:
-            if update_in.tax_total   is not None: so.tax_total   = update_in.tax_total
-            if update_in.grand_total is not None: so.grand_total = update_in.grand_total
+            if update_in.tax_total is not None:
+                so.tax_total = update_in.tax_total
+            if update_in.grand_total is not None:
+                so.grand_total = update_in.grand_total
 
         so.modified_at = datetime.now(timezone.utc)
         self.db.add(so)
@@ -3209,6 +3293,7 @@ class SalesService:
                 SalesOrder.branch_id == self.tenant_ctx.branch_id,
                 SalesOrder.is_deleted == False,
             )
+            .with_for_update()
         )
         line = result.scalars().first()
         if not line:
@@ -3219,10 +3304,276 @@ class SalesService:
         line.closure_reason = request.reason.strip()
         line.closed_at = datetime.now(timezone.utc)
         line.closed_by = user_name
+        line.pending_quantity = Decimal("0.0000")
         self.db.add(line)
+
+        # Auto-release any active stock reservations tied to this line
+        res_rows = (await self.db.execute(
+            select(SalesOrderReservation).where(
+                SalesOrderReservation.order_item_id == line.id,
+                SalesOrderReservation.company_id == self.tenant_ctx.company_id,
+                SalesOrderReservation.status.in_(["ACTIVE", "PARTIAL"]),
+                SalesOrderReservation.is_deleted == False,
+            ).with_for_update()
+        )).scalars().all()
+        for res_row in res_rows:
+            open_qty = max(
+                Decimal("0.0000"),
+                Decimal(str(res_row.reserved_quantity or 0))
+                - Decimal(str(res_row.released_quantity or 0))
+                - Decimal(str(res_row.consumed_quantity or 0)),
+            )
+            if open_qty > 0:
+                prod = (await self.db.execute(
+                    select(Product).where(Product.id == res_row.product_id).with_for_update()
+                )).scalars().first()
+                if prod:
+                    prod.reserved_stock = max(Decimal("0.0000"), Decimal(str(prod.reserved_stock or 0)) - open_qty)
+                res_row.released_quantity = Decimal(str(res_row.released_quantity or 0)) + open_qty
+            res_row.status = "RELEASED"
+            res_row.release_reason = f"Line {line.line_status}: {line.closure_reason}"
+
+        # Recompute parent SalesOrder pending totals & lifecycle state
+        order = (await self.db.execute(
+            select(SalesOrder).options(selectinload(SalesOrder.items)).where(SalesOrder.id == order_id).with_for_update()
+        )).scalars().first()
+        if order:
+            remaining_qty = Decimal("0.0000")
+            remaining_val = Decimal("0.00")
+            all_terminal = True
+            for item in order.items:
+                if item.line_status not in {"BILLED", "CLOSED", "CANCELLED"}:
+                    all_terminal = False
+                    pq = Decimal(str(item.pending_quantity or 0))
+                    remaining_qty += pq
+                    remaining_val += (pq * Decimal(str(item.price or 0))).quantize(Decimal("0.01"))
+            order.pending_qty = remaining_qty
+            order.pending_value = remaining_val
+            if all_terminal:
+                order.fulfillment_status = "FULLY_BILLED" if Decimal(str(order.billed_qty or 0)) > 0 else "CLOSED"
+                order.status = "Completed" if Decimal(str(order.billed_qty or 0)) > 0 else "Closed"
+
         await self.db.commit()
         await self.db.refresh(line)
         return line
+
+    async def list_sales_order_advances(self, order_id: str) -> List[SalesOrderAdvanceReceipt]:
+        so, _, _ = await self.get_sales_order(order_id)
+        res = await self.db.execute(
+            select(SalesOrderAdvanceReceipt)
+            .where(
+                SalesOrderAdvanceReceipt.order_id == so.id,
+                SalesOrderAdvanceReceipt.company_id == self.tenant_ctx.company_id,
+                SalesOrderAdvanceReceipt.is_deleted == False,
+            )
+            .order_by(SalesOrderAdvanceReceipt.received_at.desc())
+        )
+        return list(res.scalars().all())
+
+    async def record_sales_order_advance(
+        self,
+        order_id: str,
+        adv_in: SalesOrderAdvanceReceiptCreate,
+        user_id: Optional[str] = None,
+    ) -> SalesOrderAdvanceReceipt:
+        from ..models.pos import Shift, ShiftCashTransaction
+
+        order = (await self.db.execute(
+            select(SalesOrder).where(
+                SalesOrder.id == order_id,
+                SalesOrder.company_id == self.tenant_ctx.company_id,
+                SalesOrder.branch_id == self.tenant_ctx.branch_id,
+                SalesOrder.is_deleted == False,
+            ).with_for_update()
+        )).scalars().first()
+        if not order:
+            raise HTTPException(status_code=404, detail="Sales order not found")
+        if str(order.status or "").upper() in {"CANCELLED", "CLOSED", "REJECTED", "COMPLETED"}:
+            raise HTTPException(status_code=409, detail=f"Cannot collect advance for Sales Order in status '{order.status}'.")
+
+        amount = Decimal(str(adv_in.amount)).quantize(Decimal("0.01"))
+        if amount <= 0:
+            raise HTTPException(status_code=422, detail="Advance receipt amount must be greater than zero.")
+        current_paid = Decimal(str(order.advance_paid_total or 0))
+        grand_total = Decimal(str(order.grand_total or 0))
+        if grand_total > 0 and (current_paid + amount) > grand_total:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Total advance ({current_paid + amount}) cannot exceed Sales Order value ({grand_total}).",
+            )
+
+        tender_type = str(adv_in.tender_type or "CASH").strip().upper().replace(" ", "_")
+        if tender_type not in {"CASH", "CARD", "UPI", "CHEQUE", "BANK_TRANSFER"}:
+            raise HTTPException(status_code=422, detail=f"Unsupported advance tender type '{adv_in.tender_type}'.")
+
+        shift_id = adv_in.shift_id
+        if not shift_id and self.tenant_ctx.branch_id:
+            open_shift = (await self.db.execute(
+                select(Shift).where(
+                    Shift.company_id == self.tenant_ctx.company_id,
+                    Shift.branch_id == self.tenant_ctx.branch_id,
+                    Shift.status == "OPEN",
+                    Shift.is_deleted == False,
+                ).order_by(Shift.opened_at.desc()).limit(1)
+            )).scalars().first()
+            if open_shift:
+                shift_id = open_shift.id
+
+        seq_alloc = await DocumentsEngine.allocate_next_number_in_transaction(
+            session=self.db,
+            company_id=self.tenant_ctx.company_id,
+            document_type="ADVANCE_RCPT",
+            branch_id=self.tenant_ctx.branch_id,
+            company_code=self.tenant_ctx.company_id,
+            created_by=user_id or "SYSTEM",
+        )
+        adv_id = f"adv-{uuid.uuid4().hex[:20]}"
+        receipt = SalesOrderAdvanceReceipt(
+            id=adv_id,
+            company_id=self.tenant_ctx.company_id,
+            branch_id=self.tenant_ctx.branch_id,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            shift_id=shift_id,
+            payment_mode_id=adv_in.payment_mode_id,
+            receipt_no=seq_alloc.document_no,
+            reason_code=adv_in.reason_code or "ADV-RCPT",
+            tender_type=tender_type,
+            amount=amount,
+            adjusted_amount=Decimal("0.00"),
+            refunded_amount=Decimal("0.00"),
+            reference_no=adv_in.reference_no,
+            remarks=adv_in.remarks,
+            status="ACTIVE",
+            received_by=user_id,
+            created_by=user_id,
+        )
+        self.db.add(receipt)
+        order.advance_paid_total = (current_paid + amount).quantize(Decimal("0.01"))
+
+        if tender_type == "CASH" and shift_id:
+            shift_obj = (await self.db.execute(
+                select(Shift).where(Shift.id == shift_id, Shift.status == "OPEN").with_for_update()
+            )).scalars().first()
+            if shift_obj:
+                shift_obj.cash_in_total = Decimal(str(shift_obj.cash_in_total or 0)) + amount
+                self.db.add(ShiftCashTransaction(
+                    id=f"sct-{uuid.uuid4().hex[:20]}",
+                    company_id=self.tenant_ctx.company_id,
+                    branch_id=self.tenant_ctx.branch_id,
+                    shift_id=shift_id,
+                    transaction_type="CASH_IN",
+                    event_subtype="SO_ADVANCE_RECEIPT",
+                    amount=amount,
+                    reason=f"Sales Order Advance {seq_alloc.document_no} for {order.order_no}",
+                    performed_by=user_id or "SYSTEM",
+                    receipt_ref=seq_alloc.document_no,
+                ))
+
+        await self.db.commit()
+        await self.db.refresh(receipt)
+        return receipt
+
+    async def refund_sales_order_advance(
+        self,
+        order_id: str,
+        advance_id: str,
+        reason: str,
+        user_id: Optional[str] = None,
+    ) -> SalesOrderAdvanceReceipt:
+        order = (await self.db.execute(
+            select(SalesOrder).where(
+                SalesOrder.id == order_id,
+                SalesOrder.company_id == self.tenant_ctx.company_id,
+                SalesOrder.branch_id == self.tenant_ctx.branch_id,
+                SalesOrder.is_deleted == False,
+            ).with_for_update()
+        )).scalars().first()
+        if not order:
+            raise HTTPException(status_code=404, detail="Sales order not found")
+
+        receipt = (await self.db.execute(
+            select(SalesOrderAdvanceReceipt).where(
+                SalesOrderAdvanceReceipt.id == advance_id,
+                SalesOrderAdvanceReceipt.order_id == order.id,
+                SalesOrderAdvanceReceipt.company_id == self.tenant_ctx.company_id,
+                SalesOrderAdvanceReceipt.is_deleted == False,
+            ).with_for_update()
+        )).scalars().first()
+        if not receipt:
+            raise HTTPException(status_code=404, detail="Advance receipt not found")
+        remaining = Decimal(str(receipt.amount or 0)) - Decimal(str(receipt.adjusted_amount or 0)) - Decimal(str(receipt.refunded_amount or 0))
+        if remaining <= 0:
+            raise HTTPException(status_code=409, detail="No unadjusted advance balance remains to refund.")
+        receipt.refunded_amount = Decimal(str(receipt.refunded_amount or 0)) + remaining
+        receipt.status = "REFUNDED"
+        receipt.remarks = f"{receipt.remarks or ''} | Refunded: {reason.strip()}".strip(" |")
+        receipt.updated_by = user_id
+        order.advance_paid_total = max(
+            Decimal("0.00"),
+            Decimal(str(order.advance_paid_total or 0)) - remaining,
+        )
+        await self.db.commit()
+        await self.db.refresh(receipt)
+        return receipt
+
+    async def recall_sales_orders(self, q: Optional[str] = None, limit: int = 25) -> List[Dict[str, Any]]:
+        """Fast POS counter recall search by Order No, Customer Name, Mobile Phone, or PO Number."""
+        stmt = (
+            select(SalesOrder, Customer.mobile)
+            .outerjoin(Customer, Customer.id == SalesOrder.customer_id)
+            .options(selectinload(SalesOrder.items))
+            .where(
+                SalesOrder.company_id == self.tenant_ctx.company_id,
+                SalesOrder.is_deleted == False,
+                SalesOrder.fulfillment_status != "FULLY_BILLED",
+                SalesOrder.status.notin_(["Cancelled", "Closed", "Rejected", "Completed"]),
+            )
+        )
+        if self.tenant_ctx.branch_id:
+            stmt = stmt.where(
+                (SalesOrder.branch_id == self.tenant_ctx.branch_id) | (SalesOrder.branch_id.is_(None))
+            )
+        if q and q.strip():
+            term = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    SalesOrder.order_no.ilike(term),
+                    SalesOrder.customer_name.ilike(term),
+                    SalesOrder.po_number.ilike(term),
+                    Customer.mobile.ilike(term),
+                )
+            )
+        stmt = stmt.order_by(SalesOrder.date.desc(), SalesOrder.created_at.desc()).limit(limit)
+        rows = (await self.db.execute(stmt)).all()
+        results: List[Dict[str, Any]] = []
+        for so, phone in rows:
+            paid = Decimal(str(so.advance_paid_total or 0))
+            adj = Decimal(str(so.advance_adjusted_total or 0))
+            results.append({
+                "id": so.id,
+                "order_no": so.order_no,
+                "date": so.date,
+                "delivery_date": so.delivery_date,
+                "trial_date": so.trial_date,
+                "customer_id": so.customer_id,
+                "customer_name": so.customer_name,
+                "customer_phone": phone,
+                "customer_gstin": so.customer_gstin,
+                "po_number": so.po_number,
+                "total_qty": so.total_qty or Decimal("0"),
+                "billed_qty": so.billed_qty or Decimal("0"),
+                "pending_qty": so.pending_qty or Decimal("0"),
+                "grand_total": so.grand_total or Decimal("0"),
+                "pending_value": so.pending_value or Decimal("0"),
+                "advance_paid_total": paid,
+                "advance_adjusted_total": adj,
+                "advance_available_total": max(Decimal("0.00"), paid - adj),
+                "status": so.status,
+                "fulfillment_status": so.fulfillment_status or "UNFULFILLED",
+                "line_count": len(so.items or []),
+            })
+        return results
 
     # ?? Return UPDATE ???????????????????????????????????????????????
 

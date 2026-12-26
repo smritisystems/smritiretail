@@ -616,7 +616,7 @@ export const SmritiF6PromotionalDiscountsModal: React.FC<SmritiF6PromotionalDisc
                   </div>
                 </div>
 
-                {/* Shoper 9 Stat Grid: Price-Offs, Bill Net Value & Calculated On */}
+                {/* SMRITI Stat Grid: Price-Offs, Bill Net Value & Calculated On */}
                 <div className="bg-surface-container-low p-3.5 rounded-lg border border-outline-variant space-y-2 text-xs">
                   <div className="flex justify-between items-center text-on-surface-variant">
                     <span>Price-Offs:</span>

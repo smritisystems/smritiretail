@@ -18,7 +18,7 @@ import { MasterConfig } from "../master/types.ts";
 import { DocumentSeries, NumberingEngine } from "../../../services/numberingEngine.ts";
 
 /**
- * Canonical Document Type Map: Harmonizes Studio UI labels, legacy Shoper 9 codes,
+ * Canonical Document Type Map: Harmonizes Studio UI labels, legacy POS codes,
  * and statutory backend enums.
  */
 export const CANONICAL_DOC_TYPE_MAP: Record<string, string> = {

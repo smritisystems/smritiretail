@@ -10,7 +10,7 @@
  * Modified     : 2026-12-24
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Shoper 9 Sales Factors Parity, Scheduling, Unit Price Factors & Studio Tests
+ * Classification: SMRITI Retail OS Sales Factors Parity, Scheduling, Unit Price Factors & Studio Tests
  */
 
 import React, { act } from "react";
@@ -25,7 +25,7 @@ import { ENTERPRISE_MENU_ITEMS, flattenMenuSearchCatalog } from "../components/s
 import { mapModuleId } from "../components/shell/TabRenderer.tsx";
 import * as apiFetchV1Module from "../lib/apiFetchV1.ts";
 
-describe("Shoper 9 Sales Factors Full Parity & Studio", () => {
+describe("SMRITI Retail OS Sales Factors Full Parity & Studio", () => {
   let container: HTMLDivElement;
   let root: Root;
 

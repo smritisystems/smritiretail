@@ -64,16 +64,16 @@ def parse_sql_values(val_str: str) -> List[str]:
     return cleaned
 
 
-def extract_shoper9_configs(shoper_ini_dir: Path, param_def_dir: Path) -> Dict[str, Any]:
+def extract_smrt_configs(smrt_ini_dir: Path, param_def_dir: Path) -> Dict[str, Any]:
     """Extract all SysParam, SysParamExtd, GenLookUp, and ParamDef definitions."""
     params: Dict[str, Dict[str, Any]] = {}
     param_extds: Dict[str, Dict[str, Any]] = {}
     lookups: Dict[str, List[Dict[str, Any]]] = {}
     tables_created: List[str] = []
     
-    # 1. Parse all .S9Q XML patch scripts in D:\Shoper9\ini
-    s9q_files = sorted(list(shoper_ini_dir.glob("*.S9Q")))
-    print(f"[*] Analyzing {len(s9q_files)} .S9Q patch scripts in {shoper_ini_dir}...")
+    # 1. Parse all .S9Q XML patch scripts in D:\SMRT\ini
+    s9q_files = sorted(list(smrt_ini_dir.glob("*.S9Q")))
+    print(f"[*] Analyzing {len(s9q_files)} .S9Q patch scripts in {smrt_ini_dir}...")
     
     for s9q_file in s9q_files:
         try:
@@ -165,7 +165,7 @@ def extract_shoper9_configs(shoper_ini_dir: Path, param_def_dir: Path) -> Dict[s
         except Exception as e:
             print(f"[!] Warning reading {s9q_file.name}: {e}")
 
-    # 2. Parse D:\Shoper9\ParamDef\SP_*.INI files for UI definitions
+    # 2. Parse D:\SMRT\ParamDef\SP_*.INI files for UI definitions
     param_def_files = sorted(list(param_def_dir.glob("SP_*.INI")) + list(param_def_dir.glob("SP_*.ini")))
     print(f"[*] Analyzing {len(param_def_files)} UI parameter definitions in {param_def_dir}...")
     
@@ -239,7 +239,7 @@ def extract_shoper9_configs(shoper_ini_dir: Path, param_def_dir: Path) -> Dict[s
             "total_categories": len(categories),
             "total_lookup_categories": len(lookups),
             "total_ddl_tables_found": len(tables_created),
-            "source_ini_path": str(shoper_ini_dir),
+            "source_ini_path": str(smrt_ini_dir),
             "source_paramdef_path": str(param_def_dir)
         },
         "categories_breakdown": categories,
@@ -250,17 +250,17 @@ def extract_shoper9_configs(shoper_ini_dir: Path, param_def_dir: Path) -> Dict[s
 
 
 def main():
-    shoper_ini_dir = Path("D:/Shoper9/ini")
-    param_def_dir = Path("D:/Shoper9/ParamDef")
-    out_dir = Path("F:/SMRITRretailNX/docs/legacy/shoper")
+    smrt_ini_dir = Path("D:/SMRT/ini")
+    param_def_dir = Path("D:/SMRT/ParamDef")
+    out_dir = Path("docs/legacy/shoper")
     out_dir.mkdir(parents=True, exist_ok=True)
     
-    if not shoper_ini_dir.exists():
-        print(f"[!] Path not found: {shoper_ini_dir}")
+    if not smrt_ini_dir.exists():
+        print(f"[!] Path not found: {smrt_ini_dir}")
         return
     
-    print("[*] Starting Shoper 9 Configuration & Schema Ingestion Engine...")
-    result = extract_shoper9_configs(shoper_ini_dir, param_def_dir)
+    print("[*] Starting SMRT Configuration & Schema Ingestion Engine...")
+    result = extract_smrt_configs(smrt_ini_dir, param_def_dir)
     
     # Save structured JSON
     json_path = out_dir / "SH9_CONFIG_CATALOG.json"
@@ -285,7 +285,7 @@ def main():
         "  Classification: Internal",
         "-->",
         "",
-        "# Shoper 9 System Parameters & Configuration Catalog",
+        "# SMRT System Parameters & Configuration Catalog",
         "",
         f"- **Total System Parameters (`SysParam`):** {result['metadata']['total_sysparams']}",
         f"- **Total Categories:** {result['metadata']['total_categories']}",

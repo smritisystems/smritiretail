@@ -16,7 +16,7 @@ Founders
 * License    : Proprietary Commercial Software
 
 Sprint 10 -- CRM Reports parity.
-Shoper9 MnuNo 100/613/650 (SR120100/SR430900/SR442300).
+SMRITI Retail OS MnuNo 100/613/650 (SR120100/SR430900/SR442300).
 Walk-in Register, Customer Mailer List, Bill-wise Items,
 Size-wise Sales, Item-wise Returns.
 """
@@ -57,7 +57,7 @@ def _dc(stmt, model, from_date, to_date):
 
 
 # ---------------------------------------------------------------------------
-# CRM-001: Walk-in Entry Register  (Shoper9: SR120100.EXE MnuNo 100/108)
+# CRM-001: Walk-in Entry Register  (SMRITI: SR120100.EXE MnuNo 100/108)
 # GET /api/v1/crm-reports/walk-in
 # ---------------------------------------------------------------------------
 
@@ -70,7 +70,7 @@ async def walk_in_register(
     current_user=Depends(get_current_user),
 ):
     """
-    CRM-001 -- Walk-in Entry Register (Shoper9: SR120100.EXE MnuNo 100/108).
+    CRM-001 -- Walk-in Entry Register (SMRITI: SR120100.EXE MnuNo 100/108).
     Lists walk-in / anonymous customers created within the period.
     Derives from Customer records with source_type = WALK_IN or no loyalty member.
     """
@@ -158,7 +158,7 @@ async def walk_in_register(
 
 
 # ---------------------------------------------------------------------------
-# CRM-002: Customer Mailer List  (Shoper9: SR430900.EXE MnuNo 613/6133)
+# CRM-002: Customer Mailer List  (SMRITI: SR430900.EXE MnuNo 613/6133)
 # GET /api/v1/crm-reports/mailer-list
 # ---------------------------------------------------------------------------
 
@@ -173,7 +173,7 @@ async def customer_mailer_list(
     current_user=Depends(get_current_user),
 ):
     """
-    CRM-002 -- Customer Mailer List (Shoper9: SR430900.EXE MnuNo 613/6133).
+    CRM-002 -- Customer Mailer List (SMRITI: SR430900.EXE MnuNo 613/6133).
     Filtered customer list for bulk email/SMS campaigns.
     """
     stmt = select(Customer).where(Customer.is_deleted == False)
@@ -220,7 +220,7 @@ async def customer_mailer_list(
 
 
 # ---------------------------------------------------------------------------
-# CRM-003: Customer Outstanding  (Shoper9: SR242500.EXE MnuNo 650/658)
+# CRM-003: Customer Outstanding  (SMRITI: SR242500.EXE MnuNo 650/658)
 # GET /api/v1/crm-reports/outstanding
 # ---------------------------------------------------------------------------
 
@@ -233,7 +233,7 @@ async def customer_outstanding(
     current_user=Depends(get_current_user),
 ):
     """
-    CRM-003 -- Customer Outstanding (Shoper9: SR242500.EXE MnuNo 650/658).
+    CRM-003 -- Customer Outstanding (SMRITI: SR242500.EXE MnuNo 650/658).
     CREDIT-mode invoices with outstanding balance per customer.
     """
     params: Dict[str, Any] = {}
@@ -306,7 +306,7 @@ async def customer_outstanding(
 
 
 # ---------------------------------------------------------------------------
-# RPT-SAL-012: Bill-wise Items  (Shoper9: SR202000.EXE MnuNo 410/415)
+# RPT-SAL-012: Bill-wise Items  (SMRITI: SR202000.EXE MnuNo 410/415)
 # GET /api/v1/crm-reports/bill-items
 # ---------------------------------------------------------------------------
 
@@ -320,7 +320,7 @@ async def bill_wise_items(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-SAL-012 -- Bill-wise Items (Shoper9: SR202000.EXE MnuNo 410/415).
+    RPT-SAL-012 -- Bill-wise Items (SMRITI: SR202000.EXE MnuNo 410/415).
     SalesInvoice + rule_snapshots JSONB expansion showing items per bill.
     NOTE: sales_invoice_lines table not present -- line data from rule_snapshots.
     """

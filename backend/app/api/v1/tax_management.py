@@ -289,7 +289,7 @@ async def update_hsn_master(
 
 
 # ---------------------------------------------------------------------------
-# 3. HSN Classification Rules (Shoper 9 TallyHSNRules Parity)
+# 3. HSN Classification Rules (SMRITI Retail OS Hierarchical Tax Mapping)
 # ---------------------------------------------------------------------------
 @router.get("/hsn-rules")
 async def list_hsn_rules(
@@ -481,7 +481,7 @@ async def batch_update_purchase_itc(
 
 
 # ---------------------------------------------------------------------------
-# 5. Scheduled & Historical Tax Revisions (Shoper 9 SalesTaxRevision Parity)
+# 5. Scheduled & Historical Tax Revisions (SMRITI Retail OS Tax Revision Engine)
 # ---------------------------------------------------------------------------
 @router.get("/revisions")
 async def list_tax_revisions(

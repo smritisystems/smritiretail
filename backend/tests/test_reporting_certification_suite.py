@@ -22,7 +22,7 @@ Executes the 12-Stage Formal Architectural Certification:
 07. 5-Level Universal Drill-Down & Cryptographic Audit Lineage
 08. Temporal Snapshot (data_as_of) Reproducibility
 09. 4-Tier Query Performance Router Certification
-10. Shoper 9 Operational Equivalence & Zero Formula Drift
+10. SMRITI Operational Equivalence & Zero Formula Drift
 11. End-to-End Multi-Tenant Isolation & 5-Vector Envelope Certification
 12. Release Candidate Certification Gate
 """
@@ -245,7 +245,7 @@ def test_05_rbac_and_field_masking_penetration():
 # ============================================================================
 @pytest.mark.asyncio
 async def test_06_legacy_alias_compatibility():
-    """Verify legacy Shoper 9 jump-codes resolve cleanly with zero domain contamination."""
+    """Verify legacy report jump-codes resolve cleanly with zero domain contamination."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         test_cases = [
             ("411", "RPT-SAL-001"),
@@ -414,11 +414,11 @@ def test_09_performance_tier_routing_certification():
 
 
 # ============================================================================
-# 10. Shoper 9 Operational Equivalence & Zero Formula Drift
+# 10. SMRITI Operational Equivalence & Zero Formula Drift
 # ============================================================================
-def test_10_shoper9_operational_equivalence():
+def test_10_smrt_operational_equivalence():
     """Verify that every legacy report code maps to an exact modern equivalent."""
-    alias_map = ReportRegistryService.get_all_shoper_aliases()
+    alias_map = ReportRegistryService.get_all_legacy_aliases()
     assert len(alias_map) >= 22
     assert "411" in alias_map
     assert "412" in alias_map

@@ -9,7 +9,7 @@
  * Modified     : 2026-12-25
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Catalogue — Payment Modes & Tender Governance Studio (Shoper 9 POSPayModes Parity)
+ * Classification: Catalogue — Payment Modes & Tender Governance Studio (SMRITI Retail OS)
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -58,7 +58,7 @@ const PARENT_TENDER_TYPES = [
   "WALLET",
 ] as const;
 
-const SHOPER_TYPE_LABELS: Record<number, string> = {
+const SMRT_TYPE_LABELS: Record<number, string> = {
   1: "1 · Cash",
   2: "2 · Credit Card",
   3: "3 · Debit Card",
@@ -89,7 +89,7 @@ export const PaymentModesStudio: React.FC<PaymentModesStudioProps> = ({
   const [formCode, setFormCode] = useState("");
   const [formName, setFormName] = useState("");
   const [formParent, setFormParent] = useState<string>("CARD");
-  const [formShoperType, setFormShoperType] = useState<string>("2");
+  const [formSmrtType, setFormSmrtType] = useState<string>("2");
   const [formSubCode, setFormSubCode] = useState("");
   const [formPos, setFormPos] = useState(true);
   const [formB2b, setFormB2b] = useState(true);
@@ -155,7 +155,7 @@ export const PaymentModesStudio: React.FC<PaymentModesStudioProps> = ({
     setFormCode("");
     setFormName("");
     setFormParent("CARD");
-    setFormShoperType("2");
+    setFormSmrtType("2");
     setFormSubCode("");
     setFormPos(true);
     setFormB2b(true);
@@ -181,7 +181,7 @@ export const PaymentModesStudio: React.FC<PaymentModesStudioProps> = ({
     setFormCode(m.code);
     setFormName(m.name);
     setFormParent(m.parent_tender_type);
-    setFormShoperType(m.shoper_pay_mode_type ? String(m.shoper_pay_mode_type) : "");
+    setFormSmrtType(m.smrt_pay_mode_type ? String(m.smrt_pay_mode_type) : "");
     setFormSubCode(m.sub_code || "");
     setFormPos(m.allow_in_pos);
     setFormB2b(m.allow_in_b2b);
@@ -210,7 +210,7 @@ export const PaymentModesStudio: React.FC<PaymentModesStudioProps> = ({
         code: formCode.trim().toUpperCase(),
         name: formName.trim(),
         parent_tender_type: formParent,
-        shoper_pay_mode_type: formShoperType ? Number(formShoperType) : null,
+        smrt_pay_mode_type: formSmrtType ? Number(formSmrtType) : null,
         sub_code: formSubCode.trim() || null,
         allow_in_pos: formPos,
         allow_in_b2b: formB2b,
@@ -372,7 +372,7 @@ export const PaymentModesStudio: React.FC<PaymentModesStudioProps> = ({
                       <td className="px-3 py-2 font-semibold">{m.name}</td>
                       <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">{m.parent_tender_type}</td>
                       <td className="px-3 py-2 text-slate-500 whitespace-nowrap">
-                        {m.shoper_pay_mode_type ? SHOPER_TYPE_LABELS[m.shoper_pay_mode_type] || m.shoper_pay_mode_type : "Digital / Modern"}
+                        {m.smrt_pay_mode_type ? SMRT_TYPE_LABELS[m.smrt_pay_mode_type] || m.smrt_pay_mode_type : "Digital / Modern"}
                       </td>
                       <td className="px-3 py-2 text-center whitespace-nowrap space-x-1">
                         {m.allow_in_pos && <span className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0B2D6B] text-[10px] font-bold">POS</span>}

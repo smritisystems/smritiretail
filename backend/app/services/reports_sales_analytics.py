@@ -420,7 +420,7 @@ class ReportsSalesAnalyticsMixin:
         )
 
     async def cancelled_bills(self, from_date=None, to_date=None):
-        """RPT-TAX-004 -- Shoper9 SR210200 Cancelled Bills."""
+        """RPT-TAX-004 -- SMRITI SR210200 Cancelled Bills."""
         from ..schemas.reports import CancelledBillLine, CancelledBillsReport
         stmt = select(SalesInvoice).where(SalesInvoice.is_deleted == False, SalesInvoice.status == "CANCELLED")
         stmt = self._tenant_filter(stmt, SalesInvoice)
@@ -441,7 +441,7 @@ class ReportsSalesAnalyticsMixin:
             total_cancelled=len(lines),total_value_voided=total_voided,lines=lines)
 
     async def salesperson_discount(self, from_date=None, to_date=None):
-        """RPT-MIS-005 -- Shoper9 SR238400 Salesperson-wise Discount."""
+        """RPT-MIS-005 -- SMRITI SR238400 Salesperson-wise Discount."""
         from ..schemas.reports import SalespersonDiscountLine, SalespersonDiscountReport
         stmt = select(SalesInvoice).where(SalesInvoice.is_deleted == False, self._completed_invoice_filter())
         stmt = self._tenant_filter(stmt, SalesInvoice)
@@ -592,7 +592,7 @@ class ReportsSalesAnalyticsMixin:
         )
 
     async def discount_summary(self, from_date=None, to_date=None):
-        """RPT-OPS-001 -- Shoper9 SR202100 Discount Given Summary."""
+        """RPT-OPS-001 -- SMRITI SR202100 Discount Given Summary."""
         from ..schemas.reports import DiscountSummaryLine, DiscountSummaryReport
         stmt = select(SalesInvoice).where(SalesInvoice.is_deleted == False, self._completed_invoice_filter())
         stmt = self._tenant_filter(stmt, SalesInvoice)
@@ -644,7 +644,7 @@ class ReportsSalesAnalyticsMixin:
         )
 
     async def item_wise_returns(self, from_date=None, to_date=None):
-        """RPT-MRC-003 -- Shoper9 SR214100 Item-wise Sales Returns (Canonical Supremacy)."""
+        """RPT-MRC-003 -- SMRITI SR214100 Item-wise Sales Returns (Canonical Supremacy)."""
         from ..schemas.reports import ItemWiseReturnsLine, ItemWiseReturnsReport
         stmt = (
             select(SalesReturn, SalesReturnItem, SalesInvoice, ItemVariant, Item, Product)

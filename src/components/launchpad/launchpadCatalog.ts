@@ -788,7 +788,7 @@ export const LAUNCHPAD_CATALOG: TileData[] = [
     isTechnicalTool: true,
   },
   {
-    // Sprint 17 -- Shoper9 SR323400 MnuNo 350/351 parity
+    // Sprint 17 -- SMRITI SR323400 MnuNo 350/351 parity
     id: "physical-stock",
     title: "Physical Stock Count",
     subtitle: "Conduct physical inventory audits: create count sessions, record counted quantities, approve variances",

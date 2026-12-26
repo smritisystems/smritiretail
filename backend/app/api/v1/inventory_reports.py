@@ -16,7 +16,7 @@ Founders
 * License    : Proprietary Commercial Software
 
 Sprint 8d -- Inventory & Stock Report parity.
-Shoper9 MnuNo 430/450 Stock Ledger Reports.
+SMRITI Retail OS MnuNo 430/450 Stock Ledger Reports.
 EXE refs: SR202500, SR203000, SR241700, SR233600, SR202800, SR212600.
 """
 
@@ -72,7 +72,7 @@ def _date_inv(stmt, model, from_date, to_date):
 
 
 # ---------------------------------------------------------------------------
-# RPT-INV-001: Stock Balance Summary  (Shoper9: SR202500.EXE MnuNo 430/431)
+# RPT-INV-001: Stock Balance Summary  (SMRITI: SR202500.EXE MnuNo 430/431)
 # GET /api/v1/inventory-reports/balance
 # ---------------------------------------------------------------------------
 
@@ -89,7 +89,7 @@ async def stock_balance(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-INV-001 -- Stock Balance Summary (Shoper9: SR202500.EXE MnuNo 430/431).
+    RPT-INV-001 -- Stock Balance Summary (SMRITI: SR202500.EXE MnuNo 430/431).
     Current stock-on-hand per product derived from StockMovement aggregation.
     """
     p_stmt = select(Product).where(Product.is_deleted == False, Product.is_active == True)
@@ -289,7 +289,7 @@ async def stock_balance(
 
 
 # ---------------------------------------------------------------------------
-# RPT-INV-002: Stock Movement Report  (Shoper9: SR203000.EXE MnuNo 430/432)
+# RPT-INV-002: Stock Movement Report  (SMRITI: SR203000.EXE MnuNo 430/432)
 # GET /api/v1/inventory-reports/movement
 # ---------------------------------------------------------------------------
 
@@ -305,7 +305,7 @@ async def stock_movement_report(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-INV-002 -- Stock Movement Report (Shoper9: SR203000.EXE MnuNo 430/432).
+    RPT-INV-002 -- Stock Movement Report (SMRITI: SR203000.EXE MnuNo 430/432).
     Detailed movement register with aggregation summary by type.
     """
     movement_filters = [StockMovement.is_deleted.is_(False)]
@@ -434,7 +434,7 @@ async def stock_movement_report(
 
 
 # ---------------------------------------------------------------------------
-# RPT-INV-003: Stock Availability  (Shoper9: SR241700.EXE MnuNo 430/445)
+# RPT-INV-003: Stock Availability  (SMRITI: SR241700.EXE MnuNo 430/445)
 # GET /api/v1/inventory-reports/availability
 # ---------------------------------------------------------------------------
 
@@ -448,7 +448,7 @@ async def stock_availability(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-INV-003 -- Stock Availability (Shoper9: SR241700.EXE MnuNo 430/445).
+    RPT-INV-003 -- Stock Availability (SMRITI: SR241700.EXE MnuNo 430/445).
     Current availability status — identifies below-minimum and reorder-required items.
     """
     p_stmt = select(Product).where(Product.is_deleted == False, Product.is_active == True)
@@ -509,7 +509,7 @@ async def stock_availability(
 
 
 # ---------------------------------------------------------------------------
-# RPT-INV-004: Stock Aging  (Shoper9: SR233600.EXE MnuNo 430/441)
+# RPT-INV-004: Stock Aging  (SMRITI: SR233600.EXE MnuNo 430/441)
 # GET /api/v1/inventory-reports/aging
 # ---------------------------------------------------------------------------
 
@@ -523,7 +523,7 @@ async def stock_aging(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-INV-004 -- Stock Aging (Shoper9: SR233600.EXE MnuNo 430/441).
+    RPT-INV-004 -- Stock Aging (SMRITI: SR233600.EXE MnuNo 430/441).
     Stock on-hand bucketed by days-since-last-receipt into configurable aging slots.
     """
     pivot_date = as_on_date or date.today()
@@ -619,7 +619,7 @@ async def stock_aging(
 
 
 # ---------------------------------------------------------------------------
-# RPT-INV-005: Goods Register (Transaction-wise)  (Shoper9: SR202800.EXE MnuNo 450/451)
+# RPT-INV-005: Goods Register (Transaction-wise)  (SMRITI: SR202800.EXE MnuNo 450/451)
 # GET /api/v1/inventory-reports/goods-register
 # ---------------------------------------------------------------------------
 
@@ -633,7 +633,7 @@ async def goods_register(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-INV-005 -- Transaction-wise Goods Register (Shoper9: SR202800.EXE MnuNo 450/451).
+    RPT-INV-005 -- Transaction-wise Goods Register (SMRITI: SR202800.EXE MnuNo 450/451).
     All inward and outward goods movements grouped by reference document.
     """
     stmt = select(StockMovement).where(StockMovement.is_deleted == False)
@@ -700,7 +700,7 @@ async def goods_register(
 
 
 # ---------------------------------------------------------------------------
-# RPT-INV-006: Item-wise Goods Register  (Shoper9: SR212600.EXE MnuNo 450/452)
+# RPT-INV-006: Item-wise Goods Register  (SMRITI: SR212600.EXE MnuNo 450/452)
 # GET /api/v1/inventory-reports/goods-register-item
 # ---------------------------------------------------------------------------
 
@@ -714,7 +714,7 @@ async def goods_register_item(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-INV-006 -- Item-wise Goods Register (Shoper9: SR212600.EXE MnuNo 450/452).
+    RPT-INV-006 -- Item-wise Goods Register (SMRITI: SR212600.EXE MnuNo 450/452).
     All goods movements aggregated per item across the period.
     """
     stmt = select(StockMovement).where(StockMovement.is_deleted == False)
@@ -775,7 +775,7 @@ async def goods_register_item(
     }
 
 # ---------------------------------------------------------------------------
-# RPT-INV-007: Sales Returns Report  (Shoper9: SR210200.EXE MnuNo 410/421)
+# RPT-INV-007: Sales Returns Report  (SMRITI: SR210200.EXE MnuNo 410/421)
 # GET /api/v1/inventory-reports/returns
 # ---------------------------------------------------------------------------
 
@@ -790,7 +790,7 @@ async def sales_returns_report(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-INV-007 -- Sales Returns / Returned Bills (Shoper9: SR210200.EXE MnuNo 410/421).
+    RPT-INV-007 -- Sales Returns / Returned Bills (SMRITI: SR210200.EXE MnuNo 410/421).
     All sales_returns records within period with credit note details.
     Also covers MnuNo 430/444 Void Transactions (SR239800) when status=VOIDED.
     """
@@ -856,7 +856,7 @@ async def sales_returns_report(
 
 
 # ---------------------------------------------------------------------------
-# RPT-INV-008: Stock Adjustments / Discrepancy  (Shoper9: SR211600.EXE MnuNo 430/436)
+# RPT-INV-008: Stock Adjustments / Discrepancy  (SMRITI: SR211600.EXE MnuNo 430/436)
 # GET /api/v1/inventory-reports/adjustments
 # ---------------------------------------------------------------------------
 
@@ -871,7 +871,7 @@ async def stock_adjustments_report(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-INV-008 -- Stock Adjustments / Discrepancy (Shoper9: SR211600.EXE MnuNo 430/436).
+    RPT-INV-008 -- Stock Adjustments / Discrepancy (SMRITI: SR211600.EXE MnuNo 430/436).
     Lists all stock adjustment entries with qty and value impact.
     Covers MnuNo 430/442 Inward Discrepancy (SR233700) when reason contains 'inward'.
     """

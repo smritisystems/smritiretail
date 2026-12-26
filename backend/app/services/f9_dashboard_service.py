@@ -9,7 +9,7 @@ Created      : 2026-12-24
 Modified     : 2026-12-24
 Copyright    : © SMRITIBooks.com. All Rights Reserved.
 License      : Proprietary Commercial Software
-Classification: Shoper 9 Parity F9 Business Analysis Dashboard Service
+Classification: SMRITI Retail OS F9 Business Analysis Dashboard Service
 Capability    : @smriti_capability(entity="report", capability="report.f9_dashboard", role="SPECIALIZED_UI", canonicalOwner="backend/app/services/visual_reports_service.py")
 """
 
@@ -30,13 +30,13 @@ from ..models.reporting import Dashboard
 from ..models.sales import SalesInvoice, SalesInvoiceItem
 
 BUSINESS_TZ = ZoneInfo("Asia/Kolkata")
-F9_CONFIG_CATEGORY = "SHOPER_F9_DASHBOARD"
+F9_CONFIG_CATEGORY = "SMRITI_F9_DASHBOARD"
 F9_ACCESS_CODE_PREFIX = "F9_ACCESS_"
 F9_CUSTOM_CODE_PREFIX = "F9_CUSTOM_"
 
 NON_REVENUE_STATUSES = ("CANCELLED", "Cancelled", "VOID", "Void")
 
-SHOPER_F9_CHART_CATALOG: List[Dict[str, Any]] = [
+SMRT_F9_CHART_CATALOG: List[Dict[str, Any]] = [
     {"code": "CHART0", "name": "None", "group": "Control", "supports_qty": False, "supports_value": False, "default_chart_type": "Column"},
     {"code": "CHART1", "name": "Last 7 Days Sales", "group": "Period Sales", "supports_qty": True, "supports_value": True, "default_chart_type": "Column"},
     {"code": "CHART2", "name": "Last 15 Days Sales", "group": "Period Sales", "supports_qty": True, "supports_value": True, "default_chart_type": "Column"},
@@ -64,7 +64,7 @@ SHOPER_F9_CHART_CATALOG: List[Dict[str, Any]] = [
     {"code": "CHART24", "name": "Monthly Comparison (Fin. Year)", "group": "Comparison", "supports_qty": True, "supports_value": True, "default_chart_type": "Column"},
 ]
 
-CATALOG_BY_CODE = {item["code"]: item for item in SHOPER_F9_CHART_CATALOG}
+CATALOG_BY_CODE = {item["code"]: item for item in SMRT_F9_CHART_CATALOG}
 
 DEFAULT_AREA_SLOTS: List[Dict[str, Any]] = [
     {"area": "A", "report_code": "CHART1", "chart_type": "Column", "value_type": "QTY", "display_type": "2D", "show_values": True},
@@ -135,7 +135,7 @@ def _fy_months(fy_start: date) -> List[Tuple[int, int, str]]:
 
 
 class F9DashboardService:
-    """Backend query, custom report, and named config service for Shoper 9 F9 Dashboard."""
+    """Backend query, custom report, and named config service for SMRITI F9 Dashboard."""
 
     @staticmethod
     def _invoice_base_filters(company_id: str, branch_id: Optional[str]):
@@ -322,7 +322,7 @@ class F9DashboardService:
         restricted = set(policy.get("restricted_report_codes") or [])
         custom_reports = await cls.list_custom_reports(db, company_id)
 
-        all_reports = [r for r in SHOPER_F9_CHART_CATALOG if r["code"] not in restricted]
+        all_reports = [r for r in SMRT_F9_CHART_CATALOG if r["code"] not in restricted]
         all_reports.extend([r for r in custom_reports if r["code"] not in restricted])
 
         configs: List[Dict[str, Any]] = [

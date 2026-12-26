@@ -39,7 +39,7 @@ function getAllNavigationIds(): string[] {
 }
 
 describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () => {
-  it('1. ENTERPRISE_MENU_ITEMS contains Dashboard plus all 8 Shoper 9 topbar modules with unique Alt accelerators', () => {
+  it('1. ENTERPRISE_MENU_ITEMS contains Dashboard plus all 8 SMRITI topbar modules with unique Alt accelerators', () => {
     const expectedTopLevelIds = [
       'home',
       'sales-menu',
@@ -161,7 +161,7 @@ describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () 
     expect(modalHtml).toContain('Edition');
   });
 
-  it('7. Exposes full 4-level Shoper 9 vaMenu tree parity (Cash, Reports Analysis, Catalogue Multiple Prices & Listings, Setup Tally Utilities)', () => {
+  it('7. Exposes full 4-level SMRITI menu tree parity (Cash, Reports Analysis, Catalogue Multiple Prices & Listings, Setup Utilities)', () => {
     const entries = flattenMenuSearchCatalog(ENTERPRISE_MENU_ITEMS);
     expect(entries.length).toBeGreaterThanOrEqual(250);
 

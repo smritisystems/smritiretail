@@ -23,7 +23,7 @@ import {
   type SizeMatrixProductSummary,
 } from "../utils/stockTransferAllocation.ts";
 
-describe("Phase 2 — Shoper 9 Stock Shifting & Size-wise Goods Outwards", () => {
+describe("Phase 2 — SMRITI Retail OS Stock Shifting & Size-wise Goods Outwards", () => {
   const sampleBatches: BatchStockEntry[] = [
     {
       id: "bs-late",

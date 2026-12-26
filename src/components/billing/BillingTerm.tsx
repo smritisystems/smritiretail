@@ -38,12 +38,12 @@ import {
   DEFAULT_TRANSPORTER_ROWS,
   DEFAULT_ADDON_ROWS,
   evaluateBillingStockPolicy,
-  evaluateShoperSalesmanPolicy,
+  evaluateSmritiSalesmanPolicy,
   mapSalesFactorsToAdjustmentRows,
   parseShowAllDiscountsConfig,
   recomputeBillingCartForCustomer,
-  resolveShoperDefaultPaymentMode,
-  validateShoperLsqQty,
+  resolveSmritiDefaultPaymentMode,
+  validateSmritiLsqQty,
 } from "./billingCalculationAdapter.ts";
 export { DEFAULT_TRANSPORTER_ROWS, DEFAULT_ADDON_ROWS, mapSalesFactorsToAdjustmentRows };
 import {
@@ -125,6 +125,9 @@ const BulkAddItemsModal = React.lazy(() =>
 );
 const SourceBillingSelectionModal = React.lazy(() =>
   import("./modals/SourceBillingSelectionModal.tsx").then((m) => ({ default: m.SourceBillingSelectionModal }))
+);
+const OrderRecallModal = React.lazy(() =>
+  import("./modals/OrderRecallModal.tsx").then((m) => ({ default: m.OrderRecallModal }))
 );
 import { BillingGridColumnSettings } from "./BillingGridColumnSettings.tsx";
 import {
@@ -331,6 +334,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     errors: string[];
   }>({ loading: false, counts: { salesOrders: 0, packingSlips: 0, parkedCarts: 0, drafts: 0 }, errors: [] });
   const [sourceBillingModalType, setSourceBillingModalType] = useState<"SALES_ORDER" | "PACKING_SLIP" | null>(null);
+  const [showOrderRecallModal, setShowOrderRecallModal] = useState(false);
   const [sourceBillingSelection, setSourceBillingSelection] = useState<SelectedSourceBilling | null>(null);
   const [sourceOrderValidationEnabled, setSourceOrderValidationEnabled] = useState(true);
   const [sourceOrderRejectedRows, setSourceOrderRejectedRows] = useState<SourceBarcodeQuantityResult["rejectedRows"]>([]);
@@ -857,6 +861,51 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   useEffect(() => {
     if (headerState.customer?.id) void loadCustomerPOs(headerState.customer.id);
   }, [headerState.customer?.id]);
+
+  const applyRecalledSalesOrder = async (customerObj: Customer, selection: SelectedSourceBilling) => {
+    if (items.length > 0 && !sourceBillingSelection) {
+      onNotification?.("Active Bill Preserved", "Clear or finish the current cart before recalling a Sales Order.", "info");
+      return;
+    }
+    setHeaderState(prev => ({
+      ...prev,
+      customer: customerObj,
+      billingSource: "SALES_ORDER",
+      customerPoId: null,
+      poReference: selection.prepared.po_reference || selection.prepared.sales_order_number || "",
+    }));
+    setCustomerSearchInput(customerObj.name || "");
+    if (customerObj.id) {
+      fetchCustomerB2BData(customerObj.id, customerObj.gstNumber);
+      void loadBillingTransactionPolicy(customerObj.id);
+    }
+    usePreparedBillingSource(selection);
+    setShowOrderRecallModal(false);
+  };
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("smriti_pending_so_billing");
+      if (!raw) return;
+      sessionStorage.removeItem("smriti_pending_so_billing");
+      const parsed = JSON.parse(raw) as SelectedSourceBilling;
+      if (!parsed?.prepared?.customer_id) return;
+      const fallbackCustomer: Customer = {
+        id: parsed.prepared.customer_id,
+        name: parsed.prepared.customer_name || "Customer",
+        mobile: "",
+        gstNumber: "",
+        customerType: "Individual",
+        customerGroupId: "",
+        outstanding: 0,
+        status: "Active",
+        createdDate: new Date().toISOString().slice(0, 10),
+      };
+      void applyRecalledSalesOrder(fallbackCustomer, parsed);
+    } catch {
+      // ignore invalid session payload
+    }
+  }, []);
 
   useEffect(() => {
     const customer = headerState.customer;
@@ -1543,7 +1592,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   const [showDefinePrefixModal, setShowDefinePrefixModal] = useState<boolean>(false);
   const [resolvedPrefixInfo, setResolvedPrefixInfo] = useState<BillPrefixResolveResult | null>(null);
 
-  // Dynamic Bill Prefix Resolution (Shoper 9 Parity & GST Rule 46b)
+  // Dynamic Bill Prefix Resolution (SMRITI Retail OS & GST Rule 46b)
   useEffect(() => {
     let txType = headerState.transaction === "Cash" ? "SALES_CASH" : "SALES_CREDIT";
     if (items.length > 0 && items.every(i => (i.qty || 0) < 0)) {
@@ -1600,8 +1649,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     && (!configuredTransactionIsPermitted || configuredTransactionType !== permittedTransactionType)
   );
 
-  // Shoper 9 Billing System Parameters (11. Billing)
-  const shoperBillingFlags = useMemo(() => {
+  // SMRITI Retail OS Billing System Parameters (11. Billing)
+  const smritiBillingFlags = useMemo(() => {
     const clubDupInBill = smritiSystemParameterService.getBoolean("ClubDupInBill", true);
     const allowRateAlterInBill = smritiSystemParameterService.getBoolean("AllowRateAlterInBill", false);
     const cashierOverridePolicy = String(
@@ -1612,7 +1661,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     const acceptSalesmanInBill = smritiSystemParameterService.getBoolean("AcceptSalemanInBill", true);
     const activateItemwiseSalesman = smritiSystemParameterService.getNumber("ActivateItemwiseSalesman", 2);
     const smSelectionCompulsary = smritiSystemParameterService.getValue<any>("SMSelectionCompulsary", "0");
-    const defaultPayMode = resolveShoperDefaultPaymentMode(
+    const defaultPayMode = resolveSmritiDefaultPaymentMode(
       smritiSystemParameterService.getNumber("DefaultPayModeInBilling", 1),
     );
     const discountUiConfig = parseShowAllDiscountsConfig(
@@ -1640,14 +1689,14 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
   const salesmanPolicy = useMemo(
     () =>
-      evaluateShoperSalesmanPolicy({
-        acceptSalesmanInBill: shoperBillingFlags.acceptSalesmanInBill,
-        activateItemwiseSalesman: shoperBillingFlags.activateItemwiseSalesman,
-        smSelectionCompulsary: shoperBillingFlags.smSelectionCompulsary,
+      evaluateSmritiSalesmanPolicy({
+        acceptSalesmanInBill: smritiBillingFlags.acceptSalesmanInBill,
+        activateItemwiseSalesman: smritiBillingFlags.activateItemwiseSalesman,
+        smSelectionCompulsary: smritiBillingFlags.smSelectionCompulsary,
         headerSalesStaff: headerState.salesStaff,
         items,
       }),
-    [shoperBillingFlags, headerState.salesStaff, items],
+    [smritiBillingFlags, headerState.salesStaff, items],
   );
 
   const openSettlement = () => {
@@ -2275,9 +2324,13 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         e.preventDefault();
         e.stopPropagation();
         setShowLocalHotkeysDlg(true);
+      } else if (e.altKey && (e.key === "o" || e.key === "O")) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowOrderRecallModal(true);
       } else if (e.key === "F7") {
         e.preventDefault();
-        if (shoperBillingFlags.instantCashCheckoutF7) {
+        if (smritiBillingFlags.instantCashCheckoutF7) {
           handleExactCashSettlementRef.current?.();
         } else {
           openSettlement();
@@ -2382,7 +2435,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     hasGstProfile,
     selectedRowIndex,
     editingLineId,
-    shoperBillingFlags.instantCashCheckoutF7,
+    smritiBillingFlags.instantCashCheckoutF7,
     showSettlementModal,
     showPrintModal,
     showTransactionBrowserModal,
@@ -2955,7 +3008,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     const numRate = parseFloat(rateVal) || 0;
     const resolvedLsq = Number((p as any).least_saleable_qty || (p as any).leastSaleableQty || 1);
     const rawEntryQty = parseFloat(directEntry.qty) || 1;
-    const effectiveQty = shoperBillingFlags.applyLsqInBill && resolvedLsq > 1 && rawEntryQty < resolvedLsq
+    const effectiveQty = smritiBillingFlags.applyLsqInBill && resolvedLsq > 1 && rawEntryQty < resolvedLsq
       ? resolvedLsq
       : rawEntryQty;
     const numQty = effectiveQty;
@@ -3317,10 +3370,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     const matched = resolvedItem;
     const qty = entryQtyNum;
 
-    // Shoper 9 ApplyLSQinBill: enforce Least Saleable Quantity when LSQ > 1
+    // SMRITI ApplyLSQinBill: enforce Least Saleable Quantity when LSQ > 1
     const matchedLsq = Number(matched.least_saleable_qty || 1);
-    const lsqCheck = validateShoperLsqQty({
-      applyLsqInBill: shoperBillingFlags.applyLsqInBill,
+    const lsqCheck = validateSmritiLsqQty({
+      applyLsqInBill: smritiBillingFlags.applyLsqInBill,
       lsq: matchedLsq,
       qty,
       itemName: matched.product_name || rawCode,
@@ -3330,7 +3383,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       return false;
     }
 
-    // Shoper 9 Stock-Out Action Governance (00104B ItemStockCheckInBill + 00104C StockOutActionInBill)
+    // SMRITI Stock-Out Action Governance (00104B ItemStockCheckInBill + 00104C StockOutActionInBill)
     const itemStockCheckInBill = smritiSystemParameterService.getBoolean("ItemStockCheckInBill", true);
     const stockOutActionInBill = smritiSystemParameterService.getNumber("StockOutActionInBill", 3);
     const allowNegStockOverride = smritiSystemParameterService.getBoolean("SMRITI.STOCK.ALLOW_NEGATIVE_STOCK", false);
@@ -3388,7 +3441,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     }
     // Tier 3: Cashier direct entry — honoured when override policy or AllowRateAlterInBill permits
     const cashierOverridePermitted =
-      cashierOverridePolicy !== "DISABLED" || shoperBillingFlags.allowRateAlterInBill;
+      cashierOverridePolicy !== "DISABLED" || smritiBillingFlags.allowRateAlterInBill;
 
     // Resolve base rate from the matched item's price field for the effective level
     let baseRate: number;
@@ -3537,7 +3590,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
     const computedLine = calculateLineTotal(lineItem);
 
-    // If currently editing an existing line item (Shoper 9 double-click edit contract)
+    // If currently editing an existing line item (SMRITI double-click edit contract)
     if (editingLineId && !options.forceAppend) {
       const existingIndex = items.findIndex(it => it.id === editingLineId);
       if (existingIndex !== -1) {
@@ -3599,8 +3652,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       }
     }
 
-    // Duplicate scan aggregation: honors Shoper 9 ClubDupInBill (00103A)
-    const existingIndex = (options.forceAppend || !shoperBillingFlags.clubDupInBill)
+    // Duplicate scan aggregation: honors SMRITI ClubDupInBill (00103A)
+    const existingIndex = (options.forceAppend || !smritiBillingFlags.clubDupInBill)
       ? -1
       : items.findIndex(it =>
           ((it.barcode && computedLine.barcode && it.barcode === computedLine.barcode) ||
@@ -3874,7 +3927,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     }, 0);
   };
 
-  // Enterprise Retail: Double-click row to edit in Direct Entry Grid (Shoper 9 contract)
+  // Enterprise Retail: Double-click row to edit in Direct Entry Grid (SMRITI contract)
   const handleRowDoubleClick = (item: BillingLineItem, idx: number) => {
     if (isReadOnlyView) return;
     if (sourceBillingSelection) {
@@ -4632,7 +4685,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       return;
     }
 
-    // Shoper 9 Negative Billing Guard (00104B ItemStockCheckInBill + 00104C StockOutActionInBill)
+    // SMRITI Negative Billing Guard (00104B ItemStockCheckInBill + 00104C StockOutActionInBill)
     const itemStockCheckInBill = smritiSystemParameterService.getBoolean("ItemStockCheckInBill", true);
     const stockOutActionInBill = smritiSystemParameterService.getNumber("StockOutActionInBill", 3);
     const allowNegOverride = smritiSystemParameterService.getBoolean("SMRITI.STOCK.ALLOW_NEGATIVE_STOCK", false);
@@ -6327,20 +6380,31 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                           </button>
                         )}
                         {permittedSources.includes("SALES_ORDER") && (
-                          <button
-                            type="button"
-                            aria-pressed={sourceBillingSelection?.sourceType === "SALES_ORDER"}
-                            onClick={() => handleBillingSourceChoice("SALES_ORDER")}
-                            disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
-                            className={`min-h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-100 ${
-                              sourceBillingSelection?.sourceType === "SALES_ORDER"
-                                ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
-                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                            }`}
-                            title="Choose one order for a source draft, or select multiple eligible orders for one atomic consolidated invoice"
-                          >
-                            Sales Order
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              aria-pressed={sourceBillingSelection?.sourceType === "SALES_ORDER"}
+                              onClick={() => handleBillingSourceChoice("SALES_ORDER")}
+                              disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
+                              className={`min-h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-100 ${
+                                sourceBillingSelection?.sourceType === "SALES_ORDER"
+                                  ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+                                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              }`}
+                              title="Choose one order for a source draft, or select multiple eligible orders for one atomic consolidated invoice"
+                            >
+                              Sales Order
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowOrderRecallModal(true)}
+                              disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
+                              className="min-h-8 rounded-md border border-indigo-300 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
+                              title="Quick-recall an open Sales Order by Order #, Mobile, or PO Ref (Alt+O)"
+                            >
+                              Recall Order (Alt+O)
+                            </button>
+                          </>
                         )}
                         {permittedSources.includes("PACKING_SLIP_CONSOLIDATED") && (
                           <button
@@ -6588,7 +6652,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   {(() => {
                     const encodedCost = encodeCostPrice(
                       selectedItemProductMeta.costPrice,
-                      shoperBillingFlags.costMaskCipher,
+                      smritiBillingFlags.costMaskCipher,
                     );
                     const allowRaw = !isB2cRetailSale && canViewRawCost(currentUser?.role);
                     if (allowRaw) {
@@ -6710,7 +6774,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
               </table>
             </div>
 
-            {/* Pinned Shoper-Style Item Tags / Inspector Ribbon */}
+            {/* Pinned SMRITI-Style Item Tags / Inspector Ribbon */}
             {showItemTagsStrip && (() => {
               const selIdx = selectedRowIndex >= 0 && selectedRowIndex < items.length
                 ? selectedRowIndex
@@ -6929,7 +6993,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   step="0.01"
                   min="0"
                   max="9999999.99"
-                  readOnly={!shoperBillingFlags.canAlterRate}
+                  readOnly={!smritiBillingFlags.canAlterRate}
                   value={directEntry.rate}
                   onChange={e => {
                     const val = e.target.value;
@@ -6937,9 +7001,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   }}
                   onKeyDown={e => e.key === "Enter" && void handleCommitDirectEntry()}
                   placeholder="Rate"
-                  title={shoperBillingFlags.canAlterRate ? "Unit selling rate" : "Rate locked by AllowRateAlterInBill policy"}
+                  title={smritiBillingFlags.canAlterRate ? "Unit selling rate" : "Rate locked by AllowRateAlterInBill policy"}
                   className={`w-[85px] md:w-[54px] xl:w-[70px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 md:px-1 xl:px-2 text-right font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0 ${
-                    shoperBillingFlags.canAlterRate ? "bg-white dark:bg-slate-800" : "bg-slate-100 dark:bg-slate-800/70"
+                    smritiBillingFlags.canAlterRate ? "bg-white dark:bg-slate-800" : "bg-slate-100 dark:bg-slate-800/70"
                   }`}
                 />
 
@@ -7026,7 +7090,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                 </select>
 
                 {/* Disc % (2-way synced with Disc.Amt) */}
-                {shoperBillingFlags.discountUiConfig.showItemDiscount && (
+                {smritiBillingFlags.discountUiConfig.showItemDiscount && (
                   <>
                     <input
                       type="number"
@@ -7051,7 +7115,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       className="w-[66px] md:w-[54px] xl:w-[62px] border border-slate-300 dark:border-slate-700 h-8 font-mono text-xs rounded-lg px-1.5 text-right bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0"
                     />
 
-                    {/* Disc.Amt ₹ (Shoper 9 parity: typing ₹ auto-calculates Disc %) */}
+                    {/* Disc.Amt ₹ (SMRITI Retail OS: typing ₹ auto-calculates Disc %) */}
                     <input
                       type="number"
                       min="0"
@@ -7253,7 +7317,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                 )}
 
                 {/* Bill Discount (Direct Editable / Alt+D / F6 Promo) */}
-                {sourceBillingSelection?.sourceType !== "SALES_ORDER" && shoperBillingFlags.discountUiConfig.showBillDiscount && (
+                {sourceBillingSelection?.sourceType !== "SALES_ORDER" && smritiBillingFlags.discountUiConfig.showBillDiscount && (
                   <div className="py-1.5 px-1.5 rounded bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 transition mb-1">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1 text-xs">
@@ -7477,7 +7541,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
               </div>
             </div>
 
-            {/* Net Payable Banner + Quick Exact Cash / Settle Buttons (Shoper-Grade UX) */}
+            {/* Net Payable Banner + Quick Exact Cash / Settle Buttons (SMRITI Retail OS UX) */}
             <div className="space-y-2 shrink-0" data-testid="summary-payment-dock">
               <div className={`pt-2 px-2.5 py-2 border-t border-slate-200 dark:border-slate-700/80 rounded-lg flex items-center justify-between ${
                 sourceBillingSelection?.sourceType === "SALES_ORDER" ? "bg-slate-900 text-white dark:bg-slate-950" : "bg-blue-50 dark:bg-blue-950/30"
@@ -7853,6 +7917,16 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         </Suspense>
       )}
 
+      {showOrderRecallModal && (
+        <Suspense fallback={null}>
+          <OrderRecallModal
+            isOpen={showOrderRecallModal}
+            onClose={() => setShowOrderRecallModal(false)}
+            onRecallOrder={(cust, sel) => { void applyRecalledSalesOrder(cust, sel); }}
+          />
+        </Suspense>
+      )}
+
       {/* 1. Settlement Modal */}
       <SmritiInvoiceSettlementModal
         isOpen={showSettlementModal}
@@ -7861,7 +7935,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         customer={headerState.customer}
         netAmount={summaryTotals.netAmount}
         transaction={headerState.transaction === "Credit" ? "Credit" : "Cash"}
-        defaultPaymentMode={shoperBillingFlags.defaultPayMode}
+        defaultPaymentMode={smritiBillingFlags.defaultPayMode}
         activeExchangeCreditNote={activeExchangeCreditNote}
         onCompleteSettlement={handleCompleteSettlement}
         onSuspendBill={handleSuspendInvoice}
@@ -8250,7 +8324,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         </Suspense>
       )}
 
-      {/* 8. Shoper 9 Parity: Define Bill Prefix Management Studio Modal */}
+      {/* 8. SMRITI Retail OS: Define Bill Prefix Management Studio Modal */}
       {showDefinePrefixModal && (
         <Suspense fallback={null}>
           <SmritiDefineBillPrefixModal

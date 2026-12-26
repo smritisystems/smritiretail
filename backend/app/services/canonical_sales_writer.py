@@ -1738,8 +1738,8 @@ class CanonicalSalesPostingWriter:
             )
             wms_svc = InventoryWmsService(session, tenant_ctx)
 
-            # Resolve server-authoritative negative stock policy via SystemParameterService (P0-2 + Shoper 9 parity)
-            # Precedence: explicit SMRITI.STOCK.ALLOW_NEGATIVE_STOCK override > Shoper 9 ItemStockCheckInBill + StockOutActionInBill
+            # Resolve server-authoritative negative stock policy via SystemParameterService (P0-2)
+            # Precedence: explicit SMRITI.STOCK.ALLOW_NEGATIVE_STOCK override > ItemStockCheckInBill + StockOutActionInBill
             term_id = getattr(req.context, "terminal_id", "COMMON") or "COMMON"
             allow_neg_param = await SystemParameterService.resolve_parameter(
                 db=session,

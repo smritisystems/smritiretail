@@ -14,7 +14,7 @@ Classification: Internal
 Sprint 2 -- Legacy Menu Map Model
 
 smriti_legacy_menu_map is a JOIN TABLE between:
-  - The immutable Shoper9 vaMenu registry (MnuNo/MenuOpt as natural keys)
+  - The immutable SMRT legacy vaMenu registry (MnuNo/MenuOpt as natural keys)
   - The canonical SMRITI workspace/action system (SmritiMenu.id)
 
 Design Rules:
@@ -25,7 +25,7 @@ Design Rules:
   4. document_type is a VARCHAR label (e.g. SALES_INVOICE), not a FK.
      It serves as a routing hint, not a relational constraint.
   5. The table is GLOBAL (no company_id/branch_id scoping).
-     Every tenant inherits the same Shoper-to-SMRITI lineage.
+     Every tenant inherits the same Legacy-to-SMRITI lineage.
 """
 
 from sqlalchemy import (
@@ -38,7 +38,7 @@ from ..db.base import BaseEntity
 
 class LegacyMenuMap(BaseEntity):
     """
-    Maps every Shoper9 vaMenu entry (MnuNo, MenuOpt) to its
+    Maps every legacy vaMenu entry (MnuNo, MenuOpt) to its
     canonical SMRITI workspace + action equivalent.
 
     Table: smriti_legacy_menu_map
@@ -58,19 +58,19 @@ class LegacyMenuMap(BaseEntity):
         ),
     )
 
-    # ── Shoper9 Identity (natural keys from vaMenu) ───────────────────────────
+    # ── Legacy Identity (natural keys from vaMenu) ───────────────────────────
     sh9_mnu_no   = Column(Integer, nullable=False, index=True,
-                          comment="vaMenu.MnuNo -- Shoper parent group code")
+                          comment="vaMenu.MnuNo -- Legacy parent group code")
     sh9_menu_opt = Column(Integer, nullable=False, index=True,
-                          comment="vaMenu.MenuOpt -- Shoper leaf action code")
+                          comment="vaMenu.MenuOpt -- Legacy leaf action code")
     sh9_mnu_name = Column(String(120), nullable=True,
-                          comment="vaMenu.MnuName -- Shoper group label")
+                          comment="vaMenu.MnuName -- Legacy group label")
     sh9_mnu_cap  = Column(String(200), nullable=True,
-                          comment="vaMenu.MnuCap -- Shoper display caption")
+                          comment="vaMenu.MnuCap -- Legacy display caption")
     sh9_exe_name = Column(String(60), nullable=True,
-                          comment="vaMenu.ExeName -- Shoper executable")
+                          comment="vaMenu.ExeName -- Legacy executable")
     sh9_pgm_opt  = Column(SmallInteger, nullable=True,
-                          comment="vaMenu.pgmopt -- Shoper sub-function code")
+                          comment="vaMenu.pgmopt -- Legacy sub-function code")
     sh9_allow_closed = Column(SmallInteger, nullable=True, default=0,
                               comment="vaMenu.AllowWhenTrnClosed flag")
     sh9_multi_inst   = Column(SmallInteger, nullable=True, default=0,
@@ -94,7 +94,7 @@ class LegacyMenuMap(BaseEntity):
         comment=(
             "MAPPED=direct equiv | MERGED=consolidated | "
             "REPLACED=SMRITI-superior | DEPRECATED=pre-GST/Tally | "
-            "NOT_APPLIC=internal Shoper infra | PENDING=needs review"
+            "NOT_APPLIC=internal legacy infra | PENDING=needs review"
         )
     )
     migration_notes  = Column(Text, nullable=True,

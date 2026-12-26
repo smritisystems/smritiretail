@@ -41,8 +41,8 @@ export interface ChainNodePolicyDto {
   credit_limit: number | null;
   franchise_margin_pct: number | null;
   settlement_bank_json: Record<string, any>;
-  shoper_comp_code: string | null;
-  shoper_environment: string;
+  smrt_comp_code: string | null;
+  smrt_environment: string;
   flat_file_format: string;
   flat_file_delimiter: string;
   sync_mode: string;

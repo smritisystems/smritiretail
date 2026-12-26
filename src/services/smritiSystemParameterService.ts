@@ -47,7 +47,7 @@ export interface ParametersMapResponse {
 }
 
 class SmritiSystemParameterService {
-  /** Primary cache: param_code -> effective_value (legacy Shoper 9 keys) */
+  /** Primary cache: param_code -> effective_value (SMRITI PascalCase keys) */
   private cache: Map<string, any> = new Map();
   /** Definitions cache: param_code -> full definition */
   private definitions: Map<string, SystemParameterDefinition> = new Map();
@@ -109,7 +109,7 @@ class SmritiSystemParameterService {
 
   /**
    * Resolves a key to the underlying param_code used in the primary cache.
-   * Accepts both SMRITI.* canonical keys and legacy Shoper 9 param_code values.
+   * Accepts both SMRITI.* canonical keys and SMRITI PascalCase param_code values.
    * @internal
    */
   private _resolveKey(key: string): string {

@@ -21,7 +21,7 @@ import {
   shouldAllowDispatchOverride,
 } from "../utils/locationPreferences.ts";
 
-describe("Phase 1 — Shoper 9 Location & Simple-WMS UI Preferences", () => {
+describe("Phase 1 — SMRITI Retail OS Location & Simple-WMS UI Preferences", () => {
   beforeEach(() => {
     (smritiSystemParameterService as any).cache.clear();
     (smritiSystemParameterService as any).definitions.clear();
@@ -45,7 +45,7 @@ describe("Phase 1 — Shoper 9 Location & Simple-WMS UI Preferences", () => {
     });
   });
 
-  it("reads Shoper 9 legacy and canonical SMRITI.* overrides cleanly", () => {
+  it("reads SMRITI PascalCase and canonical SMRITI.* overrides cleanly", () => {
     const cache: Map<string, any> = (smritiSystemParameterService as any).cache;
     cache.set("LocationApplicable", true);
     cache.set("LocationCaption", "Floor / Counter");

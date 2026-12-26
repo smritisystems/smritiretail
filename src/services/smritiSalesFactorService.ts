@@ -291,7 +291,7 @@ export function isFactorEligibleForContext(
 
   const evalDate = opts?.evaluationDate ?? new Date();
 
-  // Validity Period check (Shoper 9 ValidityStDt..ValidityEndDt)
+  // Validity Period check (SMRITI ValidityStDt..ValidityEndDt)
   if (factor.validFrom) {
     const start = new Date(factor.validFrom);
     if (!Number.isNaN(start.getTime()) && evalDate < start) {
@@ -306,7 +306,7 @@ export function isFactorEligibleForContext(
     }
   }
 
-  // Applicable Weekdays check (Shoper 9 AppWkDays)
+  // Applicable Weekdays check (SMRITI AppWkDays)
   if (Array.isArray(factor.applicableDays) && factor.applicableDays.length > 0 && factor.applicableDays.length < 7) {
     const dayCode = WEEKDAY_CODES[evalDate.getDay()];
     const normalizedDays = factor.applicableDays.map(d => d.trim().toUpperCase());
@@ -441,7 +441,7 @@ export class SmritiSalesFactorService {
   }
 
   /**
-   * Shoper 9 Retail Price Factor & Retail Price Round-off Unit Pricing Engine.
+   * SMRITI Retail Price Factor & Retail Price Round-off Unit Pricing Engine.
    * Evaluates RETAIL_PRICE_FACTOR and PRICE_ROUND_OFF ordered by priorityNo,
    * clamped by statutory MRP when unitMrp is provided.
    */

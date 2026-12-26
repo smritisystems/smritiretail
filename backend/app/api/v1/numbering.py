@@ -194,7 +194,7 @@ async def allocate_number(
 
 
 # =========================================================================
-# Shoper 9 Bill Prefix Endpoints
+# SMRITI Retail OS Bill Prefix Endpoints
 # =========================================================================
 
 @router.get(

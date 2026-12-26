@@ -304,7 +304,7 @@ export interface RetailCustomerRecord {
   // Profile Details
   profileNotes: string;
   
-  // Details of Shoper
+  // Details of SMRITI Node
   companyCode: string;
   environment: "Retail" | "Distribution" | "Warehouse" | string;
   flatFileFormat: "GUI with Delimiter Format" | "Fixed Length Format" | "XML Format" | "JSON Format" | string;
@@ -398,7 +398,7 @@ export interface RetailCustomerRecord {
   allowMiscIssue: boolean;
   allowMiscReceipts: boolean;
   
-  // Tax Registration & Shoper Details
+  // Tax Registration & SMRITI Node Details
   lstNumber: string;
   lstDate: string;
   cstNumber: string;

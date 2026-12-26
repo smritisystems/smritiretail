@@ -317,9 +317,9 @@ async def test_canonical_sales_writer_real_posting_path_negative_stock():
 
 
 @pytest.mark.asyncio
-async def test_shoper9_stock_out_action_in_bill_modes():
+async def test_smrt_stock_out_action_in_bill_modes():
     """
-    Shoper 9 Parity (00104B ItemStockCheckInBill + 00104C StockOutActionInBill):
+    SMRITI Retail OS Policy (00104B ItemStockCheckInBill + 00104C StockOutActionInBill):
       - Mode 1 (Allow Billing With Warning) -> allow_negative_stock=True
       - Mode 2 (Disallow Billing) & Mode 3 (Stop Bill Update) -> allow_negative_stock=False
       - ItemStockCheckInBill=False -> allow_negative_stock=True

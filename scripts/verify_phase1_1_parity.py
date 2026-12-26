@@ -139,7 +139,7 @@ def main():
         """
         SELECT entity_type, alias_type, source_system, COUNT(*) as cnt
         FROM smriti_identity_alias
-        WHERE source_system = 'SHOPER9' AND alias_type = 'LEGACY_IMPORT'
+        WHERE source_system = 'SMRT_LEGACY' AND alias_type = 'LEGACY_IMPORT'
         GROUP BY entity_type, alias_type, source_system
         ORDER BY entity_type
         """

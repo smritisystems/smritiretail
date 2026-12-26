@@ -14,7 +14,7 @@ Classification: Internal
 
 import uuid as uuid_pkg
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Numeric, Boolean, Integer, ForeignKey, Date, Text, Index, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, Column, String, Numeric, Boolean, Integer, ForeignKey, Date, Text, Index, UniqueConstraint, text
 from sqlalchemy import DateTime
 from sqlalchemy.orm import relationship, synonym
 from sqlalchemy.dialects.postgresql import JSONB
@@ -265,11 +265,39 @@ class SalesOrder(BaseEntity):
     pending_value      = Column(Numeric(15, 2), default=0.00)
     fulfillment_status = Column(String(50), default="UNFULFILLED")  # UNFULFILLED | PARTIALLY_BILLED | FULLY_BILLED
     po_metadata        = Column(JSONB, server_default=text("'{}'::jsonb"), nullable=False)
+    trial_date         = Column(Date, nullable=True)
+    advance_paid_total = Column(Numeric(15, 2), nullable=False, default=0.00)
+    advance_adjusted_total = Column(Numeric(15, 2), nullable=False, default=0.00)
+    salesperson_id     = Column(String(50), nullable=True)
+    remarks            = Column(Text, nullable=True)
+    delivery_terms     = Column(String(100), nullable=True)
+    payment_terms      = Column(String(100), nullable=True)
 
     # Relationships
     items = relationship("SalesOrderItem", back_populates="order", cascade="all, delete-orphan")
     allocations = relationship("SalesOrderInvoiceAllocation", back_populates="order", cascade="all, delete-orphan")
     reservations = relationship("SalesOrderReservation", back_populates="order", cascade="all, delete-orphan")
+    advances = relationship("SalesOrderAdvanceReceipt", back_populates="order", order_by="SalesOrderAdvanceReceipt.received_at.desc()")
+
+    @property
+    def advance_available_total(self):
+        from decimal import Decimal
+        paid = Decimal(str(self.advance_paid_total or 0))
+        adj = Decimal(str(self.advance_adjusted_total or 0))
+        return max(Decimal("0.00"), paid - adj)
+
+    @property
+    def reserved_qty_total(self):
+        from decimal import Decimal
+        if not self.reservations:
+            return Decimal("0.0000")
+        total = Decimal("0.0000")
+        for r in self.reservations:
+            if not getattr(r, "is_deleted", False) and str(getattr(r, "status", "")) in {"ACTIVE", "PARTIAL"}:
+                rem = Decimal(str(r.reserved_quantity or 0)) - Decimal(str(r.released_quantity or 0)) - Decimal(str(r.consumed_quantity or 0))
+                if rem > 0:
+                    total += rem
+        return total
 
 
 class SalesOrderItem(Base):
@@ -330,6 +358,9 @@ class SalesOrderItem(Base):
     closure_reason = Column(Text, nullable=True)
     closed_at = Column(DateTime(timezone=True), nullable=True)
     closed_by = Column(String(100), nullable=True)
+    measurements_json = Column(JSONB, nullable=True)
+    item_remarks = Column(String(500), nullable=True)
+    linked_purchase_order_id = Column(String(50), ForeignKey("purchase_orders.id", ondelete="SET NULL"), nullable=True)
 
     # Relationships
     order = relationship("SalesOrder", back_populates="items")
@@ -391,6 +422,43 @@ class SalesOrderReservation(BaseEntity):
     metadata_json = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
 
     order = relationship("SalesOrder", back_populates="reservations")
+
+
+class SalesOrderAdvanceReceipt(BaseEntity):
+    """Auditable advance deposit receipt tied to a Sales Order and adjusted against final invoices."""
+    __tablename__ = "sales_order_advance_receipts"
+    __table_args__ = (
+        UniqueConstraint("company_id", "receipt_no", name="uq_so_adv_company_receipt_no"),
+        CheckConstraint("amount > 0", name="ck_so_adv_positive_amount"),
+        CheckConstraint("adjusted_amount >= 0 AND adjusted_amount <= amount", name="ck_so_adv_adjusted_bounds"),
+        CheckConstraint("refunded_amount >= 0 AND refunded_amount <= amount", name="ck_so_adv_refunded_bounds"),
+        CheckConstraint("adjusted_amount + refunded_amount <= amount", name="ck_so_adv_total_settlement_bounds"),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'PARTIAL', 'ADJUSTED', 'REFUNDED', 'CANCELLED')",
+            name="ck_so_adv_status",
+        ),
+        Index("idx_so_adv_company_order", "company_id", "order_id"),
+        Index("idx_so_adv_company_status", "company_id", "status"),
+    )
+
+    order_id = Column(String(50), ForeignKey("sales_orders.id", ondelete="RESTRICT"), nullable=False, index=True)
+    customer_id = Column(String(50), ForeignKey("customers.id", ondelete="RESTRICT"), nullable=True)
+    shift_id = Column(String(50), ForeignKey("shifts.id", ondelete="RESTRICT"), nullable=True)
+    payment_mode_id = Column(String(50), ForeignKey("payment_modes.id", ondelete="RESTRICT"), nullable=True)
+    receipt_no = Column(String(60), nullable=False)
+    reason_code = Column(String(50), nullable=False, default="ADV-RCPT")
+    tender_type = Column(String(30), nullable=False)  # CASH | CARD | UPI | CHEQUE
+    amount = Column(Numeric(15, 2), nullable=False)
+    adjusted_amount = Column(Numeric(15, 2), nullable=False, default=0.00)
+    refunded_amount = Column(Numeric(15, 2), nullable=False, default=0.00)
+    reference_no = Column(String(120), nullable=True)
+    remarks = Column(Text, nullable=True)
+    status = Column(String(30), nullable=False, default="ACTIVE")  # ACTIVE | PARTIAL | ADJUSTED | REFUNDED | CANCELLED
+    received_by = Column(String(50), nullable=True)
+    received_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    adjusted_invoice_id = Column(String(50), ForeignKey("sales_invoices.id", ondelete="SET NULL"), nullable=True)
+
+    order = relationship("SalesOrder", back_populates="advances")
 
 
 

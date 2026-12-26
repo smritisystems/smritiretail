@@ -170,7 +170,7 @@ class AllocationRequest(BaseModel):
 
 
 # =========================================================================
-# Shoper 9 Bill Prefix Resolution, Batch Definition, & Year-End Schemas
+# SMRITI Retail OS Bill Prefix Resolution, Batch Definition, & Year-End Schemas
 # =========================================================================
 
 class BillPrefixResolveRequest(BaseModel):

@@ -40,7 +40,7 @@ class SystemParameterService:
 
     Dual-Key Resolution (ADR-042):
       - SMRITI.DOMAIN.FEATURE format keys are resolved via the `canonical_code` column.
-      - Legacy Shoper 9 PascalCase keys are resolved via the `param_code` column.
+      - Legacy SMRITI Retail OS PascalCase keys are resolved via the `param_code` column.
       - Both key types are valid and backward-compatible at every call site.
     """
 
@@ -55,7 +55,7 @@ class SystemParameterService:
             "categoryDescription": "Batch / Grade / Location",
             "description": (
                 "Enable multi-location / godown stock tracking within each branch "
-                "(Shoper9 BATCH-0921-003)"
+                "(SMRITI Retail OS Policy)"
             ),
             "type": "B",
             "displayOrder": 1,
@@ -83,7 +83,7 @@ class SystemParameterService:
             "categoryDescription": "Batch / Grade / Location",
             "description": (
                 "Allow live current-stock display and adjustment checks during Stock Shifting "
-                "(Shoper9 SR3-0923-0000489)"
+                "(SMRITI Retail OS Policy)"
             ),
             "type": "B",
             "displayOrder": 3,
@@ -97,7 +97,7 @@ class SystemParameterService:
             "categoryDescription": "Batch / Grade / Location",
             "description": (
                 "Show enterprise WMS tools (Wave Picking, Bin Slotting, Dock Doors, RF Terminal). "
-                "Keep OFF for simple Shoper-style retail operations."
+                "Keep OFF for simple SMRITI-standard retail operations."
             ),
             "type": "B",
             "displayOrder": 4,
@@ -111,7 +111,7 @@ class SystemParameterService:
             "categoryDescription": "Delivery Process",
             "description": (
                 "Allow cashier at billing counter to dispatch/deliver from another godown or "
-                "remote location (Shoper9 REL27-0927-016)"
+                "remote location (SMRITI Retail OS Policy)"
             ),
             "type": "B",
             "displayOrder": 1,
@@ -243,7 +243,7 @@ class SystemParameterService:
     def _get_lookups_map(cls) -> Dict[str, List[Dict[str, Any]]]:
         """
         Returns the param_code -> lookup options list mapping loaded from sysparam_lookups.json
-        (extracted from Shoper 9 SysParamLookUp), merged with built-in fallbacks.
+        (SMRITI Retail OS SysParamLookUp), merged with built-in fallbacks.
         """
         if cls._lookups_map_cache is not None:
             return cls._lookups_map_cache
@@ -283,10 +283,10 @@ class SystemParameterService:
         ]
         for candidate in candidates:
             if candidate:
-                bp_dir = candidate / "docs" / "legacy_blueprints" / "shoper9"
+                bp_dir = candidate / "docs" / "legacy_blueprints" / "smrt_legacy"
                 if bp_dir.exists():
                     return bp_dir
-        return Path("docs/legacy_blueprints/shoper9")
+        return Path("docs/legacy_blueprints/smrt_legacy")
 
     @classmethod
     def _get_blueprint_path(cls) -> Path:
@@ -388,7 +388,12 @@ class SystemParameterService:
 
         profile_normalized = (profile or "RETAIL").upper()
         variances = {v["paramCode"]: v for v in data.get("profileVariances", [])}
-        params_data = list(data.get("parameters", [])) + list(cls._SUPPLEMENTAL_LOCATION_PARAMS)
+        merged_params: Dict[str, dict[str, Any]] = {}
+        for item in list(data.get("parameters", [])) + list(cls._SUPPLEMENTAL_LOCATION_PARAMS):
+            code = item.get("paramCode")
+            if code:
+                merged_params[code] = item
+        params_data = list(merged_params.values())
 
         # Validate target company existence if provided to prevent foreign key constraint violations
         target_company_id = company_id
@@ -509,6 +514,7 @@ class SystemParameterService:
                 )
                 new_param.set_value(raw_val)
                 db.add(new_param)
+                existing_params[p_code] = new_param
                 count += 1
 
         await db.commit()
@@ -577,7 +583,7 @@ class SystemParameterService:
         Dual-key resolution (ADR-042):
           - If param_code starts with 'SMRITI.' it is matched against the
             `canonical_code` column.
-          - All other keys are matched against `param_code` (legacy Shoper 9).
+          - All other keys are matched against `param_code` (SMRITI PascalCase key).
         """
         is_canonical = cls._is_canonical_key(param_code)
         col = SystemParameter.canonical_code if is_canonical else SystemParameter.param_code
@@ -715,7 +721,7 @@ class SystemParameterService:
         branch_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Resolves Shoper 9 billing stock-out controls with 4-tier scope precedence:
+        Resolves SMRITI Retail OS billing stock-out controls with 4-tier scope precedence:
           - ItemStockCheckInBill (bool, default True)
           - StockOutActionInBill (int: 1=Allow With Warning, 2=Disallow Billing, 3=Stop Bill Update; default 3)
         """
@@ -791,7 +797,7 @@ class SystemParameterService:
                 )
 
             comp_tag = company_id or "GLOBAL"
-            legacy_code = resolved.param_code  # always the Shoper 9 key
+            legacy_code = resolved.param_code  # canonical PascalCase parameter key
             rec_id = f"SP-{comp_tag}-{legacy_code}-{terminal_id}"[:50]
             param = SystemParameter(
                 id=rec_id,

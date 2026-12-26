@@ -10,7 +10,7 @@
  * Modified     : 2026-12-25
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Internal — Payment Modes Studio, Navigation Routing & Shoper 1..10 Adapter Tests
+ * Classification: Internal — Payment Modes Studio, Navigation Routing & POSPayMode 1..10 Adapter Tests
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -19,7 +19,7 @@ import { createRoot } from "react-dom/client";
 import { PaymentModesStudio } from "../components/catalogue/PaymentModesStudio";
 import { mapModuleId } from "../components/shell/TabRenderer";
 import { ENTERPRISE_MENU_ITEMS, flattenMenuSearchCatalog } from "../components/shell/EnterpriseMenuBar";
-import { resolveShoperDefaultPaymentMode } from "../components/billing/billingCalculationAdapter";
+import { resolveSmritiDefaultPaymentMode } from "../components/billing/billingCalculationAdapter";
 import { toCanonicalPaymentMode } from "../components/billing/types";
 import * as apiFetchModule from "../lib/apiFetchV1";
 
@@ -37,7 +37,7 @@ describe("PaymentModesStudio & Payment Mode Routing Parity", () => {
             code: "CASH",
             name: "Cash",
             parent_tender_type: "CASH",
-            shoper_pay_mode_type: 1,
+            smrt_pay_mode_type: 1,
             is_enabled: true,
             is_default: true,
             allow_in_pos: true,
@@ -58,7 +58,7 @@ describe("PaymentModesStudio & Payment Mode Routing Parity", () => {
             code: "CREDIT_CARD",
             name: "Credit Card",
             parent_tender_type: "CARD",
-            shoper_pay_mode_type: 2,
+            smrt_pay_mode_type: 2,
             is_enabled: true,
             is_default: false,
             allow_in_pos: true,
@@ -92,12 +92,12 @@ describe("PaymentModesStudio & Payment Mode Routing Parity", () => {
     expect(catalog.some((e) => e.label === "Payment Mode" && e.moduleId === "payment-modes")).toBe(true);
   });
 
-  it("maps all Shoper DefaultPayModeInBilling codes (1..10) cleanly without lossy collapse", () => {
-    expect(resolveShoperDefaultPaymentMode(1)).toBe("Cash");
-    expect(resolveShoperDefaultPaymentMode(5)).toBe("Gift Voucher");
-    expect(resolveShoperDefaultPaymentMode(7)).toBe("Advance Receipt");
-    expect(resolveShoperDefaultPaymentMode(9)).toBe("Reward Points");
-    expect(resolveShoperDefaultPaymentMode(10)).toBe("On Account");
+  it("maps all SMRITI DefaultPayModeInBilling codes (1..10) cleanly without lossy collapse", () => {
+    expect(resolveSmritiDefaultPaymentMode(1)).toBe("Cash");
+    expect(resolveSmritiDefaultPaymentMode(5)).toBe("Gift Voucher");
+    expect(resolveSmritiDefaultPaymentMode(7)).toBe("Advance Receipt");
+    expect(resolveSmritiDefaultPaymentMode(9)).toBe("Reward Points");
+    expect(resolveSmritiDefaultPaymentMode(10)).toBe("On Account");
 
     expect(toCanonicalPaymentMode("Gift Voucher")).toBe("GIFT_VOUCHER");
     expect(toCanonicalPaymentMode("Reward Points")).toBe("LOYALTY");

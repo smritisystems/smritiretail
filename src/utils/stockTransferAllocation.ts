@@ -178,7 +178,7 @@ export function allocateBatchesForTransfer(
 }
 
 /**
- * Groups catalog products sharing Style + Color/Shade for Shoper 9 Size-wise Stock Shifting / Goods Outwards.
+ * Groups catalog products sharing Style + Color/Shade for SMRITI Size-wise Stock Shifting / Goods Outwards.
  */
 export function groupSizeMatrixVariants(
   products: SizeMatrixProductSummary[],

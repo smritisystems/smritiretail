@@ -16,7 +16,7 @@ Founders
 * License    : Proprietary Commercial Software
 
 Sprint 10 -- Staff Management parity.
-Shoper9 MnuNo 612 (SR442900/SR443900).
+SMRITI Retail OS MnuNo 612 (SR442900/SR443900).
 Personnel Catalogue backed by commission_participants table.
 Incentive Definition backed by commission_rules + commission_programs.
 """
@@ -1067,7 +1067,7 @@ async def get_staff_photo(filename: str):
 
 
 # ---------------------------------------------------------------------------
-# STAFF-001: Personnel Catalogue  (Shoper9: SR442900.EXE MnuNo 612/6121)
+# STAFF-001: Personnel Catalogue  (SMRITI: SR442900.EXE MnuNo 612/6121)
 # GET /api/v1/staff/personnel
 # ---------------------------------------------------------------------------
 
@@ -1236,7 +1236,7 @@ async def update_personnel(
 
 
 # ---------------------------------------------------------------------------
-# STAFF-002: Incentive Definition  (Shoper9: SR443900.EXE MnuNo 612/6124)
+# STAFF-002: Incentive Definition  (SMRITI: SR443900.EXE MnuNo 612/6124)
 # GET  /api/v1/staff/incentives
 # POST /api/v1/staff/incentives
 # ---------------------------------------------------------------------------
@@ -1251,7 +1251,7 @@ async def list_incentives(
     current_user=Depends(get_current_user),
 ):
     """
-    STAFF-002 -- Incentive Definition (Shoper9: SR443900.EXE MnuNo 612/6124).
+    STAFF-002 -- Incentive Definition (SMRITI: SR443900.EXE MnuNo 612/6124).
     Lists commission rules (incentive slabs) per program and participant role.
     """
     # Load programs for name join
@@ -1305,7 +1305,7 @@ async def create_incentive(
     current_user=Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
-    STAFF-002 (write) -- Create Incentive Rule (Shoper9: SR443900.EXE MnuNo 612/6124).
+    STAFF-002 (write) -- Create Incentive Rule (SMRITI: SR443900.EXE MnuNo 612/6124).
     Adds a new commission rule (incentive slab) to an existing program.
     Role guard: ADMIN or SYSADMIN.
     """

@@ -12,7 +12,7 @@
  *
  * Sprint 20 -- Barcode scan-to-count (PHY-008) + updated to call PHY-007.
  * Sprint 18 -- Physical Stock Count UI v1.1 with inline count entry.
- * Covers Shoper9: SR323400.EXE MnuNo 350/351 (Physical Inventory Audit).
+ * Covers SMRITI Retail OS: SR323400.EXE MnuNo 350/351 (Physical Inventory Audit).
  *
  * API endpoints consumed (PHY-001..008):
  *   GET   /api/v1/physical-stock/sessions              -- list sessions

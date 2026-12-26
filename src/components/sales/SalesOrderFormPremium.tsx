@@ -71,6 +71,7 @@ import type { LookupResult } from "../../context/F2DispatcherContext.tsx";
 import { GlobalGridImportModal } from "../gridInput/GlobalGridImportModal";
 import { GRID_PROFILES } from "../../services/gridInput/gridProfiles";
 import type { ParsedGridRow, GridImportMode } from "../../services/gridInput/types";
+import { SalesOrderMatrixDrawer } from "./SalesOrderMatrixDrawer";
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPE DEFINITIONS
@@ -496,10 +497,30 @@ const PremiumSalesOrderHeader: React.FC<{
   errors?: Record<string, string>;
   onImportClick?: () => void;
   onRecallClick?: () => void;
+  onToggleMatrixClick?: () => void;
   readOnly?: boolean;
   dense?: boolean;
-}> = ({ formData, onFieldChange, errors = {}, onImportClick, onRecallClick, readOnly = false, dense = false }) => {
+}> = ({ formData, onFieldChange, errors = {}, onImportClick, onRecallClick, onToggleMatrixClick, readOnly = false, dense = false }) => {
   const [showCustomerModal, setShowCustomerModal] = useState(false);
+  const [staffOptions, setStaffOptions] = useState<Array<{ id: string; name: string }>>([]);
+
+  useEffect(() => {
+    let active = true;
+    void apiFetchV1<any>("/staff?limit=100")
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : res?.items || res?.data || [];
+        setStaffOptions(
+          list
+            .filter((s: any) => s && (s.name || s.full_name || s.code))
+            .map((s: any) => ({ id: String(s.id || s.name), name: String(s.name || s.full_name || s.code) })),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleCustomerSelect = (customer: Customer) => {
     onFieldChange("customerId", customer.id);
@@ -542,11 +563,21 @@ const PremiumSalesOrderHeader: React.FC<{
                 type="button"
                 onClick={onRecallClick}
                 disabled={readOnly}
-                className={`inline-flex items-center gap-1 px-2 py-1 text-[9px] font-semibold rounded-r-md bg-slate-700/80 hover:bg-slate-600 text-white transition ${readOnly ? "opacity-50 cursor-not-allowed" : ""}`}
+                className={`inline-flex items-center gap-1 px-2 py-1 text-[9px] font-semibold bg-slate-700/80 hover:bg-slate-600 text-white transition ${readOnly ? "opacity-50 cursor-not-allowed" : ""}`}
                 title="Recall previous sales order or suspended transaction"
               >
                 <Clock className="w-3 h-3" />
                 Recall
+              </button>
+              <div className="h-4 w-px bg-white/30" />
+              <button
+                type="button"
+                onClick={onToggleMatrixClick}
+                disabled={readOnly}
+                className={`inline-flex items-center gap-1 px-2 py-1 text-[9px] font-semibold rounded-r-md bg-indigo-600/90 hover:bg-indigo-500 text-white transition ${readOnly ? "opacity-50 cursor-not-allowed" : ""}`}
+                title="Open live-catalog Size-Run Matrix entry drawer (F4)"
+              >
+                Matrix (F4)
               </button>
             </div>
             <Eye className="w-4 h-4 text-white/60" />
@@ -593,20 +624,33 @@ const PremiumSalesOrderHeader: React.FC<{
                 onChange={(e) => onFieldChange("docDate", e.target.value)}
                 readOnly={readOnly}
                 disabled={readOnly}
-                className={`w-24 px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
+                className={`w-28 px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
               />
             </div>
 
-            {/* Time */}
+            {/* Delivery Date */}
             <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Time</label>
+              <label className="text-[8px] font-bold text-slate-600 uppercase">Delivery Dt</label>
               <input
-                type="time"
-                value={formData.docTime || new Date().toTimeString().slice(0, 5)}
-                onChange={(e) => onFieldChange("docTime", e.target.value)}
+                type="date"
+                value={formData.deliveryDate || ""}
+                onChange={(e) => onFieldChange("deliveryDate", e.target.value)}
                 readOnly={readOnly}
                 disabled={readOnly}
-                className={`w-20 px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
+                className={`w-28 px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
+              />
+            </div>
+
+            {/* Trial Date */}
+            <div className="flex flex-col gap-0.5 min-w-fit">
+              <label className="text-[8px] font-bold text-slate-600 uppercase">Trial Dt</label>
+              <input
+                type="date"
+                value={formData.trialDate || ""}
+                onChange={(e) => onFieldChange("trialDate", e.target.value)}
+                readOnly={readOnly}
+                disabled={readOnly}
+                className={`w-28 px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
               />
             </div>
 
@@ -628,14 +672,15 @@ const PremiumSalesOrderHeader: React.FC<{
             <div className="flex flex-col gap-0.5 min-w-fit">
               <label className="text-[8px] font-bold text-slate-600 uppercase">Status</label>
               <select
-                value={formData.orderStatus || "Open"}
+                value={formData.orderStatus || "Confirmed"}
                 onChange={(e) => onFieldChange("orderStatus", e.target.value)}
                 disabled={readOnly}
                 className={`px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
               >
-                <option>Open</option>
-                <option>Confirmed</option>
-                <option>Closed</option>
+                <option value="Draft">Draft</option>
+                <option value="Confirmed">Confirmed</option>
+                <option value="Approved">Approved</option>
+                <option value="Closed">Closed</option>
               </select>
             </div>
           </div>
@@ -695,9 +740,17 @@ const PremiumSalesOrderHeader: React.FC<{
                 disabled={readOnly}
                 className={`px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
               >
-                <option value="">--</option>
-                <option>Sales Team 1</option>
-                <option>Sales Team 2</option>
+                <option value="">-- Select Staff --</option>
+                {staffOptions.length > 0
+                  ? staffOptions.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))
+                  : (
+                    <>
+                      <option value="COUNTER_STAFF">Counter Staff</option>
+                      <option value="SALES_EXEC">Sales Executive</option>
+                    </>
+                  )}
               </select>
             </div>
 
@@ -1247,7 +1300,7 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
     referenceNo: "",
     deliveryTerms: "Door Delivery",
     paymentTerms: "Net 30",
-    orderStatus: "Open",
+    orderStatus: "Confirmed",
     remarks: "",
     items: [],
     ...initialData,
@@ -1259,6 +1312,7 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showImportModal, setShowImportModal] = useState(false);
   const [showRecallModal, setShowRecallModal] = useState(false);
+  const [showMatrixDrawer, setShowMatrixDrawer] = useState(false);
   const [itemMasterNotice, setItemMasterNotice] = useState<{ title: string; message: string } | null>(null);
   const [allowRateOverride, setAllowRateOverride] = useState(false);
   const [allowDiscountOverride, setAllowDiscountOverride] = useState(false);
@@ -2046,9 +2100,17 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
             errors={errors}
             onImportClick={() => setShowImportModal(true)}
             onRecallClick={() => setShowRecallModal(true)}
+            onToggleMatrixClick={() => setShowMatrixDrawer((v) => !v)}
             readOnly={isAuditReadOnly}
             dense={workspaceFill}
           />
+          {!isAuditReadOnly && (
+            <SalesOrderMatrixDrawer
+              isOpen={showMatrixDrawer}
+              onClose={() => setShowMatrixDrawer(false)}
+              onAddItems={(newItems) => handleItemsChange([...(formData.items || []), ...newItems])}
+            />
+          )}
         </div>
 
         <div className={`${workspaceFill ? "flex min-h-0 flex-1 flex-col xl:flex-row" : "flex flex-col xl:flex-row min-h-[760px]"}`}>

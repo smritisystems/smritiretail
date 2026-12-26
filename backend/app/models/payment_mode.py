@@ -9,7 +9,7 @@ Created      : 2026-12-25
 Modified     : 2026-12-25
 Copyright    : © SMRITIBooks.com. All Rights Reserved.
 License      : Proprietary Commercial Software
-Classification: Internal — Tenant Payment Mode & Tender Master (Shoper 9 POSPayModes Parity)
+Classification: Internal — Tenant Payment Mode & Tender Master (SMRITI Retail OS POS Tenders)
 """
 
 from decimal import Decimal
@@ -21,7 +21,7 @@ from ..db.base import BaseEntity
 class PaymentMode(BaseEntity):
     """
     Tenant-configurable Payment Mode & Tender Master.
-    Combines Shoper 9 POSPayModes / AgencyCatHdr capabilities with modern
+    Combines enterprise POS tender capabilities with modern
     Indian Retail tenders (Cash, UPI, Cards, Vouchers, Loyalty, Credit Notes, ON-ACC).
     """
     __tablename__ = "payment_modes"
@@ -33,7 +33,7 @@ class PaymentMode(BaseEntity):
     code = Column(String(40), nullable=False, index=True)
     name = Column(String(100), nullable=False)
     parent_tender_type = Column(String(30), nullable=False, default="CASH")  # CASH, CARD, UPI, CHEQUE, BANK_TRANSFER, CREDIT_NOTE, GIFT_VOUCHER, LOYALTY, ADVANCE_RECEIPT, ON_ACCOUNT, WALLET
-    shoper_pay_mode_type = Column(Integer, nullable=True)  # 1..10 parity with Shoper 9 POSPayModes.PayModeType
+    smrt_pay_mode_type = Column(Integer, nullable=True)  # 1..10 SMRT canonical POS tender bucket code
     sub_code = Column(String(30), nullable=True)  # e.g. HDFC_EDC, PHONEPE_QR
 
     # Channel & Operational Flags
