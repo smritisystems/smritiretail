@@ -36,6 +36,8 @@ import {
   Unlock,
   Plus,
   Trash2,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import {
   SalesReturnService,
@@ -130,6 +132,7 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
   const [masterReasonCode, setMasterReasonCode] = useState<string>("SIZE_MISMATCH");
   const [masterCondition, setMasterCondition] = useState<"Good" | "Defective" | "Damaged">("Good");
   const [showSlipPreview, setShowSlipPreview] = useState<boolean>(true);
+  const [windowSizeMode, setWindowSizeMode] = useState<"FIT" | "FULLSCREEN">("FIT");
 
   // Supervisor PIN verification state
   const [showSupervisorModal, setShowSupervisorModal] = useState<boolean>(false);
@@ -799,9 +802,22 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
     return hdr.join("\n");
   }, [returnItems, returnMode, returnContext?.invoice_no, refundMode, totalTaxValue, totalRefundValue, blindPreview?.reuse_credit_note]);
 
+  const isFullscreen = windowSizeMode === "FULLSCREEN";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-      <div className="bg-white dark:bg-[#191c1e] text-[#191c1e] dark:text-[#eff1f3] w-full max-w-6xl rounded-2xl shadow-2xl overflow-hidden flex flex-col border border-[#c4c5d5] dark:border-[#444653] max-h-[92vh]">
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs ${
+        isFullscreen ? "p-0" : "p-2 sm:p-4"
+      }`}
+    >
+      <div
+        data-testid="sales-return-modal-shell"
+        className={`bg-white dark:bg-[#191c1e] text-[#191c1e] dark:text-[#eff1f3] shadow-2xl overflow-hidden flex flex-col transition-all ${
+          isFullscreen
+            ? "w-screen h-screen max-w-none max-h-none rounded-none border-0"
+            : "w-[96vw] h-[92vh] max-w-[1440px] rounded-2xl border border-[#c4c5d5] dark:border-[#444653]"
+        }`}
+      >
         {/* Header */}
         <div className="px-6 py-3.5 border-b border-[#c4c5d5] dark:border-[#444653] bg-[#f8f9fa] dark:bg-[#131b2e] flex justify-between items-center gap-4 shrink-0">
           <div className="flex items-center gap-3">
@@ -844,13 +860,26 @@ export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModal
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-[#565e74] hover:bg-[#f3f4f5] p-1.5 rounded-lg transition"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setWindowSizeMode((prev) => (prev === "FULLSCREEN" ? "FIT" : "FULLSCREEN"))}
+              title={isFullscreen ? "Fit to Window" : "Expand to Full Screen"}
+              aria-label={isFullscreen ? "Fit to Window" : "Full Screen"}
+              className="text-[#565e74] hover:bg-[#e7e8e9] dark:hover:bg-[#2d3133] px-2 py-1.5 rounded-lg transition flex items-center gap-1 text-[11px] font-semibold"
+            >
+              {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              <span className="hidden sm:inline">{isFullscreen ? "Fit Window" : "Full Screen"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Sales Return"
+              className="text-[#565e74] hover:bg-[#f3f4f5] dark:hover:bg-[#2d3133] p-1.5 rounded-lg transition"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Error notification banner */}

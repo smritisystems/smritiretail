@@ -326,4 +326,34 @@ describe("Phase 2: Unreferenced Return, Lost Receipt Lookup & Exchange Settlemen
       ])
     );
   });
+
+  it("toggles Sales Return modal between Fit-to-Window and Full Screen modes", async () => {
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <SmritiProPosSalesReturnModal onProcessReturn={vi.fn()} onClose={vi.fn()} />
+      );
+    });
+
+    const shell = container.querySelector('[data-testid="sales-return-modal-shell"]') as HTMLElement;
+    expect(shell.className).toContain("w-[96vw]");
+    expect(shell.className).toContain("h-[92vh]");
+
+    const toggleBtn = container.querySelector('button[aria-label="Full Screen"]') as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
+    await act(async () => {
+      toggleBtn.click();
+    });
+
+    expect(shell.className).toContain("w-screen");
+    expect(shell.className).toContain("h-screen");
+
+    const fitBtn = container.querySelector('button[aria-label="Fit to Window"]') as HTMLButtonElement;
+    expect(fitBtn).toBeTruthy();
+    await act(async () => {
+      fitBtn.click();
+    });
+
+    expect(shell.className).toContain("w-[96vw]");
+  });
 });
