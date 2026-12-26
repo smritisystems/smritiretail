@@ -50,8 +50,6 @@ export const SalesOrderMatrixDrawer: React.FC<Props> = ({ isOpen, onClose, onAdd
   const [qtyByProductId, setQtyByProductId] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
-
   const runSearch = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setLoading(true);
@@ -92,6 +90,8 @@ export const SalesOrderMatrixDrawer: React.FC<Props> = ({ isOpen, onClose, onAdd
     const sortedSizes = [...sizeSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     return { groupedStyles: [...styleMap.values()], detectedSizes: sortedSizes };
   }, [catalog]);
+
+  if (!isOpen) return null;
 
   const handleInject = () => {
     const newItems: SalesOrderItem[] = [];
