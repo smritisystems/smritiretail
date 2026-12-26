@@ -42,7 +42,7 @@ def test_chain_branch_and_visibility_payload_validation():
         visibility_group_code="MUMBAI_WEST",
         allow_goods_inward=False,
         allow_goods_outward=True,
-        shoper_comp_code="A01",
+        smrt_comp_code="A01",
     )
     assert req.chain_node_type == "HEAD_OFFICE"
     assert req.allow_goods_inward is False

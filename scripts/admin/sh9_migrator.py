@@ -30,9 +30,9 @@ from app.models.accounting import Account, AccountBalanceSnapshot, GeneralLedger
 from app.models.inventory import Product, StockMovement, ProductBatchStock
 
 
-class Shoper9TenantMigrator:
+class SmrtLegacyTenantMigrator:
     """
-    Automated Legacy Shoper 9 to SMRITI Retail OS ETL Ingestion Engine.
+    Automated Legacy SMRT to SMRITI Retail OS ETL Ingestion Engine.
     Executes idempotent, transactional migration of Master Data, Opening Stock,
     and Opening Financial Balances into SMRITI PostgreSQL Tenant Data Planes.
     """
@@ -51,7 +51,7 @@ class Shoper9TenantMigrator:
         }
 
     async def migrate_parties_from_data(self, session: AsyncSession, legacy_parties: List[Dict[str, Any]]) -> int:
-        """Migrate legacy Shoper 9 Customer/Vendor records into Universal Party Master."""
+        """Migrate legacy SMRT Customer/Vendor records into Universal Party Master."""
         migrated = 0
         for lp in legacy_parties:
             code = lp.get("code") or lp.get("CustCode") or lp.get("VendorCode")
@@ -111,7 +111,7 @@ class Shoper9TenantMigrator:
         return migrated
 
     async def migrate_items_from_data(self, session: AsyncSession, legacy_items: List[Dict[str, Any]]) -> int:
-        """Migrate legacy Shoper 9 Items, Class combos, and Barcodes into Universal Item Master."""
+        """Migrate legacy SMRT Items, Class combos, and Barcodes into Universal Item Master."""
         migrated = 0
         for li in legacy_items:
             sku = li.get("item_code") or li.get("ItemCode") or li.get("Class1Cd")
@@ -230,9 +230,9 @@ class Shoper9TenantMigrator:
                 sku=sku,
                 quantity=qty,
                 movement_type="IN",
-                reference_doc_type="SHOPER9_MIGRATION",
+                reference_doc_type="SMRT_LEGACY_MIGRATION",
                 reference_doc_id="MIGRATION-OPENING",
-                remarks="Legacy Shoper 9 Opening Stock Import"
+                remarks="Legacy SMRT Opening Stock Import"
             )
             session.add(sm)
             migrated += 1
@@ -280,18 +280,18 @@ async def load_csv_rows(file_path: str) -> List[Dict[str, Any]]:
 
 
 async def main():
-    parser = argparse.ArgumentParser(description="SMRITI Legacy Shoper 9 ETL Ingestion Engine")
+    parser = argparse.ArgumentParser(description="SMRITI Legacy SMRT ETL Ingestion Engine")
     parser.add_argument("--tenant-db", default="smriti001", help="Target Tenant Database Name (e.g. smriti001)")
     parser.add_argument("--company-id", default="COMP-001", help="Target Company ID")
     parser.add_argument("--dry-run", action="store_true", help="Perform pre-flight validation without committing")
     parser.add_argument("--csv-parties", help="Path to Customers/Vendors CSV export")
     parser.add_argument("--csv-items", help="Path to Items/Products CSV export")
     parser.add_argument("--csv-stock", help="Path to Opening Stock Batches CSV export")
-    parser.add_argument("--export-dir", help="Directory containing Shoper 9 dump files (CustMaster.csv, ItemMaster.csv, StockBal.csv)")
+    parser.add_argument("--export-dir", help="Directory containing legacy dump files (CustMaster.csv, ItemMaster.csv, StockBal.csv)")
     args = parser.parse_args()
 
-    print(f"[*] Initializing SMRITI Shoper 9 Migrator for {args.tenant_db} (Company: {args.company_id})...")
-    migrator = Shoper9TenantMigrator(args.tenant_db, args.company_id, args.dry_run)
+    print(f"[*] Initializing SMRITI Legacy Migrator for {args.tenant_db} (Company: {args.company_id})...")
+    migrator = SmrtLegacyTenantMigrator(args.tenant_db, args.company_id, args.dry_run)
 
     # 1. Parties
     parties_data: List[Dict[str, Any]] = []

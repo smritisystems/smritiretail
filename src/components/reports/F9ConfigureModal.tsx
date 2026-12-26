@@ -9,7 +9,7 @@
  * Modified     : 2026-12-24
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Shoper 9 Parity F9 Dashboard Chart Areas (A-F) Configuration Dialog
+ * Classification: SMRITI Retail OS F9 Dashboard Chart Areas (A-F) Configuration Dialog
  * Capability    : @SmritiCapability("REPORTS", { entity: "report", capability: "report.f9_configure", role: "SPECIALIZED_UI", canonicalOwner: "src/components/reports/VisualReportsDashboardTab.tsx" })
  */
 

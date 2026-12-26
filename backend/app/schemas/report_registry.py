@@ -46,7 +46,7 @@ class ReportRegistryEntry(BaseModel):
     measures: List[str] = Field(default_factory=list, description="Governed Metric Dictionary IDs included")
     allowed_roles: List[str] = Field(default_factory=list, description="Roles permitted to view report")
     drill_route: Optional[str] = Field(None, description="Drill-down target route or report ID")
-    shoper_aliases: List[str] = Field(default_factory=list, description="Decoupled Shoper 9 menu/EXE codes for quick search")
+    legacy_aliases: List[str] = Field(default_factory=list, description="Decoupled legacy menu/EXE codes for quick search")
     
     # 5-Vector Contract Versioning
     contract_version: str = Field("v1.0", description="API/Data shape version")
@@ -88,7 +88,7 @@ class ReportCatalogResponse(BaseModel):
 
 
 class LegacyAliasResolutionResponse(BaseModel):
-    """Result of Shoper 9 jump-code query resolution."""
+    """Result of legacy jump-code query resolution."""
     query_code: str
     matched_report_id: Optional[str] = None
     matched_report_name: Optional[str] = None

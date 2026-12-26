@@ -1364,7 +1364,7 @@ export const WmsStudioTab: React.FC<{
               data-testid="back-to-simple-mode-btn"
               onClick={() => setForceEnterpriseWms(false)}
               className="px-2.5 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-400 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
-              title="Return to Simple Shoper-Style Stock Shifting & Outwards"
+              title="Return to Simple SMRITI-Style Stock Shifting & Outwards"
             >
               <ArrowRightLeft className="w-3.5 h-3.5" />
               <span className="hidden lg:inline">Simple Mode</span>

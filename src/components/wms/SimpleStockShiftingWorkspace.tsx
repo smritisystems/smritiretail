@@ -9,7 +9,7 @@
  * Modified     : 2026-12-26
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Internal — Modern Shoper 9 Style Stock Shifting & Goods Outwards UI
+ * Classification: Internal — Modern SMRITI Retail OS Stock Shifting & Goods Outwards UI
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -741,7 +741,7 @@ export const SimpleStockShiftingWorkspace: React.FC<
       <div className="flex-1 overflow-y-auto p-5">
         {activeTab === "shifting" && (
           <div className="space-y-4 max-w-6xl mx-auto">
-            {/* Shoper-Style Header Card: From -> To + Options */}
+            {/* SMRITI Header Card: From -> To + Options */}
             <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-4 space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                 <div className="md:col-span-3">
@@ -974,7 +974,7 @@ export const SimpleStockShiftingWorkspace: React.FC<
                 </div>
               </div>
             ) : (
-              /* Shoper 9 Size-Wise Entry Grid */
+              /* SMRITI Size-Wise Entry Grid */
               <div className="bg-theme-surface-1 border border-theme-divider rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>

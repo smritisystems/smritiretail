@@ -36,7 +36,7 @@ from app.services.system_parameter import SystemParameterService
 @pytest.mark.asyncio
 async def test_01_blueprint_integrity():
     """Verify parameters.json contains exactly 832 parameters and 26 profile variances."""
-    blueprint_path = workspace_root / "docs" / "legacy_blueprints" / "shoper9" / "parameters.json"
+    blueprint_path = workspace_root / "docs" / "legacy_blueprints" / "smrt_legacy" / "parameters.json"
     assert blueprint_path.exists(), f"Blueprint not found at {blueprint_path}"
 
     with open(blueprint_path, "r", encoding="utf-8") as f:
@@ -83,8 +83,8 @@ async def test_02_seed_retail_profile():
         assert res_map["count"] >= 828
 
         values = res_map["values"]
-        # In Retail profile: SHOPEREnv is 'R'
-        assert values.get("SHOPEREnv") == "R"
+        # In Retail profile: SMRTEnv is 'R'
+        assert values.get("SMRTEnv") == "R"
         # In Retail profile: CustClass1Cap is 'Religion'
         assert values.get("CustClass1Cap") == "Religion"
 
@@ -106,8 +106,8 @@ async def test_03_profile_variance_distributor():
         res_map = await SystemParameterService.resolve_parameters_map(db, company_id=test_comp)
         values = res_map["values"]
 
-        # In Distributor profile: SHOPEREnv is 'D'
-        assert values.get("SHOPEREnv") == "D"
+        # In Distributor profile: SMRTEnv is 'D'
+        assert values.get("SMRTEnv") == "D"
         # In Distributor profile: AllowCreditBilling is True (1)
         assert values.get("AllowCreditBilling") is True
         # In Distributor profile: CustClass1Cap is 'Zone'
@@ -210,7 +210,7 @@ async def test_07_canonical_code_populated():
         result = await db.execute(
             text(
                 "SELECT param_code, canonical_code FROM system_parameters "
-                "WHERE param_code IN ('AllowCreditBilling', 'SHOPEREnv', 'GIRWithoutPORef', "
+                "WHERE param_code IN ('AllowCreditBilling', 'SMRTEnv', 'GIRWithoutPORef', "
                 "'CompanyCode', 'InBillingCustSelectionCompulsary', 'StockOutActionInBill') "
                 "AND company_id = 'COMP-001'"
             )
@@ -219,7 +219,7 @@ async def test_07_canonical_code_populated():
         mapping = {r[0]: r[1] for r in rows}
 
         assert mapping.get("AllowCreditBilling") == "SMRITI.BILLING.ALLOW_CREDIT_BILLING"
-        assert mapping.get("SHOPEREnv") == "SMRITI.SETUP.SHOPER_ENV"
+        assert mapping.get("SMRTEnv") == "SMRITI.SETUP.SMRT_ENV"
         assert mapping.get("GIRWithoutPORef") == "SMRITI.STOCK.INWARDS.GIR_WITHOUT_PO_REF"
         assert mapping.get("CompanyCode") == "SMRITI.SETUP.COMPANY_CODE"
         assert mapping.get("InBillingCustSelectionCompulsary") == "SMRITI.BILLING.IN_BILLING_CUST_SELECTION_COMPULSARY"
@@ -229,7 +229,7 @@ async def test_07_canonical_code_populated():
 @pytest.mark.asyncio
 async def test_08_dual_key_resolution():
     """Verify dual-key resolution: canonical SMRITI.* key resolves the same parameter
-    as the legacy Shoper 9 param_code key (ADR-042)."""
+    as the SMRITI PascalCase param_code key (ADR-042)."""
     async with async_session() as db:
         # Resolve via legacy key
         by_legacy = await SystemParameterService.resolve_parameter(

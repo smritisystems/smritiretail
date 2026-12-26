@@ -9,7 +9,7 @@ Created      : 2026-12-25
 Modified     : 2026-12-25
 Copyright    : © SMRITIBooks.com. All Rights Reserved.
 License      : Proprietary Commercial Software
-Classification: Internal — Payment Mode Master CRUD API (Shoper 9 POSPayModes Parity)
+Classification: Internal — Payment Mode Master CRUD API (SMRITI Retail OS POS Tenders)
 """
 
 from datetime import datetime, timezone
@@ -49,7 +49,7 @@ def _to_dict(m: PaymentMode) -> Dict[str, Any]:
         "code": m.code,
         "name": m.name,
         "parent_tender_type": m.parent_tender_type,
-        "shoper_pay_mode_type": m.shoper_pay_mode_type,
+        "smrt_pay_mode_type": m.smrt_pay_mode_type,
         "sub_code": m.sub_code,
         "is_enabled": bool(m.is_enabled),
         "is_default": bool(m.is_default),
@@ -84,7 +84,7 @@ class PaymentModeCreateRequest(BaseModel):
     code: str = Field(..., min_length=2, max_length=40)
     name: str = Field(..., min_length=2, max_length=100)
     parent_tender_type: str = Field("CARD", max_length=30)
-    shoper_pay_mode_type: Optional[int] = Field(None, ge=1, le=10)
+    smrt_pay_mode_type: Optional[int] = Field(None, ge=1, le=10)
     sub_code: Optional[str] = Field(None, max_length=30)
     is_enabled: bool = True
     is_default: bool = False
@@ -110,7 +110,7 @@ class PaymentModeCreateRequest(BaseModel):
 class PaymentModeUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=100)
     parent_tender_type: Optional[str] = Field(None, max_length=30)
-    shoper_pay_mode_type: Optional[int] = Field(None, ge=1, le=10)
+    smrt_pay_mode_type: Optional[int] = Field(None, ge=1, le=10)
     sub_code: Optional[str] = Field(None, max_length=30)
     is_enabled: Optional[bool] = None
     is_default: Optional[bool] = None
@@ -203,7 +203,7 @@ async def create_payment_mode(
         code=clean_code,
         name=req.name.strip(),
         parent_tender_type=parent,
-        shoper_pay_mode_type=req.shoper_pay_mode_type,
+        smrt_pay_mode_type=req.smrt_pay_mode_type,
         sub_code=req.sub_code.strip().upper() if req.sub_code else None,
         is_enabled=req.is_enabled,
         is_default=req.is_default,

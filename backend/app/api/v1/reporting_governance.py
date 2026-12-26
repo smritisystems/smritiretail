@@ -15,7 +15,7 @@ SMRITI Reporting & BI Engine — Canonical Governance & Registry API Router.
 Exposes:
 - GET /api/v1/reporting/catalog (All 23 canonical report contracts across 5 studios)
 - GET /api/v1/reporting/catalog/{report_id}
-- GET /api/v1/reporting/alias-lookup (Decoupled Shoper 9 jump code resolver)
+- GET /api/v1/reporting/alias-lookup (Decoupled legacy jump code resolver)
 - GET /api/v1/reporting/metrics (Governed Metric Dictionary definitions)
 - POST /api/v1/reporting/validate-envelope (Forensic Execution Envelope)
 """
@@ -72,11 +72,11 @@ async def get_report_contract(report_id: str):
 @router.get(
     "/alias-lookup",
     response_model=LegacyAliasResolutionResponse,
-    summary="Resolve legacy Shoper 9 jump-code",
+    summary="Resolve legacy report jump-code",
     description="Resolves legacy codes (e.g., '411', '412', 'SR202000', 'SR236300') to canonical SMRITI report IDs."
 )
 async def resolve_legacy_alias(
-    q: str = Query(..., description="Legacy Shoper 9 MnuNo or EXE code")
+    q: str = Query(..., description="Legacy MnuNo or report EXE code")
 ):
     return ReportRegistryService.resolve_legacy_alias(query_code=q)
 

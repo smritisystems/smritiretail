@@ -321,7 +321,7 @@ async def test_alias_polymorphic_resolution():
     session_factory = async_sessionmaker(bind=test_engine, expire_on_commit=False)
 
     canonical_tech_id = uuid7()
-    legacy_shoper9_code = f"SH9-SKU-{uuid7()[:6].upper()}"
+    legacy_smrt_code = f"SMRT-SKU-{uuid7()[:6].upper()}"
 
     try:
         async with session_factory() as session:
@@ -331,9 +331,9 @@ async def test_alias_polymorphic_resolution():
                     entity_type="ITEM",
                     entity_id=canonical_tech_id,
                     canonical_identity_code="MST-ITM-00009999",
-                    alias_code=legacy_shoper9_code,
+                    alias_code=legacy_smrt_code,
                     alias_type="LEGACY_IMPORT",
-                    source_system="SHOPER9",
+                    source_system="SMRT_LEGACY",
                 )
                 session.add(alias)
 
@@ -341,7 +341,7 @@ async def test_alias_polymorphic_resolution():
         async with session_factory() as session:
             res = await IdentityEngine.resolve_identifier(
                 session=session,
-                identifier=legacy_shoper9_code,
+                identifier=legacy_smrt_code,
                 entity_type_hint="ITEM",
             )
             assert res.found is True
@@ -352,7 +352,7 @@ async def test_alias_polymorphic_resolution():
         async with session_factory() as session:
             async with session.begin():
                 await session.execute(
-                    delete(SmritiIdentityAlias).where(SmritiIdentityAlias.alias_code == legacy_shoper9_code)
+                    delete(SmritiIdentityAlias).where(SmritiIdentityAlias.alias_code == legacy_smrt_code)
                 )
         await test_engine.dispose()
 

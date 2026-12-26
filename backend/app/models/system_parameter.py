@@ -23,7 +23,7 @@ class SystemParameter(BaseEntity):
     """
     SMRITI System Parameter Model.
     
-    Provides 100% architectural parity with legacy Tally Shoper 9 POS and
+    Provides 100% architectural parity for SMRITI Retail OS POS and
     Distributor system parameters, governed by a 5-tier mutability engine
     (Fixed, Installation, One Time, Variable, Hidden) and multi-level scoping
     (GLOBAL, COMPANY, BRANCH, TERMINAL).
@@ -51,7 +51,7 @@ class SystemParameter(BaseEntity):
     terminal_id = Column(String(50), nullable=False, default="COMMON")
     is_locked = Column(Boolean, nullable=False, default=False)
 
-    # Ordering, Default Tracking & Dynamic Lookup Options (Shoper 9 DispOrder / SysParamLookUp parity)
+    # Ordering, Default Tracking & Dynamic Lookup Options (DispOrder / Lookup metadata)
     display_order = Column(Integer, nullable=False, server_default="0", default=0)
     default_value = Column(Text, nullable=True)
     options_json = Column(JSONB, nullable=True)

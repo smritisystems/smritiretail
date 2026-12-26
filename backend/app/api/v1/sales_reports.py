@@ -11,7 +11,7 @@ Copyright    : © SMRITIBooks.com. All Rights Reserved.
 License      : Proprietary Commercial Software
 Classification: Internal
 
-Shoper9 MnuNo 410 Sales Reports Integration (SR209600/SR209500/SR210000/SR221600/SR210200/SR231900/SR202000/SR236300/SR214100).
+SMRITI Retail OS MnuNo 410 Sales Reports Integration (SR209600/SR209500/SR210000/SR221600/SR210200/SR231900/SR202000/SR236300/SR214100).
 Canonical FastAPI + SQLAlchemy ORM backend implementation.
 """
 
@@ -77,7 +77,7 @@ def _row(inv: SalesInvoice) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# RPT-SAL-006: Top Selling Items  (Shoper9: SR209600.EXE MnuNo 410/418)
+# RPT-SAL-006: Top Selling Items  (SMRITI: SR209600.EXE MnuNo 410/418)
 # GET /api/v1/sales-reports/top-selling
 # ---------------------------------------------------------------------------
 
@@ -91,7 +91,7 @@ async def top_selling_items(
     current_user              = Depends(get_current_user),
 ):
     """
-    RPT-SAL-006 -- Top Selling Items (Shoper9: SR209600.EXE MnuNo 410/418).
+    RPT-SAL-006 -- Top Selling Items (SMRITI: SR209600.EXE MnuNo 410/418).
     Items ranked by total quantity sold within the period from SalesInvoiceItem.
     """
     try:
@@ -163,7 +163,7 @@ async def top_selling_items(
 
 
 # ---------------------------------------------------------------------------
-# RPT-SAL-007: Day-wise Sales Summary  (Shoper9: SR209500.EXE MnuNo 410/423)
+# RPT-SAL-007: Day-wise Sales Summary  (SMRITI: SR209500.EXE MnuNo 410/423)
 # GET /api/v1/sales-reports/day-wise
 # ---------------------------------------------------------------------------
 
@@ -176,7 +176,7 @@ async def day_wise_sales(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-SAL-007 -- Day-wise Sales Summary (Shoper9: SR209500.EXE MnuNo 410/423).
+    RPT-SAL-007 -- Day-wise Sales Summary (SMRITI: SR209500.EXE MnuNo 410/423).
     Aggregates SalesInvoice by calendar date: bill count, gross, discount, net, tax.
     """
     try:
@@ -237,7 +237,7 @@ async def day_wise_sales(
 
 
 # ---------------------------------------------------------------------------
-# RPT-SAL-008: Salesperson Sales Detail  (Shoper9: SR210000.EXE MnuNo 410/419)
+# RPT-SAL-008: Salesperson Sales Detail  (SMRITI: SR210000.EXE MnuNo 410/419)
 # GET /api/v1/sales-reports/salesperson-sales
 # ---------------------------------------------------------------------------
 
@@ -251,7 +251,7 @@ async def salesperson_sales(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-SAL-008 -- Salesperson Sales Detail (Shoper9: SR210000.EXE MnuNo 410/419).
+    RPT-SAL-008 -- Salesperson Sales Detail (SMRITI: SR210000.EXE MnuNo 410/419).
     Invoice-level detail grouped by salesperson.
     """
     try:
@@ -300,7 +300,7 @@ async def salesperson_sales(
 
 
 # ---------------------------------------------------------------------------
-# RPT-SAL-009: Salesperson Summary  (Shoper9: SR221600.EXE MnuNo 410/426)
+# RPT-SAL-009: Salesperson Summary  (SMRITI: SR221600.EXE MnuNo 410/426)
 # GET /api/v1/sales-reports/salesperson-summary
 # ---------------------------------------------------------------------------
 
@@ -313,7 +313,7 @@ async def salesperson_summary(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-SAL-009 -- Salesperson Summary (Shoper9: SR221600.EXE MnuNo 410/426).
+    RPT-SAL-009 -- Salesperson Summary (SMRITI: SR221600.EXE MnuNo 410/426).
     Aggregated performance summary per salesperson: bills, gross, discount, net, avg bill value.
     """
     try:
@@ -366,7 +366,7 @@ async def salesperson_summary(
 
 
 # ---------------------------------------------------------------------------
-# RPT-SAL-010: Returned Bills  (Shoper9: SR210200.EXE MnuNo 410/421)
+# RPT-SAL-010: Returned Bills  (SMRITI: SR210200.EXE MnuNo 410/421)
 # GET /api/v1/sales-reports/returned-bills
 # ---------------------------------------------------------------------------
 
@@ -379,7 +379,7 @@ async def returned_bills(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-SAL-010 -- Returned Bills (Shoper9: SR210200.EXE MnuNo 410/421).
+    RPT-SAL-010 -- Returned Bills (SMRITI: SR210200.EXE MnuNo 410/421).
     All RETURNED status SalesInvoices or SalesReturns within the period.
     """
     try:
@@ -412,7 +412,7 @@ async def returned_bills(
 
 
 # ---------------------------------------------------------------------------
-# RPT-SAL-011: Node-wise Sales Details  (Shoper9: SR231900.EXE MnuNo 410/427)
+# RPT-SAL-011: Node-wise Sales Details  (SMRITI: SR231900.EXE MnuNo 410/427)
 # GET /api/v1/sales-reports/node-wise
 # ---------------------------------------------------------------------------
 
@@ -426,7 +426,7 @@ async def node_wise_sales(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-SAL-011 -- Node-wise Sales Details (Shoper9: SR231900.EXE MnuNo 410/427).
+    RPT-SAL-011 -- Node-wise Sales Details (SMRITI: SR231900.EXE MnuNo 410/427).
     Sales aggregated per POS node/terminal/counter within the period.
     """
     try:
@@ -484,7 +484,7 @@ async def node_wise_sales(
 
 # ---------------------------------------------------------------------------
 # RPT-SAL-013: Bill-wise Items (Live -- sales_invoice_items)
-# (Shoper9: SR202000.EXE MnuNo 410/415)
+# (SMRITI: SR202000.EXE MnuNo 410/415)
 # GET /api/v1/sales-reports/bill-items-live & /bill-wise-items
 # ---------------------------------------------------------------------------
 
@@ -500,7 +500,7 @@ async def bill_wise_items_live(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-SAL-013 -- Bill-wise Items Live (Shoper9: SR202000.EXE MnuNo 410/415).
+    RPT-SAL-013 -- Bill-wise Items Live (SMRITI: SR202000.EXE MnuNo 410/415).
     Uses canonical sales_invoice_items table. Returns per-invoice line-item detail.
     """
     try:
@@ -601,7 +601,7 @@ async def bill_wise_items_live(
 
 
 # ---------------------------------------------------------------------------
-# RPT-SAL-014: Size / Attribute-wise Sales  (Shoper9: SR236300 MnuNo 410/422)
+# RPT-SAL-014: Size / Attribute-wise Sales  (SMRITI: SR236300 MnuNo 410/422)
 # GET /api/v1/sales-reports/size-wise & /attribute-size-wise
 # ---------------------------------------------------------------------------
 
@@ -617,7 +617,7 @@ async def size_wise_sales(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-SAL-014 -- Attribute + Size wise Sales (Shoper9: SR236300.EXE MnuNo 410/422).
+    RPT-SAL-014 -- Attribute + Size wise Sales (SMRITI: SR236300.EXE MnuNo 410/422).
     Aggregates sales_invoice_items by product + size + color.
     """
     try:
@@ -711,7 +711,7 @@ async def size_wise_sales(
 
 
 # ---------------------------------------------------------------------------
-# RPT-SAL-015: Item-wise Sales Returns  (Shoper9: SR214100 MnuNo 410/425)
+# RPT-SAL-015: Item-wise Sales Returns  (SMRITI: SR214100 MnuNo 410/425)
 # GET /api/v1/sales-reports/item-returns-live & /item-wise-returns
 # ---------------------------------------------------------------------------
 
@@ -726,7 +726,7 @@ async def item_wise_returns(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-SAL-015 -- Item-wise Sales Returns (Shoper9: SR214100.EXE MnuNo 410/425).
+    RPT-SAL-015 -- Item-wise Sales Returns (SMRITI: SR214100.EXE MnuNo 410/425).
     Queries SalesReturnItem joined with SalesReturn and Product.
     """
     try:

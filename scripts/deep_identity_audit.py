@@ -306,7 +306,7 @@ This inventory catalogues every persistent ID generator, sequence manager, clien
 | `backend/app/models/user_assignment.py:23` | `f"uca-{uuid_pkg.uuid4().hex[:12]}"` | User Company Assignment (`id`) | `CANONICAL_SYSTEM_ID` | **Replace:** Standardize to UUIDv7. |
 | `backend/app/models/user_assignment.py:51` | `f"uba-{uuid_pkg.uuid4().hex[:12]}"` | User Branch Assignment (`id`) | `CANONICAL_SYSTEM_ID` | **Replace:** Standardize to UUIDv7. |
 | `backend/app/models/training.py:36,49,59` | `Column(String(36), default=str(uuid.uuid4()))` | Training Sessions/Certificates | `CANONICAL_SYSTEM_ID` | **Standardize:** Migrate from ad-hoc String(36) UUIDv4 to standard BaseEntity UUIDv7. |
-| `backend/app/models/numbering.py:18` | `DocumentSeries` running sequence counter | Sales / Purchase / Returns | `DOCUMENT_NUMBER` | **Keep & Integrate:** Governed Shoper 9 parity document series; map into Numbering Registry. |
+| `backend/app/models/numbering.py:18` | `DocumentSeries` running sequence counter | Sales / Purchase / Returns | `DOCUMENT_NUMBER` | **Keep & Integrate:** Governed SMRITI Retail OS document series; map into Numbering Registry. |
 | `backend/app/models/product_identity.py:48` | `ProductIdentity.business_key` + `fingerprint` | Product SKU / Barcode Lifecycle | `BUSINESS_CODE` | **Keep & Harmonize:** Specialized barcode fingerprint engine; harmonize with SMRITI Identity Engine. |
 
 ---
@@ -423,7 +423,7 @@ This deep audit systematically evaluates the entire SMRITI Retail OS codebase (2
    - The frontend contains 45+ locations generating IDs using `crypto.randomUUID()`, `Date.now()`, or `Math.random()`, including directly posting `id: crypto.randomUUID()` to the backend in `SalesOrderTab.tsx`.
 3. **No Centralized Identity Registry or Numbering Registry:**
    - Neither `smriti_identity_registry` nor `smriti_numbering_registry` exists yet.
-   - Document series is handled by `document_series` (Shoper 9 legacy parity), which manages document numbering, but is not connected to a universal identity registry.
+   - Document series is handled by `document_series` (SMRITI Retail OS), which manages document numbering, but is not connected to a universal identity registry.
 
 ---
 

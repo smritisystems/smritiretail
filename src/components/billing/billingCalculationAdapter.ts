@@ -239,7 +239,7 @@ export interface BillingStockPolicyDecision {
 }
 
 /**
- * Evaluates Shoper 9 negative-stock billing controls:
+ * Evaluates SMRITI Retail OS negative-stock billing controls:
  * - ItemStockCheckInBill (00104B): master switch to check stock during billing.
  * - StockOutActionInBill (00104C): 1=Allow Billing With Warning, 2=Disallow Billing, 3=Stop Bill Update.
  */
@@ -293,7 +293,7 @@ export function evaluateBillingStockPolicy(params: {
   };
 }
 
-export const SHOPER_PAY_MODE_MAP: Record<number, PaymentMode> = {
+export const SMRT_PAY_MODE_MAP: Record<number, PaymentMode> = {
   1: "Cash",
   2: "Credit Card",
   3: "Debit Card",
@@ -306,13 +306,13 @@ export const SHOPER_PAY_MODE_MAP: Record<number, PaymentMode> = {
   10: "On Account",
 };
 
-/** Maps Shoper 9 `DefaultPayModeInBilling` (1..10) to SMRITI Settlement `PaymentMode`. */
-export function resolveShoperDefaultPaymentMode(code?: number | string | null): PaymentMode {
+/** Maps SMRITI Retail OS `DefaultPayModeInBilling` (1..10) to SMRITI Settlement `PaymentMode`. */
+export function resolveSmritiDefaultPaymentMode(code?: number | string | null): PaymentMode {
   const num = Number(code);
-  return SHOPER_PAY_MODE_MAP[num] || "Cash";
+  return SMRT_PAY_MODE_MAP[num] || "Cash";
 }
 
-export interface ShoperSalesmanPolicyResult {
+export interface SmritiSalesmanPolicyResult {
   acceptSalesman: boolean;
   showHeaderSalesman: boolean;
   showItemSalesman: boolean;
@@ -322,18 +322,18 @@ export interface ShoperSalesmanPolicyResult {
 }
 
 /**
- * Evaluates Shoper 9 Salesman Billing Parameters:
+ * Evaluates SMRITI Retail OS Salesman Billing Parameters:
  * - AcceptSalemanInBill (bool)
  * - ActivateItemwiseSalesman (0=None, 1=Item Only, 2=Bill & Item)
  * - SMSelectionCompulsary (0/false=No, 1/true=Yes)
  */
-export function evaluateShoperSalesmanPolicy(params: {
+export function evaluateSmritiSalesmanPolicy(params: {
   acceptSalesmanInBill: boolean;
   activateItemwiseSalesman: number;
   smSelectionCompulsary: boolean | number | string;
   headerSalesStaff?: string;
   items?: Array<{ salesStaff?: string; itemDescription?: string; stockNo?: string }>;
-}): ShoperSalesmanPolicyResult {
+}): SmritiSalesmanPolicyResult {
   const acceptSalesman = Boolean(params.acceptSalesmanInBill);
   const mode = Number(params.activateItemwiseSalesman ?? 2);
   const compStr = String(params.smSelectionCompulsary ?? "0").trim().toLowerCase();
@@ -376,9 +376,9 @@ export function evaluateShoperSalesmanPolicy(params: {
 }
 
 /**
- * Enforces Shoper 9 `ApplyLSQinBill`: quantity must be >= LSQ and a multiple of LSQ when LSQ > 1.
+ * Enforces SMRITI Retail OS `ApplyLSQinBill`: quantity must be >= LSQ and a multiple of LSQ when LSQ > 1.
  */
-export function validateShoperLsqQty(params: {
+export function validateSmritiLsqQty(params: {
   applyLsqInBill: boolean;
   lsq?: number;
   qty: number;
@@ -406,7 +406,7 @@ export function validateShoperLsqQty(params: {
 }
 
 /**
- * Parses Shoper 9 `ShowAllDiscounts` config flag (e.g. '110', '100', '000'):
+ * Parses SMRITI Retail OS `ShowAllDiscounts` config flag (e.g. '110', '100', '000'):
  * - digit 1: item-level manual discount inputs enabled ('1')
  * - digit 2: bill-level discount / F6 promos enabled ('1')
  */

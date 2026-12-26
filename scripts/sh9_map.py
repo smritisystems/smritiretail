@@ -21,8 +21,8 @@ Migration statuses:
   MAPPED      -- has a direct 1:1 SMRITI equivalent action/workspace
   MERGED      -- consolidated into a larger SMRITI workspace (multi-function)
   REPLACED    -- functionally replaced by SMRITI's own improved design
-  DEPRECATED  -- Shoper-specific (Tally sync, S9Q patch mgmt) -- no SMRITI equiv needed
-  NOT_APPLIC  -- internal Shoper infrastructure (Help, Shoper root nodes)
+  DEPRECATED  -- Legacy-specific (Tally sync, S9Q patch mgmt) -- no SMRITI equiv needed
+  NOT_APPLIC  -- internal legacy infrastructure (Help, legacy root nodes)
   PENDING     -- requires further analysis before classification
 """
 
@@ -287,9 +287,9 @@ MAPPING = {
     (750,772): ("governance_mast","EXECUTE",           "TAX_RECOMPUTE",      "MAPPED",     "Tax Re-computation -> Governance: Admin tax recalc."),
 
     # ── HELP (MnuNo=800) ───────────────────────────────────────────────────────
-    (800,801): ("dashboard",      "HELP",              "",                   "NOT_APPLIC", "Shoper Help -> SMRITI has inline Wiki/Help. External EXE not replicated."),
+    (800,801): ("dashboard",      "HELP",              "",                   "NOT_APPLIC", "Legacy Help -> SMRITI has inline Wiki/Help. External EXE not replicated."),
     (800,802): ("dashboard",      "HELP",              "",                   "NOT_APPLIC", "Support Centre -> SMRITI support via smritibooks.com. Not an action."),
-    (800,803): ("dashboard",      "ABOUT",             "",                   "NOT_APPLIC", "About Shoper -> SMRITI has About screen. No migration needed."),
+    (800,803): ("dashboard",      "ABOUT",             "",                   "NOT_APPLIC", "About Legacy -> SMRITI has About screen. No migration needed."),
     (800,804): ("dashboard",      "HELP",              "",                   "NOT_APPLIC", "Live Chat -> External. Not migrated."),
 
     # ── SALES REPORTS (MnuNo=410-420) ─────────────────────────────────────────
@@ -566,7 +566,7 @@ with open(MAP_MD,"w",encoding="utf-8") as f:
 
 | Metric | Count |
 |---|---|
-| Total active Shoper entries | {total} |
+| Total active legacy entries | {total} |
 | Classified in this sprint | {covered} |
 | Unclassified (PENDING) | {len(unmapped)} |
 | Coverage | {pct:.1f}% |
@@ -581,7 +581,7 @@ with open(MAP_MD,"w",encoding="utf-8") as f:
         "MERGED":      "Consolidated into a broader SMRITI workspace",
         "REPLACED":    "SMRITI has a superior/different implementation",
         "DEPRECATED":  "Legacy-only (Tally, flat files) -- no SMRITI equivalent needed",
-        "NOT_APPLIC":  "Internal Shoper infrastructure, not a business action",
+        "NOT_APPLIC":  "Internal legacy infrastructure, not a business action",
         "PENDING":     "Requires further analysis",
     }
     for s, defn in STATUS_DEF.items():
@@ -591,9 +591,9 @@ with open(MAP_MD,"w",encoding="utf-8") as f:
 ## CANONICAL_34_MENU_MATRIX Reconciliation
 
 The SMRITI codebase contains a hardcoded 34-item matrix.
-This sprint confirms the following coverage against 265 real Shoper entries:
+This sprint confirms the following coverage against 265 real legacy entries:
 
-| SMRITI Menu ID | Workspace | Shoper MnuNos Covered |
+| SMRITI Menu ID | Workspace | Legacy MnuNos Covered |
 |---|---|---|
 """)
     # Group by SmritiMenuId
@@ -607,9 +607,9 @@ This sprint confirms the following coverage against 265 real Shoper entries:
         f.write(f"| `{mid}` | {ws} | {', '.join(unique_mnos)} |\n")
 
     f.write("""
-## GAP: SMRITI Menu Items With No Shoper Equivalent
+## GAP: SMRITI Menu Items With No Legacy Equivalent
 
-The following SMRITI menu items are NEW capabilities (not present in Shoper):
+The following SMRITI menu items are NEW capabilities (not present in legacy):
 
 | SMRITI Menu ID | Purpose |
 |---|---|
@@ -623,7 +623,7 @@ The following SMRITI menu items are NEW capabilities (not present in Shoper):
 | `menu-loyalty` | Loyalty/Rewards workspace |
 | `menu-approval-matrix` | Multi-level approval workflows |
 
-These are genuine SMRITI innovations with no Shoper predecessor.
+These are genuine SMRITI innovations with no legacy predecessor.
 They do NOT need legacy compatibility entries.
 
 ## Unclassified Entries (PENDING)
@@ -639,7 +639,7 @@ They do NOT need legacy compatibility entries.
     f.write(f"""
 ## MultiInstance Flag Summary
 
-Shoper entries with `MultiInstance=1` require SMRITI to support
+Legacy entries with `MultiInstance=1` require SMRITI to support
 concurrent multi-session or multi-tab operation for those document types:
 
 | MnuNo | MenuOpt | MnuCap | SMRITI Action |

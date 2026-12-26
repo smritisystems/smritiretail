@@ -85,8 +85,8 @@ class ChainBranchUpsertRequest(BaseModel):
     credit_limit: Optional[Decimal] = None
     franchise_margin_pct: Optional[Decimal] = None
     settlement_bank_json: Dict[str, Any] = Field(default_factory=dict)
-    shoper_comp_code: Optional[str] = None
-    shoper_environment: str = "Retail"
+    smrt_comp_code: Optional[str] = None
+    smrt_environment: str = "Retail"
     flat_file_format: str = "JSON_API"
     flat_file_delimiter: str = ";"
     sync_mode: str = "ONLINE"
@@ -114,8 +114,8 @@ class ChainPolicyUpsertRequest(BaseModel):
     credit_limit: Optional[Decimal] = None
     franchise_margin_pct: Optional[Decimal] = None
     settlement_bank_json: Dict[str, Any] = Field(default_factory=dict)
-    shoper_comp_code: Optional[str] = None
-    shoper_environment: str = "Retail"
+    smrt_comp_code: Optional[str] = None
+    smrt_environment: str = "Retail"
     flat_file_format: str = "JSON_API"
     flat_file_delimiter: str = ";"
     sync_mode: str = "ONLINE"
@@ -163,8 +163,8 @@ def _serialize_policy(pol: Optional[ChainNodePolicy], default_type: str, code: s
             "credit_limit": None,
             "franchise_margin_pct": None,
             "settlement_bank_json": {},
-            "shoper_comp_code": None,
-            "shoper_environment": "Retail",
+            "smrt_comp_code": None,
+            "smrt_environment": "Retail",
             "flat_file_format": "JSON_API",
             "flat_file_delimiter": ";",
             "sync_mode": "ONLINE",
@@ -190,8 +190,8 @@ def _serialize_policy(pol: Optional[ChainNodePolicy], default_type: str, code: s
         "credit_limit": float(pol.credit_limit) if pol.credit_limit is not None else None,
         "franchise_margin_pct": float(pol.franchise_margin_pct) if pol.franchise_margin_pct is not None else None,
         "settlement_bank_json": pol.settlement_bank_json or {},
-        "shoper_comp_code": pol.shoper_comp_code,
-        "shoper_environment": pol.shoper_environment,
+        "smrt_comp_code": pol.smrt_comp_code,
+        "smrt_environment": pol.smrt_environment,
         "flat_file_format": pol.flat_file_format,
         "flat_file_delimiter": pol.flat_file_delimiter,
         "sync_mode": pol.sync_mode,
@@ -405,8 +405,8 @@ def _apply_policy_fields(pol: ChainNodePolicy, req: Any, code: str, name: str) -
     pol.credit_limit = req.credit_limit
     pol.franchise_margin_pct = req.franchise_margin_pct
     pol.settlement_bank_json = req.settlement_bank_json or {}
-    pol.shoper_comp_code = (req.shoper_comp_code or "").strip().upper() or None
-    pol.shoper_environment = req.shoper_environment or "Retail"
+    pol.smrt_comp_code = (req.smrt_comp_code or "").strip().upper() or None
+    pol.smrt_environment = req.smrt_environment or "Retail"
     pol.flat_file_format = req.flat_file_format or "JSON_API"
     pol.flat_file_delimiter = req.flat_file_delimiter or ";"
     pol.sync_mode = (req.sync_mode or "ONLINE").upper()

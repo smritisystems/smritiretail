@@ -106,12 +106,12 @@ async def test_tier_1_governed_identity_code_resolution(session_factory):
 
 
 @pytest.mark.asyncio
-async def test_tier_2_legacy_shoper9_alias_resolution(session_factory):
+async def test_tier_2_legacy_smrt_alias_resolution(session_factory):
     """
-    Verify that historical Shoper 9 identifiers resolve through smriti_identity_alias to canonical entities.
+    Verify that historical SMRT legacy identifiers resolve through smriti_identity_alias to canonical entities.
     """
     async with session_factory() as session:
-        alias_code = f"SH9-SKU-{uuid.uuid4().hex[:12].upper()}"
+        alias_code = f"SMRT-SKU-{uuid.uuid4().hex[:12].upper()}"
         canonical_id = IdentityEngine.generate_technical_id()
         await IdentityEngine.register_alias(
             session=session,
@@ -119,7 +119,7 @@ async def test_tier_2_legacy_shoper9_alias_resolution(session_factory):
             entity_id=canonical_id,
             alias_code=alias_code,
             alias_type="LEGACY_IMPORT",
-            source_system="SHOPER9",
+            source_system="SMRT_LEGACY",
         )
 
         res = await IdentityEngine.resolve_identifier(

@@ -9,7 +9,7 @@
  * Modified     : 2026-12-26
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Internal — Shoper 9 Location & Simple-WMS UI Preferences
+ * Classification: Internal — SMRITI Retail OS Location & Simple-WMS UI Preferences
  */
 
 import { useEffect, useState } from "react";
@@ -39,7 +39,7 @@ function readTextParam(legacyKey: string, canonicalKey: string, fallback: string
 }
 
 /**
- * Synchronously resolve Shoper 9 Location & Simple-WMS UI preferences from System Parameters
+ * Synchronously resolve SMRITI Retail OS Location & Simple-WMS UI preferences from System Parameters
  * (with backwards-compatible localStorage fallback for `smriti_locations_management_enabled`).
  */
 export function getLocationUiConfig(): LocationUiConfig {
@@ -94,7 +94,7 @@ export function shouldAllowDispatchOverride(
 }
 
 /**
- * Reactive hook returning Shoper 9 Location & Simple-WMS UI preferences.
+ * Reactive hook returning SMRITI Retail OS Location & Simple-WMS UI preferences.
  */
 export function useLocationUiConfig(): LocationUiConfig {
   const [config, setConfig] = useState<LocationUiConfig>(() => getLocationUiConfig());

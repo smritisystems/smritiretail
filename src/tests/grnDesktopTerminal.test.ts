@@ -18,7 +18,7 @@
 
 import { describe, expect, it } from "vitest";
 
-describe("Goods Receipt Desktop Terminal (Shoper 9 Parity) Logic & Computations", () => {
+describe("Goods Receipt Desktop Terminal (SMRITI Retail OS) Logic & Computations", () => {
   // Test Line Items
   const sampleLines = [
     {
@@ -116,7 +116,7 @@ describe("Goods Receipt Desktop Terminal (Shoper 9 Parity) Logic & Computations"
     expect(Number(docTotal.toFixed(2))).toBe(216.04);
   });
 
-  it("verifies single direct entry row values match Row 1 Shoper 9 screenshot values", () => {
+  it("verifies single direct entry row values match Row 1 reference values", () => {
     const mug = sampleLines[0];
     expect(mug.code).toBe("16I5LM01GBX");
     expect(mug.name).toBe("MUG");

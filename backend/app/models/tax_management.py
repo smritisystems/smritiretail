@@ -20,7 +20,7 @@ from ..db.base import BaseEntity
 class HsnClassificationRule(BaseEntity):
     """
     Category / Brand / Sub-Class -> HSN/SAC & GST Statutory Rule.
-    Modern GST equivalent of Shoper 9 TallyHSNRules hierarchical tax mapping.
+    Modern GST equivalent of SMRITI Retail OS hierarchical HSN tax mapping.
     """
     __tablename__ = "hsn_classification_rules"
     __table_args__ = (
@@ -45,7 +45,7 @@ class HsnClassificationRule(BaseEntity):
 class TaxRateRevision(BaseEntity):
     """
     Scheduled & Historical GST / Cess Rate Revisions.
-    Modern GST equivalent of Shoper 9 SalesTaxRevision / SalesTaxRevisionHistory.
+    Modern GST equivalent of SMRITI Retail OS Sales Tax Revision history.
     """
     __tablename__ = "tax_rate_revisions"
     __table_args__ = (

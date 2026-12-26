@@ -328,7 +328,7 @@ class NumberingService:
         return allocated_no
 
     # =========================================================================
-    # Shoper 9 Bill Prefix Resolution, Validation & Lifecycle Engine
+    # SMRITI Retail OS Bill Prefix Resolution, Validation & Lifecycle Engine
     # =========================================================================
 
     @staticmethod

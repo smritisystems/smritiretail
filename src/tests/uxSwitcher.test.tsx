@@ -247,7 +247,7 @@ describe('SMRITI Retail OS — Premium UX Switcher & Presentation Verification',
       </ThemeProvider>
     );
 
-    // Enterprise Progressive Disclosure Top Menu (Dashboard + 8 Shoper-parity modules) + Command Search
+    // Enterprise Progressive Disclosure Top Menu (Dashboard + 8 SMRITI core modules) + Command Search
     expect(classicHtml).toContain('aria-label="Enterprise Main Menu"');
     expect(classicHtml).toContain('Dashboard');
     expect(classicHtml).toContain('Sales');

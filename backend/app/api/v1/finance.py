@@ -16,8 +16,8 @@ Founders
 * License    : Proprietary Commercial Software
 
 Sprint 8b -- Business Ledger parity.
-Cash Report endpoints derived from Shoper9 MnuNo 460 gap analysis.
-Shoper9 EXE refs: SR203100, SR210600, SR212700, SR212900, SR234400,
+Cash Report endpoints derived from SMRITI MnuNo 460 suite.
+SMRITI EXE refs: SR203100, SR210600, SR212700, SR212900, SR234400,
                   SR203300, SR203200, SR242900.
 """
 
@@ -62,7 +62,7 @@ def _tenant_clauses(model, tenant):
 
 
 # ---------------------------------------------------------------------------
-# RPT-FIN-001: Cash Transaction Report  (Shoper9: SR203100.EXE MnuNo 460/461)
+# RPT-FIN-001: Cash Transaction Report  (SMRITI: SR203100.EXE MnuNo 460/461)
 # GET /api/v1/finance/cash-transactions
 # ---------------------------------------------------------------------------
 
@@ -76,7 +76,7 @@ async def cash_transactions(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-FIN-001 -- Cash Transaction Report (Shoper9: SR203100.EXE).
+    RPT-FIN-001 -- Cash Transaction Report (SMRITI: SR203100.EXE).
     All cash-mode invoice transactions for the period with payment breakdown.
     MnuNo 460/461.
     """
@@ -126,7 +126,7 @@ async def cash_transactions(
 
 
 # ---------------------------------------------------------------------------
-# RPT-FIN-002: Counter-wise Details  (Shoper9: SR210600.EXE MnuNo 460/464)
+# RPT-FIN-002: Counter-wise Details  (SMRITI: SR210600.EXE MnuNo 460/464)
 # GET /api/v1/finance/counter-wise
 # ---------------------------------------------------------------------------
 
@@ -139,7 +139,7 @@ async def counter_wise_details(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-FIN-002 -- Counter-wise Details (Shoper9: SR210600.EXE).
+    RPT-FIN-002 -- Counter-wise Details (SMRITI: SR210600.EXE).
     Sales aggregated by POS register/counter.
     MnuNo 460/464.
     """
@@ -196,7 +196,7 @@ async def counter_wise_details(
 
 
 # ---------------------------------------------------------------------------
-# RPT-FIN-003: Credit Note Status  (Shoper9: SR212700.EXE MnuNo 460/465)
+# RPT-FIN-003: Credit Note Status  (SMRITI: SR212700.EXE MnuNo 460/465)
 # GET /api/v1/finance/credit-note-status
 # ---------------------------------------------------------------------------
 
@@ -209,7 +209,7 @@ async def credit_note_status(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-FIN-003 -- Credit Note Status (Shoper9: SR212700.EXE).
+    RPT-FIN-003 -- Credit Note Status (SMRITI: SR212700.EXE).
     All sales returns / credit notes issued in the period.
     MnuNo 460/465.
     """
@@ -264,7 +264,7 @@ async def credit_note_status(
 
 
 # ---------------------------------------------------------------------------
-# RPT-FIN-004: Counter Summary across Cashiers  (Shoper9: SR212900.EXE MnuNo 460/466)
+# RPT-FIN-004: Counter Summary across Cashiers  (SMRITI: SR212900.EXE MnuNo 460/466)
 # GET /api/v1/finance/counter-summary
 # ---------------------------------------------------------------------------
 
@@ -278,7 +278,7 @@ async def counter_summary(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-FIN-004 -- Counter Summary across Cashiers (Shoper9: SR212900.EXE).
+    RPT-FIN-004 -- Counter Summary across Cashiers (SMRITI: SR212900.EXE).
     Per-cashier/salesperson aggregated sales.
     MnuNo 460/466.
     """
@@ -357,7 +357,7 @@ async def counter_summary(
 
 
 # ---------------------------------------------------------------------------
-# RPT-FIN-005: Advance Receipt Status  (Shoper9: SR234400.EXE MnuNo 460/467)
+# RPT-FIN-005: Advance Receipt Status  (SMRITI: SR234400.EXE MnuNo 460/467)
 # GET /api/v1/finance/advance-receipts
 # ---------------------------------------------------------------------------
 
@@ -370,7 +370,7 @@ async def advance_receipt_status(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-FIN-005 -- Advance Receipt Status (Shoper9: SR234400.EXE).
+    RPT-FIN-005 -- Advance Receipt Status (SMRITI: SR234400.EXE).
     Advance/deposit payments received but not yet adjusted against invoices.
     MnuNo 460/467.
     """
@@ -429,7 +429,7 @@ async def advance_receipt_status(
     }
 
 # ---------------------------------------------------------------------------
-# RPT-FIN-006: Reconciliation Report  (Shoper9: SR239600.EXE MnuNo 460/469)
+# RPT-FIN-006: Reconciliation Report  (SMRITI: SR239600.EXE MnuNo 460/469)
 # GET /api/v1/finance/reconciliation
 # ---------------------------------------------------------------------------
 
@@ -442,7 +442,7 @@ async def reconciliation_report(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-FIN-006 -- Reconciliation Report (Shoper9: SR239600.EXE MnuNo 460/469).
+    RPT-FIN-006 -- Reconciliation Report (SMRITI: SR239600.EXE MnuNo 460/469).
     Compares expected cash vs actual declared cash per POS shift & counter.
     """
     clauses = [Shift.is_deleted == False]
@@ -495,7 +495,7 @@ async def reconciliation_report(
 
 
 # ---------------------------------------------------------------------------
-# RPT-FIN-007: Till Status Report  (Shoper9: SR239600.EXE MnuNo 460/470)
+# RPT-FIN-007: Till Status Report  (SMRITI: SR239600.EXE MnuNo 460/470)
 # GET /api/v1/finance/till-status
 # ---------------------------------------------------------------------------
 
@@ -507,7 +507,7 @@ async def till_status(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-FIN-007 -- Till Status Report (Shoper9: SR239600.EXE MnuNo 460/470).
+    RPT-FIN-007 -- Till Status Report (SMRITI: SR239600.EXE MnuNo 460/470).
     Current shift & drawer status per POS register.
     """
     clauses = [Shift.is_deleted == False]
@@ -557,7 +557,7 @@ async def till_status(
 
 
 # ---------------------------------------------------------------------------
-# RPT-FIN-008: Till Activity Log  (Shoper9: SR240400.EXE MnuNo 460/471)
+# RPT-FIN-008: Till Activity Log  (SMRITI: SR240400.EXE MnuNo 460/471)
 # GET /api/v1/finance/till-activity
 # ---------------------------------------------------------------------------
 
@@ -571,7 +571,7 @@ async def till_activity_log(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-FIN-008 -- Till Activity Log (Shoper9: SR240400.EXE MnuNo 460/471).
+    RPT-FIN-008 -- Till Activity Log (SMRITI: SR240400.EXE MnuNo 460/471).
     Chronological log of all till cash drops, expenses, cash-ins, and shifts.
     """
     clauses = [ShiftCashTransaction.is_deleted == False]
@@ -616,7 +616,7 @@ async def till_activity_log(
 
 
 # ---------------------------------------------------------------------------
-# RPT-FIN-009: Credit Sale Report  (Shoper9: SR242900.EXE MnuNo 460/4702)
+# RPT-FIN-009: Credit Sale Report  (SMRITI: SR242900.EXE MnuNo 460/4702)
 # GET /api/v1/finance/credit-sale
 # ---------------------------------------------------------------------------
 
@@ -630,7 +630,7 @@ async def credit_sale_report(
     current_user=Depends(get_current_user),
 ):
     """
-    RPT-FIN-009 -- Credit Sale Report (Shoper9: SR242900.EXE MnuNo 460/4702).
+    RPT-FIN-009 -- Credit Sale Report (SMRITI: SR242900.EXE MnuNo 460/4702).
     SalesInvoices with payment_mode=CREDIT or positive unpaid balance.
     """
     clauses = _build_date_clause(SalesInvoice, from_date, to_date)

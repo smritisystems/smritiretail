@@ -9,7 +9,7 @@ Created      : 2026-12-26
 Modified     : 2026-12-26
 Copyright    : © SMRITIBooks.com. All Rights Reserved.
 License      : Proprietary Commercial Software
-Classification: Internal — Shoper 9 Location & Simple-WMS System Parameters Tests
+Classification: Internal — SMRITI Retail OS Location & Simple-WMS System Parameters Tests
 """
 
 import sys
@@ -28,7 +28,7 @@ from app.services.system_parameter import SystemParameterService  # noqa: E402
 
 
 def test_supplemental_location_canonical_mapping():
-    """All 5 Shoper 9 location/WMS simplicity params resolve to canonical SMRITI.* keys."""
+    """All 5 SMRITI location/WMS simplicity params resolve to canonical SMRITI.* keys."""
     SystemParameterService._canonical_map_cache = None
     mapping = SystemParameterService._get_canonical_map()
 

@@ -58,7 +58,7 @@ DOCUMENT_TYPE_ALIASES: Dict[str, List[str]] = {
 def resolve_document_type_aliases(doc_type: str) -> List[str]:
     """
     Returns case-insensitive set of uppercase aliases matching the queried document type.
-    Handles cross-dialect queries between Shoper 9 legacy codes, studio labels, and canonical enums.
+    Handles cross-dialect queries between legacy POS codes, studio labels, and canonical enums.
     """
     clean = doc_type.strip().upper()
     aliases = {clean}

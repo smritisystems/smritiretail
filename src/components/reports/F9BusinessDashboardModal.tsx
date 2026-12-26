@@ -9,7 +9,7 @@
  * Modified     : 2026-12-24
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Shoper 9 Parity F9 Business Analysis Dashboard (6-Chart Dynamic Suite)
+ * Classification: SMRITI Retail OS F9 Business Analysis Dashboard (6-Chart Dynamic Suite)
  * Capability    : @SmritiCapability("REPORTS", { entity: "report", capability: "report.f9_business_dashboard", role: "SPECIALIZED_UI", canonicalOwner: "src/components/reports/VisualReportsDashboardTab.tsx" })
  */
 
@@ -463,7 +463,7 @@ export const F9BusinessDashboardModal: React.FC<F9BusinessDashboardModalProps> =
         )}
       </div>
 
-      {/* Shoper 9 Parity Bottom Action Bar */}
+      {/* SMRITI F9 Bottom Action Bar */}
       <footer className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 bg-[#efe9d1] dark:bg-slate-900 border-t border-slate-300 dark:border-slate-800 text-xs shrink-0 print:hidden">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-slate-700 dark:text-slate-300">Configuration</span>

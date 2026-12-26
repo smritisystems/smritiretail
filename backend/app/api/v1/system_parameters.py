@@ -193,7 +193,7 @@ async def seed_system_parameters(
     current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
-    Seeds standard Tally Shoper 9 POS/Distributor parameters into the database.
+    Seeds standard SMRITI Retail OS POS/Distributor parameters into the database.
     SYSADMIN-only: seeding overwrites company-wide parameter defaults.
     """
     seeded = await SystemParameterService.seed_default_parameters(

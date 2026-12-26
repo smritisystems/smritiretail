@@ -63,8 +63,8 @@ class ChainNodePolicy(BaseEntity):
     franchise_margin_pct = Column(Numeric(7, 4), nullable=True)
     settlement_bank_json = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
 
-    shoper_comp_code = Column(String(30), nullable=True)
-    shoper_environment = Column(String(20), nullable=False, default="Retail", server_default=text("'Retail'"))
+    smrt_comp_code = Column(String(30), nullable=True)
+    smrt_environment = Column(String(20), nullable=False, default="Retail", server_default=text("'Retail'"))
     flat_file_format = Column(String(30), nullable=False, default="JSON_API", server_default=text("'JSON_API'"))
     flat_file_delimiter = Column(String(5), nullable=False, default=";", server_default=text("';'"))
     sync_mode = Column(String(20), nullable=False, default="ONLINE", server_default=text("'ONLINE'"))

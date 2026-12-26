@@ -29,7 +29,7 @@ from collections import defaultdict
 from datetime import datetime
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
-INI_DIR  = Path(r"D:\Shoper9\Backup\A_CSW_250814_1846_C\Shoper9\ini")
+INI_DIR  = Path(r"D:\SMRT\ini")
 ZIP_PATH = INI_DIR / "SH9_013_EE_0_12.zip"
 OUT_DIR  = Path(r"F:\SMRITRretailNX\docs\legacy\shoper")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -268,7 +268,7 @@ parents = {int(r["MnuNo"]): r["MnuName"]
            int(r["MnuNo"]) not in {int(x["MnuNo"]) for x in active_rows
                                     if int(x["MnuNo"])==int(x["MenuOpt"])}}
 # Root has MnuNo=0
-parents[0] = "Shoper"
+parents[0] = "SMRT Root"
 
 with open(tree_path,"w",newline="",encoding="utf-8") as f:
     w = csv.writer(f)
@@ -312,7 +312,7 @@ for src, pri, sql in blocks:
                 trn_codes[c] = {"code": c, "meaning": "",
                                 "source": src, "status": "CONTEXT_REQUIRED"}
 
-# Hardcoded confirmed meanings from Shoper documentation
+# Hardcoded confirmed meanings from legacy specification documentation
 CONFIRMED = {
     "2100": "Sales (Tax Invoice / Retail Invoice)",
     "1300": "Sales Return",

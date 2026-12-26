@@ -31,7 +31,7 @@
  *   2. Natural Language Rule Sentence ("Mad-Libs" format) for non-technical retail users
  *   3. Guided 4-Step Visual Wizard with zero technical jargon
  *   4. Embedded Interactive Cart Sandbox & Simulator for zero-risk pre-flight verification
- *   5. Full architectural parity with Tally Shoper 9's 13 canonical promotion types
+ *   5. Full architectural parity with SMRITI Retail OS 13 canonical promotion types
  *   6. Single-Tree Body Portal A4 Directory Print Engine with #root layout suppression
  */
 
@@ -409,7 +409,7 @@ const SmritiSalesPromotionsStudioBase: React.FC<Props> = ({ onClose, onNotificat
     setBuilderStep(1);
   };
 
-  // Shoper 9 "Copy From" Promotion Workflow
+  // SMRITI "Copy From" Promotion Workflow
   const handleCopyPromotion = (p: SmritiDefinedSalesPromotion) => {
     setEditingPromo(null);
     setSelectedRecipe(p.recipeId || null);

@@ -134,7 +134,7 @@ class PurchaseInwardRegisterReport(BaseModel):
     lines:         List[PurchaseInwardItemLine]
 
 # ---------------------------------------------------------------------------
-# Sprint 8a P1 Schemas -- Tax & Compliance (Shoper9 parity)
+# Sprint 8a P1 Schemas -- Tax & Compliance (SMRITI Retail OS Standard)
 # Sh9 EXE: SR202400 SR202200 SR202300 SR210200 SR238400
 # ---------------------------------------------------------------------------
 
@@ -151,7 +151,7 @@ class BillWiseSalesLine(BaseModel):
     items_count:    int
 
 class BillWiseSalesReport(BaseModel):
-    """RPT-TAX-002 -- Shoper9 SR202400 Bill-wise Sales."""
+    """RPT-TAX-002 -- SMRITI SR202400 Bill-wise Sales."""
     from_date:      str
     to_date:        str
     generated_at:   str
@@ -179,7 +179,7 @@ class ItemWiseSalesLine(BaseModel):
     variant_id:   Optional[str] = None
 
 class ItemWiseSalesReport(BaseModel):
-    """RPT-TAX-003 -- Shoper9 SR202200 Item-wise Sales."""
+    """RPT-TAX-003 -- SMRITI SR202200 Item-wise Sales."""
     from_date:    str
     to_date:      str
     generated_at: str
@@ -203,7 +203,7 @@ class TaxRegisterLine(BaseModel):
     net_amount:     Decimal
 
 class TaxRegisterReport(BaseModel):
-    """RPT-TAX-001 -- Shoper9 SR202300 Tax Register."""
+    """RPT-TAX-001 -- SMRITI SR202300 Tax Register."""
     from_date:      str
     to_date:        str
     generated_at:   str
@@ -225,7 +225,7 @@ class CancelledBillLine(BaseModel):
     customer_name:   Optional[str] = None
 
 class CancelledBillsReport(BaseModel):
-    """RPT-TAX-004 -- Shoper9 SR210200 Cancelled Bills."""
+    """RPT-TAX-004 -- SMRITI SR210200 Cancelled Bills."""
     from_date:          str
     to_date:            str
     generated_at:       str
@@ -241,7 +241,7 @@ class SalespersonDiscountLine(BaseModel):
     discount_pct:     Decimal
 
 class SalespersonDiscountReport(BaseModel):
-    """RPT-MIS-005 -- Shoper9 SR238400 Salesperson-wise Discount."""
+    """RPT-MIS-005 -- SMRITI SR238400 Salesperson-wise Discount."""
     from_date:          str
     to_date:            str
     generated_at:       str
@@ -251,7 +251,7 @@ class SalespersonDiscountReport(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Sprint 23 P2 Schemas -- Shoper9 Full Parity
+# Sprint 23 P2 Schemas -- SMRITI Retail OS Full Parity
 # Sh9 EXE: SR202000 (RPT-TAX-005), SR202100 (RPT-OPS-001), SR214100 (RPT-MRC-003), SR236300 (RPT-MRC-001)
 # ---------------------------------------------------------------------------
 
@@ -276,7 +276,7 @@ class BillWiseItemsLine(BaseModel):
 
 
 class BillWiseItemsReport(BaseModel):
-    """RPT-TAX-005 -- Shoper9 SR202000 Bill-wise Items Detail."""
+    """RPT-TAX-005 -- SMRITI SR202000 Bill-wise Items Detail."""
     from_date:       str
     to_date:         str
     generated_at:    str
@@ -300,7 +300,7 @@ class DiscountSummaryLine(BaseModel):
 
 
 class DiscountSummaryReport(BaseModel):
-    """RPT-OPS-001 -- Shoper9 SR202100 Discount Given Summary."""
+    """RPT-OPS-001 -- SMRITI SR202100 Discount Given Summary."""
     from_date:          str
     to_date:            str
     generated_at:       str
@@ -328,7 +328,7 @@ class ItemWiseReturnsLine(BaseModel):
 
 
 class ItemWiseReturnsReport(BaseModel):
-    """RPT-MRC-003 -- Shoper9 SR214100 Item-wise Sales Returns."""
+    """RPT-MRC-003 -- SMRITI SR214100 Item-wise Sales Returns."""
     from_date:        str
     to_date:          str
     generated_at:     str
@@ -353,7 +353,7 @@ class AttributeSizeSalesLine(BaseModel):
 
 
 class AttributeSizeSalesReport(BaseModel):
-    """RPT-MRC-001 -- Shoper9 SR236300 Attribute+Size wise Sales."""
+    """RPT-MRC-001 -- SMRITI SR236300 Attribute+Size wise Sales."""
     from_date:       str
     to_date:         str
     generated_at:    str

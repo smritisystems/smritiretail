@@ -247,7 +247,7 @@ export const StoreDirectoryWs: React.FC<StoreDirectoryWsProps> = ({
           n.policy.chain_node_type === "SIS_PARTNER" ||
           n.policy.credit_limit != null ||
           n.policy.franchise_margin_pct != null ||
-          Boolean(n.policy.shoper_comp_code),
+          Boolean(n.policy.smrt_comp_code),
       );
     }
     if (search.trim()) {
@@ -517,7 +517,7 @@ export const StoreDirectoryWs: React.FC<StoreDirectoryWsProps> = ({
                           <div className="font-semibold text-slate-900">{node.store_name}</div>
                           <div className="text-[11px] text-slate-500">
                             {node.city || node.state ? `${node.city}${node.state ? `, ${node.state}` : ""}` : node.host_name}
-                            {node.policy.shoper_comp_code ? ` · Comp: ${node.policy.shoper_comp_code}` : ""}
+                            {node.policy.smrt_comp_code ? ` · Comp: ${node.policy.smrt_comp_code}` : ""}
                           </div>
                         </td>
                         <td className="px-4 py-2.5 whitespace-nowrap">

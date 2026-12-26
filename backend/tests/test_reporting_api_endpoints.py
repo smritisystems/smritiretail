@@ -79,8 +79,8 @@ async def test_get_report_studios_catalog_is_distinct_and_consistent():
     ]
     report_ids = [report["id"] for report in report_rows]
 
-    assert len(studios) == 11
-    assert len(report_rows) == 66
+    assert len(studios) == 12
+    assert len(report_rows) == 75
     assert len(report_ids) == len(set(report_ids))
     assert all(report["code"] == report["id"] for report in report_rows)
     assert {
@@ -109,12 +109,12 @@ async def test_get_single_report_contract():
         data = res.json()
         assert data["report_id"] == "RPT-SAL-001"
         assert data["name"] == "Daily Sales Summary Register"
-        assert "411" in data["shoper_aliases"]
+        assert "411" in data["legacy_aliases"]
 
 
 @pytest.mark.asyncio
 async def test_alias_lookup_endpoint():
-    """Verify legacy Shoper 9 alias lookup API."""
+    """Verify legacy report alias lookup API."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         # 1. Look up MnuNo 412
         res1 = await ac.get("/api/v1/reporting/alias-lookup?q=412")

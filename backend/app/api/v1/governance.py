@@ -17,7 +17,7 @@ Founders
 
 Sprint 8c -- Governance Masters parity.
 System Parameters, Year-End, Reopen-Day, Data-Rebuild, Archive, Promotions.
-Shoper9 EXE refs: SR426400, SR123000, SR428100, SR333100, SR320800, SR329700, SR430300.
+SMRITI EXE refs: SR426400, SR123000, SR428100, SR333100, SR320800, SR329700, SR430300.
 """
 
 from datetime import datetime, timezone, date
@@ -52,7 +52,7 @@ def _require_admin_or_manager(current_user):
 
 
 # ---------------------------------------------------------------------------
-# GOV-001: System Parameters  (Shoper9: SR426400.EXE MnuNo 720/721)
+# GOV-001: System Parameters  (SMRITI: SR426400.EXE MnuNo 720/721)
 # GET  /api/v1/governance/system-params
 # PUT  /api/v1/governance/system-params
 # ---------------------------------------------------------------------------
@@ -65,7 +65,7 @@ async def get_system_params(
     current_user=Depends(get_current_user),
 ):
     """
-    GOV-001 -- System Parameters read (Shoper9: SR426400.EXE MnuNo 720/721).
+    GOV-001 -- System Parameters read (SMRITI: SR426400.EXE MnuNo 720/721).
     Returns all active system configuration key-value pairs.
     """
     stmt = select(SystemConfig).where(SystemConfig.is_deleted.is_(False))
@@ -102,7 +102,7 @@ async def update_system_param(
     current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
-    GOV-001 -- System Parameter write (Shoper9: SR426400.EXE MnuNo 720/721).
+    GOV-001 -- System Parameter write (SMRITI: SR426400.EXE MnuNo 720/721).
     Upserts a single system configuration key-value pair.
     Requires ADMIN or SYSADMIN role.
     """
@@ -136,7 +136,7 @@ async def update_system_param(
 
 
 # ---------------------------------------------------------------------------
-# GOV-002: Stock Number Methodology  (Shoper9: SR123000.EXE MnuNo 720/723)
+# GOV-002: Stock Number Methodology  (SMRITI: SR123000.EXE MnuNo 720/723)
 # GET  /api/v1/governance/stock-number-method
 # PUT  /api/v1/governance/stock-number-method
 # ---------------------------------------------------------------------------
@@ -150,7 +150,7 @@ async def get_stock_number_method(
     current_user=Depends(get_current_user),
 ):
     """
-    GOV-002 -- Stock Number Methodology (Shoper9: SR123000.EXE MnuNo 720/723).
+    GOV-002 -- Stock Number Methodology (SMRITI: SR123000.EXE MnuNo 720/723).
     Returns the current stock numbering scheme (AUTO / MANUAL / BARCODE / EAN13).
     """
     res = (await db.execute(
@@ -176,7 +176,7 @@ async def set_stock_number_method(
     current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
-    GOV-002 -- Set Stock Number Methodology (Shoper9: SR123000.EXE MnuNo 720/723).
+    GOV-002 -- Set Stock Number Methodology (SMRITI: SR123000.EXE MnuNo 720/723).
     Requires ADMIN or SYSADMIN role.
     """
     allowed = {"AUTO", "MANUAL", "BARCODE", "EAN13", "CUSTOM"}
@@ -205,7 +205,7 @@ async def set_stock_number_method(
 
 
 # ---------------------------------------------------------------------------
-# GOV-003: Year End Process  (Shoper9: SR428100.EXE MnuNo 750/758)
+# GOV-003: Year End Process  (SMRITI: SR428100.EXE MnuNo 750/758)
 # POST /api/v1/governance/year-end
 # ---------------------------------------------------------------------------
 
@@ -218,7 +218,7 @@ async def run_year_end(
     current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
-    GOV-003 -- Year End Process (Shoper9: SR428100.EXE MnuNo 750/758).
+    GOV-003 -- Year End Process (SMRITI: SR428100.EXE MnuNo 750/758).
     Disabled until automated balance carry-forward and stock snapshot job ships.
     Requires SYSADMIN role; explicitly returns 501 Not Implemented.
     """
@@ -235,7 +235,7 @@ async def run_year_end(
 
 
 # ---------------------------------------------------------------------------
-# GOV-004: Re-Open Day  (Shoper9: SR333100.EXE MnuNo 750/759)
+# GOV-004: Re-Open Day  (SMRITI: SR333100.EXE MnuNo 750/759)
 # POST /api/v1/governance/reopen-day
 # ---------------------------------------------------------------------------
 
@@ -248,7 +248,7 @@ async def reopen_day(
     current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
-    GOV-004 -- Re-Open Day (Shoper9: SR333100.EXE MnuNo 750/759).
+    GOV-004 -- Re-Open Day (SMRITI: SR333100.EXE MnuNo 750/759).
     Disabled until store_business_days unlock orchestration is implemented.
     Requires SYSADMIN role; explicitly returns 501 Not Implemented.
     """
@@ -265,7 +265,7 @@ async def reopen_day(
 
 
 # ---------------------------------------------------------------------------
-# GOV-005: Data Rebuild  (Shoper9: SR320800.EXE MnuNo 750/756)
+# GOV-005: Data Rebuild  (SMRITI: SR320800.EXE MnuNo 750/756)
 # POST /api/v1/governance/data-rebuild
 # ---------------------------------------------------------------------------
 
@@ -278,7 +278,7 @@ async def data_rebuild(
     current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
-    GOV-005 -- Data Rebuild (Shoper9: SR320800.EXE MnuNo 750/756).
+    GOV-005 -- Data Rebuild (SMRITI: SR320800.EXE MnuNo 750/756).
     Explicitly returns 501 Not Implemented. Use /api/v1/boundaries/stock/rebuild for stock balance rebuilds.
     """
     _ = (scope, confirm, tenant, db, current_user)
@@ -295,7 +295,7 @@ async def data_rebuild(
 
 
 # ---------------------------------------------------------------------------
-# GOV-006: Database Archival  (Shoper9: SR329700.EXE MnuNo 750/760)
+# GOV-006: Database Archival  (SMRITI: SR329700.EXE MnuNo 750/760)
 # POST /api/v1/governance/archive
 # ---------------------------------------------------------------------------
 
@@ -309,7 +309,7 @@ async def archive_database(
     current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
-    GOV-006 -- Database Archival (Shoper9: SR329700.EXE MnuNo 750/760).
+    GOV-006 -- Database Archival (SMRITI: SR329700.EXE MnuNo 750/760).
     Explicitly returns 501 Not Implemented until cold archival partitioner is implemented.
     """
     _ = (archive_before, archive_type, confirm, tenant, db, current_user)
@@ -325,7 +325,7 @@ async def archive_database(
 
 
 # ---------------------------------------------------------------------------
-# GOV-007: Sales Promotions Setup  (Shoper9: SR430300.EXE MnuNo 600/608)
+# GOV-007: Sales Promotions Setup  (SMRITI: SR430300.EXE MnuNo 600/608)
 # GET  /api/v1/governance/promotions
 # POST /api/v1/governance/promotions
 # ---------------------------------------------------------------------------
@@ -338,7 +338,7 @@ async def list_promotions(
     current_user=Depends(get_current_user),
 ):
     """
-    GOV-007 -- List Sales Promotions (Shoper9: SR430300.EXE MnuNo 600/608).
+    GOV-007 -- List Sales Promotions (SMRITI: SR430300.EXE MnuNo 600/608).
     Returns all promotion campaigns. Table: promotion_campaigns.
     """
     clauses = ["is_deleted = false"]
@@ -376,7 +376,7 @@ async def create_promotion(
     current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
-    GOV-007 -- Create Sales Promotion (Shoper9: SR430300.EXE MnuNo 600/608).
+    GOV-007 -- Create Sales Promotion (SMRITI: SR430300.EXE MnuNo 600/608).
     Inserts a new promotion campaign into promotion_campaigns.
     Requires ADMIN or SYSADMIN role.
     """

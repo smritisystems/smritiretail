@@ -33,7 +33,7 @@ export interface MenuItemDef {
 }
 
 /**
- * Full Shoper 9 vaMenu Parity Tree (8 Core Top-Bar Modules + Home Dashboard,
+ * Full SMRITI Retail OS Menu Tree (8 Core Top-Bar Modules + Home Dashboard,
  * supporting up to 4 recursive cascading levels with SMRITI domain alignment).
  */
 export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [

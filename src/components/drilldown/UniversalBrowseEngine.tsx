@@ -184,7 +184,7 @@ export const UniversalBrowseEngine: React.FC<UniversalBrowseEngineProps> = ({ us
   const [entityData, setEntityData] = useState<Record<string, Record<string, unknown>[]>>({});
   const [loading, setLoading] = useState(false);
 
-  // Pagination & Sort / Stock Controls (Shoper 9 BrowseSettings parity)
+  // Pagination & Sort / Stock Controls (SMRITI BrowseSettings parity)
   const [page, setPage] = useState(1);
   const [remotePage, setRemotePage] = useState(1);
   const [hasRemoteNext, setHasRemoteNext] = useState(false);

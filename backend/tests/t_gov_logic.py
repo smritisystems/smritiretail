@@ -427,7 +427,7 @@ async def test_definition_validation_endpoint():
 
 @pytest.mark.asyncio
 async def test_retail_store_policies_listing():
-    """Verify standard retail operational policies derived from Shoper 9 are active."""
+    """Verify standard retail operational policies are active."""
     await _seed_governed_logic_catalog()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

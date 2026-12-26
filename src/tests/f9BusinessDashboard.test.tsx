@@ -10,7 +10,7 @@
  * Modified     : 2026-12-24
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Classification: Shoper 9 Parity F9 Business Analysis Dashboard Frontend Tests
+ * Classification: SMRITI Retail OS F9 Business Analysis Dashboard Frontend Tests
  */
 
 import React, { act } from "react";
@@ -55,7 +55,7 @@ const SAMPLE_CATALOG = {
   policy: { can_view_dashboard: true, can_view_summary: true, restricted_report_codes: [] },
 };
 
-describe("F9 Business Analysis Dashboard (Shoper 9 Parity)", () => {
+describe("F9 Business Analysis Dashboard (SMRITI Retail OS)", () => {
   let container: HTMLDivElement;
   let root: Root;
 

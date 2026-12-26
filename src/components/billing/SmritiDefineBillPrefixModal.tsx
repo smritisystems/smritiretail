@@ -11,7 +11,7 @@
  * Modified     : 2026-09-17
  * Copyright    : © SMRITIBooks.com. All Rights Reserved.
  * License      : Proprietary Commercial Software
- * Description  : Define Bill Prefix & Prefix Management Studio Modal (Shoper 9 Parity & GST Rule 46b Compliance)
+ * Description  : Define Bill Prefix & Prefix Management Studio Modal (SMRITI Retail OS & GST Rule 46b Compliance)
  */
 
 import React, { useState, useEffect, useMemo } from "react";

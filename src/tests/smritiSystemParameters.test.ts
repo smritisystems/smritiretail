@@ -17,10 +17,10 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { smritiSystemParameterService } from "../services/smritiSystemParameterService.ts";
 import {
   evaluateBillingStockPolicy,
-  evaluateShoperSalesmanPolicy,
+  evaluateSmritiSalesmanPolicy,
   parseShowAllDiscountsConfig,
-  resolveShoperDefaultPaymentMode,
-  validateShoperLsqQty,
+  resolveSmritiDefaultPaymentMode,
+  validateSmritiLsqQty,
 } from "../components/billing/billingCalculationAdapter.ts";
 
 describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", () => {
@@ -81,11 +81,11 @@ describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", ()
     it("should correctly resolve string and generic values", () => {
       const cache = (smritiSystemParameterService as any).cache;
 
-      cache.set("SHOPEREnv", "R");
+      cache.set("SMRTEnv", "R");
       cache.set("CustClass1Cap", "Religion");
       cache.set("CONFIG_OBJ", { mode: "PROD", timeout: 3000 });
 
-      expect(smritiSystemParameterService.getString("SHOPEREnv")).toBe("R");
+      expect(smritiSystemParameterService.getString("SMRTEnv")).toBe("R");
       expect(smritiSystemParameterService.getString("CustClass1Cap")).toBe("Religion");
       expect(smritiSystemParameterService.getValue<any>("CONFIG_OBJ")).toEqual({ mode: "PROD", timeout: 3000 });
     });
@@ -143,19 +143,19 @@ describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", ()
 
       // Simulate what load() does: populate cache with legacy keys and build alias map
       cache.set("AllowCreditBilling", true);
-      cache.set("SHOPEREnv", "R");
+      cache.set("SMRTEnv", "R");
       cache.set("StockOutActionInBill", 3);
 
       canonicalAlias.set("SMRITI.BILLING.ALLOW_CREDIT_BILLING", "AllowCreditBilling");
-      canonicalAlias.set("SMRITI.SETUP.SHOPER_ENV", "SHOPEREnv");
+      canonicalAlias.set("SMRITI.SETUP.SMRT_ENV", "SMRTEnv");
       canonicalAlias.set("SMRITI.BILLING.STOCK_OUT_ACTION_IN_BILL", "StockOutActionInBill");
 
       // Both key forms must resolve to the same value
       expect(smritiSystemParameterService.getBoolean("AllowCreditBilling")).toBe(true);
       expect(smritiSystemParameterService.getBoolean("SMRITI.BILLING.ALLOW_CREDIT_BILLING")).toBe(true);
 
-      expect(smritiSystemParameterService.getString("SHOPEREnv")).toBe("R");
-      expect(smritiSystemParameterService.getString("SMRITI.SETUP.SHOPER_ENV")).toBe("R");
+      expect(smritiSystemParameterService.getString("SMRTEnv")).toBe("R");
+      expect(smritiSystemParameterService.getString("SMRITI.SETUP.SMRT_ENV")).toBe("R");
 
       expect(smritiSystemParameterService.getNumber("StockOutActionInBill")).toBe(3);
       expect(smritiSystemParameterService.getNumber("SMRITI.BILLING.STOCK_OUT_ACTION_IN_BILL")).toBe(3);
@@ -193,7 +193,7 @@ describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", ()
     });
   });
 
-  describe("Shoper 9 Negative Stock Billing Policy (ItemStockCheckInBill + StockOutActionInBill)", () => {
+  describe("SMRITI Negative Stock Billing Policy (ItemStockCheckInBill + StockOutActionInBill)", () => {
     it("evaluates all 3 StockOutActionInBill modes and ItemStockCheckInBill bypass accurately", () => {
       expect(
         evaluateBillingStockPolicy({
@@ -237,12 +237,12 @@ describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", ()
     });
 
     it("resolves DefaultPayModeInBilling, Salesman policies, ApplyLSQinBill, and ShowAllDiscounts accurately", () => {
-      expect(resolveShoperDefaultPaymentMode(1)).toBe("Cash");
-      expect(resolveShoperDefaultPaymentMode(2)).toBe("Credit Card");
-      expect(resolveShoperDefaultPaymentMode(3)).toBe("Debit Card");
-      expect(resolveShoperDefaultPaymentMode(6)).toBe("Cheque");
+      expect(resolveSmritiDefaultPaymentMode(1)).toBe("Cash");
+      expect(resolveSmritiDefaultPaymentMode(2)).toBe("Credit Card");
+      expect(resolveSmritiDefaultPaymentMode(3)).toBe("Debit Card");
+      expect(resolveSmritiDefaultPaymentMode(6)).toBe("Cheque");
 
-      const smHidden = evaluateShoperSalesmanPolicy({
+      const smHidden = evaluateSmritiSalesmanPolicy({
         acceptSalesmanInBill: false,
         activateItemwiseSalesman: 2,
         smSelectionCompulsary: "1",
@@ -251,7 +251,7 @@ describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", ()
       expect(smHidden.showItemSalesman).toBe(false);
       expect(smHidden.valid).toBe(true);
 
-      const smMandatoryFail = evaluateShoperSalesmanPolicy({
+      const smMandatoryFail = evaluateSmritiSalesmanPolicy({
         acceptSalesmanInBill: true,
         activateItemwiseSalesman: 2,
         smSelectionCompulsary: "1",
@@ -262,7 +262,7 @@ describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", ()
       expect(smMandatoryFail.showItemSalesman).toBe(true);
       expect(smMandatoryFail.valid).toBe(false);
 
-      const smMandatoryPass = evaluateShoperSalesmanPolicy({
+      const smMandatoryPass = evaluateSmritiSalesmanPolicy({
         acceptSalesmanInBill: true,
         activateItemwiseSalesman: 1,
         smSelectionCompulsary: "1",
@@ -273,10 +273,10 @@ describe("SMRITI System Parameters Subsystem & 5-Tier Mutability Governance", ()
       expect(smMandatoryPass.showItemSalesman).toBe(true);
       expect(smMandatoryPass.valid).toBe(true);
 
-      expect(validateShoperLsqQty({ applyLsqInBill: true, lsq: 3, qty: 2 }).valid).toBe(false);
-      expect(validateShoperLsqQty({ applyLsqInBill: true, lsq: 3, qty: 4 }).valid).toBe(false);
-      expect(validateShoperLsqQty({ applyLsqInBill: true, lsq: 3, qty: 6 }).valid).toBe(true);
-      expect(validateShoperLsqQty({ applyLsqInBill: false, lsq: 3, qty: 2 }).valid).toBe(true);
+      expect(validateSmritiLsqQty({ applyLsqInBill: true, lsq: 3, qty: 2 }).valid).toBe(false);
+      expect(validateSmritiLsqQty({ applyLsqInBill: true, lsq: 3, qty: 4 }).valid).toBe(false);
+      expect(validateSmritiLsqQty({ applyLsqInBill: true, lsq: 3, qty: 6 }).valid).toBe(true);
+      expect(validateSmritiLsqQty({ applyLsqInBill: false, lsq: 3, qty: 2 }).valid).toBe(true);
 
       expect(parseShowAllDiscountsConfig("110")).toEqual({ showItemDiscount: true, showBillDiscount: true });
       expect(parseShowAllDiscountsConfig("000")).toEqual({ showItemDiscount: false, showBillDiscount: false });

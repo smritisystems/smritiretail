@@ -3452,7 +3452,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
         </Suspense>
       )}
 
-      {/* View 0: High-Speed Goods Receipt Desktop Terminal (Shoper 9 Parity) */}
+      {/* View 0: High-Speed Goods Receipt Desktop Terminal (SMRITI Retail OS) */}
       {subView === "create" && workspaceMode === "desktop" && (
         <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
           <GrnDesktopTerminal
