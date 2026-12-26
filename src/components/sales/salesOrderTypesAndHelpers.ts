@@ -42,6 +42,8 @@ export interface SalesOrderItem {
   pricingWarning?: string;
   pricingSource?: string;
   discountSource?: string;
+  itemRemarks?: string;
+  measurementsJson?: Record<string, any> | null;
 }
 
 export interface Customer {
@@ -92,6 +94,11 @@ export interface SalesOrderFormData {
   totalDiscount: number;
   totalTax: number;
   netAmount: number;
+  autoReserveStock?: boolean;
+  initialAdvanceAmount?: number;
+  initialAdvanceMode?: string;
+  initialAdvanceRef?: string;
+  afterSaveAction?: "save" | "save_and_bill";
 }
 
 export type SalesOrderItemMasterResolution = {

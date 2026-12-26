@@ -136,7 +136,10 @@ export const SalesOrderTab: React.FC<SalesOrderTabProps> = ({
       taxAmount: Number(it.tax_amount || 0),
       total: Number(it.total_amount || 0),
       gstRate: Number(it.gst_rate || 18),
+      itemRemarks: (it as any).item_remarks || "",
+      measurementsJson: (it as any).measurements_json || null,
     })),
+    autoReserveStock: Number(ord.reserved_qty_total || 0) > 0,
   });
 
   const buildOrderPayload = (formData: SalesOrderFormData) => ({
@@ -169,6 +172,8 @@ export const SalesOrderTab: React.FC<SalesOrderTabProps> = ({
       gst_rate: Number(item.gstRate || item.taxPercent || 18),
       tax_amount: Number(item.taxAmount || 0),
       total_amount: Number(item.total || 0),
+      item_remarks: item.itemRemarks?.trim() || null,
+      measurements_json: item.measurementsJson || null,
     })),
     tax_total: formData.totalTax || 0,
     grand_total: formData.netAmount || 0,
@@ -176,23 +181,68 @@ export const SalesOrderTab: React.FC<SalesOrderTabProps> = ({
 
   const handleSaveOrder = async (formData: SalesOrderFormData) => {
     const payload = buildOrderPayload(formData);
+    let saved: SalesOrderRecord;
     if (viewMode === "edit" && selectedOrder?.id) {
-      const updated = await apiFetchV1<SalesOrderRecord>(`/sales/orders/${encodeURIComponent(selectedOrder.id)}`, {
+      saved = await apiFetchV1<SalesOrderRecord>(`/sales/orders/${encodeURIComponent(selectedOrder.id)}`, {
         method: "PUT",
         body: JSON.stringify(payload),
       });
-      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
-      notify("Sales Order Updated", `Saved changes to ${updated.order_no}.`, "success");
+      setOrders((prev) => prev.map((o) => (o.id === saved.id ? saved : o)));
+      notify("Sales Order Updated", `Saved changes to ${saved.order_no}.`, "success");
     } else {
-      const created = await apiFetchV1<SalesOrderRecord>("/sales/orders", {
+      saved = await apiFetchV1<SalesOrderRecord>("/sales/orders", {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      setOrders((prev) => [created, ...prev]);
-      notify("Sales Order Created", `Created order ${created.order_no}.`, "success");
+      setOrders((prev) => [saved, ...prev]);
+      notify("Sales Order Created", `Created order ${saved.order_no}.`, "success");
     }
+
+    if (formData.initialAdvanceAmount && formData.initialAdvanceAmount > 0) {
+      try {
+        await apiFetchV1(`/sales/orders/${encodeURIComponent(saved.id)}/advances`, {
+          method: "POST",
+          body: JSON.stringify({
+            amount: Number(formData.initialAdvanceAmount),
+            payment_mode: formData.initialAdvanceMode || "CASH",
+            reference_no: formData.initialAdvanceRef?.trim() || null,
+            remarks: `Advance collected on booking ${saved.order_no}`,
+          }),
+        });
+      } catch (advErr) {
+        notify(
+          "Order Saved, Advance Pending",
+          advErr instanceof Error ? advErr.message : "Collect advance from the Advance button on the order row.",
+          "error",
+        );
+      }
+    }
+
+    if (
+      formData.autoReserveStock &&
+      !["CANCELLED", "CLOSED", "COMPLETED"].includes(String(saved.status || "").toUpperCase())
+    ) {
+      try {
+        await apiFetchV1(`/sales/orders/${encodeURIComponent(saved.id)}/reserve`, {
+          method: "POST",
+          body: JSON.stringify({ idempotency_key: `res-${saved.id}-${Date.now()}` }),
+        });
+      } catch (resErr) {
+        notify(
+          "Order Saved Without Stock Lock",
+          resErr instanceof Error ? resErr.message : "Insufficient branch stock to auto-reserve.",
+          "error",
+        );
+      }
+    }
+
+    await fetchOrders();
     setViewMode("list");
     setSelectedOrder(null);
+    if (formData.afterSaveAction === "save_and_bill") {
+      setConversionFocusId(saved.id);
+      setWorkspaceTab("conversion");
+    }
   };
 
   const handleToggleReservation = async (ord: SalesOrderRecord) => {
@@ -320,6 +370,13 @@ export const SalesOrderTab: React.FC<SalesOrderTabProps> = ({
               setViewMode("list");
               setSelectedOrder(null);
             }}
+            existingAdvanceTotal={selectedOrder ? Number(selectedOrder.advance_available_total || 0) : 0}
+            onOpenAdvanceModal={selectedOrder ? () => setAdvanceOrder(selectedOrder) : undefined}
+            onPrintOrder={
+              selectedOrder
+                ? () => window.open(`/api/v1/sales/orders/${encodeURIComponent(selectedOrder.id)}/pdf`, "_blank", "noopener")
+                : undefined
+            }
             readOnly={viewMode === "view"}
             workspaceFill
           />

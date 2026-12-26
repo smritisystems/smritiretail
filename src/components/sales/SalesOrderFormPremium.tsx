@@ -26,19 +26,19 @@ import {
   FileText,
   User,
   Users,
-  Calendar,
   Clock,
   Search,
-  Download,
   Upload,
   ChevronDown,
   AlertCircle,
   CheckCircle,
-  Eye,
-  Edit3,
   Printer,
   X,
   Loader2,
+  Lock,
+  Wallet,
+  Grid3X3,
+  ArrowRightLeft,
 } from "lucide-react";
 import { formatCurrency, formatQuantity } from "../../utils/formatters";
 import { apiFetchV1 } from "../../lib/apiFetchV1";
@@ -84,6 +84,9 @@ interface SalesOrderFormProps {
   compact?: boolean;
   readOnly?: boolean;
   workspaceFill?: boolean;
+  existingAdvanceTotal?: number;
+  onOpenAdvanceModal?: () => void;
+  onPrintOrder?: () => void;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -488,7 +491,7 @@ const RecallTransactionModal: React.FC<{
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// PREMIUM SALES ORDER HEADER COMPONENT
+// FLAT ENTERPRISE SALES ORDER HEADER COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const PremiumSalesOrderHeader: React.FC<{
@@ -498,9 +501,20 @@ const PremiumSalesOrderHeader: React.FC<{
   onImportClick?: () => void;
   onRecallClick?: () => void;
   onToggleMatrixClick?: () => void;
+  onPrintOrder?: () => void;
+  showMatrixDrawer?: boolean;
   readOnly?: boolean;
-  dense?: boolean;
-}> = ({ formData, onFieldChange, errors = {}, onImportClick, onRecallClick, onToggleMatrixClick, readOnly = false, dense = false }) => {
+}> = ({
+  formData,
+  onFieldChange,
+  errors = {},
+  onImportClick,
+  onRecallClick,
+  onToggleMatrixClick,
+  onPrintOrder,
+  showMatrixDrawer = false,
+  readOnly = false,
+}) => {
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [staffOptions, setStaffOptions] = useState<Array<{ id: string; name: string }>>([]);
 
@@ -528,278 +542,258 @@ const PremiumSalesOrderHeader: React.FC<{
     onFieldChange("customerName", customer.name);
   };
 
+  const isExistingOrder = Boolean(formData.id || (formData.docNumber && formData.docNumber !== "Auto"));
+
   return (
     <>
-      <motion.div
-        initial={{ opacity: 0, y: -30 }}
-        animate={{ opacity: 1, y: 0 }}
-        className={`bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 ${dense ? "rounded-lg shadow-sm" : "rounded-2xl shadow-lg"} overflow-hidden`}
-      >
-        {/* Top Action Bar */}
-        <div className={`${dense ? "px-3 py-1.5" : "px-6 py-4"} bg-white/10 backdrop-blur-sm border-b border-white/20 flex items-center justify-between`}>
-          <div className={`flex items-center ${dense ? "gap-2" : "gap-3"}`}>
-            <div className={`${dense ? "p-1.5" : "p-2.5"} bg-white/20 rounded-lg backdrop-blur-sm`}>
-              <FileText className={`${dense ? "w-4 h-4" : "w-5 h-5"} text-white`} />
-            </div>
-            <div>
-              <h2 className={`${dense ? "text-xs" : "text-sm"} font-bold text-white/90 uppercase tracking-wide`}>Create Sales Order</h2>
-              <p className={`${dense ? "text-[10px]" : "text-xs"} text-white/70 ${dense ? "" : "mt-0.5"}`}>Header Information & Customer Details</p>
-            </div>
-          </div>
+      <div className="bg-white">
+        {/* Compact Flat Action Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 rounded-md border border-white/20 bg-white/10 shadow-inner shadow-white/5">
+            <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-700">
+              {readOnly ? "READ ONLY" : isExistingOrder ? "EDIT BOOKING" : "NEW BOOKING"}
+            </span>
+            <span className="font-mono text-xs font-bold text-slate-900">
+              {formData.docNumber || "Auto Number"}
+            </span>
+            {formData.orderStatus && (
+              <span className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                {formData.orderStatus}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={onImportClick}
+                  className="inline-flex h-7 items-center gap-1 rounded border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  title="Import lines from CSV / Excel / PDT"
+                >
+                  <Upload className="h-3.5 w-3.5 text-slate-500" />
+                  Import
+                </button>
+                <button
+                  type="button"
+                  onClick={onRecallClick}
+                  className="inline-flex h-7 items-center gap-1 rounded border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  title="Recall draft or previous order"
+                >
+                  <Clock className="h-3.5 w-3.5 text-slate-500" />
+                  Recall
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleMatrixClick}
+                  className={`inline-flex h-7 items-center gap-1 rounded border px-2.5 text-xs font-semibold transition ${
+                    showMatrixDrawer
+                      ? "border-indigo-600 bg-indigo-600 text-white"
+                      : "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                  }`}
+                  title="Open live-catalog Size-Run Matrix entry drawer (F4)"
+                >
+                  <Grid3X3 className="h-3.5 w-3.5" />
+                  Size Matrix (F4)
+                </button>
+              </>
+            )}
+            {onPrintOrder && (
               <button
                 type="button"
-                onClick={onImportClick}
-                disabled={readOnly}
-                className={`inline-flex items-center gap-1 px-2 py-1 text-[9px] font-semibold rounded-l-md bg-sky-600/90 hover:bg-sky-500 text-white transition ${readOnly ? "opacity-50 cursor-not-allowed" : ""}`}
-                title="Import transaction or PDT file"
+                onClick={onPrintOrder}
+                className="inline-flex h-7 items-center gap-1 rounded border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                title="Open Booking Slip PDF"
               >
-                <Upload className="w-3 h-3" />
-                Import
+                <Printer className="h-3.5 w-3.5 text-slate-600" />
+                Print Slip
               </button>
-              <div className="h-4 w-px bg-white/30" />
-              <button
-                type="button"
-                onClick={onRecallClick}
-                disabled={readOnly}
-                className={`inline-flex items-center gap-1 px-2 py-1 text-[9px] font-semibold bg-slate-700/80 hover:bg-slate-600 text-white transition ${readOnly ? "opacity-50 cursor-not-allowed" : ""}`}
-                title="Recall previous sales order or suspended transaction"
-              >
-                <Clock className="w-3 h-3" />
-                Recall
-              </button>
-              <div className="h-4 w-px bg-white/30" />
-              <button
-                type="button"
-                onClick={onToggleMatrixClick}
-                disabled={readOnly}
-                className={`inline-flex items-center gap-1 px-2 py-1 text-[9px] font-semibold rounded-r-md bg-indigo-600/90 hover:bg-indigo-500 text-white transition ${readOnly ? "opacity-50 cursor-not-allowed" : ""}`}
-                title="Open live-catalog Size-Run Matrix entry drawer (F4)"
-              >
-                Matrix (F4)
-              </button>
-            </div>
-            <Eye className="w-4 h-4 text-white/60" />
-            <Edit3 className="w-4 h-4 text-white/60" />
-            <Printer className="w-4 h-4 text-white/60" />
+            )}
           </div>
         </div>
 
-        {/* Main Content - Ultra-Compact 2-Line Layout */}
-        <div className={`${dense ? "p-1.5 space-y-1" : "p-2 space-y-1.5"} bg-gradient-to-b from-slate-50 to-white`}>
-          {/* LINE 1: Document Identification Fields */}
-          <div className="flex gap-1.5 items-end">
-            {/* Prefix */}
-            <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Prefix</label>
-              <input
-                type="text"
-                value={formData.docPrefix || "SO"}
-                onChange={(e) => onFieldChange("docPrefix", e.target.value.toUpperCase())}
-                maxLength={3}
-                readOnly={readOnly}
-                disabled={readOnly}
-                className={`w-12 px-1.5 py-1 border border-slate-300 rounded text-xs font-mono bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-              />
-            </div>
-
-            {/* Doc Number */}
-            <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Doc No</label>
-              <input
-                type="text"
-                value={formData.docNumber || "Auto"}
-                readOnly
-                className="w-20 px-1.5 py-1 border border-slate-300 rounded text-xs font-mono bg-slate-100 text-slate-500 cursor-not-allowed"
-              />
-            </div>
-
-            {/* Date */}
-            <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Date</label>
-              <input
-                type="date"
-                value={formData.docDate || new Date().toISOString().split("T")[0]}
-                onChange={(e) => onFieldChange("docDate", e.target.value)}
-                readOnly={readOnly}
-                disabled={readOnly}
-                className={`w-28 px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-              />
-            </div>
-
-            {/* Delivery Date */}
-            <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Delivery Dt</label>
-              <input
-                type="date"
-                value={formData.deliveryDate || ""}
-                onChange={(e) => onFieldChange("deliveryDate", e.target.value)}
-                readOnly={readOnly}
-                disabled={readOnly}
-                className={`w-28 px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-              />
-            </div>
-
-            {/* Trial Date */}
-            <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Trial Dt</label>
-              <input
-                type="date"
-                value={formData.trialDate || ""}
-                onChange={(e) => onFieldChange("trialDate", e.target.value)}
-                readOnly={readOnly}
-                disabled={readOnly}
-                className={`w-28 px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-              />
-            </div>
-
-            {/* Ref No */}
-            <div className="flex flex-col gap-0.5 flex-1 min-w-[120px]">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Customer PO No.</label>
-              <input
-                type="text"
-                value={formData.referenceNo || ""}
-                onChange={(e) => onFieldChange("referenceNo", e.target.value)}
-                placeholder="Customer-issued PO number"
-                readOnly={readOnly}
-                disabled={readOnly}
-                className={`w-full px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-              />
-            </div>
-
-            {/* Status */}
-            <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Status</label>
-              <select
-                value={formData.orderStatus || "Confirmed"}
-                onChange={(e) => onFieldChange("orderStatus", e.target.value)}
-                disabled={readOnly}
-                className={`px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-              >
-                <option value="Draft">Draft</option>
-                <option value="Confirmed">Confirmed</option>
-                <option value="Approved">Approved</option>
-                <option value="Closed">Closed</option>
-              </select>
-            </div>
+        {/* High-Density 2-Row Header Grid */}
+        <div className="grid grid-cols-2 gap-2.5 p-3 sm:grid-cols-4 lg:grid-cols-6">
+          {/* Row 1: Document Metadata */}
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Order No</label>
+            <input
+              type="text"
+              value={formData.docNumber || "Auto"}
+              readOnly
+              className="h-8 rounded border border-slate-300 bg-slate-100 px-2 font-mono text-xs font-semibold text-slate-600 cursor-not-allowed"
+            />
           </div>
 
-          {/* LINE 2: Customer & Terms Fields */}
-          <div className="flex gap-1.5 items-end">
-            {/* Customer Code with Lookup */}
-            <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Customer Code</label>
-              <div className="flex gap-0.5">
-                <input
-                  type="text"
-                  data-f2-entity="customer"
-                  aria-label="Customer Code (F2 to browse)"
-                  value={formData.customerCode || ""}
-                  onChange={(e) => {
-                    onFieldChange("customerCode", e.target.value);
-                    onFieldChange("customerId", "");
-                    onFieldChange("customerName", "");
-                  }}
-                  placeholder="F2"
-                  readOnly={readOnly}
-                  disabled={readOnly}
-                  className={`w-24 px-1.5 py-1 border rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${
-                    errors.customerCode ? "border-red-500" : "border-slate-300"
-                  } ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowCustomerModal(true)}
-                  disabled={readOnly}
-                  className={`px-1.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold transition ${readOnly ? "opacity-50 cursor-not-allowed" : ""}`}
-                >
-                  F2
-                </button>
-              </div>
-            </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Booking Date</label>
+            <input
+              type="date"
+              value={formData.docDate || new Date().toISOString().split("T")[0]}
+              onChange={(e) => onFieldChange("docDate", e.target.value)}
+              readOnly={readOnly}
+              disabled={readOnly}
+              className="h-8 rounded border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+            />
+          </div>
 
-            {/* Customer Name */}
-            <div className="flex flex-col gap-0.5 flex-1 min-w-[140px]">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Customer Name</label>
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Delivery Date</label>
+            <input
+              type="date"
+              value={formData.deliveryDate || ""}
+              onChange={(e) => onFieldChange("deliveryDate", e.target.value)}
+              readOnly={readOnly}
+              disabled={readOnly}
+              className="h-8 rounded border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Trial / Fitting Dt</label>
+            <input
+              type="date"
+              value={formData.trialDate || ""}
+              onChange={(e) => onFieldChange("trialDate", e.target.value)}
+              readOnly={readOnly}
+              disabled={readOnly}
+              className="h-8 rounded border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Customer PO / Ref</label>
+            <input
+              type="text"
+              value={formData.referenceNo || ""}
+              onChange={(e) => onFieldChange("referenceNo", e.target.value)}
+              placeholder="PO-2026-01 / Walk-in"
+              readOnly={readOnly}
+              disabled={readOnly}
+              className="h-8 rounded border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Order Status</label>
+            <select
+              value={formData.orderStatus || "Confirmed"}
+              onChange={(e) => onFieldChange("orderStatus", e.target.value)}
+              disabled={readOnly}
+              className="h-8 rounded border border-slate-300 bg-white px-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+            >
+              <option value="Draft">Draft</option>
+              <option value="Confirmed">Confirmed</option>
+              <option value="Approved">Approved</option>
+              <option value="Closed">Closed</option>
+            </select>
+          </div>
+
+          {/* Row 2: Customer, Staff & Terms */}
+          <div className="flex flex-col gap-1 col-span-2">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Customer (F2 Code / Name / Mobile)
+            </label>
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                data-f2-entity="customer"
+                aria-label="Customer Code (F2 to browse)"
+                value={formData.customerCode || ""}
+                onChange={(e) => {
+                  onFieldChange("customerCode", e.target.value);
+                  onFieldChange("customerId", "");
+                  onFieldChange("customerName", "");
+                }}
+                placeholder="Code"
+                readOnly={readOnly}
+                disabled={readOnly}
+                className={`h-8 w-24 rounded border px-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100 ${
+                  errors.customerCode ? "border-rose-500 bg-rose-50" : "border-slate-300 bg-white"
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowCustomerModal(true)}
+                disabled={readOnly}
+                className="h-8 rounded bg-blue-700 px-2.5 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-50"
+                title="Browse Customers (F2)"
+              >
+                F2
+              </button>
               <input
                 type="text"
                 value={formData.customerName || ""}
                 readOnly
-                placeholder="Auto-populated"
-                className="w-full px-1.5 py-1 border border-slate-300 rounded text-xs bg-slate-50 text-slate-600 cursor-not-allowed"
+                placeholder="Select customer via F2..."
+                className="h-8 min-w-0 flex-1 rounded border border-slate-300 bg-slate-50 px-2 text-xs font-medium text-slate-700"
               />
             </div>
+            {errors.customerCode && (
+              <span className="text-[10px] font-semibold text-rose-600">{errors.customerCode}</span>
+            )}
+          </div>
 
-            {/* Sales Staff */}
-            <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Staff</label>
-              <select
-                value={formData.salesStaff || ""}
-                onChange={(e) => onFieldChange("salesStaff", e.target.value)}
-                disabled={readOnly}
-                className={`px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-              >
-                <option value="">-- Select Staff --</option>
-                {staffOptions.length > 0
-                  ? staffOptions.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
-                    ))
-                  : (
-                    <>
-                      <option value="COUNTER_STAFF">Counter Staff</option>
-                      <option value="SALES_EXEC">Sales Executive</option>
-                    </>
-                  )}
-              </select>
-            </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Sales Staff</label>
+            <select
+              value={formData.salesStaff || ""}
+              onChange={(e) => onFieldChange("salesStaff", e.target.value)}
+              disabled={readOnly}
+              className="h-8 rounded border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+            >
+              <option value="">-- Unassigned --</option>
+              {staffOptions.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
 
-            {/* Delivery Terms */}
-            <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Delivery</label>
-              <select
-                value={formData.deliveryTerms || "Door Delivery"}
-                onChange={(e) => onFieldChange("deliveryTerms", e.target.value)}
-                disabled={readOnly}
-                className={`px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-              >
-                <option>Door Delivery</option>
-                <option>Self Pickup</option>
-                <option>Courier</option>
-              </select>
-            </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Delivery Mode</label>
+            <select
+              value={formData.deliveryTerms || "Counter Pickup"}
+              onChange={(e) => onFieldChange("deliveryTerms", e.target.value)}
+              disabled={readOnly}
+              className="h-8 rounded border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+            >
+              <option>Counter Pickup</option>
+              <option>Door Delivery</option>
+              <option>Courier / Transport</option>
+              <option>Custom Fitting</option>
+            </select>
+          </div>
 
-            {/* Payment Terms */}
-            <div className="flex flex-col gap-0.5 min-w-fit">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Payment</label>
-              <select
-                value={formData.paymentTerms || "Net 30"}
-                onChange={(e) => onFieldChange("paymentTerms", e.target.value)}
-                disabled={readOnly}
-                className={`px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-              >
-                <option>Net 30</option>
-                <option>Net 15</option>
-                <option>Cash</option>
-              </select>
-            </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Payment Terms</label>
+            <select
+              value={formData.paymentTerms || "Net 30"}
+              onChange={(e) => onFieldChange("paymentTerms", e.target.value)}
+              disabled={readOnly}
+              className="h-8 rounded border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+            >
+              <option>Advance / On Delivery</option>
+              <option>Cash</option>
+              <option>Net 15</option>
+              <option>Net 30</option>
+            </select>
+          </div>
 
-            {/* Remarks */}
-            <div className="flex flex-col gap-0.5 flex-1 min-w-[100px]">
-              <label className="text-[8px] font-bold text-slate-600 uppercase">Remarks</label>
-              <input
-                type="text"
-                value={formData.remarks || ""}
-                onChange={(e) => onFieldChange("remarks", e.target.value)}
-                placeholder="Notes..."
-                readOnly={readOnly}
-                disabled={readOnly}
-                className={`w-full px-1.5 py-1 border border-slate-300 rounded text-xs bg-white focus:ring-2 focus:ring-blue-400 focus:border-transparent ${readOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
-              />
-            </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Order Remarks</label>
+            <input
+              type="text"
+              value={formData.remarks || ""}
+              onChange={(e) => onFieldChange("remarks", e.target.value)}
+              placeholder="Fitting / packing / dispatch note..."
+              readOnly={readOnly}
+              disabled={readOnly}
+              className="h-8 rounded border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+            />
           </div>
         </div>
-      </motion.div>
+      </div>
 
       <CustomerLookupModal
         isOpen={showCustomerModal}
@@ -811,7 +805,7 @@ const PremiumSalesOrderHeader: React.FC<{
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// PREMIUM SALES ORDER DETAIL COMPONENT
+// FLAT HIGH-DENSITY SALES ORDER DETAIL TABLE COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const PremiumSalesOrderDetail: React.FC<{
@@ -821,8 +815,7 @@ const PremiumSalesOrderDetail: React.FC<{
   allowRateOverride: boolean;
   allowDiscountOverride: boolean;
   readOnly: boolean;
-  dense?: boolean;
-}> = ({ items, onItemsChange, onResolveItem, allowRateOverride, allowDiscountOverride, readOnly, dense = false }) => {
+}> = ({ items, onItemsChange, onResolveItem, allowRateOverride, allowDiscountOverride, readOnly }) => {
   const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
   const [showStockModal, setShowStockModal] = useState(false);
 
@@ -833,13 +826,14 @@ const PremiumSalesOrderDetail: React.FC<{
       barcode: "",
       description: "",
       rate: 0,
-      quantity: 0,
+      quantity: 1,
       value: 0,
       discPercent: 0,
       discAmount: 0,
       taxPercent: 18,
       taxAmount: 0,
       total: 0,
+      itemRemarks: "",
     };
     onItemsChange([...items, newItem]);
     setSelectedItemIndex(items.length);
@@ -851,6 +845,11 @@ const PremiumSalesOrderDetail: React.FC<{
     const item = updated[index] as Record<string, any>;
     item[field] = value;
     if (field === "discPercent") item.discountSource = "MANUAL";
+
+    if (field === "itemRemarks") {
+      onItemsChange(updated);
+      return;
+    }
 
     const sharedLine = calculateLineTotal({
       id: item.id || `line-${index}`,
@@ -884,7 +883,7 @@ const PremiumSalesOrderDetail: React.FC<{
     const currentItem = items[index];
     if (!currentItem) return;
 
-    const quantity = Number(currentItem.quantity || 0);
+    const quantity = Number(currentItem.quantity || 1);
     const discountPercent = currentItem.discountSource === "MANUAL"
       ? Number(currentItem.discPercent || 0)
       : Number(masterItem.discPercent ?? currentItem.discPercent ?? 0);
@@ -951,78 +950,62 @@ const PremiumSalesOrderDetail: React.FC<{
 
   return (
     <>
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.15 }}
-        className={`bg-white ${dense ? "rounded-lg shadow-sm mt-1" : "rounded-2xl shadow-lg mt-3"} overflow-hidden border border-slate-200`}
-      >
-        {/* Header */}
-        <div className={`${dense ? "px-2.5 py-1.5" : "px-4 py-3"} bg-gradient-to-r from-emerald-50 to-teal-50 border-b border-slate-200`}>
-          <div className="flex items-center justify-between">
-            <div className={`flex items-center ${dense ? "gap-2" : "gap-3"}`}>
-              <div className={`${dense ? "p-1" : "p-2"} bg-emerald-100 rounded-lg`}>
-                <Plus className={`${dense ? "w-3.5 h-3.5" : "w-4 h-4"} text-emerald-600`} />
-              </div>
-              <div>
-                <h3 className={`${dense ? "text-xs" : "text-sm"} font-bold text-slate-900`}>Item Details</h3>
-                <p className={`${dense ? "text-[10px]" : "text-xs"} text-slate-500 ${dense ? "" : "mt-0.5"}`}>{items.length} item(s) added</p>
-              </div>
-            </div>
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={handleAddItem}
-              type="button"
-              className={`flex items-center gap-1.5 ${dense ? "px-2.5 py-1" : "px-3 py-1.5"} bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium transition`}
-            >
-              <Plus className="w-4 h-4" />
-              Add Item
-            </motion.button>
+      <div className="flex flex-col flex-1 min-h-0">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+            <span>Order Line Items</span>
+            <span className="rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+              {items.length}
+            </span>
           </div>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={handleAddItem}
+              className="inline-flex h-6 items-center gap-1 rounded border border-slate-300 bg-white px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              <Plus className="h-3 w-3" />
+              Add Blank Row
+            </button>
+          )}
         </div>
 
-        {/* Table */}
-        {items.length === 0 ? (
-          <div className={`${dense ? "py-4 px-3" : "py-12 px-6"} text-center`}>
-            <FileText className={`${dense ? "w-8 h-8 mb-1" : "w-16 h-16 mb-3"} text-slate-300 mx-auto`} />
-            <p className={`${dense ? "text-xs" : ""} text-slate-500 font-medium`}>No items added yet</p>
-            <p className={`${dense ? "text-xs" : "text-sm"} text-slate-400 ${dense ? "mt-0" : "mt-1"}`}>Click "Add Item" to start building your sales order</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className={dense
-              ? "w-full border-collapse text-sm [&_td]:border-r [&_td]:border-slate-100 [&_td:last-child]:border-r-0"
-              : "w-full text-sm"}>
-              <thead className="bg-slate-100 border-b border-slate-300 sticky top-0">
-                <tr className="text-[10px] font-bold text-slate-700 uppercase">
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-left w-20`}>Stock No.</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-left flex-1`}>Description</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right w-16`}>Rate</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right w-14`}>Qty</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right w-16`}>Value</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right w-16`}>Disc Code</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right w-14`}>Disc Qty</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right w-14`}>Disc %</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right w-16`}>Disc Amt</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right w-14`}>Tax %</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right w-16`}>Tax Amt</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right w-16`}>Total</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-center w-20`}>Sales Staff</th>
-                  <th className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-center w-12`}>Action</th>
+        <div className="overflow-x-auto flex-1">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              <tr>
+                <th className="px-2 py-2 w-8">#</th>
+                <th className="px-2 py-2 min-w-[155px]">Stock No / Barcode</th>
+                <th className="px-2 py-2 min-w-[200px]">Item Description</th>
+                <th className="px-2 py-2 text-right w-14">Avail</th>
+                <th className="px-2 py-2 text-right w-24">Rate (₹)</th>
+                <th className="px-2 py-2 text-right w-16">Qty</th>
+                <th className="px-2 py-2 text-right w-16">Disc %</th>
+                <th className="px-2 py-2 text-right w-16">GST %</th>
+                <th className="px-2 py-2 text-right w-24">Line Total</th>
+                <th className="px-2 py-2 min-w-[150px]">Note / Measurement</th>
+                <th className="px-2 py-2 text-center w-10">Del</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 bg-white">
+              {items.length === 0 ? (
+                <tr>
+                  <td colSpan={11} className="px-4 py-10 text-center text-xs text-slate-500">
+                    Scan a barcode above (`F11`), press `F2` in Stock No to search Item Master, or click{" "}
+                    <strong className="text-indigo-700">Size Matrix (F4)</strong> to add size runs.
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {items.map((item, index) => (
-                  <motion.tr
+              ) : (
+                items.map((item, index) => (
+                  <tr
                     key={item.id}
                     onClick={() => setSelectedItemIndex(index)}
-                    whileHover={{ backgroundColor: "#f8fafc" }}
-                    className={`cursor-pointer transition ${
-                      selectedItemIndex === index ? "bg-blue-50 border-l-4 border-l-blue-500" : ""
+                    className={`hover:bg-slate-50 ${
+                      selectedItemIndex === index ? "bg-blue-50/70" : ""
                     }`}
                   >
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"}`}>
+                    <td className="px-2 py-1.5 font-mono text-[11px] text-slate-400">{index + 1}</td>
+                    <td className="px-2 py-1.5">
                       <div className="flex items-center gap-1">
                         <input
                           type="text"
@@ -1057,93 +1040,75 @@ const PremiumSalesOrderDetail: React.FC<{
                               e.currentTarget.blur();
                             }
                           }}
-                          placeholder="Scan / enter code"
+                          placeholder="Scan / F2"
                           data-field-key="stock_no"
                           data-f2-entity="variant"
                           data-row-index={String(index)}
                           aria-label={`Stock No — row ${index + 1}, F2 to browse variants`}
-                          className={`min-w-0 flex-1 ${dense ? "px-1.5 py-1" : "px-2 py-1.5"} border border-slate-200 rounded text-xs font-mono bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
+                          readOnly={readOnly}
+                          className="h-7 min-w-0 flex-1 rounded border border-slate-300 bg-white px-1.5 font-mono text-xs focus:border-blue-600 focus:outline-none"
                         />
-                        <button
-                          type="button"
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => openStockLookup(index)}
-                          aria-label={`Browse Item Master for row ${index + 1}`}
-                          title="Browse Item Master (F2)"
-                          className="rounded border border-slate-200 px-1 py-1 text-slate-500 hover:bg-slate-100"
-                        >
-                          <Search className="h-3.5 w-3.5" />
-                        </button>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => openStockLookup(index)}
+                            aria-label={`Browse Item Master for row ${index + 1}`}
+                            title="Browse Item Master (F2)"
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-slate-300 bg-white text-slate-600 hover:bg-slate-100"
+                          >
+                            <Search className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"}`}>
-                      <div className="text-xs font-medium text-slate-900">{item.description || "—"}</div>
-                      {(item.hsn || item.availableStock !== undefined) && (
-                        <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap gap-x-2">
-                          {item.hsn && <span>HSN: {item.hsn}</span>}
-                          {item.availableStock !== undefined && (
-                            <span className={item.availableStock <= 0 ? "font-semibold text-rose-600" : "text-emerald-700"}>
-                              Cached available: {formatQuantity(item.availableStock)}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      {item.availableStock !== undefined && (
-                        item.availableStock <= 0 || Number(item.quantity || 0) > item.availableStock
-                      ) && (
-                        <div className="text-[10px] font-semibold text-rose-700 mt-0.5" role="status">
-                          {item.availableStock <= 0
-                            ? "Cached stock shows out of stock"
-                            : "Order quantity exceeds cached available stock"}
-                        </div>
-                      )}
-                      {item.pricingWarning && (
-                        <div className="text-[10px] text-amber-700 mt-0.5" role="status">{item.pricingWarning}</div>
+                    <td className="px-2 py-1.5">
+                      <div className="font-medium text-slate-900">{item.description || "—"}</div>
+                      <div className="text-[10px] text-slate-500 flex flex-wrap gap-x-2">
+                        {item.barcode && item.barcode !== item.stockNo && <span className="font-mono">{item.barcode}</span>}
+                        {item.hsn && <span>HSN: {item.hsn}</span>}
+                        {item.pricingWarning && <span className="text-amber-700 font-medium">{item.pricingWarning}</span>}
+                      </div>
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-mono">
+                      {item.availableStock !== undefined ? (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            item.availableStock <= 0
+                              ? "bg-rose-50 text-rose-700 border border-rose-200"
+                              : Number(item.quantity || 0) > item.availableStock
+                                ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          }`}
+                        >
+                          {formatQuantity(item.availableStock)}
+                        </span>
+                      ) : (
+                        "—"
                       )}
                     </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"}`}>
+                    <td className="px-2 py-1.5">
                       <input
                         type="number"
                         value={item.rate}
                         onChange={(e) => handleItemChange(index, "rate", parseFloat(e.target.value) || 0)}
                         disabled={readOnly || !allowRateOverride}
                         aria-label={allowRateOverride ? "Rate" : "Rate (system controlled)"}
-                        className={`w-full ${dense ? "px-1.5 py-1" : "px-2 py-1.5"} border border-slate-200 rounded text-xs text-right bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
+                        className="h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-right font-mono text-xs disabled:bg-slate-100"
                         step="0.01"
                       />
                     </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"}`}>
+                    <td className="px-2 py-1.5">
                       <input
                         type="number"
                         value={item.quantity}
                         onChange={(e) => handleItemChange(index, "quantity", parseFloat(e.target.value) || 0)}
-                        className={`w-full ${dense ? "px-1.5 py-1" : "px-2 py-1.5"} border border-slate-200 rounded text-xs text-right bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
+                        readOnly={readOnly}
+                        className="h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-right font-mono text-xs"
+                        min="0"
                       />
                     </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right font-mono text-xs font-semibold text-slate-900`}>
-                      {formatCurrency(item.value || 0)}
-                    </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"}`}>
-                      <input
-                        type="text"
-                        value={item.discCode || ""}
-                        onChange={(e) => handleItemChange(index, "discCode", e.target.value)}
-                        data-field-key="disc_code"
-                        placeholder="—"
-                        className={`w-full ${dense ? "px-1.5 py-1" : "px-2 py-1.5"} border border-slate-200 rounded text-xs bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
-                      />
-                    </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"}`}>
-                      <input
-                        type="number"
-                        value={item.discQty || 0}
-                        onChange={(e) => handleItemChange(index, "discQty", parseFloat(e.target.value) || 0)}
-                        data-field-key="disc_qty"
-                        className={`w-full ${dense ? "px-1.5 py-1" : "px-2 py-1.5"} border border-slate-200 rounded text-xs text-right bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
-                        step="0.01"
-                      />
-                    </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"}`}>
+                    <td className="px-2 py-1.5">
                       <input
                         type="number"
                         value={item.discPercent || 0}
@@ -1151,59 +1116,55 @@ const PremiumSalesOrderDetail: React.FC<{
                         disabled={readOnly || !allowDiscountOverride}
                         aria-label={allowDiscountOverride ? "Discount percent" : "Discount percent (system controlled)"}
                         data-field-key="disc_percent"
-                        className={`w-full ${dense ? "px-1.5 py-1" : "px-2 py-1.5"} border border-slate-200 rounded text-xs text-right bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
+                        className="h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-right font-mono text-xs disabled:bg-slate-100"
                         step="0.01"
                         max="100"
                       />
                     </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right font-mono text-xs font-semibold text-slate-900`}>
-                      {formatCurrency(item.discAmount || 0)}
-                    </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"}`}>
+                    <td className="px-2 py-1.5">
                       <input
                         type="number"
                         value={item.taxPercent || 0}
                         onChange={(e) => handleItemChange(index, "taxPercent", parseFloat(e.target.value) || 0)}
+                        readOnly={readOnly}
                         data-field-key="tax_percent"
-                        className={`w-full ${dense ? "px-1.5 py-1" : "px-2 py-1.5"} border border-slate-200 rounded text-xs text-right bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
+                        className="h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-right font-mono text-xs"
                         step="0.01"
                         max="100"
                       />
                     </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right font-mono text-xs font-semibold text-slate-900`}>
-                      {formatCurrency(item.taxAmount || 0)}
-                    </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-right font-mono text-xs font-bold text-emerald-700 bg-emerald-50 rounded`}>
+                    <td className="px-2 py-1.5 text-right font-mono font-bold text-slate-900">
                       {formatCurrency(item.total || 0)}
                     </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"}`}>
+                    <td className="px-2 py-1.5">
                       <input
                         type="text"
-                        value={item.salesStaff || ""}
-                        onChange={(e) => handleItemChange(index, "salesStaff", e.target.value)}
-                        data-field-key="sales_staff"
-                        placeholder="—"
-                        className={`w-full ${dense ? "px-1.5 py-1" : "px-2 py-1.5"} border border-slate-200 rounded text-xs bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
+                        value={item.itemRemarks || ""}
+                        onChange={(e) => handleItemChange(index, "itemRemarks", e.target.value)}
+                        readOnly={readOnly}
+                        placeholder="Fitting / note..."
+                        className="h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-xs focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
                       />
                     </td>
-                    <td className={`${dense ? "px-1.5 py-1" : "px-2.5 py-2"} text-center`}>
-                      <motion.button
-                        whileHover={{ scale: 1.2 }}
-                        whileTap={{ scale: 0.9 }}
-                        onClick={() => handleDeleteItem(index)}
-                        type="button"
-                        className="text-red-500 hover:text-red-700 transition"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </motion.button>
+                    <td className="px-2 py-1.5 text-center">
+                      {!readOnly && (
+                        <button
+                          onClick={() => handleDeleteItem(index)}
+                          type="button"
+                          title="Remove row"
+                          className="rounded p-1 text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </td>
-                  </motion.tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </motion.div>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       <StockLookupModal
         isOpen={showStockModal}
@@ -1211,73 +1172,6 @@ const PremiumSalesOrderDetail: React.FC<{
         onSelect={handleStockSelect}
       />
     </>
-  );
-};
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// PREMIUM SALES ORDER FOOTER COMPONENT
-// ═══════════════════════════════════════════════════════════════════════════════
-
-const PremiumSalesOrderFooter: React.FC<{
-  dense?: boolean;
-  summary: {
-    totalItems: number;
-    totalQuantity: number;
-    totalSalesValue: number;
-    totalDiscount: number;
-    totalTax: number;
-    netAmount: number;
-  };
-}> = ({ summary, dense = false }) => {
-  const { totalItems, totalQuantity, totalSalesValue, totalDiscount, totalTax, netAmount } = summary;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 0.2 }}
-      className={`bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 border-t border-slate-700 ${dense ? "" : "shadow-[0_-12px_30px_rgba(15,23,42,0.14)]"}`}
-    >
-      <div className={dense ? "px-2 py-1.5" : "p-4"}>
-        <div className={`flex items-center justify-between ${dense ? "mb-1" : "mb-3"}`}>
-          <h3 className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">Order Summary</h3>
-          <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.2em] text-emerald-300">
-            Live
-          </span>
-        </div>
-        <div className={`grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 ${dense ? "gap-1" : "gap-2.5"}`}>
-          <div className={`${dense ? "rounded-md p-1.5" : "rounded-xl p-3"} border border-white/10 bg-white/5 backdrop-blur-sm`}>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Items</div>
-            <div className={`${dense ? "mt-0.5 text-sm" : "mt-2 text-xl"} font-bold text-white`}>{totalItems}</div>
-          </div>
-
-          <div className={`${dense ? "rounded-md p-1.5" : "rounded-xl p-3"} border border-white/10 bg-white/5 backdrop-blur-sm`}>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Qty</div>
-            <div className={`${dense ? "mt-0.5 text-sm" : "mt-2 text-xl"} font-bold text-white`}>{formatQuantity(totalQuantity)}</div>
-          </div>
-
-          <div className={`${dense ? "rounded-md p-1.5" : "rounded-xl p-3"} border border-white/10 bg-white/5 backdrop-blur-sm`}>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Value</div>
-            <div className={`${dense ? "mt-0.5 text-sm" : "mt-2 text-lg"} font-bold text-blue-300`}>{formatCurrency(totalSalesValue)}</div>
-          </div>
-
-          <div className={`${dense ? "rounded-md p-1.5" : "rounded-xl p-3"} border border-rose-400/20 bg-rose-500/10 backdrop-blur-sm`}>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-rose-200">Discount</div>
-            <div className={`${dense ? "mt-0.5 text-sm" : "mt-2 text-lg"} font-bold text-rose-200`}>-{formatCurrency(totalDiscount)}</div>
-          </div>
-
-          <div className={`${dense ? "rounded-md p-1.5" : "rounded-xl p-3"} border border-amber-400/20 bg-amber-500/10 backdrop-blur-sm`}>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-200">Tax</div>
-            <div className={`${dense ? "mt-0.5 text-sm" : "mt-2 text-lg"} font-bold text-amber-200`}>{formatCurrency(totalTax)}</div>
-          </div>
-
-          <div className={`${dense ? "rounded-md p-1.5 shadow-none" : "rounded-xl p-3 shadow-lg shadow-emerald-900/20"} border border-emerald-400/30 bg-gradient-to-br from-emerald-500 to-emerald-700 sm:col-span-1`}>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-100">Net</div>
-            <div className={`${dense ? "mt-0.5 text-sm" : "mt-2 text-lg"} font-bold text-white`}>{formatCurrency(netAmount)}</div>
-          </div>
-        </div>
-      </div>
-    </motion.div>
   );
 };
 
@@ -1292,7 +1186,11 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
   compact = false,
   readOnly = false,
   workspaceFill = false,
+  existingAdvanceTotal = 0,
+  onOpenAdvanceModal,
+  onPrintOrder,
 }) => {
+  const quickScanRef = useRef<HTMLInputElement>(null);
   const [formData, setFormData] = useState<Partial<SalesOrderFormData>>({
     docPrefix: "SO",
     docDate: new Date().toISOString().split("T")[0],
@@ -1302,6 +1200,10 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
     paymentTerms: "Net 30",
     orderStatus: "Confirmed",
     remarks: "",
+    autoReserveStock: true,
+    initialAdvanceAmount: 0,
+    initialAdvanceMode: "CASH",
+    initialAdvanceRef: "",
     items: [],
     ...initialData,
   });
@@ -1316,9 +1218,29 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
   const [itemMasterNotice, setItemMasterNotice] = useState<{ title: string; message: string } | null>(null);
   const [allowRateOverride, setAllowRateOverride] = useState(false);
   const [allowDiscountOverride, setAllowDiscountOverride] = useState(false);
-  const [isAttachmentsExpanded, setIsAttachmentsExpanded] = useState(!workspaceFill);
+  const [isAttachmentsExpanded, setIsAttachmentsExpanded] = useState(false);
   const isAuditReadOnly = readOnly;
-  const [quickEntry, setQuickEntry] = useState({
+  const [quickEntry, setQuickEntry] = useState<{
+    stockNo: string;
+    barcode: string;
+    productId: string;
+    itemId: string;
+    variantId: string;
+    description: string;
+    rate: string;
+    qty: string;
+    discCode: string;
+    discQty: string;
+    discPercent: string;
+    discountSource: string;
+    discAmount: string;
+    taxPercent: string;
+    taxAmount: string;
+    gstRate: string;
+    salesStaff: string;
+    itemRemarks: string;
+    availableStock: number | undefined;
+  }>({
     stockNo: "",
     barcode: "",
     productId: "",
@@ -1336,6 +1258,8 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
     taxAmount: "",
     gstRate: "18",
     salesStaff: "",
+    itemRemarks: "",
+    availableStock: undefined,
   });
 
   const handleFieldChange = useCallback((field: string, value: any) => {
@@ -1602,6 +1526,7 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
             productId: product.productId || "",
             itemId: product.itemId || "",
             variantId: product.variantId || "",
+            availableStock: product.availableStock,
           }));
         });
       } else {
@@ -1830,7 +1755,7 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
   const handleQuickEntryLookup = useCallback(async (term: string) => {
     const cleanTerm = term.trim();
     if (!cleanTerm) {
-      setQuickEntry((prev) => ({ ...prev, barcode: "", description: "", rate: "", productId: "", itemId: "", variantId: "" }));
+      setQuickEntry((prev) => ({ ...prev, barcode: "", description: "", rate: "", productId: "", itemId: "", variantId: "", availableStock: undefined }));
       return;
     }
 
@@ -1843,6 +1768,7 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
         productId: "",
         itemId: "",
         variantId: "",
+        availableStock: undefined,
       }));
       return;
     }
@@ -1860,6 +1786,7 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
       productId: product.productId || "",
       itemId: product.itemId || "",
       variantId: product.variantId || "",
+      availableStock: product.availableStock,
     }));
   }, [resolveItemMasterCode]);
 
@@ -1888,6 +1815,7 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
         discountSource: resolved.discountSource || "",
         taxPercent: String(resolved.taxPercent ?? 18),
         gstRate: String(resolved.gstRate ?? 18),
+        availableStock: resolved.availableStock,
       };
       setQuickEntry(entry);
     }
@@ -1931,6 +1859,8 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
       total: calcTotal,
       salesStaff: entry.salesStaff || undefined,
       gstRate: Number(entry.gstRate || 18),
+      itemRemarks: entry.itemRemarks.trim() || undefined,
+      availableStock: entry.availableStock,
     };
 
     handleItemsChange([...(formData.items || []), newItem]);
@@ -1952,7 +1882,10 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
       taxAmount: "",
       gstRate: "18",
       salesStaff: "",
+      itemRemarks: "",
+      availableStock: undefined,
     });
+    requestAnimationFrame(() => quickScanRef.current?.focus());
   }, [isAuditReadOnly, quickEntry, formData.items, handleItemsChange, resolveItemMasterCode]);
 
   const validateForm = () => {
@@ -2009,8 +1942,8 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = async () => {
-    if (isAuditReadOnly) return;
+  const handleSubmit = async (afterSaveAction: "save" | "save_and_bill" = "save") => {
+    if (isAuditReadOnly || isSubmitting) return;
     if (!validateForm()) return;
 
     setIsSubmitting(true);
@@ -2019,81 +1952,89 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
 
     try {
       if (onSubmit) {
-        await onSubmit(formData as SalesOrderFormData);
+        await onSubmit({
+          ...(formData as SalesOrderFormData),
+          afterSaveAction,
+        });
       }
       setSuccess(true);
-      setTimeout(() => onCancel?.(), 2000);
     } catch (err: any) {
-      setError(err.message || "Failed to save sales order");
+      setError(err?.message || "Failed to save sales order");
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const handleSubmitRef = useRef(handleSubmit);
+  handleSubmitRef.current = handleSubmit;
+
+  useEffect(() => {
+    if (isAuditReadOnly) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "F11") {
+        event.preventDefault();
+        quickScanRef.current?.focus();
+        quickScanRef.current?.select();
+      } else if (event.key === "F4") {
+        event.preventDefault();
+        setShowMatrixDrawer((v) => !v);
+      } else if (event.key === "F8") {
+        event.preventDefault();
+        void handleSubmitRef.current("save");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isAuditReadOnly]);
+
+  const summary = getSalesOrderSummary(formData.items || [], formData);
+  const advanceHeldAmount = formData.id
+    ? Number(existingAdvanceTotal || 0)
+    : Math.max(0, Number(formData.initialAdvanceAmount || 0));
+  const balanceDue = Math.max(0, summary.netAmount - advanceHeldAmount);
+
+  const handleQuickEntryKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (!isAuditReadOnly) {
+        void handleQuickAddItem();
+      }
+    }
+  };
+
   return (
     <div className={`${workspaceFill
-      ? "mx-0 flex h-full min-h-0 w-full max-w-none flex-col p-0 bg-slate-100"
+      ? "mx-0 flex h-full min-h-0 w-full max-w-none flex-col bg-slate-100 p-0"
       : compact
-        ? "max-w-none mx-0 p-0 bg-slate-900 min-h-screen"
-        : "w-full max-w-none px-4 lg:px-6 py-4 bg-[radial-gradient(circle_at_top,_#f8fbff,_#eef3f9_38%,_#e7edf5_100%)] min-h-screen"}`}>
-      {!compact && !workspaceFill && (
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mb-4"
-        >
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.18em] text-blue-700">
-                <FileText className="h-3.5 w-3.5" />
-                Transaction Workspace
-              </div>
-              <h1 className="text-3xl xl:text-4xl font-black tracking-tight text-slate-900 flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-900/20">
-                  <FileText className="w-5 h-5" />
-                </span>
-                Sales Order
-              </h1>
-            </div>
-            <motion.div whileHover={{ scale: 1.02 }} className="flex items-center gap-2 self-start xl:self-auto">
-              <div className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">
-                Enterprise Edition
-              </div>
-              <div className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-700">
-                v3.30.0
-              </div>
-            </motion.div>
-          </div>
-        </motion.div>
-      )}
-
+        ? "mx-0 min-h-screen max-w-none bg-slate-100 p-2"
+        : "mx-auto min-h-screen w-full max-w-none bg-slate-100 p-3"}`}>
       <AnimatePresence>
         {error && (
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
+            initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="mb-4 p-4 bg-red-50 border border-red-200 rounded-2xl flex items-center gap-3 text-red-700 shadow-sm"
+            exit={{ opacity: 0, y: -8 }}
+            className="mb-2 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
           >
-            <AlertCircle className="w-5 h-5 flex-shrink-0" />
+            <AlertCircle className="h-4 w-4 flex-shrink-0" />
             <span>{error}</span>
           </motion.div>
         )}
         {success && (
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
+            initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="mb-4 p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center gap-3 text-emerald-700 shadow-sm"
+            exit={{ opacity: 0, y: -8 }}
+            className="mb-2 flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700"
           >
-            <CheckCircle className="w-5 h-5 flex-shrink-0" />
+            <CheckCircle className="h-4 w-4 flex-shrink-0" />
             <span>Sales order saved successfully!</span>
           </motion.div>
         )}
       </AnimatePresence>
 
-      <div className={`${workspaceFill ? "flex min-h-0 flex-1 flex-col rounded-md shadow-sm" : "rounded-[28px] shadow-[0_30px_80px_rgba(15,23,42,0.12)]"} overflow-hidden border border-slate-200 bg-white`}>
-        <div className="sticky top-0 z-20 bg-white border-b border-slate-200 flex-shrink-0">
+      <div className={`${workspaceFill ? "flex min-h-0 flex-1 flex-col" : "flex flex-col"} overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm`}>
+        <div className="sticky top-0 z-20 flex-shrink-0 border-b border-slate-200 bg-white">
           <PremiumSalesOrderHeader
             formData={formData}
             onFieldChange={handleFieldChange}
@@ -2101,8 +2042,9 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
             onImportClick={() => setShowImportModal(true)}
             onRecallClick={() => setShowRecallModal(true)}
             onToggleMatrixClick={() => setShowMatrixDrawer((v) => !v)}
+            onPrintOrder={onPrintOrder}
+            showMatrixDrawer={showMatrixDrawer}
             readOnly={isAuditReadOnly}
-            dense={workspaceFill}
           />
           {!isAuditReadOnly && (
             <SalesOrderMatrixDrawer
@@ -2113,51 +2055,40 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
           )}
         </div>
 
-        <div className={`${workspaceFill ? "flex min-h-0 flex-1 flex-col xl:flex-row" : "flex flex-col xl:flex-row min-h-[760px]"}`}>
-          <div className={`${workspaceFill ? "flex min-h-0 min-w-0 flex-1 flex-col" : "flex-1 min-w-0"} bg-white`}>
-            <div className={`${workspaceFill ? "px-2 py-1.5" : "px-4 py-3"} border-b border-slate-200 bg-slate-50/80`}>
-              <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
-                <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
-                  <span className="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                  Order Entry
+        <div className={`${workspaceFill ? "flex min-h-0 flex-1 flex-col xl:flex-row" : "flex min-h-[620px] flex-col xl:flex-row"}`}>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+            {/* Quick Scan / Entry Bar AT TOP (Counter Speed F11) */}
+            <div className="border-b border-slate-200 bg-slate-50 px-3 py-2">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                    Quick Scan &amp; Add (F11)
+                  </span>
+                  <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                    F2 Item Lookup · Enter Adds Line
+                  </span>
+                  {quickEntry.availableStock !== undefined && (
+                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                      quickEntry.availableStock > 0
+                        ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : "border border-amber-200 bg-amber-50 text-amber-700"
+                    }`}>
+                      Avail: {quickEntry.availableStock}
+                    </span>
+                  )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
-                  <span className="rounded-full border border-slate-200 bg-white px-2 py-1">Pending validation</span>
-                  <span className="rounded-full border border-slate-200 bg-white px-2 py-1">Auto tax</span>
-                  <span className="rounded-full border border-slate-200 bg-white px-2 py-1">Barcode ready</span>
-                </div>
+                {errors.items && (
+                  <span className="text-[11px] font-semibold text-red-600">{errors.items}</span>
+                )}
               </div>
-            </div>
 
-            <div
-              className={`${workspaceFill ? "flex min-h-0 flex-1 flex-col overflow-y-auto" : "flex-1 overflow-y-auto min-h-0"} bg-white`}
-              style={workspaceFill ? {
-                backgroundImage: "linear-gradient(to right, rgba(148, 163, 184, 0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(148, 163, 184, 0.1) 1px, transparent 1px)",
-                backgroundSize: "96px 28px",
-              } : undefined}
-            >
-              <PremiumSalesOrderDetail
-                items={formData.items || []}
-                onItemsChange={handleItemsChange}
-                onResolveItem={resolveItemMasterCode}
-                allowRateOverride={allowRateOverride}
-                allowDiscountOverride={allowDiscountOverride}
-                readOnly={isAuditReadOnly}
-                dense={workspaceFill}
-              />
-
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-                className={`${workspaceFill ? "px-2 py-1.5" : "px-4 py-3"} border-t border-slate-200 bg-gradient-to-r from-slate-50 via-emerald-50 to-white`}
-              >
-                <div className={`${workspaceFill ? "mb-1" : "mb-2"} flex items-center justify-between gap-2`}>
-                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-600">Quick Add</span>
-                  <span className="text-[10px] text-slate-500">Scan a barcode or use F2 · Enter to add</span>
-                </div>
-                <div className={`grid grid-cols-1 ${workspaceFill ? "gap-1" : "gap-2"} md:grid-cols-2 xl:grid-cols-7`}>
+              <div className="grid grid-cols-2 gap-1.5 md:grid-cols-4 xl:grid-cols-12">
+                <div className="col-span-2 xl:col-span-3">
+                  <label htmlFor="sofp-quickentry-stockno" className="mb-0.5 block text-[9px] font-bold uppercase text-slate-500">
+                    Scan Barcode / Stock No
+                  </label>
                   <input
+                    ref={quickScanRef}
                     id="sofp-quickentry-stockno"
                     aria-label="Scan barcode or enter stock number"
                     type="text"
@@ -2173,151 +2104,336 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
                       variantId: "",
                       description: "",
                       rate: "",
+                      availableStock: undefined,
                     }))}
                     onBlur={() => !isAuditReadOnly && void handleQuickEntryLookup(quickEntry.stockNo)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (!isAuditReadOnly) {
-                          handleQuickAddItem();
-                        }
-                      }
-                    }}
-                    placeholder="Scan barcode / Stock No"
+                    onKeyDown={handleQuickEntryKeyDown}
+                    placeholder="Scan barcode or F2..."
                     readOnly={isAuditReadOnly}
                     disabled={isAuditReadOnly}
-                    className={`w-full ${workspaceFill ? "px-2 py-1" : "px-2.5 py-2"} border border-slate-300 rounded-md text-xs font-mono bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent ${isAuditReadOnly ? "bg-slate-100 text-slate-500 cursor-not-allowed" : ""}`}
+                    className={`h-8 w-full rounded border border-slate-300 bg-white px-2 font-mono text-xs text-slate-900 focus:border-blue-500 focus:outline-none ${isAuditReadOnly ? "cursor-not-allowed bg-slate-100 text-slate-500" : ""}`}
                   />
+                </div>
+                <div className="col-span-2 xl:col-span-3">
+                  <label className="mb-0.5 block text-[9px] font-bold uppercase text-slate-500">
+                    Item Description
+                  </label>
                   <input
                     type="text"
                     value={quickEntry.description}
                     readOnly
-                    placeholder="Description"
-                    className={`w-full ${workspaceFill ? "px-2 py-1" : "px-2.5 py-2"} border border-slate-300 rounded-md text-xs bg-slate-100 text-slate-700`}
+                    placeholder="Auto-filled on scan"
+                    className="h-8 w-full rounded border border-slate-200 bg-slate-100 px-2 text-xs text-slate-700"
                   />
+                </div>
+                <div className="xl:col-span-1">
+                  <label className="mb-0.5 block text-[9px] font-bold uppercase text-slate-500">
+                    Rate (₹)
+                  </label>
                   <input
                     type="number"
                     value={quickEntry.rate}
                     data-field-key="rate"
                     onChange={(e) => setQuickEntry((prev) => ({ ...prev, rate: e.target.value }))}
+                    onKeyDown={handleQuickEntryKeyDown}
                     disabled={isAuditReadOnly || !allowRateOverride}
-                    placeholder="Rate"
+                    placeholder="0.00"
                     step="0.01"
-                    className={`w-full ${workspaceFill ? "px-2 py-1" : "px-2.5 py-2"} border border-slate-300 rounded-md text-xs text-right bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
+                    className="h-8 w-full rounded border border-slate-300 bg-white px-2 text-right text-xs tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
                   />
+                </div>
+                <div className="xl:col-span-1">
+                  <label className="mb-0.5 block text-[9px] font-bold uppercase text-slate-500">
+                    Qty
+                  </label>
                   <input
                     type="number"
                     value={quickEntry.qty}
                     data-field-key="quantity"
                     onChange={(e) => setQuickEntry((prev) => ({ ...prev, qty: e.target.value }))}
-                    placeholder="Qty"
+                    onKeyDown={handleQuickEntryKeyDown}
+                    disabled={isAuditReadOnly}
+                    placeholder="1"
                     min="1"
-                    className={`w-full ${workspaceFill ? "px-2 py-1" : "px-2.5 py-2"} border border-slate-300 rounded-md text-xs text-right bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
+                    className="h-8 w-full rounded border border-slate-300 bg-white px-2 text-right text-xs tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none"
                   />
+                </div>
+                <div className="xl:col-span-1">
+                  <label className="mb-0.5 block text-[9px] font-bold uppercase text-slate-500">
+                    Disc %
+                  </label>
                   <input
                     type="number"
                     value={quickEntry.discPercent}
                     data-field-key="disc_percent"
                     onChange={(e) => setQuickEntry((prev) => ({ ...prev, discPercent: e.target.value }))}
+                    onKeyDown={handleQuickEntryKeyDown}
                     disabled={isAuditReadOnly || !allowDiscountOverride}
-                    placeholder="Disc %"
+                    placeholder="0"
                     step="0.01"
                     max="100"
-                    className={`w-full ${workspaceFill ? "px-2 py-1" : "px-2.5 py-2"} border border-slate-300 rounded-md text-xs text-right bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
+                    className="h-8 w-full rounded border border-slate-300 bg-white px-2 text-right text-xs tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
                   />
+                </div>
+                <div className="xl:col-span-1">
+                  <label className="mb-0.5 block text-[9px] font-bold uppercase text-slate-500">
+                    GST %
+                  </label>
                   <input
                     type="number"
                     value={quickEntry.taxPercent}
                     data-field-key="tax_percent"
                     onChange={(e) => setQuickEntry((prev) => ({ ...prev, taxPercent: e.target.value }))}
-                    placeholder="Tax %"
+                    onKeyDown={handleQuickEntryKeyDown}
+                    disabled={isAuditReadOnly}
+                    placeholder="18"
                     step="0.01"
                     max="100"
-                    className={`w-full ${workspaceFill ? "px-2 py-1" : "px-2.5 py-2"} border border-slate-300 rounded-md text-xs text-right bg-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent`}
+                    className="h-8 w-full rounded border border-slate-300 bg-white px-2 text-right text-xs tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none"
                   />
+                </div>
+                <div className="col-span-2 flex items-end xl:col-span-2">
                   {!isAuditReadOnly && (
-                    <motion.button
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
+                    <button
                       onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => handleQuickAddItem()}
+                      onClick={() => void handleQuickAddItem()}
                       type="button"
-                      className={`w-full ${workspaceFill ? "px-3 py-1" : "px-4 py-2"} bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-bold transition`}
+                      className="inline-flex h-8 w-full items-center justify-center gap-1 rounded bg-emerald-600 px-3 text-xs font-bold text-white transition hover:bg-emerald-700"
                     >
-                      Scan &amp; Add
-                    </motion.button>
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Line (Enter)
+                    </button>
                   )}
                 </div>
-              </motion.div>
+              </div>
+            </div>
+
+            {/* Persistent Data Grid Table */}
+            <div className="min-h-0 flex-1 overflow-auto bg-white">
+              <PremiumSalesOrderDetail
+                items={formData.items || []}
+                onItemsChange={handleItemsChange}
+                onResolveItem={resolveItemMasterCode}
+                allowRateOverride={allowRateOverride}
+                allowDiscountOverride={allowDiscountOverride}
+                readOnly={isAuditReadOnly}
+              />
             </div>
           </div>
 
-          <aside className={`${workspaceFill ? "w-full shrink-0 overflow-y-auto xl:w-[290px]" : "w-full xl:w-[340px]"} border-t xl:border-t-0 xl:border-l border-slate-200 bg-slate-50/80`}>
-            <div className={`${workspaceFill ? "p-2 space-y-2" : "sticky top-[120px] p-4 space-y-4"}`}>
-              <div className={`${workspaceFill ? "rounded-md p-2.5" : "rounded-2xl p-4"} border border-slate-200 bg-white shadow-sm`}>
-                <div className={`${workspaceFill ? "mb-2" : "mb-4"} flex items-center justify-between`}>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Customer</p>
-                    <h3 className="mt-1 text-sm font-bold text-slate-900">{formData.customerName || "Select customer"}</h3>
-                  </div>
-                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.18em] text-blue-700">
-                    {formData.orderStatus || "Open"}
+          {/* Right Execution & Financial Summary Rail */}
+          <aside className="w-full shrink-0 overflow-y-auto border-t border-slate-200 bg-slate-50 p-2.5 xl:w-[310px] xl:border-l xl:border-t-0">
+            <div className="space-y-2.5">
+              {/* Order Financial Summary Card */}
+              <div className="rounded-md border border-slate-200 bg-white p-3">
+                <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    Order Summary
+                  </span>
+                  <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                    {formData.orderStatus || "Confirmed"}
                   </span>
                 </div>
-
-                <div className={`${workspaceFill ? "space-y-1" : "space-y-2"} text-xs text-slate-600`}>
-                  <div className={`flex items-center justify-between ${workspaceFill ? "rounded px-2 py-1" : "rounded-xl px-2.5 py-2"} bg-slate-50`}>
-                    <span className="font-medium text-slate-500">Customer Code</span>
-                    <span className="font-bold text-slate-900">{formData.customerCode || "—"}</span>
+                <div className="mb-2 rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs">
+                  <div className="font-semibold text-slate-900">
+                    {formData.customerName || "No Customer Selected"}
                   </div>
-                  <div className={`flex items-center justify-between ${workspaceFill ? "rounded px-2 py-1" : "rounded-xl px-2.5 py-2"} bg-slate-50`}>
-                    <span className="font-medium text-slate-500">Delivery</span>
-                    <span className="font-bold text-slate-900">{formData.deliveryTerms || "Door Delivery"}</span>
+                  <div className="text-[11px] text-slate-500">
+                    Code: {formData.customerCode || "Press F2 in Customer box"}
                   </div>
-                  <div className={`flex items-center justify-between ${workspaceFill ? "rounded px-2 py-1" : "rounded-xl px-2.5 py-2"} bg-slate-50`}>
-                    <span className="font-medium text-slate-500">Payment</span>
-                    <span className="font-bold text-slate-900">{formData.paymentTerms || "Net 30"}</span>
+                </div>
+                <div className="space-y-1 text-xs">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Items / Total Qty</span>
+                    <span className="font-semibold tabular-nums text-slate-900">
+                      {summary.totalItems} / {summary.totalQuantity}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Gross Value</span>
+                    <span className="font-semibold tabular-nums text-slate-900">
+                      ₹{summary.totalSalesValue.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Discount</span>
+                    <span className="font-semibold tabular-nums text-amber-700">
+                      -₹{summary.totalDiscount.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>GST Total</span>
+                    <span className="font-semibold tabular-nums text-slate-900">
+                      ₹{summary.totalTax.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900">
+                    <span>Grand Total</span>
+                    <span className="tabular-nums text-blue-700">
+                      ₹{summary.netAmount.toFixed(2)}
+                    </span>
                   </div>
                 </div>
               </div>
 
-              <div className={`${workspaceFill ? "rounded-md p-2.5" : "rounded-2xl p-4"} border border-slate-200 bg-white shadow-sm`}>
-                <div className={`${workspaceFill ? "mb-2" : "mb-3"} flex items-center justify-between`}>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Action</p>
-                  <button
-                    type="button"
-                    onClick={() => setShowImportModal(true)}
-                    disabled={isAuditReadOnly}
-                    className={`rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-[0.14em] text-sky-700 hover:bg-sky-100 transition ${isAuditReadOnly ? "opacity-50 cursor-not-allowed" : ""}`}
-                    title="Universal Grid Import (PDT, CSV, Excel Paste, Scanner)"
-                  >
-                    Global Import
-                  </button>
+              {/* Advance Deposit Card */}
+              <div className="rounded-md border border-slate-200 bg-white p-3">
+                <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    Advance Deposit
+                  </span>
+                  <span className="text-[10px] font-semibold tabular-nums text-emerald-700">
+                    Held: ₹{advanceHeldAmount.toFixed(2)}
+                  </span>
                 </div>
-                <div className="space-y-2">
+
+                {formData.id ? (
+                  <div className="space-y-2 text-xs">
+                    <div className="flex items-center justify-between text-slate-600">
+                      <span>Balance on Delivery</span>
+                      <span className="font-bold tabular-nums text-slate-900">
+                        ₹{balanceDue.toFixed(2)}
+                      </span>
+                    </div>
+                    {onOpenAdvanceModal && !isAuditReadOnly && (
+                      <button
+                        type="button"
+                        onClick={onOpenAdvanceModal}
+                        className="w-full rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                      >
+                        Collect / Manage Advance
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2 text-xs">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label className="mb-0.5 block text-[9px] font-bold uppercase text-slate-500">
+                          Advance (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={formData.initialAdvanceAmount ?? 0}
+                          disabled={isAuditReadOnly}
+                          onChange={(e) => handleFieldChange("initialAdvanceAmount", Number(e.target.value || 0))}
+                          className="h-8 w-full rounded border border-slate-300 bg-white px-2 text-right text-xs tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[9px] font-bold uppercase text-slate-500">
+                          Payment Mode
+                        </label>
+                        <select
+                          value={formData.initialAdvanceMode || "CASH"}
+                          disabled={isAuditReadOnly}
+                          onChange={(e) => handleFieldChange("initialAdvanceMode", e.target.value)}
+                          className="h-8 w-full rounded border border-slate-300 bg-white px-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
+                        >
+                          <option value="CASH">Cash</option>
+                          <option value="UPI">UPI</option>
+                          <option value="CREDIT_CARD">Credit Card</option>
+                          <option value="DEBIT_CARD">Debit Card</option>
+                          <option value="BANK_TRANSFER">Bank Transfer</option>
+                        </select>
+                      </div>
+                    </div>
+                    {Number(formData.initialAdvanceAmount || 0) > 0 && (
+                      <div>
+                        <label className="mb-0.5 block text-[9px] font-bold uppercase text-slate-500">
+                          Reference / UTR #
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.initialAdvanceRef || ""}
+                          disabled={isAuditReadOnly}
+                          onChange={(e) => handleFieldChange("initialAdvanceRef", e.target.value)}
+                          placeholder="Optional receipt / UTR ref"
+                          className="h-7 w-full rounded border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-1.5 text-xs">
+                      <span className="text-slate-600">Balance Due</span>
+                      <span className="font-bold tabular-nums text-slate-900">
+                        ₹{balanceDue.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Fulfilment & Actions Card */}
+              <div className="rounded-md border border-slate-200 bg-white p-3">
+                <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    Booking Actions
+                  </span>
+                  <span className="text-[10px] text-slate-400">F8 Save</span>
+                </div>
+
+                {!isAuditReadOnly && (
+                  <label className="mb-2.5 flex cursor-pointer items-center justify-between rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">
+                    <span className="font-medium">Auto-Reserve Stock on Save</span>
+                    <input
+                      type="checkbox"
+                      checked={formData.autoReserveStock !== false}
+                      onChange={(e) => handleFieldChange("autoReserveStock", e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                  </label>
+                )}
+
+                <div className="space-y-1.5">
                   {!isAuditReadOnly && (
                     <button
                       type="button"
-                      onClick={handleSubmit}
+                      onClick={() => void handleSubmit("save")}
                       disabled={isSubmitting}
-                      className={`w-full ${workspaceFill ? "rounded-md px-3 py-1.5" : "rounded-xl px-3 py-2.5"} bg-gradient-to-r from-emerald-600 to-emerald-500 text-xs font-bold text-white shadow hover:shadow-emerald-900/20 disabled:opacity-60`}
+                      className="flex w-full items-center justify-center gap-1.5 rounded bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
                     >
-                      {isSubmitting ? "Saving..." : "Save Sales Order"}
+                      <Save className="h-3.5 w-3.5" />
+                      {isSubmitting
+                        ? "Saving..."
+                        : formData.autoReserveStock !== false
+                          ? "Save & Reserve Stock (F8)"
+                          : "Save Sales Order (F8)"}
                     </button>
                   )}
                   {!isAuditReadOnly && (
                     <button
                       type="button"
-                      onClick={() => setShowRecallModal(true)}
-                      className={`w-full ${workspaceFill ? "rounded-md px-3 py-1.5" : "rounded-xl px-3 py-2.5"} border border-slate-200 bg-slate-100 text-xs font-bold text-slate-700 hover:bg-slate-200`}
+                      onClick={() => void handleSubmit("save_and_bill")}
+                      disabled={isSubmitting}
+                      className="w-full rounded border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-60"
                     >
-                      Recall draft
+                      Save &amp; Push to Conversion →
                     </button>
+                  )}
+                  {!isAuditReadOnly && (
+                    <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowRecallModal(true)}
+                        className="rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                      >
+                        Recall Draft
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowImportModal(true)}
+                        className="rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                      >
+                        Global Import
+                      </button>
+                    </div>
                   )}
                   <button
                     type="button"
                     onClick={onCancel}
-                    className={`w-full ${workspaceFill ? "rounded-md px-3 py-1.5" : "rounded-xl px-3 py-2.5"} border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100`}
+                    className="w-full rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
                   >
                     {isAuditReadOnly ? "Close" : "Cancel"}
                   </button>
@@ -2327,24 +2443,18 @@ export const SalesOrderFormPremium: React.FC<SalesOrderFormProps> = ({
           </aside>
         </div>
 
-        <div className="border-t border-slate-200">
-          <PremiumSalesOrderFooter summary={getSalesOrderSummary(formData.items || [], formData)} dense={workspaceFill} />
-        </div>
-
-        <section className={`${workspaceFill ? "border-t border-slate-200 bg-white" : "px-4 py-4 border-t border-slate-200 bg-white"}`}>
-          {workspaceFill && (
-            <button
-              type="button"
-              onClick={() => setIsAttachmentsExpanded((expanded) => !expanded)}
-              aria-expanded={isAttachmentsExpanded}
-              className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50"
-            >
-              Attachments
-              <span>{isAttachmentsExpanded ? "Hide" : "Show"}</span>
-            </button>
-          )}
+        <section className="border-t border-slate-200 bg-white">
+          <button
+            type="button"
+            onClick={() => setIsAttachmentsExpanded((expanded) => !expanded)}
+            aria-expanded={isAttachmentsExpanded}
+            className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            <span>Attachments</span>
+            <span>{isAttachmentsExpanded ? "Hide" : "Show"}</span>
+          </button>
           {isAttachmentsExpanded && (
-            <div className={workspaceFill ? "p-2" : ""}>
+            <div className="border-t border-slate-100 p-2.5">
               <TransactionAttachmentPanel
                 documentType="sales_order"
                 documentId={formData.docNumber || "new"}
