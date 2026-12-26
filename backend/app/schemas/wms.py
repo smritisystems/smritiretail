@@ -133,6 +133,7 @@ class WarehouseCreate(WarehouseBase):
 
 class WarehouseUpdate(BaseModel):
     name: Optional[str] = None
+    branch_id: Optional[str] = None
     is_central_godown: Optional[bool] = None
     is_default_for_branch: Optional[bool] = None  # R-007
     address: Optional[str] = None

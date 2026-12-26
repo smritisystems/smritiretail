@@ -448,6 +448,8 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
       status: r.status || (Number(r.on_hand || 0) <= Number(r.min_level || 0) ? "LOW" : "OK"),
       minLevel: Number(r.min_level || 0),
       reorderLevel: Number(r.reorder_level || 0),
+      warehouseQtys: r.warehouse_qtys || {},
+      inTransitQty: Number(r.in_transit_qty || 0),
     }));
   }, [genericReportData]);
 

@@ -163,6 +163,7 @@ export const mapModuleId = (id: string): string => {
     "goods-outwards": "goods-outwards",
     "goods-outwards-sizewise": "goods-outwards-sizewise",
     "stock-shifting": "stock-shifting",
+    "store-godowns": "store-godowns",
     billing: "billing-workspace",
     "billing-workspace": "billing-workspace",
     billing_workspace: "billing-workspace",
@@ -923,6 +924,8 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           onNavigateTab={setActiveTab}
         />
       );
+    case "store-godowns":
+      return <StoreDirectoryWs key="godowns" initialTab="godowns" onNotification={addNotification} />;
     case "store-directory":
     case "store_directory":
     case "stores":

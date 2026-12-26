@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload, defer
-from sqlalchemy import func, text
+from sqlalchemy import func, text, update
 
 from ...api.deps import (
     get_company_db, get_db, get_tenant_context, TenantContext,
@@ -1116,6 +1116,37 @@ async def list_branches_wms(
     ]
 
 
+async def _clear_branch_default_warehouse(
+    db: AsyncSession,
+    company_id: str,
+    branch_id: Optional[str],
+    exclude_id: Optional[str] = None,
+) -> None:
+    """Clear any existing default godown flag in the same (company_id, branch_id) scope."""
+    branch_cond = (
+        Warehouse.branch_id == branch_id
+        if branch_id
+        else Warehouse.branch_id.is_(None)
+    )
+    stmt = (
+        update(Warehouse)
+        .where(
+            Warehouse.company_id == company_id,
+            branch_cond,
+            Warehouse.is_default_for_branch.is_(True),
+            Warehouse.is_deleted.is_(False),
+        )
+        .values(is_default_for_branch=False)
+    )
+    if exclude_id:
+        stmt = stmt.where(Warehouse.id != exclude_id)
+    try:
+        await db.execute(stmt)
+    except Exception:
+        # Resilient on legacy tenant DBs lacking is_default_for_branch
+        await db.rollback()
+
+
 @router.post("/warehouses", response_model=WarehouseResponse, status_code=201)
 async def create_warehouse(
     req: WarehouseCreate,
@@ -1196,6 +1227,10 @@ async def create_warehouse(
     now = datetime.now(timezone.utc)
 
     try:
+        if req.is_default_for_branch:
+            await _clear_branch_default_warehouse(
+                db, tenant_ctx.company_id, target_branch_id
+            )
         wh = Warehouse(
             id=wh_id,
             uuid=str(uuid.uuid4()),
@@ -1349,6 +1384,11 @@ async def update_warehouse(
         raise HTTPException(status_code=404, detail="Warehouse not found.")
 
     update_data = req.model_dump(exclude_unset=True)
+    if update_data.get("is_default_for_branch") is True:
+        target_branch_id = update_data.get("branch_id", wh.branch_id)
+        await _clear_branch_default_warehouse(
+            db, tenant_ctx.company_id, target_branch_id, exclude_id=warehouse_id
+        )
     for k, v in update_data.items():
         setattr(wh, k, v)
 
@@ -1358,7 +1398,7 @@ async def update_warehouse(
         return WarehouseResponse.model_validate(wh)
     except Exception:
         await db.rollback()
-        valid_cols = ["name", "is_central_godown", "address", "city", "state", "pincode", "contact_person", "phone", "is_active"]
+        valid_cols = ["name", "branch_id", "is_central_godown", "address", "city", "state", "pincode", "contact_person", "phone", "is_active"]
         set_clauses = []
         params = {"wh_id": warehouse_id, "comp_id": tenant_ctx.company_id}
         for col in valid_cols:

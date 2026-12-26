@@ -78,6 +78,7 @@ const MODULE_ALIASES: Record<string, string[]> = {
   "goods-outwards-sizewise": ["wms", "stock-ledger", "inventory", "grn-studio"],
   "stock-shifting": ["wms", "stock-ledger", "inventory", "grn-studio"],
   "stock-transfers": ["wms", "stock-ledger", "inventory", "grn-studio"],
+  "store-godowns": ["store-directory", "masters", "inventory", "stock-ledger"],
 };
 
 export function normalizeNavigationId(value: string): string {

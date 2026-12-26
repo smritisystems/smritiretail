@@ -29,7 +29,15 @@ from sqlalchemy.future import select
 from sqlalchemy import func, and_, or_, text, case, cast, Date
 
 from ...api.deps import get_company_db, get_tenant_context, get_current_user, TenantContext
-from ...models.inventory import Product, ProductBatchStock, StockMovement, Warehouse
+from ...models.inventory import (
+    Product,
+    ProductBatchStock,
+    StockMovement,
+    StockTransfer,
+    StockTransferItem,
+    TransferStatus,
+    Warehouse,
+)
 from ...services.stock_ledger_query import (
     compute_signed_movement_quantity,
     get_authoritative_stock_by_product,
@@ -69,9 +77,10 @@ def _date_inv(stmt, model, from_date, to_date):
 
 @router.get("/balance")
 async def stock_balance(
-    category:    Optional[str] = Query(default=None, description="Filter by category"),
-    warehouse:   Optional[str] = Query(default=None, description="Filter by warehouse"),
-    zero_stock:  bool = Query(default=False, description="Include zero-stock items"),
+    category:          Optional[str] = Query(default=None, description="Filter by category"),
+    warehouse:         Optional[str] = Query(default=None, description="Filter by warehouse"),
+    zero_stock:        bool = Query(default=False, description="Include zero-stock items"),
+    include_locations: bool = Query(default=False, description="Include per-godown breakdown and in-transit totals"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
@@ -150,6 +159,69 @@ async def stock_balance(
         for row in (await db.execute(batch_value_stmt.group_by(ProductBatchStock.product_id))).all()
     }
 
+    warehouses_meta: List[Dict[str, Any]] = []
+    per_product_wh_qty: Dict[str, Dict[str, float]] = {}
+    in_transit_by_product: Dict[str, float] = {}
+
+    if include_locations:
+        wh_stmt = select(Warehouse).where(
+            Warehouse.is_deleted.is_(False),
+            Warehouse.is_active.is_(True),
+            Warehouse.is_transit.is_(False),
+        )
+        if tenant and tenant.company_id:
+            wh_stmt = wh_stmt.where(Warehouse.company_id == tenant.company_id)
+        wh_stmt = wh_stmt.order_by(Warehouse.is_default_for_branch.desc(), Warehouse.code.asc())
+        wh_rows = (await db.execute(wh_stmt)).scalars().all()
+        warehouses_meta = [
+            {
+                "id": w.id,
+                "code": w.code,
+                "name": w.name,
+                "branch_id": w.branch_id,
+                "is_default_for_branch": bool(getattr(w, "is_default_for_branch", False)),
+                "is_central_godown": bool(getattr(w, "is_central_godown", False)),
+            }
+            for w in wh_rows
+        ]
+
+        loc_stmt = select(
+            ProductBatchStock.product_id,
+            ProductBatchStock.warehouse_id,
+            func.sum(
+                ProductBatchStock.quantity - func.coalesce(ProductBatchStock.damaged_quantity, 0)
+            ).label("qty"),
+        ).where(ProductBatchStock.is_deleted.is_(False))
+        loc_stmt = _tenant_inv(loc_stmt, ProductBatchStock, tenant)
+        loc_stmt = loc_stmt.group_by(ProductBatchStock.product_id, ProductBatchStock.warehouse_id)
+        for row in (await db.execute(loc_stmt)).all():
+            per_product_wh_qty.setdefault(row.product_id, {})[row.warehouse_id] = float(
+                Decimal(str(row.qty or 0))
+            )
+
+        tr_stmt = (
+            select(
+                StockTransferItem.product_id,
+                func.sum(
+                    func.greatest(
+                        StockTransferItem.quantity_dispatched
+                        - func.coalesce(StockTransferItem.quantity_received, 0),
+                        0,
+                    )
+                ).label("transit_qty"),
+            )
+            .join(StockTransfer, StockTransferItem.transfer_id == StockTransfer.id)
+            .where(
+                StockTransfer.is_deleted.is_(False),
+                StockTransfer.status == TransferStatus.IN_TRANSIT.value,
+            )
+        )
+        if tenant and tenant.company_id:
+            tr_stmt = tr_stmt.where(StockTransfer.company_id == tenant.company_id)
+        tr_stmt = tr_stmt.group_by(StockTransferItem.product_id)
+        for row in (await db.execute(tr_stmt)).all():
+            in_transit_by_product[row.product_id] = float(Decimal(str(row.transit_qty or 0)))
+
     lines = []
     total_items = 0
     total_value = Decimal(0)
@@ -166,7 +238,7 @@ async def stock_balance(
             value = on_hand * avg_cost
         total_value += value
         total_items += 1
-        lines.append({
+        line_dict: Dict[str, Any] = {
             "product_id":   prod.id,
             "item_id":      getattr(prod, "item_id", None),
             "variant_id":   getattr(prod, "item_variant_id", None) or (str(prod.variant_id) if getattr(prod, "variant_id", None) else None),
@@ -180,10 +252,14 @@ async def stock_balance(
             "reorder_level": float(getattr(prod, "reorder_level", None) or 0),
             "status":       "LOW" if on_hand <= float(getattr(prod, "min_stock_level", None) or 0)
                             else "OK",
-        })
+        }
+        if include_locations:
+            line_dict["warehouse_qtys"] = per_product_wh_qty.get(prod.id, {})
+            line_dict["in_transit_qty"] = in_transit_by_product.get(prod.id, 0.0)
+        lines.append(line_dict)
 
     lines.sort(key=lambda x: x["product_name"])
-    return {
+    payload: Dict[str, Any] = {
         "report_id":    "RPT-INV-001",
         "sh9_exe":      "SR202500",
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -192,6 +268,9 @@ async def stock_balance(
         "low_stock_count": sum(1 for l in lines if l["status"] == "LOW"),
         "lines":        lines,
     }
+    if include_locations:
+        payload["warehouses"] = warehouses_meta
+    return payload
 
 
 # ---------------------------------------------------------------------------

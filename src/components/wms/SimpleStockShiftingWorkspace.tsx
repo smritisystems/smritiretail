@@ -36,6 +36,7 @@ import { toFriendlyError } from "../../utils/userMessages.ts";
 import { useLocationUiConfig } from "../../utils/locationPreferences.ts";
 import {
   allocateBatchesForTransfer,
+  buildProductByGodownMatrix,
   getAvailableQtyForProductInWarehouse,
   getBatchesForProductInWarehouse,
   groupSizeMatrixVariants,
@@ -199,6 +200,7 @@ export const SimpleStockShiftingWorkspace: React.FC<
   const [transferStatusFilter, setTransferStatusFilter] = useState<string>("ALL");
   const [balanceWhFilter, setBalanceWhFilter] = useState<string>("ALL");
   const [balanceQuery, setBalanceQuery] = useState<string>("");
+  const [balanceViewMode, setBalanceViewMode] = useState<"matrix" | "batches">("matrix");
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -633,6 +635,17 @@ export const SimpleStockShiftingWorkspace: React.FC<
       );
     });
   }, [batchStocks, balanceWhFilter, balanceQuery, productNameMap]);
+
+  const godownMatrixRows = useMemo(
+    () =>
+      buildProductByGodownMatrix(
+        batchStocks,
+        activeWarehouses,
+        productNameMap,
+        balanceQuery
+      ),
+    [batchStocks, activeWarehouses, productNameMap, balanceQuery]
+  );
 
   return (
     <div
@@ -1305,84 +1318,173 @@ export const SimpleStockShiftingWorkspace: React.FC<
                   className="w-full max-w-sm bg-theme-surface-2 border border-theme-divider rounded-lg px-3 py-1.5 text-xs text-theme-body focus:outline-none focus:border-sky-500"
                 />
               </div>
-              <div className="flex items-center gap-2">
-                <WarehouseIcon className="w-4 h-4 text-theme-muted" />
-                <select
-                  value={balanceWhFilter}
-                  onChange={(e) => setBalanceWhFilter(e.target.value)}
-                  className="bg-theme-surface-2 border border-theme-divider rounded-lg px-3 py-1.5 text-xs text-theme-body focus:outline-none focus:border-sky-500"
-                >
-                  <option value="ALL">All {caption}s ({activeWarehouses.length})</option>
-                  {activeWarehouses.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      [{w.code}] {w.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex rounded-lg bg-theme-surface-2 p-0.5 border border-theme-divider text-[11px]">
+                  <button
+                    type="button"
+                    data-testid="balance-mode-matrix"
+                    onClick={() => setBalanceViewMode("matrix")}
+                    className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                      balanceViewMode === "matrix"
+                        ? "bg-sky-600 text-white"
+                        : "text-theme-muted hover:text-theme-body"
+                    }`}
+                  >
+                    By {caption} Matrix
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="balance-mode-batches"
+                    onClick={() => setBalanceViewMode("batches")}
+                    className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                      balanceViewMode === "batches"
+                        ? "bg-sky-600 text-white"
+                        : "text-theme-muted hover:text-theme-body"
+                    }`}
+                  >
+                    Batch Details
+                  </button>
+                </div>
+                {balanceViewMode === "batches" && (
+                  <>
+                    <WarehouseIcon className="w-4 h-4 text-theme-muted" />
+                    <select
+                      value={balanceWhFilter}
+                      onChange={(e) => setBalanceWhFilter(e.target.value)}
+                      className="bg-theme-surface-2 border border-theme-divider rounded-lg px-3 py-1.5 text-xs text-theme-body focus:outline-none focus:border-sky-500"
+                    >
+                      <option value="ALL">All {caption}s ({activeWarehouses.length})</option>
+                      {activeWarehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          [{w.code}] {w.name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
               </div>
             </div>
 
             <div className="bg-theme-surface-1 border border-theme-divider rounded-xl overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="bg-theme-surface-2/60 border-b border-theme-divider text-theme-muted">
-                      <th className="py-2.5 px-3">{caption}</th>
-                      <th className="py-2.5 px-3">Item / Product</th>
-                      <th className="py-2.5 px-3">Batch</th>
-                      <th className="py-2.5 px-3 text-right">On Hand</th>
-                      <th className="py-2.5 px-3 text-right">Reserved</th>
-                      <th className="py-2.5 px-3 text-right">Available</th>
-                      <th className="py-2.5 px-3 text-right">Cost Rate</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-theme-divider/40">
-                    {filteredBalanceRows.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="py-8 text-center text-theme-muted">
-                          No stock balances matching filter criteria.
-                        </td>
+                {balanceViewMode === "matrix" ? (
+                  <table className="w-full text-left text-xs" data-testid="godown-stock-matrix-table">
+                    <thead>
+                      <tr className="bg-theme-surface-2/60 border-b border-theme-divider text-theme-muted">
+                        <th className="py-2.5 px-3">Item / SKU</th>
+                        <th className="py-2.5 px-3">Size</th>
+                        <th className="py-2.5 px-3 text-right">Total Avail</th>
+                        {activeWarehouses.slice(0, 8).map((w) => (
+                          <th key={w.id} className="py-2.5 px-3 text-right whitespace-nowrap" title={w.name}>
+                            {w.code}
+                          </th>
+                        ))}
+                        <th className="py-2.5 px-3 text-right">Est. Value</th>
                       </tr>
-                    ) : (
-                      filteredBalanceRows.map((row) => {
-                        const prod = productNameMap.get(row.product_id);
-                        return (
-                          <tr key={row.id} className="hover:bg-theme-surface-hover/30">
-                            <td className="py-2 px-3 font-medium text-theme-text-primary">
-                              {warehouseLabel(row.warehouse_id)}
-                            </td>
+                    </thead>
+                    <tbody className="divide-y divide-theme-divider/40">
+                      {godownMatrixRows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={4 + Math.min(activeWarehouses.length, 8)}
+                            className="py-8 text-center text-theme-muted"
+                          >
+                            No stock balances matching filter criteria.
+                          </td>
+                        </tr>
+                      ) : (
+                        godownMatrixRows.map((row) => (
+                          <tr key={row.productId} className="hover:bg-theme-surface-hover/30">
                             <td className="py-2 px-3">
-                              <div className="font-semibold text-theme-body">
-                                {prod?.name || row.product_id}
-                              </div>
-                              {prod?.sku && (
-                                <div className="text-[10px] font-mono text-theme-muted">
-                                  {prod.sku}
-                                  {prod.size ? ` · Size ${prod.size}` : ""}
-                                </div>
-                              )}
+                              <div className="font-semibold text-theme-body">{row.productName}</div>
+                              <div className="text-[10px] font-mono text-theme-muted">{row.sku}</div>
                             </td>
-                            <td className="py-2 px-3 font-mono text-indigo-400">
-                              {row.batch_no}
-                            </td>
-                            <td className="py-2 px-3 text-right font-mono">
-                              {Number(row.quantity).toFixed(2)}
-                            </td>
-                            <td className="py-2 px-3 text-right font-mono text-amber-400">
-                              {Number(row.reserved_quantity).toFixed(2)}
-                            </td>
+                            <td className="py-2 px-3 text-theme-muted">{row.size}</td>
                             <td className="py-2 px-3 text-right font-mono font-bold text-emerald-400">
-                              {Number(row.available_quantity).toFixed(2)}
+                              {row.totalAvailable.toFixed(0)}
                             </td>
+                            {activeWarehouses.slice(0, 8).map((w) => {
+                              const qty = row.byWarehouse[w.id] || 0;
+                              return (
+                                <td
+                                  key={w.id}
+                                  className={`py-2 px-3 text-right font-mono ${
+                                    qty > 0 ? "text-theme-body font-semibold" : "text-theme-muted/50"
+                                  }`}
+                                >
+                                  {qty.toFixed(0)}
+                                </td>
+                              );
+                            })}
                             <td className="py-2 px-3 text-right font-mono">
-                              ₹{Number(row.purchase_rate || 0).toFixed(2)}
+                              ₹{row.totalValue.toFixed(2)}
                             </td>
                           </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-theme-surface-2/60 border-b border-theme-divider text-theme-muted">
+                        <th className="py-2.5 px-3">{caption}</th>
+                        <th className="py-2.5 px-3">Item / Product</th>
+                        <th className="py-2.5 px-3">Batch</th>
+                        <th className="py-2.5 px-3 text-right">On Hand</th>
+                        <th className="py-2.5 px-3 text-right">Reserved</th>
+                        <th className="py-2.5 px-3 text-right">Available</th>
+                        <th className="py-2.5 px-3 text-right">Cost Rate</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-theme-divider/40">
+                      {filteredBalanceRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-theme-muted">
+                            No stock balances matching filter criteria.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredBalanceRows.map((row) => {
+                          const prod = productNameMap.get(row.product_id);
+                          return (
+                            <tr key={row.id} className="hover:bg-theme-surface-hover/30">
+                              <td className="py-2 px-3 font-medium text-theme-text-primary">
+                                {warehouseLabel(row.warehouse_id)}
+                              </td>
+                              <td className="py-2 px-3">
+                                <div className="font-semibold text-theme-body">
+                                  {prod?.name || row.product_id}
+                                </div>
+                                {prod?.sku && (
+                                  <div className="text-[10px] font-mono text-theme-muted">
+                                    {prod.sku}
+                                    {prod.size ? ` · Size ${prod.size}` : ""}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 font-mono text-indigo-400">
+                                {row.batch_no}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono">
+                                {Number(row.quantity).toFixed(2)}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono text-amber-400">
+                                {Number(row.reserved_quantity).toFixed(2)}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono font-bold text-emerald-400">
+                                {Number(row.available_quantity).toFixed(2)}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono">
+                                ₹{Number(row.purchase_rate || 0).toFixed(2)}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                )}
               </div>
             </div>
           </div>

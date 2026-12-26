@@ -84,7 +84,7 @@ export async function fetchSelectedReportData(ctx: ReportDataFetchContext): Prom
     const data = await apiFetchV1("/reports/rfq-quotation-register");
     setGenericReportData(Array.isArray(data) ? data : []);
   } else if (selectedReport.id === "RPT-INV-001") {
-    const data = await apiFetchV1("/inventory-reports/balance?zero_stock=true");
+    const data = await apiFetchV1("/inventory-reports/balance?zero_stock=true&include_locations=true");
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-INV-002") {
     const data = await apiFetchV1(`/inventory-reports/movement${params}`);

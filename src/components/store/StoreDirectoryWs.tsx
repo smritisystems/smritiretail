@@ -32,6 +32,7 @@ import {
   Trash2,
   Lock,
   ArrowLeftRight,
+  Warehouse,
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
 import { toFriendlyError } from "../../utils/userMessages.ts";
@@ -47,8 +48,10 @@ import {
   type VisibilityScopeProfileDto,
 } from "../../services/chainStoreService.ts";
 import { ChainStoreEditorModal, VisibilityProfileModal } from "./ChainStoreModals.tsx";
+import { GodownManagementPanel } from "./GodownManagementPanel.tsx";
+import { useLocationUiConfig } from "../../utils/locationPreferences.ts";
 
-export type StoreDirectoryTabId = "network" | "chain-stock" | "visibility" | "franchisee";
+export type StoreDirectoryTabId = "godowns" | "network" | "chain-stock" | "visibility" | "franchisee";
 
 export interface StoreDirectoryWsProps {
   initialTab?: StoreDirectoryTabId;
@@ -144,6 +147,9 @@ export const StoreDirectoryWs: React.FC<StoreDirectoryWsProps> = ({
   const [editingNode, setEditingNode] = useState<ChainNetworkNode | null>(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState<VisibilityScopeProfileDto | null>(null);
+  const [godownCreateTrigger, setGodownCreateTrigger] = useState(0);
+  const locationUi = useLocationUiConfig();
+  const locationCaption = locationUi.locationCaption || "Godown";
 
   // Selected Store 360 Drawer
   const [selectedStore, setSelectedStore] = useState<ChainNetworkNode | null>(null);
@@ -356,10 +362,17 @@ export const StoreDirectoryWs: React.FC<StoreDirectoryWsProps> = ({
         icon={<Building2 className="h-5 w-5" />}
         kpis={kpis}
         primaryAction={{
-          label: activeTab === "visibility" ? "New Visibility Policy" : "Add Chain Store",
+          label:
+            activeTab === "godowns"
+              ? `Add ${locationCaption}`
+              : activeTab === "visibility"
+              ? "New Visibility Policy"
+              : "Add Chain Store",
           icon: <Plus className="h-4 w-4" />,
           onClick: () => {
-            if (activeTab === "visibility") {
+            if (activeTab === "godowns") {
+              setGodownCreateTrigger((n) => n + 1);
+            } else if (activeTab === "visibility") {
               setEditingProfile(null);
               setShowProfileModal(true);
             } else {
@@ -385,6 +398,7 @@ export const StoreDirectoryWs: React.FC<StoreDirectoryWsProps> = ({
         activeTabId={activeTab}
         onChange={(id) => setActiveTab(id as StoreDirectoryTabId)}
         tabs={[
+          { id: "godowns", label: `My Shop ${locationCaption}s`, icon: <Warehouse className="h-3.5 w-3.5" /> },
           { id: "network", label: "HO Chain Stores Network", icon: <Store className="h-3.5 w-3.5" /> },
           { id: "chain-stock", label: "Stock across Chain", icon: <Package className="h-3.5 w-3.5" /> },
           { id: "visibility", label: "Multi-Brand & Principal Visibility", icon: <Eye className="h-3.5 w-3.5" /> },
@@ -405,6 +419,17 @@ export const StoreDirectoryWs: React.FC<StoreDirectoryWsProps> = ({
           )
         }
       />
+
+      {activeTab === "godowns" && (
+        <GodownManagementPanel
+          externalCreateTrigger={godownCreateTrigger}
+          onRefreshNetwork={() => {
+            void fetchNetwork();
+            void loadMetadata();
+          }}
+          onNotification={onNotification}
+        />
+      )}
 
       {(activeTab === "network" || activeTab === "franchisee") && (
         <div className="flex flex-1 flex-col overflow-hidden px-4 py-3 lg:px-6">

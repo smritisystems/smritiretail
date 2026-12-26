@@ -15,8 +15,9 @@
  * @SmritiCapability({ entity: "report", capability: "report.prepared_service", role: "ADAPTER", canonicalOwner: "src/components/ReportDesignerTab.tsx" })
  */
 
-import React from "react";
-import { Download, Search, Boxes } from "lucide-react";
+import React, { useState } from "react";
+import { Download, Search, Boxes, Warehouse } from "lucide-react";
+import { useLocationUiConfig } from "../../../utils/locationPreferences.ts";
 
 export interface InventoryAndMatrixViewsProps {
   selectedReport: any;
@@ -35,6 +36,16 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
   reportSearchQuery,
   setReportSearchQuery,
 }) => {
+  const locationUi = useLocationUiConfig();
+  const caption = locationUi.locationCaption || "Godown";
+  const reportWarehouses: Array<{ id: string; code: string; name: string }> = Array.isArray(
+    genericReportData?.warehouses
+  )
+    ? genericReportData.warehouses
+    : [];
+  const [showGodownMatrix, setShowGodownMatrix] = useState<boolean>(true);
+  const matrixActive = showGodownMatrix && reportWarehouses.length > 0;
+
   return (
     <>
             {/* RPT-INV-001: Current Stock on Hand & Valuation */}
@@ -70,11 +81,26 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
                   </div>
                 </div>
 
-                {/* Instant Search Bar */}
+                {/* Instant Search Bar & Matrix Toggle */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-theme-surface-2 p-3 rounded-xl border border-theme-divider">
-                  <div className="text-xs font-bold text-theme-body flex items-center gap-2">
+                  <div className="text-xs font-bold text-theme-body flex items-center gap-2 flex-wrap">
                     <Boxes size={14} className="text-purple-500" />
-                    <span>Physical Stock Ledger (Single-Location Canonical)</span>
+                    <span>
+                      {matrixActive
+                        ? `Physical Stock Balance — ${caption}-wise Matrix (${reportWarehouses.length} ${caption}s)`
+                        : "Physical Stock Balance Summary"}
+                    </span>
+                    {reportWarehouses.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="toggle-rpt-godown-matrix"
+                        onClick={() => setShowGodownMatrix((v) => !v)}
+                        className="ml-2 inline-flex items-center gap-1 rounded-lg border border-theme-border bg-theme-surface-1 px-2.5 py-1 text-[11px] font-semibold text-theme-body hover:border-theme-primary cursor-pointer"
+                      >
+                        <Warehouse size={12} />
+                        {showGodownMatrix ? "Summary Only" : `Show ${caption} Columns`}
+                      </button>
+                    )}
                   </div>
                   <div className="relative w-full sm:w-80">
                     <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-theme-muted" />
@@ -106,6 +132,13 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
                         <th className="p-3">Item Description</th>
                         <th className="p-3">Category</th>
                         <th className="p-3 text-right">On-Hand (Pcs)</th>
+                        {matrixActive &&
+                          reportWarehouses.map((w) => (
+                            <th key={w.id} className="p-3 text-right whitespace-nowrap" title={w.name}>
+                              {w.code}
+                            </th>
+                          ))}
+                        {matrixActive && <th className="p-3 text-right">In-Transit</th>}
                         <th className="p-3 text-right">Avg Unit Cost (₹)</th>
                         <th className="p-3 text-right">Stock Valuation (₹)</th>
                         <th className="p-3 text-right">Min Level</th>
@@ -115,7 +148,7 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
                     <tbody className="divide-y divide-theme-divider/40">
                       {filteredStockLines.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="p-8 text-center text-theme-muted">
+                          <td colSpan={8 + (matrixActive ? reportWarehouses.length + 1 : 0)} className="p-8 text-center text-theme-muted">
                             No inventory items found matching search criteria.
                           </td>
                         </tr>
@@ -128,6 +161,21 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
                             <td className="p-3 text-right font-mono font-bold text-blue-400">
                               {s.onHand.toLocaleString("en-IN", { minimumFractionDigits: 0 })}
                             </td>
+                            {matrixActive &&
+                              reportWarehouses.map((w) => (
+                                <td key={w.id} className="p-3 text-right font-mono text-theme-body">
+                                  {Number(s.warehouseQtys?.[w.id] || 0).toLocaleString("en-IN", {
+                                    minimumFractionDigits: 0,
+                                  })}
+                                </td>
+                              ))}
+                            {matrixActive && (
+                              <td className="p-3 text-right font-mono text-amber-500">
+                                {Number(s.inTransitQty || 0).toLocaleString("en-IN", {
+                                  minimumFractionDigits: 0,
+                                })}
+                              </td>
+                            )}
                             <td className="p-3 text-right font-mono">
                               {s.avgCost.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
@@ -157,6 +205,21 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
                           <td className="p-3 text-right font-mono text-blue-500 text-xs">
                             {stockTotals.totalQty.toLocaleString("en-IN", { minimumFractionDigits: 0 })} Pcs
                           </td>
+                          {matrixActive &&
+                            reportWarehouses.map((w) => (
+                              <td key={w.id} className="p-3 text-right font-mono text-xs text-theme-muted">
+                                {filteredStockLines
+                                  .reduce((acc: number, s: any) => acc + Number(s.warehouseQtys?.[w.id] || 0), 0)
+                                  .toLocaleString("en-IN", { minimumFractionDigits: 0 })}
+                              </td>
+                            ))}
+                          {matrixActive && (
+                            <td className="p-3 text-right font-mono text-xs text-amber-500">
+                              {filteredStockLines
+                                .reduce((acc: number, s: any) => acc + Number(s.inTransitQty || 0), 0)
+                                .toLocaleString("en-IN", { minimumFractionDigits: 0 })}
+                            </td>
+                          )}
                           <td className="p-3"></td>
                           <td className="p-3 text-right font-mono text-emerald-500 text-xs">
                             ₹{stockTotals.totalValuation.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

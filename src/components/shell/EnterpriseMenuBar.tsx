@@ -157,6 +157,7 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
       { id: "goods-outwards-sizewise", label: "Goods Outwards Size-wise", moduleId: "goods-outwards-sizewise", icon: "view_module" },
       { id: "pt-file-info", label: "PT / Transfer File Information", moduleId: "data-exchange", icon: "description" },
       { id: "stock-shifting", label: "Stock Shifting", moduleId: "stock-shifting", icon: "forklift" },
+      { id: "stores-and-godowns", label: "Stores & Godowns", moduleId: "store-godowns", icon: "warehouse" },
       { id: "stock-ledger", label: "Stock Ledger & Balance", moduleId: "stock-ledger", icon: "inventory_2", shortcutBadge: "Alt+4" },
       {
         id: "stock-take-group",

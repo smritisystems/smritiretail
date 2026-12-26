@@ -226,3 +226,70 @@ export function groupSizeMatrixVariants(
   }
   return groups;
 }
+
+export interface GodownMatrixWarehouse {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface ProductByGodownMatrixRow {
+  productId: string;
+  sku: string;
+  productName: string;
+  size: string;
+  totalAvailable: number;
+  totalValue: number;
+  byWarehouse: Record<string, number>;
+}
+
+/**
+ * Builds an Item x Godown stock availability matrix from live BatchStock records.
+ */
+export function buildProductByGodownMatrix(
+  batchStocks: BatchStockEntry[],
+  warehouses: GodownMatrixWarehouse[],
+  productMap: Map<string, SizeMatrixProductSummary>,
+  query: string = ""
+): ProductByGodownMatrixRow[] {
+  const rows = new Map<string, ProductByGodownMatrixRow>();
+  const q = query.trim().toLowerCase();
+
+  for (const b of batchStocks) {
+    const avail = getEffectiveAvailable(b);
+    const prod = productMap.get(b.product_id);
+    const sku = prod?.sku || prod?.barcode || b.product_id;
+    const productName = prod?.name || b.product_id;
+    const size = prod?.size || "—";
+
+    if (q) {
+      const hay = `${productName} ${sku} ${b.product_id} ${b.batch_no}`.toLowerCase();
+      if (!hay.includes(q)) continue;
+    }
+
+    let row = rows.get(b.product_id);
+    if (!row) {
+      row = {
+        productId: b.product_id,
+        sku,
+        productName,
+        size,
+        totalAvailable: 0,
+        totalValue: 0,
+        byWarehouse: {},
+      };
+      for (const w of warehouses) {
+        row.byWarehouse[w.id] = 0;
+      }
+      rows.set(b.product_id, row);
+    }
+
+    row.byWarehouse[b.warehouse_id] = (row.byWarehouse[b.warehouse_id] || 0) + avail;
+    row.totalAvailable += avail;
+    row.totalValue += avail * Number(b.purchase_rate || prod?.purchase_price || 0);
+  }
+
+  return Array.from(rows.values()).sort((a, b) =>
+    a.productName.localeCompare(b.productName)
+  );
+}
