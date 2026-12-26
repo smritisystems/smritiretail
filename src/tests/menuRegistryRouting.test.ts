@@ -115,4 +115,14 @@ describe("SMRITI — Menu Registry & Routing Parity Tests", () => {
     expect(mapModuleId("payroll")).toBe("wages");
     expect(mapModuleId("wage-reconciliation")).toBe("wages");
   });
+
+  it("should keep Sales Order workflows visible under the Sales menu when resolvedNavigationIds only contains canonical sales/pos IDs", () => {
+    const filtered = filterNavigationTree(ENTERPRISE_MENU_ITEMS, ["sales", "pos"]);
+    const salesMenu = filtered.find((m) => m.id === "sales-menu");
+    const salesEntries = flattenMenuSearchCatalog(salesMenu ? [salesMenu] : []);
+
+    expect(salesEntries.some((e) => e.moduleId === "sales-orders" && e.label === "Sales Order")).toBe(true);
+    expect(salesEntries.some((e) => e.moduleId === "sales-order-conversion" && e.label === "Sales Order Conversion")).toBe(true);
+    expect(salesEntries.some((e) => e.moduleId === "pending-order-closure" && e.label === "Pending Order / Trn Closure")).toBe(true);
+  });
 });

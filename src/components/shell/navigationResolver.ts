@@ -233,6 +233,9 @@ export function getGlobalNavigationCategories(): GlobalNavigationCategory[] {
       workspaces: [
         LAUNCHPAD_ITEM,
         { id: 'billing-workspace', title: 'Billing Workspace', icon: 'point_of_sale', isNextBestAction: true },
+        { id: 'sales-orders', title: 'Sales Order', icon: 'receipt_long' },
+        { id: 'sales-order-conversion', title: 'Sales Order Conversion', icon: 'published_with_changes' },
+        { id: 'pending-order-closure', title: 'Pending Order / Trn Closure', icon: 'pending_actions' },
         { id: 'sales-promotions', title: 'Promotions Studio', icon: 'percent' },
         { id: 'crm', title: 'Customer 360', icon: 'badge' },
         { id: 'tax-invoice-print', title: 'Statutory A4 Print', icon: 'print' },
