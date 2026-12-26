@@ -17,16 +17,25 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.future import select
 
 from app.api.deps import TenantContext, get_company_db, get_current_user, get_tenant_context
+from app.db.session import get_company_sessionmaker
 from app.main import app
 from app.models.auth import User, UserRole
 from app.models.inventory import Warehouse
 from app.models.pos import CashRegister, Shift, ShiftCashTransaction, TillDrawerEvent
 from app.models.sales import SalesInvoice
 from app.models.tenant import Branch, Company
+
+
+@pytest_asyncio.fixture
+async def db_session():
+    session_factory = get_company_sessionmaker("smriti_test_001")
+    async with session_factory() as session:
+        yield session
 
 
 async def _seed_till_env(db_session, *, max_cash_limit: Decimal = Decimal("1000.00"), alert_threshold_pct: int = 80):
@@ -131,7 +140,9 @@ async def _seed_till_env(db_session, *, max_cash_limit: Decimal = Decimal("1000.
         is_active=True,
         is_deleted=False,
     )
-    db_session.add_all([wh, user, reg1, reg2, safe_reg, shift1, shift2])
+    db_session.add_all([wh, user, reg1, reg2, safe_reg])
+    await db_session.flush()
+    db_session.add_all([shift1, shift2])
     await db_session.commit()
     return comp, br, user, reg1, reg2, safe_reg, shift1, shift2
 

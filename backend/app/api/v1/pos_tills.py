@@ -29,6 +29,10 @@ from ...schemas.pos import (
     TillEventReceiptResponse,
 )
 from ...services.pos_till_svc import POSTillAccountabilityService
+from ...services.thermal_receipt_dsl import (
+    ThermalReceiptPayload,
+    build_thermal_preview_response,
+)
 
 router = APIRouter()
 
@@ -133,3 +137,19 @@ async def get_till_event_receipt(
     """Returns structured print payload & 40-col thermal slip lines for a till event."""
     _ = current_user
     return await POSTillAccountabilityService(db, tenant).get_till_event_receipt(tx_id)
+
+
+@router.post(
+    "/thermal-preview",
+    summary="Render Fast 40/80-Col ESC/POS Thermal Receipt DSL",
+)
+async def render_fast_thermal_preview(
+    payload: ThermalReceiptPayload,
+    current_user: User = Depends(require_role(*TILL_ALLOWED_ROLES)),
+):
+    """
+    Renders raw monospaced 40-col or 80-col Thermal Receipt DSL + base64 ESC/POS
+    bytes in sub-millisecond time without PDF rendering overhead.
+    """
+    _ = current_user
+    return build_thermal_preview_response(payload)

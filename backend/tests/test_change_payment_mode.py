@@ -17,10 +17,12 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.future import select
 
 from app.api.deps import TenantContext, get_company_db, get_current_user, get_tenant_context
+from app.db.session import get_company_sessionmaker
 from app.main import app
 from app.models.accounting import JournalVoucher
 from app.models.auth import User, UserRole
@@ -31,6 +33,13 @@ from app.models.pos import CashRegister, Shift, StoreBusinessDay, StoreDayShiftA
 from app.models.sales import SalesInvoice
 from app.models.tenant import Branch, Company
 from app.services.supervisor_override import create_supervisor_override_token
+
+
+@pytest_asyncio.fixture
+async def db_session():
+    session_factory = get_company_sessionmaker("smriti_test_001")
+    async with session_factory() as session:
+        yield session
 
 
 async def _seed_amend_env(db_session, *, initial_mode: str = "CASH", tx_status: str = "SUCCESS"):
@@ -78,7 +87,7 @@ async def _seed_amend_env(db_session, *, initial_mode: str = "CASH", tx_status: 
         company_id=comp.id,
         branch_id=br.id,
         name="Walk-in Customer",
-        phone=f"98{sfx}000",
+        mobile=f"98{sfx}000",
         is_active=True,
         is_deleted=False,
     )
@@ -165,7 +174,11 @@ async def _seed_amend_env(db_session, *, initial_mode: str = "CASH", tx_status: 
         captured_at=datetime.now(timezone.utc),
         created_by=cashier.id,
     )
-    db_session.add_all([cashier, mgr, cust, reg, shift, pm_cash, pm_upi, pm_cn, inv, orig_tx])
+    db_session.add_all([cashier, mgr, cust, reg, pm_cash, pm_upi, pm_cn])
+    await db_session.flush()
+    db_session.add(shift)
+    await db_session.flush()
+    db_session.add_all([inv, orig_tx])
     await db_session.commit()
     return comp, br, cashier, mgr, shift, inv, orig_tx
 
@@ -222,6 +235,7 @@ async def test_change_payment_mode_rejects_closed_business_day(db_session):
             branch_id=br.id,
             store_day_id=sbd.id,
             shift_id=shift.id,
+            assigned_at=datetime.now(timezone.utc),
         )
     )
     await db_session.commit()

@@ -93,8 +93,10 @@ import {
   BillPrefixResolveResult
 } from "../../services/smritiBillPrefixService.ts";
 import { TillCashStatusBadge } from "./propos/TillCashStatusBadge.tsx";
+import { SmritiProPosHotkeysDlg } from "./propos/ProPosHotkeysDlg.tsx";
 import { SmritiInvoiceSettlementModal } from "./InvoiceSettlementD.tsx";
 import { BillingHelpModal, type BillingHelpSectionId } from "./BillingHelpModal.tsx";
+import { canViewRawCost, DEFAULT_COST_MASK_CIPHER, encodeCostPrice } from "../../utils/costMask.ts";
 import type { ResolvedCartItem } from "./BarcodeCSVImportModal.tsx";
 import type { SelectedSourceBilling } from "./modals/SourceBillingSelectionModal.tsx";
 
@@ -205,6 +207,8 @@ interface SmritiBillingTerminalProps {
   onOpenCashDrawer?: () => void;
   onOpenCashLift?: () => void;
   onOpenTillReprint?: () => void;
+  onOpenReprint?: () => void;
+  onOpenBlindReturn?: () => void;
   onOpenAmendTender?: () => void;
 }
 
@@ -285,6 +289,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   onOpenCashDrawer,
   onOpenCashLift,
   onOpenTillReprint,
+  onOpenReprint,
+  onOpenBlindReturn,
   onOpenAmendTender,
 }) => {
   const settlementIdempotencyKeyRef = useRef<{ key: string; fingerprint: string } | null>(null);
@@ -1520,6 +1526,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     grandTotal: number;
   } | null>(null);
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
+  const [showTotalsSummaryOverlay, setShowTotalsSummaryOverlay] = useState<boolean>(false);
+  const [showLocalHotkeysDlg, setShowLocalHotkeysDlg] = useState<boolean>(false);
   const [showAttachmentPanel, setShowAttachmentPanel] = useState<boolean>(false);
   const [suspendedBills, setSuspendedBills] = useState<{ id: string; holdSlipNumber?: string; sourceType?: "PARKED_CART" | "SUSPENDED_INVOICE"; header: BillingHeaderState; items: BillingLineItem[]; transporterRows?: any[]; addonRows?: any[]; rule_snapshots?: any; date: string; netAmount: number }[]>([]);
   const [lastCompletedInvoice, setLastCompletedInvoice] = useState<any>(null);
@@ -1602,6 +1610,11 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     const discountUiConfig = parseShowAllDiscountsConfig(
       smritiSystemParameterService.getString("ShowAllDiscounts", "110"),
     );
+    const instantCashCheckoutF7 = smritiSystemParameterService.getBoolean("InstantCashCheckoutF7", true);
+    const costMaskCipher = smritiSystemParameterService.getString(
+      "PolicyCostMaskCipher",
+      DEFAULT_COST_MASK_CIPHER,
+    );
     return {
       clubDupInBill,
       allowRateAlterInBill,
@@ -1612,6 +1625,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       smSelectionCompulsary,
       defaultPayMode,
       discountUiConfig,
+      instantCashCheckoutF7,
+      costMaskCipher,
     };
   }, [systemParametersVersion, billingTransactionPolicy]);
 
@@ -2163,9 +2178,53 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     directStockNoRef.current?.focus();
   }, []);
 
-  // Global Keyboard Shortcuts Listener #1
+  // Global Keyboard Shortcuts Listener #1 (Track 1D Zero-Mouse POS Hotkey Layer)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      const targetTag = (targetEl?.tagName || "").toLowerCase();
+      const isTextAreaOrEditable =
+        targetTag === "textarea" || Boolean(targetEl?.isContentEditable);
+      const hasBlockingModal = Boolean(
+        document.querySelector('[role="dialog"]')
+          || showSettlementModal
+          || showPrintModal
+          || showTransactionBrowserModal
+          || showRecallModal
+          || showSmritiItemSearchModal
+          || showF6PromoModal
+          || showDefinePromosModal
+          || showDefineFactorsModal
+          || showLocalHotkeysDlg,
+      );
+
+      if (e.key === "Escape") {
+        if (showTotalsSummaryOverlay) {
+          e.preventDefault();
+          setShowTotalsSummaryOverlay(false);
+          return;
+        }
+        if (showLocalHotkeysDlg) {
+          e.preventDefault();
+          setShowLocalHotkeysDlg(false);
+          return;
+        }
+      }
+
+      if (e.key === "F9" && !hasBlockingModal) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowTotalsSummaryOverlay((prev) => !prev);
+        return;
+      }
+
+      if (isTextAreaOrEditable && !e.altKey && !e.ctrlKey && !/^F\d{1,2}$/.test(e.key)) {
+        return;
+      }
+      if (hasBlockingModal && e.key !== "Escape") {
+        return;
+      }
+
       // F2 handled by F2DispatcherProvider (F2 Universal Lookup Architecture v2).
       // This screen registers via useF2Screen() above. No screen-level F2 handler.
       if (e.key === "F11") {
@@ -2190,15 +2249,31 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       } else if (e.altKey && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
         setShowDefineFactorsModal(true);
-      } else if (e.key === "F4" || (e.altKey && e.key === "6")) {
+      } else if (e.key === "F4") {
         e.preventDefault();
         setTransactionBrowserTab("INVOICES");
         setTransactionBrowserInvoiceStatus(undefined);
         setTransactionBrowserOpenVersion(version => version + 1);
         setShowTransactionBrowserModal(true);
+      } else if (e.altKey && e.key === "6") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (onOpenReprint) {
+          onOpenReprint();
+        } else {
+          handleReprintInvoice();
+        }
+      } else if (e.altKey && (e.key === "h" || e.key === "H")) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowLocalHotkeysDlg(true);
       } else if (e.key === "F7") {
         e.preventDefault();
-        handleExactCashSettlementRef.current?.();
+        if (shoperBillingFlags.instantCashCheckoutF7) {
+          handleExactCashSettlementRef.current?.();
+        } else {
+          openSettlement();
+        }
       } else if (e.key === "F8") {
         e.preventDefault();
         openSettlement();
@@ -2262,6 +2337,14 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       } else if ((e.ctrlKey && (e.key === "r" || e.key === "R")) || (e.altKey && e.key === "3")) {
         e.preventDefault();
         handleReturnInvoice();
+      } else if (e.altKey && e.key === "5") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (onOpenBlindReturn) {
+          onOpenBlindReturn();
+        } else {
+          handleReturnInvoice();
+        }
       } else if (e.altKey && (e.key === "m" || e.key === "M")) {
         e.preventDefault();
         customerInputRef.current?.focus();
@@ -2279,7 +2362,29 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [items, headerState, lastCompletedInvoice, activeItemSearchField, hasGstProfile, selectedRowIndex, editingLineId]);
+  }, [
+    items,
+    headerState,
+    lastCompletedInvoice,
+    activeItemSearchField,
+    hasGstProfile,
+    selectedRowIndex,
+    editingLineId,
+    shoperBillingFlags.instantCashCheckoutF7,
+    showSettlementModal,
+    showPrintModal,
+    showTransactionBrowserModal,
+    showRecallModal,
+    showSmritiItemSearchModal,
+    showF6PromoModal,
+    showDefinePromosModal,
+    showDefineFactorsModal,
+    showTotalsSummaryOverlay,
+    showLocalHotkeysDlg,
+    onOpenReprint,
+    onOpenBlindReturn,
+    onOpenCashDrawer,
+  ]);
 
   const handleSelectCustomer = (c: Customer | null) => {
     if (sourceBillingSelection && c?.id !== sourceBillingSelection.prepared.customer_id) {
@@ -6430,12 +6535,36 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   <span><strong>Stock:</strong> {selectedItemProductMeta.stockQty} {selectedItemProductMeta.uom}</span>
                   <span>•</span>
                   <span><strong>MRP:</strong> ₹{selectedItemProductMeta.mrp.toFixed(2)}</span>
-                  {!(isB2cRetailSale || (currentUser?.role && /^(cashier|sales\s*executive)$/i.test(currentUser.role.trim()))) && (
-                    <>
-                      <span>•</span>
-                      <span><strong>Cost:</strong> ₹{selectedItemProductMeta.costPrice.toFixed(2)}</span>
-                    </>
-                  )}
+                  {(() => {
+                    const encodedCost = encodeCostPrice(
+                      selectedItemProductMeta.costPrice,
+                      shoperBillingFlags.costMaskCipher,
+                    );
+                    const allowRaw = !isB2cRetailSale && canViewRawCost(currentUser?.role);
+                    if (allowRaw) {
+                      return (
+                        <>
+                          <span>•</span>
+                          <span>
+                            <strong>Cost:</strong> ₹{selectedItemProductMeta.costPrice.toFixed(2)}
+                            {encodedCost ? ` (${encodedCost})` : ""}
+                          </span>
+                        </>
+                      );
+                    }
+                    if (encodedCost) {
+                      return (
+                        <>
+                          <span>•</span>
+                          <span title="Masked Cost Code (PolicyCostMaskCipher)">
+                            <strong>Cost Code:</strong>{" "}
+                            <span className="font-mono font-bold tracking-wider">{encodedCost}</span>
+                          </span>
+                        </>
+                      );
+                    }
+                    return null;
+                  })()}
                   <span>•</span>
                   <span><strong>Size/Color:</strong> {selectedItemProductMeta.size}/{selectedItemProductMeta.color}</span>
                   <span>•</span>
@@ -8284,6 +8413,68 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           initialSection={localHelpState.section}
           onClose={() => setLocalHelpState((prev) => ({ ...prev, open: false }))}
         />
+      )}
+
+      {/* Track 1D: F9 Live Bill Totals Summary Overlay */}
+      {showTotalsSummaryOverlay && (
+        <div
+          role="dialog"
+          aria-label="Live Bill Totals Summary (F9)"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          onClick={() => setShowTotalsSummaryOverlay(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-slate-300 bg-white p-5 text-xs text-slate-800 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#00288e]">Bill Totals Summary [F9]</h3>
+                <p className="text-[11px] text-slate-500">
+                  {headerState.docPrefix}-{headerState.docNo} · {summaryTotals.itemCount} line(s)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTotalsSummaryOverlay(false)}
+                className="rounded px-2 py-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                Esc
+              </button>
+            </div>
+            <div className="space-y-1.5 font-mono">
+              <div className="flex justify-between">
+                <span>Gross Sales Value</span>
+                <span>₹{summaryTotals.salesValue.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-emerald-700">
+                <span>Item Discounts</span>
+                <span>-₹{summaryTotals.itemDiscount.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-emerald-700">
+                <span>Bill Discount</span>
+                <span>-₹{summaryTotals.billDiscount.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>GST / Tax Total</span>
+                <span>+₹{summaryTotals.totalTax.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Round Off</span>
+                <span>{summaryTotals.roundOff < 0 ? `-₹${Math.abs(summaryTotals.roundOff).toFixed(2)}` : `₹${summaryTotals.roundOff.toFixed(2)}`}</span>
+              </div>
+              <div className="mt-2 flex justify-between border-t border-slate-300 pt-2 text-sm font-bold text-[#00288e]">
+                <span>NET PAYABLE</span>
+                <span>₹{summaryTotals.netAmount.toFixed(2)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Track 1D: Alt+H POS Hotkeys Guide */}
+      {showLocalHotkeysDlg && (
+        <SmritiProPosHotkeysDlg onClose={() => setShowLocalHotkeysDlg(false)} />
       )}
     </div>
   );

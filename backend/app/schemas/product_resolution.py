@@ -60,7 +60,9 @@ class ProductResolutionResult(BaseModel):
     selling_price: Decimal = Decimal("0.00")
     wholesale_price: Decimal = Decimal("0.00")     # item_prices.wholesale_price (0.00 if not configured)
     price_book_price: Optional[Decimal] = None     # PriceBookEntry.selling_price for customer tier (None if not resolved)
-    cost_price: Decimal = Decimal("0.00")
+    cost_price: Optional[Decimal] = Decimal("0.00")
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
 
     # State & Governance
     is_active: bool = True

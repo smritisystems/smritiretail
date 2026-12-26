@@ -204,6 +204,9 @@ class ShiftCashTransactionResponse(BaseModel):
     id:               str
     shift_id:         str
     transaction_type: str
+    event_subtype:    Optional[str] = None
+    from_register_id: Optional[str] = None
+    to_register_id:   Optional[str] = None
     amount:           Decimal
     account_id:       Optional[str] = None
     reason:           str

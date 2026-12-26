@@ -36,6 +36,8 @@ import QRCode from "qrcode";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import { usePrintEngine } from "../print_engine/print_store.tsx";
+import { dispatchRawEscPosReceiptViaQz } from "../utils/qzTrayClient.ts";
+import { buildEscPosPlainStream, renderThermalReceiptText, type ThermalWidthCols } from "../utils/thermalReceiptDsl.ts";
 import {
   PAPER_DIMENSIONS,
   SIGNATURE_AUTHORITIES,
@@ -328,6 +330,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
   // Digital Cryptographic Signature states
   const [isDigitallySigned, setIsDigitallySigned] = useState<boolean>(true);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [thermalDslCols, setThermalDslCols] = useState<ThermalWidthCols | null>(null);
+  const [thermalPrintStatus, setThermalPrintStatus] = useState<string | null>(null);
   const [verificationAuthority, setVerificationAuthority] = useState<VerificationAuthorityId>("smriti");
   const [sealTheme, setSealTheme] = useState<SealThemeId>("emerald");
 
@@ -745,6 +749,51 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
       data: documentData
     });
     onClose();
+  };
+
+  const buildThermalInput = (cols: ThermalWidthCols) => ({
+    widthCols: cols,
+    storeName: documentData?.companyName || documentData?.storeName || "SMRITI Retail Store",
+    storeAddress: documentData?.companyAddress || documentData?.storeAddress || "",
+    storeGstin: documentData?.companyGst || documentData?.gstin || "",
+    storePhone: documentData?.companyPhone || documentData?.phone || "",
+    documentTitle: documentData?.isDraft ? "DRAFT RECEIPT" : "RETAIL TAX INVOICE",
+    invoiceNo: documentData?.invoiceNo || documentData?.invoiceNumber || documentData?.receiptNo || "POS-BILL",
+    invoiceDate: String(documentData?.date || new Date().toISOString().slice(0, 10)),
+    cashierName: documentData?.cashier || "Cashier",
+    customerName: documentData?.customerName || "Walk-in Customer",
+    customerPhone: documentData?.customerPhone || "",
+    customerGstin: documentData?.customerGst || "",
+    isInterstate: Boolean(documentData?.isInterstate),
+    isTaxInclusive: true,
+    items: (documentData?.items || []).map((it: any) => ({
+      name: it.name || it.description || "Item",
+      hsnCode: it.hsnCode || "",
+      qty: Number(it.qty || it.quantity || 1),
+      rate: Number(it.rate || 0),
+      discount: Number(it.discount || 0),
+      taxRate: Number(it.gstRate || 0),
+      taxAmount: Number(it.taxAmount || it.tax || 0),
+      lineTotal: Number(it.lineTotal || it.amount || Number(it.qty || 1) * Number(it.rate || 0)),
+    })),
+    subtotal: Number(documentData?.subtotal || 0),
+    totalDiscount: Number(documentData?.discount || 0),
+    totalTax: Number(documentData?.taxTotal || documentData?.tax || 0),
+    roundOff: Number(documentData?.roundOff || 0),
+    grandTotal: Number(documentData?.grandTotal || documentData?.total || 0),
+    tenderedAmount: Number(documentData?.paid || 0),
+    changeDue: Number(documentData?.change || 0),
+  });
+
+  const handleFastThermalDispatch = async (cols: ThermalWidthCols) => {
+    if (!documentData) return;
+    const rawStream = buildEscPosPlainStream(buildThermalInput(cols));
+    const res = await dispatchRawEscPosReceiptViaQz({
+      plainEscPos: rawStream,
+      printerName: printerStatus?.activePrinter?.name,
+    });
+    setThermalDslCols(cols);
+    setThermalPrintStatus(res.message);
   };
 
   // Export high-fidelity PDF with embedded cryptographic metadata properties
@@ -2156,9 +2205,21 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
                     </div>
                   )}
 
-                  {/* Active Template Component */}
+                  {/* Active Template Component or Fast Thermal Monospaced DSL */}
                   <div className="flex-1 min-h-0">
-                    {TemplateComponent ? (
+                    {thermalDslCols && documentData ? (
+                      <div className="p-3">
+                        <div className="mb-2 flex items-center justify-between text-[11px] font-mono text-slate-600">
+                          <span>Fast Thermal DSL Preview ({thermalDslCols}-Col ESC/POS)</span>
+                          {thermalPrintStatus && (
+                            <span className="text-emerald-700 font-semibold">{thermalPrintStatus}</span>
+                          )}
+                        </div>
+                        <pre className="overflow-x-auto rounded border border-slate-300 bg-slate-50 p-3 font-mono text-[11px] leading-tight text-slate-900 whitespace-pre">
+                          {renderThermalReceiptText(buildThermalInput(thermalDslCols))}
+                        </pre>
+                      </div>
+                    ) : TemplateComponent ? (
                       <TemplateComponent data={documentData} />
                     ) : (
                       <div className="p-8 text-center text-sm font-semibold text-gray-500">
@@ -2220,6 +2281,26 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({ isOpen, on
               className="px-4 py-1.5 text-xs font-semibold text-theme-muted hover:text-theme-primary transition-colors cursor-pointer"
             >
               Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleFastThermalDispatch(80)}
+              disabled={!documentData || (documentData.items && documentData.items.length === 0)}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+              title="Render and dispatch fast 80-col raw ESC/POS stream via QZ Tray without PDF overhead"
+            >
+              <Printer size={13} />
+              ESC/POS 80-Col
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleFastThermalDispatch(40)}
+              disabled={!documentData || (documentData.items && documentData.items.length === 0)}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+              title="Render and dispatch fast 40-col raw ESC/POS stream via QZ Tray"
+            >
+              <Printer size={13} />
+              40-Col
             </button>
             <button
               onClick={handleExportPDF}

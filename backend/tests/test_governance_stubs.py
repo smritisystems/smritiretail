@@ -79,7 +79,8 @@ async def test_unimplemented_governance_jobs_return_501_for_sysadmin(path: str, 
             resp = await client.post(path, json=payload)
             assert resp.status_code == 501, f"Expected 501 on {path}, got {resp.status_code}: {resp.text}"
             body = resp.json()
-            assert body["detail"]["error_code"] == "SMRITI-GOV-501"
+            assert body.get("error_code") == "SMRITI-GOV-501"
+            assert body.get("status") == 501
 
 
 @pytest.mark.asyncio

@@ -64,6 +64,9 @@ const SmritiProPosReprintDlg = React.lazy(() =>
 const ProPosAmendTenderModal = React.lazy(() =>
   import("./propos/ProPosAmendTenderModal.tsx").then((m) => ({ default: m.ProPosAmendTenderModal }))
 );
+const SmritiProPosSalesReturnModal = React.lazy(() =>
+  import("./propos/ProPosSalesReturnD.tsx").then((m) => ({ default: m.SmritiProPosSalesReturnModal }))
+);
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
 import {
   Receipt,
@@ -182,6 +185,8 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   const [reprintInitialDocType, setReprintInitialDocType] = useState<"BILL" | "RETURN" | "TILL">(
     initialOpenModal === "TILL_REPRINT" ? "TILL" : "BILL",
   );
+  const [showSalesReturnModal, setShowSalesReturnModal] = useState<boolean>(false);
+  const [salesReturnInitialMode, setSalesReturnInitialMode] = useState<"WITH_REFERENCE" | "BLIND_RETURN">("WITH_REFERENCE");
   const [showAmendTenderModal, setShowAmendTenderModal] = useState<boolean>(initialOpenModal === "AMEND_TENDER");
   const [amendInvoiceTarget, setAmendInvoiceTarget] = useState<any>(null);
   // REC-07: Secondary toolbar overflow menu
@@ -489,6 +494,14 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                 setReprintInitialDocType("TILL");
                 setShowTillReprintModal(true);
               }}
+              onOpenReprint={() => {
+                setReprintInitialDocType("BILL");
+                setShowTillReprintModal(true);
+              }}
+              onOpenBlindReturn={() => {
+                setSalesReturnInitialMode("BLIND_RETURN");
+                setShowSalesReturnModal(true);
+              }}
               onOpenAmendTender={() => {
                 setAmendInvoiceTarget(null);
                 setShowAmendTenderModal(true);
@@ -661,6 +674,21 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
               setShowAmendTenderModal(true);
             }}
             onClose={() => setShowTillReprintModal(false)}
+          />
+        )}
+
+        {showSalesReturnModal && (
+          <SmritiProPosSalesReturnModal
+            initialReturnMode={salesReturnInitialMode}
+            onProcessReturn={(ret) => {
+              showToast(
+                ret.isBlindReturn ? "Blind Return Recorded" : "Sales Return Recorded",
+                `${ret.creditNoteNumber || "Credit Note"} generated for ₹${Number(ret.totalRefund || 0).toFixed(2)}.`,
+                "success",
+              );
+              onRefreshData?.();
+            }}
+            onClose={() => setShowSalesReturnModal(false)}
           />
         )}
 

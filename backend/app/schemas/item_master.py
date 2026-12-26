@@ -38,7 +38,9 @@ class ItemVariantItem(BaseModel):
     attributes_json: Dict[str, Any] = Field(default_factory=dict)
     mrp: float = 0.0
     selling_price: float = 0.0
-    cost_price: float = 0.0
+    cost_price: Optional[float] = 0.0
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     tax_rate: Optional[float] = None
     is_active: bool = True
     barcodes: List[ItemBarcodeItem] = Field(default_factory=list)
@@ -51,7 +53,9 @@ class ItemBatchItem(BaseModel):
     mfg_date: Optional[str] = None
     exp_date: Optional[str] = None
     mrp: float = 0.0
-    cost_price: float = 0.0
+    cost_price: Optional[float] = 0.0
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     is_active: bool = True
 
 
@@ -99,7 +103,9 @@ class ItemCreateRequest(BaseModel):
     primary_uom: str = "PCS"
     mrp: float = 0.0
     selling_price: float = 0.0
-    cost_price: float = 0.0
+    cost_price: Optional[float] = 0.0
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     buying_price: Optional[float] = None
     # v2.2: LANDED_COST_PRICE is the canonical business name for cost_price
     landed_cost_price: Optional[float] = None
@@ -189,6 +195,8 @@ class ItemUpdateRequest(BaseModel):
         return val
     selling_price: Optional[float] = None
     cost_price: Optional[float] = None
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     landed_cost_price: Optional[float] = None   # v2.2 alias for cost_price
     status: Optional[str] = None
     is_favorite: Optional[bool] = None
@@ -286,6 +294,8 @@ class ItemResponse(BaseModel):
     mrp: Optional[float] = 0.0
     selling_price: Optional[float] = 0.0
     cost_price: Optional[float] = 0.0
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     least_saleable_qty: Optional[float] = 1.0
     is_batch_tracked: bool = False
     is_serial_tracked: bool = False
@@ -350,6 +360,8 @@ class ItemResolutionResponse(BaseModel):
     mrp: Optional[float] = 0.00
     selling_price: Optional[float] = 0.00
     cost_price: Optional[float] = 0.00
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     primary_uom: Optional[str] = None
     least_saleable_qty: Optional[float] = 1.0000
     category: Optional[str] = None
@@ -587,6 +599,8 @@ class ItemVariantCreateRequest(BaseModel):
     mrp: Optional[float] = None
     selling_price: Optional[float] = None
     cost_price: Optional[float] = None
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     primary_barcode: Optional[str] = None
     primary_barcode_classification: Optional[str] = None
     barcodes: List[ItemBarcodeItem] = Field(default_factory=list)
@@ -626,6 +640,8 @@ class ItemVariantResponse(BaseModel):
         return val
     selling_price: Optional[float] = None
     cost_price: Optional[float] = None
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     allow_barcode_print: Optional[bool] = None
     is_active: bool = True
     attributes_json: Dict[str, Any] = Field(default_factory=dict)
@@ -663,6 +679,8 @@ class ItemVariantUpdateRequest(BaseModel):
         return val
     selling_price: Optional[float] = None
     cost_price: Optional[float] = None
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     primary_barcode: Optional[str] = None
     primary_barcode_classification: Optional[str] = None
     secondary_barcodes: Optional[List[str]] = None

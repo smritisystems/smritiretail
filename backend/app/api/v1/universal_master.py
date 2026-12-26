@@ -36,6 +36,7 @@ from ...services.item_master_svc import UniversalItemMasterService
 from ...services.po_item_import_service import parse_po_item_master_excel
 from ...services.catalog_validation import CatalogDimensionValidator
 from ...services.univ_item_svc import UniversalItemService
+from ...utils.cost_mask import apply_cost_mask, extract_caller_role, resolve_cost_mask_cipher
 from ...schemas.party_master import (
     PartyCreateRequest,
     PartyResponse,
@@ -229,7 +230,9 @@ async def list_items(
         limit=limit,
         offset=offset,
     )
-    return items
+    company_id = current_user.get("company_id") if isinstance(current_user, dict) else getattr(current_user, "company_id", None)
+    cipher = await resolve_cost_mask_cipher(db, company_id)
+    return apply_cost_mask(items, role=extract_caller_role(current_user), cipher=cipher)
 
 
 @router.post(
@@ -428,7 +431,7 @@ async def resolve_item(
             variant_sku=res.sku or None,
         )
 
-        return ItemResolutionResponse(
+        resolved_dto = ItemResolutionResponse(
             matched_by=matched_by,
             item_id=res.item_id or res.product_id or "",
             product_id=res.product_id,
@@ -460,6 +463,8 @@ async def resolve_item(
             available_to_promise=inv_buckets["available_to_promise"],
             inventory=inv_buckets,
         )
+        cipher = await resolve_cost_mask_cipher(db, company_id)
+        return apply_cost_mask(resolved_dto, role=extract_caller_role(current_user), cipher=cipher)
 
     # Step 2: Fallback to UniversalItemMasterService for specialized buyer code/serial lookup
     parsed_date = None
@@ -482,7 +487,8 @@ async def resolve_item(
     )
     if not fallback_res:
         raise HTTPException(status_code=404, detail=f"No item found matching '{query}'.")
-    return fallback_res
+    cipher = await resolve_cost_mask_cipher(db, company_id)
+    return apply_cost_mask(fallback_res, role=extract_caller_role(current_user), cipher=cipher)
 
 
 @router.get("/items/{item_id}", response_model=ItemResponse, summary="Get Universal Item details")
@@ -495,7 +501,9 @@ async def get_item_details(
     item = await UniversalItemMasterService.get_item_by_id(db, item_id)
     if not item:
         raise HTTPException(status_code=404, detail=f"Item '{item_id}' not found.")
-    return item
+    company_id = current_user.get("company_id") if isinstance(current_user, dict) else getattr(current_user, "company_id", None)
+    cipher = await resolve_cost_mask_cipher(db, company_id)
+    return apply_cost_mask(item, role=extract_caller_role(current_user), cipher=cipher)
 
 
 @router.put(

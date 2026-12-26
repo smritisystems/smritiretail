@@ -13,6 +13,7 @@
  */
 
 import { apiFetchV1 } from "../lib/apiFetchV1";
+import { validateCostMaskCipher } from "../utils/costMask.ts";
 
 export interface SystemParameterDefinition {
   id: string;
@@ -222,6 +223,12 @@ class SmritiSystemParameterService {
     branchId?: string,
     scopeLevel: string = "COMPANY"
   ): Promise<SystemParameterDefinition> {
+    if (
+      paramCode === "PolicyCostMaskCipher"
+      || paramCode === "SMRITI.CATALOG.PRICING.POLICY_COST_MASK_CIPHER"
+    ) {
+      value = validateCostMaskCipher(String(value ?? ""));
+    }
     const updated = await apiFetchV1<SystemParameterDefinition>(`/system-parameters/${paramCode}`, {
       method: "PUT",
       body: JSON.stringify({
@@ -249,9 +256,18 @@ class SmritiSystemParameterService {
       scope_level?: string;
     }>
   ): Promise<{ status: string; count: number }> {
+    const normalizedItems = items.map((item) => {
+      if (
+        item.param_code === "PolicyCostMaskCipher"
+        || item.param_code === "SMRITI.CATALOG.PRICING.POLICY_COST_MASK_CIPHER"
+      ) {
+        return { ...item, value: validateCostMaskCipher(String(item.value ?? "")) };
+      }
+      return item;
+    });
     const res = await apiFetchV1<{ status: string; count: number }>("/system-parameters/save-batch", {
       method: "POST",
-      body: JSON.stringify({ items }),
+      body: JSON.stringify({ items: normalizedItems }),
     });
 
     // Refresh cache after batch update

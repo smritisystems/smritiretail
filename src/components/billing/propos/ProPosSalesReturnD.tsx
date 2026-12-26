@@ -44,6 +44,7 @@ interface ExtendedReturnItem extends ReturnItem {
 }
 
 interface SmritiProPosSalesReturnModalProps {
+  initialReturnMode?: "WITH_REFERENCE" | "BLIND_RETURN";
   onProcessReturn: (returnDetails: {
     originalBillNo?: string;
     items: ReturnItem[];
@@ -56,10 +57,11 @@ interface SmritiProPosSalesReturnModalProps {
 }
 
 export const SmritiProPosSalesReturnModal: React.FC<SmritiProPosSalesReturnModalProps> = ({
+  initialReturnMode = "WITH_REFERENCE",
   onProcessReturn,
   onClose,
 }) => {
-  const [returnMode, setReturnMode] = useState<"WITH_REFERENCE" | "BLIND_RETURN">("WITH_REFERENCE");
+  const [returnMode, setReturnMode] = useState<"WITH_REFERENCE" | "BLIND_RETURN">(initialReturnMode);
   const [billNumberInput, setBillNumberInput] = useState<string>("");
   const [refundMode, setRefundMode] = useState<"CASH" | "CREDIT_NOTE" | "ORIGINAL_PAYMENT">("CREDIT_NOTE");
   const [loadingContext, setLoadingContext] = useState<boolean>(false);
