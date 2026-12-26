@@ -153,10 +153,10 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
       { id: "physical-verification", label: "Physical Verification", moduleId: "physical-stock", icon: "fact_check" },
       { id: "grn-studio", label: "Goods Inwards (GRN)", moduleId: "grn-studio", icon: "inbox", shortcutBadge: "Alt+5" },
       { id: "goods-inwards-sizewise", label: "Goods Inwards Size-wise", moduleId: "grn-studio", icon: "grid_on" },
-      { id: "goods-outwards", label: "Goods Outwards", moduleId: "wms", icon: "outbox" },
-      { id: "goods-outwards-sizewise", label: "Goods Outwards Size-wise", moduleId: "wms", icon: "view_module" },
+      { id: "goods-outwards", label: "Goods Outwards", moduleId: "goods-outwards", icon: "outbox" },
+      { id: "goods-outwards-sizewise", label: "Goods Outwards Size-wise", moduleId: "goods-outwards-sizewise", icon: "view_module" },
       { id: "pt-file-info", label: "PT / Transfer File Information", moduleId: "data-exchange", icon: "description" },
-      { id: "stock-shifting", label: "Stock Shifting", moduleId: "wms", icon: "forklift" },
+      { id: "stock-shifting", label: "Stock Shifting", moduleId: "stock-shifting", icon: "forklift" },
       { id: "stock-ledger", label: "Stock Ledger & Balance", moduleId: "stock-ledger", icon: "inventory_2", shortcutBadge: "Alt+4" },
       {
         id: "stock-take-group",

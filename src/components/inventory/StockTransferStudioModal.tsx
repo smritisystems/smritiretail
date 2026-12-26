@@ -23,6 +23,10 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { apiFetchV1 } from "../../lib/apiFetchV1";
+import {
+  allocateBatchesForTransfer,
+  type BatchStockEntry,
+} from "../../utils/stockTransferAllocation.ts";
 
 interface WarehouseOption {
   id: string;
@@ -121,13 +125,75 @@ export const StockTransferStudioModal: React.FC<StockTransferStudioModalProps> =
     }
     setSubmitting(true);
     try {
+      const qtyNum = Math.max(1, parseInt(form.qty, 10) || 1);
+      const rawSku = form.sku.trim();
+      let resolvedProductId = rawSku;
+      try {
+        const foundProducts = await apiFetchV1<any[]>(
+          `/inventory/search?q=${encodeURIComponent(rawSku)}&limit=5`
+        );
+        if (Array.isArray(foundProducts) && foundProducts.length > 0) {
+          const exact = foundProducts.find(
+            (p) =>
+              String(p.id).toLowerCase() === rawSku.toLowerCase() ||
+              String(p.sku || "").toLowerCase() === rawSku.toLowerCase() ||
+              String(p.barcode || "").toLowerCase() === rawSku.toLowerCase()
+          );
+          resolvedProductId = String((exact || foundProducts[0]).id);
+        }
+      } catch {
+        // Fallback to raw identifier when search is mocked/unavailable
+      }
+
+      let itemsPayload: Array<{
+        product_id: string;
+        batch_no: string;
+        quantity: number;
+        unit_cost?: number;
+      }> = [];
+      try {
+        const batches = await apiFetchV1<BatchStockEntry[]>(
+          `/wms/batch-stocks?warehouse_id=${encodeURIComponent(form.from_warehouse)}&product_id=${encodeURIComponent(resolvedProductId)}`
+        );
+        if (Array.isArray(batches) && batches.length > 0) {
+          const alloc = allocateBatchesForTransfer(
+            resolvedProductId,
+            form.from_warehouse,
+            qtyNum,
+            batches
+          );
+          if (alloc.shortfall > 0 && alloc.totalAvailable > 0) {
+            onNotification?.(
+              "Insufficient Stock",
+              `Only ${alloc.totalAvailable} units available in source godown.`,
+              "error"
+            );
+            setSubmitting(false);
+            return;
+          }
+          itemsPayload = alloc.lines;
+        }
+      } catch {
+        // Fallback below if batch-stocks cannot be queried
+      }
+
+      if (itemsPayload.length === 0) {
+        itemsPayload = [
+          {
+            product_id: resolvedProductId,
+            batch_no: "BATCH-DEFAULT",
+            quantity: qtyNum,
+          },
+        ];
+      }
+
       const t = await apiFetchV1<StockTransfer>("/wms/transfers", {
         method: "POST",
         body: JSON.stringify({
           source_warehouse_id: form.from_warehouse,
           dest_warehouse_id: form.to_warehouse,
           notes: form.notes,
-          items: [{ product_id: form.sku, batch_no: "BATCH-DEFAULT", quantity: parseInt(form.qty) || 1 }],
+          items: itemsPayload,
         }),
       });
       if (t) {
@@ -146,9 +212,25 @@ export const StockTransferStudioModal: React.FC<StockTransferStudioModalProps> =
     finally { setSubmitting(false); }
   };
 
-  const handleAction = async (id: string, action: "dispatch" | "receive") => {
+  const handleAction = async (transfer: StockTransfer, action: "dispatch" | "receive") => {
+    const id = transfer.transfer_id ?? transfer.id ?? "";
+    if (!id) return;
     try {
-      const t = await apiFetchV1<StockTransfer>(`/wms/transfers/${id}/${action}`, { method: "POST" });
+      const options: RequestInit =
+        action === "receive"
+          ? {
+              method: "POST",
+              body: JSON.stringify({
+                receipt_details: (transfer.items || []).map((it: any) => ({
+                  item_id: it.id,
+                  quantity_received: Number(it.quantity ?? it.qty ?? 0),
+                  quantity_shortage: 0,
+                  quantity_damaged: 0,
+                })),
+              }),
+            }
+          : { method: "POST", body: JSON.stringify({}) };
+      const t = await apiFetchV1<StockTransfer>(`/wms/transfers/${id}/${action}`, options);
       if (t) setTransfers((prev) => prev.map((x) => (x.transfer_id === id || x.id === id) ? t : x));
       onNotification?.("Updated", `Transfer ${action}ed.`, "success");
     } catch (e: any) { onNotification?.("Error", e?.message ?? `${action} failed.`, "error"); }
@@ -292,8 +374,8 @@ export const StockTransferStudioModal: React.FC<StockTransferStudioModalProps> =
                 </div>
                 <div className="flex items-center gap-2">
                   <span className={`text-[9px] font-bold px-2 py-1 rounded-full border ${STATUS_STYLE[t.status] ?? ""}`}>{t.status}</span>
-                  {t.status === "DRAFT" && transferId && <button onClick={() => handleAction(transferId, "dispatch")} className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white bg-amber-600 hover:bg-amber-500 transition-all">Dispatch</button>}
-                  {t.status === "DISPATCHED" && transferId && <button onClick={() => handleAction(transferId, "receive")}  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-all">Receive</button>}
+                  {t.status === "DRAFT" && transferId && <button onClick={() => handleAction(t, "dispatch")} className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white bg-amber-600 hover:bg-amber-500 transition-all">Dispatch</button>}
+                  {(t.status === "DISPATCHED" || t.status === "IN_TRANSIT") && transferId && <button onClick={() => handleAction(t, "receive")}  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-all">Receive</button>}
                 </div>
               </div>
             );

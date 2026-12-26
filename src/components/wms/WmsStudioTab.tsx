@@ -31,6 +31,8 @@ import {
   SupervisorAuthResult,
 } from "../billing/propos/ProPosSupervisorAuthModal.tsx";
 import { WmsRfScanTerminal } from "./WmsRfScanTerminal.tsx";
+import { SimpleStockShiftingWorkspace } from "./SimpleStockShiftingWorkspace.tsx";
+import { useLocationUiConfig } from "../../utils/locationPreferences.ts";
 import { GRID_PROFILES } from "../../services/gridInput/gridProfiles.ts";
 import type { ParsedGridRow, GridImportMode } from "../../services/gridInput/types.ts";
 import { 
@@ -237,11 +239,44 @@ interface DispatchManifest {
   notes?: string;
 }
 
+export type WmsInitialMode =
+  | "shifting"
+  | "outwards"
+  | "outwards-sizewise"
+  | "batches"
+  | "transfers";
+
 export const WmsStudioTab: React.FC<{
   currentUser?: any;
+  initialMode?: WmsInitialMode;
   onNotification?: (title: string, message: string, type?: "success" | "error" | "info" | "warning") => void;
-}> = ({ currentUser, onNotification }) => {
-  const [activeSubTab, setActiveSubTab] = useState<"batches" | "transfers" | "inward" | "fefo" | "audit" | "locations" | "rf" | "dispatch">("batches");
+}> = ({ currentUser, initialMode, onNotification }) => {
+  const locationUi = useLocationUiConfig();
+  const [forceEnterpriseWms, setForceEnterpriseWms] = useState(false);
+  const isSimpleMode = !locationUi.wmsAdvancedMode && !forceEnterpriseWms;
+  const simpleInitialMode: "shifting" | "outwards" | "outwards-sizewise" =
+    initialMode === "outwards" || initialMode === "transfers"
+      ? "outwards"
+      : initialMode === "outwards-sizewise"
+      ? "outwards-sizewise"
+      : "shifting";
+  const [activeSubTab, setActiveSubTab] = useState<"batches" | "transfers" | "inward" | "fefo" | "audit" | "locations" | "rf" | "dispatch">(
+    initialMode === "outwards" || initialMode === "outwards-sizewise" || initialMode === "transfers"
+      ? "transfers"
+      : "batches"
+  );
+
+  useEffect(() => {
+    if (
+      initialMode === "outwards" ||
+      initialMode === "outwards-sizewise" ||
+      initialMode === "transfers"
+    ) {
+      setActiveSubTab("transfers");
+    } else if (initialMode === "batches") {
+      setActiveSubTab("batches");
+    }
+  }, [initialMode]);
   const [warehouses, setWarehouses] = useState<Godown[]>([]);
   const [binLocationManagementEnabled, setBinLocationManagementEnabled] = useState(false);
   const [batchStocks, setBatchStocks] = useState<BatchStock[]>([]);
@@ -1107,24 +1142,39 @@ export const WmsStudioTab: React.FC<{
 
   return (
     <div className="flex flex-col h-full bg-theme-base text-theme-body font-sans select-none overflow-hidden">
-      {/* Header Banner */}
-      <div className="px-6 py-4 bg-theme-surface-1 border-b border-theme-divider flex items-center justify-between shrink-0 shadow-sm">
-        <div className="flex items-center space-x-3">
-          <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
-            <Warehouse className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-theme-text-primary tracking-wide flex items-center gap-2">
-              Distributor & Warehouse Management System (WMS)
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-mono border border-emerald-500/20">
-                {ENTERPRISE_BILLING_SUITE_VERSION_LABEL} Production Ready
-              </span>
-            </h2>
-            <p className="text-xs text-theme-muted mt-0.5">
-              Multi-godown batch inventory, FEFO order auto-allocation, inter-warehouse transfers & inward GRN
-            </p>
-          </div>
-        </div>
+      {isSimpleMode ? (
+        <SimpleStockShiftingWorkspace
+          warehouses={warehouses}
+          batchStocks={batchStocks}
+          transfers={transfers}
+          loading={loading}
+          initialMode={simpleInitialMode}
+          onRefresh={fetchWmsData}
+          onViewChallan={handleViewChallan}
+          onViewEwayBill={handleViewEwayBill}
+          onOpenEnterpriseWms={() => setForceEnterpriseWms(true)}
+          onNotification={onNotification}
+        />
+      ) : (
+        <>
+          {/* Header Banner */}
+          <div className="px-6 py-4 bg-theme-surface-1 border-b border-theme-divider flex items-center justify-between shrink-0 shadow-sm">
+            <div className="flex items-center space-x-3">
+              <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                <Warehouse className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-theme-text-primary tracking-wide flex items-center gap-2">
+                  Distributor & Warehouse Management System (WMS)
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-mono border border-emerald-500/20">
+                    {ENTERPRISE_BILLING_SUITE_VERSION_LABEL} Production Ready
+                  </span>
+                </h2>
+                <p className="text-xs text-theme-muted mt-0.5">
+                  Multi-godown batch inventory, FEFO order auto-allocation, inter-warehouse transfers & inward GRN
+                </p>
+              </div>
+            </div>
 
         {/* Sub-tab Switcher & Refresh */}
         <div className="flex items-center space-x-2">
@@ -1307,6 +1357,19 @@ export const WmsStudioTab: React.FC<{
             <Printer className="w-3.5 h-3.5" />
             <span className="hidden lg:inline">Print Labels</span>
           </button>
+
+          {!locationUi.wmsAdvancedMode && (
+            <button
+              type="button"
+              data-testid="back-to-simple-mode-btn"
+              onClick={() => setForceEnterpriseWms(false)}
+              className="px-2.5 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-400 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+              title="Return to Simple Shoper-Style Stock Shifting & Outwards"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Simple Mode</span>
+            </button>
+          )}
 
           <button
             onClick={fetchWmsData}
@@ -3139,6 +3202,9 @@ export const WmsStudioTab: React.FC<{
             )}
           </div>
         )}
+          </div>
+        </>
+      )}
 
         {/* Delivery Challan Modal (Rule 55 CGST Rules) */}
         {viewingChallan && (() => {
@@ -3454,7 +3520,6 @@ export const WmsStudioTab: React.FC<{
             onNotification={(title, msg, type) => onNotification?.(title, msg, type === "info" ? "success" : type)}
           />
         )}
-      </div>
       <ConfirmDialog
         isOpen={wmsConfirmAction !== null}
         title={

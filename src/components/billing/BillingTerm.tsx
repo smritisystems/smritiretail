@@ -25,6 +25,10 @@ import {
   pickDefaultDispatchWarehouse,
   type DispatchWarehouseOption,
 } from "../../utils/dispatchWarehouse.ts";
+import {
+  shouldAllowDispatchOverride,
+  useLocationUiConfig,
+} from "../../utils/locationPreferences.ts";
 import { ConfirmDialog } from "../ui/index.ts";
 import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
 import type { LookupResult } from "../../context/F2DispatcherContext.tsx";
@@ -431,6 +435,16 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     dispatchFromSnapshot: null
   });
   const [dispatchWarehouses, setDispatchWarehouses] = useState<DispatchWarehouseOption[]>([]);
+  const locationUi = useLocationUiConfig();
+  const activeDispatchWarehouse = useMemo(
+    () =>
+      dispatchWarehouses.find((w) => w.id === headerState.dispatchFromLocationId) || null,
+    [dispatchWarehouses, headerState.dispatchFromLocationId]
+  );
+  const showDispatchOverrideSelect = shouldAllowDispatchOverride(
+    dispatchWarehouses.length,
+    locationUi
+  );
   const [billingTransactionPolicy, setBillingTransactionPolicy] = useState<ResolvedBillingTransactionPolicy | null>(null);
   const [billingPolicyLoading, setBillingPolicyLoading] = useState(false);
   const [billingPolicyError, setBillingPolicyError] = useState<string | null>(null);
@@ -5973,40 +5987,52 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       {dispatchWarehouses.length > 0 && (
                         <div className="flex flex-col gap-0.5 flex-1 min-w-[190px]">
                           <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                            Dispatch Godown
+                            Dispatch {locationUi.locationCaption}
                           </span>
-                          <select
-                            aria-label="Dispatch Warehouse"
-                            data-testid="dispatch-warehouse-select"
-                            value={headerState.dispatchFromLocationId || ""}
-                            disabled={isReadOnlyView}
-                            onChange={e => {
-                              const selected = dispatchWarehouses.find(w => w.id === e.target.value);
-                              if (!selected) {
+                          {showDispatchOverrideSelect ? (
+                            <select
+                              aria-label="Dispatch Warehouse"
+                              data-testid="dispatch-warehouse-select"
+                              value={headerState.dispatchFromLocationId || ""}
+                              disabled={isReadOnlyView}
+                              onChange={e => {
+                                const selected = dispatchWarehouses.find(w => w.id === e.target.value);
+                                if (!selected) {
+                                  setHeaderState(prev => ({
+                                    ...prev,
+                                    dispatchFromLocationId: null,
+                                    dispatchFromName: null,
+                                    dispatchFromSnapshot: null,
+                                  }));
+                                  return;
+                                }
+                                const built = buildDispatchFromPayload(selected);
                                 setHeaderState(prev => ({
                                   ...prev,
-                                  dispatchFromLocationId: null,
-                                  dispatchFromName: null,
-                                  dispatchFromSnapshot: null,
+                                  dispatchFromLocationId: built.locationId,
+                                  dispatchFromName: `${selected.code} · ${built.locationName}`,
+                                  dispatchFromSnapshot: built.snapshot,
                                 }));
-                                return;
-                              }
-                              const built = buildDispatchFromPayload(selected);
-                              setHeaderState(prev => ({
-                                ...prev,
-                                dispatchFromLocationId: built.locationId,
-                                dispatchFromName: `${selected.code} · ${built.locationName}`,
-                                dispatchFromSnapshot: built.snapshot,
-                              }));
-                            }}
-                            className="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg h-8 px-2 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                          >
-                            {dispatchWarehouses.map(wh => (
-                              <option key={wh.id} value={wh.id}>
-                                [{wh.code}] {wh.name}
-                              </option>
-                            ))}
-                          </select>
+                              }}
+                              className="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg h-8 px-2 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                            >
+                              {dispatchWarehouses.map(wh => (
+                                <option key={wh.id} value={wh.id}>
+                                  [{wh.code}] {wh.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <div
+                              data-testid="dispatch-warehouse-badge"
+                              title={`Stock auto-deducts from branch default ${locationUi.locationCaption}. Enable LocationApplicable or EnableServiceLocation in System Parameters to switch during billing.`}
+                              className="h-8 px-2.5 flex items-center bg-slate-100 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200"
+                            >
+                              {activeDispatchWarehouse
+                                ? `[${activeDispatchWarehouse.code}] ${activeDispatchWarehouse.name}`
+                                : headerState.dispatchFromName || "Default Store Godown"}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

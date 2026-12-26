@@ -160,6 +160,9 @@ export const mapModuleId = (id: string): string => {
     "menu-dev-tracker": "dev-tracker",
     "menu-profiles": "profiles",
     "menu-wms": "wms",
+    "goods-outwards": "goods-outwards",
+    "goods-outwards-sizewise": "goods-outwards-sizewise",
+    "stock-shifting": "stock-shifting",
     billing: "billing-workspace",
     "billing-workspace": "billing-workspace",
     billing_workspace: "billing-workspace",
@@ -787,9 +790,15 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           onNavigateModule={(modId) => setActiveTab(mapModuleId(modId))}
         />
       );
+    case "goods-outwards":
+    case "stock-transfers":
+      return <WmsStudioTab currentUser={currentUser} initialMode="outwards" onNotification={addNotification} />;
+    case "goods-outwards-sizewise":
+      return <WmsStudioTab currentUser={currentUser} initialMode="outwards-sizewise" onNotification={addNotification} />;
+    case "stock-shifting":
+      return <WmsStudioTab currentUser={currentUser} initialMode="shifting" onNotification={addNotification} />;
     case "wms":
     case "wms-dashboard":
-    case "stock-transfers":
     case "warehouse-management":
       return <WmsStudioTab currentUser={currentUser} onNotification={addNotification} />;
     case "company-setup":
