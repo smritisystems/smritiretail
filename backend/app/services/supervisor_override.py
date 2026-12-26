@@ -331,6 +331,7 @@ async def verify_supervisor_override_token(
     require_max_amount_binding: bool = False,
     control_db: Optional[AsyncSession] = None,
     consume: bool = True,
+    commit_on_consume: bool = False,
 ) -> Dict[str, Any]:
     """
     Verify signature, short-lived expiry, company binding, operator user binding,
@@ -494,6 +495,9 @@ async def verify_supervisor_override_token(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Supervisor override authorization has already been used.",
         )
+
+    if consume and commit_on_consume and isinstance(control_db, AsyncSession) and hasattr(control_db, "commit"):
+        await control_db.commit()
 
     if consume:
         with _state_lock:

@@ -20,6 +20,22 @@ from app.api.v1.universal_master import resolve_item
 from app.services.product_resolution_service import ProductResolutionService
 
 
+class _FakeScalars:
+    def all(self):
+        return []
+
+    def first(self):
+        return None
+
+
+class _FakeBeginNested:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
 class _FakeResult:
     def __init__(self, row_dict):
         self._row = SimpleNamespace(_mapping=row_dict) if row_dict is not None else None
@@ -27,11 +43,26 @@ class _FakeResult:
     def fetchone(self):
         return self._row
 
+    def fetchall(self):
+        return []
+
+    def scalar_one_or_none(self):
+        return None
+
+    def scalar(self):
+        return 0.0
+
+    def scalars(self):
+        return _FakeScalars()
+
 
 class _FakeAsyncSession:
     def __init__(self, canonical_row):
         self.canonical_row = canonical_row
         self.queries = []
+
+    def begin_nested(self):
+        return _FakeBeginNested()
 
     async def execute(self, stmt, params=None):
         self.queries.append(str(stmt))

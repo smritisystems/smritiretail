@@ -20,15 +20,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest
 from conftest import utmih_delete_stock_movements
+from fastapi import HTTPException
+from decimal import Decimal
 from sqlalchemy import delete, select
+import uuid
 
 from app.db.session import get_company_sessionmaker
 from app.db.tenant_harness import EphemeralTenantHarness
 from app.models.crm import Customer
-from app.models.inventory import Product, StockMovement
+from app.models.inventory import Product, ProductBatchStock, StockMovement, Warehouse
 from app.models.sales import SalesInvoice, SalesInvoiceItem
 from app.models.tenant import Branch, Company
 from app.services.sales_ledger_svc import UnifiedSalesLedgerService
+from app.services.stock_ledger import InternalCost, MovementRequest, StockLedger
 
 
 @pytest.fixture(scope="module")
@@ -51,9 +55,10 @@ def isolated_company_sessionmaker(isolated_company_database):
 async def _cleanup_test_sales(session):
     await utmih_delete_stock_movements(
         session,
-        "remarks LIKE :remarks",
-        {"remarks": "%TEST-INV%"},
+        "remarks LIKE :remarks OR product_id = :prod_id",
+        {"remarks": "%TEST-INV%", "prod_id": "prod_sales_test_01"},
     )
+    await session.execute(delete(ProductBatchStock).where(ProductBatchStock.product_id == "prod_sales_test_01"))
     invoice_ids = select(SalesInvoice.id).where(SalesInvoice.invoice_no.like("TEST-INV-%"))
     await session.execute(delete(SalesInvoiceItem).where(SalesInvoiceItem.invoice_id.in_(invoice_ids)))
     await session.execute(delete(SalesInvoice).where(SalesInvoice.invoice_no.like("TEST-INV-%")))
@@ -61,7 +66,7 @@ async def _cleanup_test_sales(session):
 
 @pytest.fixture(autouse=True)
 async def cleanup_and_setup_test_sales(isolated_company_database, isolated_company_sessionmaker):
-    """Clean up and set up test customer and test sales invoices."""
+    """Clean up and set up test customer, dispatch warehouse, opening stock, and test sales invoices."""
     test_databases = [
         ("smriti_test_001", get_company_sessionmaker("smriti_test_001")),
         (isolated_company_database, isolated_company_sessionmaker),
@@ -75,7 +80,29 @@ async def cleanup_and_setup_test_sales(isolated_company_database, isolated_compa
                     session.add(Branch(id="MAIN", company_id="COMP-001", name="Main Branch", code="MAIN"))
                 await session.flush()
             await _cleanup_test_sales(session)
-            
+
+            # Ensure valid dispatch warehouse exists for test tenant DB
+            wh = (
+                await session.execute(select(Warehouse).where(Warehouse.id == "WH-SALES-LEDGER-01"))
+            ).scalar_one_or_none()
+            if not wh:
+                wh = Warehouse(
+                    id="WH-SALES-LEDGER-01",
+                    uuid=str(uuid.uuid4()),
+                    company_id="COMP-001",
+                    branch_id="MAIN",
+                    code="WH-SL-01",
+                    name="Sales Ledger Test Depot",
+                    address="100 Ledger Park",
+                    city="Mumbai",
+                    state="Maharashtra",
+                    pincode="400001",
+                    is_active=True,
+                    is_deleted=False,
+                )
+                session.add(wh)
+                await session.flush()
+
             # Ensure test customer exists
             cust_stmt = select(Customer).where(Customer.id == "cust_sales_test_01")
             cust = (await session.execute(cust_stmt)).scalar_one_or_none()
@@ -107,11 +134,32 @@ async def cleanup_and_setup_test_sales(isolated_company_database, isolated_compa
                     price=1000.00,
                     mrp=1200.00,
                     cost_price=500.00,
-                    stock=50,
+                    stock=0,
                     is_active=True,
                     is_deleted=False
                 )
                 session.add(prod)
+                await session.flush()
+
+            # Seed authoritative opening stock (50 units) via StockLedger so negative-stock rule stays intact
+            await StockLedger.post(
+                session,
+                MovementRequest(
+                    company_id="COMP-001",
+                    branch_id="MAIN",
+                    product_id=prod.id,
+                    movement_type="OPENING_STOCK",
+                    quantity=Decimal("50.00"),
+                    reference_doc_type="OPENING_STOCK",
+                    reference_doc_id=f"OPEN-SL-{uuid.uuid4().hex[:8]}",
+                    warehouse_id=wh.id,
+                    batch_no="DEFAULT",
+                    internal_cost=InternalCost(unit_cost=Decimal("500.00"), cost_source="PRODUCT_COST"),
+                    remarks="Opening stock for sales ledger tests",
+                    source_module="TestFixture",
+                    user="SYSTEM",
+                ),
+            )
 
             await session.commit()
     yield
@@ -132,6 +180,8 @@ async def test_b2b_sales_invoice_posting_and_stock_debit():
         invoice = await UnifiedSalesLedgerService.post_sales_invoice(
             session=session,
             company_id="COMP-001",
+            branch_id="MAIN",
+            warehouse_id="WH-SALES-LEDGER-01",
             invoice_no="TEST-INV-B2B-01",
             customer_id="cust_sales_test_01",
             customer_name="Maharashtra Retailers Association",
@@ -189,6 +239,8 @@ async def test_interstate_sales_invoice_igst_calculation():
         invoice = await UnifiedSalesLedgerService.post_sales_invoice(
             session=session,
             company_id="COMP-001",
+            branch_id="MAIN",
+            warehouse_id="WH-SALES-LEDGER-01",
             invoice_no="TEST-INV-IGST-02",
             customer_id="cust_sales_test_01",
             customer_name="Gujarat Distribution Hub",
@@ -230,6 +282,8 @@ async def test_invoice_cancellation_and_stock_reversal():
         invoice = await UnifiedSalesLedgerService.post_sales_invoice(
             session=session,
             company_id="COMP-001",
+            branch_id="MAIN",
+            warehouse_id="WH-SALES-LEDGER-01",
             invoice_no="TEST-INV-CANCEL-03",
             customer_id="cust_sales_test_01",
             items_data=[
@@ -251,7 +305,8 @@ async def test_invoice_cancellation_and_stock_reversal():
             session=session,
             company_id="COMP-001",
             invoice_no="TEST-INV-CANCEL-03",
-            reason="Customer Order Cancelled"
+            reason="Customer Order Cancelled",
+            branch_id="MAIN",
         )
         assert cancelled.status == "Cancelled"
 
@@ -277,6 +332,8 @@ async def test_sales_invoice_tenant_isolation(isolated_company_database, isolate
         inv_iso = await UnifiedSalesLedgerService.post_sales_invoice(
             session=s1,
             company_id="COMP-001",
+            branch_id="MAIN",
+            warehouse_id="WH-SALES-LEDGER-01",
             invoice_no="TEST-INV-ISO-04",
             customer_id="cust_sales_test_01",
             items_data=[
@@ -296,3 +353,33 @@ async def test_sales_invoice_tenant_isolation(isolated_company_database, isolate
         stmt2 = select(SalesInvoice).where(SalesInvoice.invoice_no == "TEST-INV-ISO-04")
         inv2 = (await s2.execute(stmt2)).scalar_one_or_none()
         assert inv2 is None, "Invoice from smriti_test_001 must not leak into the isolated tenant DB!"
+
+
+@pytest.mark.asyncio
+async def test_sales_ledger_rejects_sale_exceeding_opening_stock():
+    """Negative rule proof: UnifiedSalesLedgerService still rejects sales when qty > on-hand stock."""
+    session_factory = get_company_sessionmaker("smriti_test_001")
+    async with session_factory() as session:
+        prod = (await session.execute(select(Product).where(Product.code == "PROD-SALES-TEST-01"))).scalar_one()
+
+        with pytest.raises(HTTPException) as exc_info:
+            await UnifiedSalesLedgerService.post_sales_invoice(
+                session=session,
+                company_id="COMP-001",
+                branch_id="MAIN",
+                warehouse_id="WH-SALES-LEDGER-01",
+                invoice_no="TEST-INV-INSUFFICIENT-05",
+                customer_id="cust_sales_test_01",
+                items_data=[
+                    {
+                        "product_id": prod.id,
+                        "code": prod.code,
+                        "name": prod.name,
+                        "quantity": 100.0,
+                        "price": 1000.00,
+                        "gst_rate": 18.0,
+                    }
+                ],
+            )
+        assert exc_info.value.status_code == 400
+        assert "INSUFFICIENT_STOCK" in str(exc_info.value.detail)

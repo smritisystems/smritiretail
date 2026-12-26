@@ -54,6 +54,7 @@ class DummyUser:
 
 class DummyStaffPlacementCreate(BaseModel):
     placement_type: str
+    participant_id: str | None = None
     internal_branch_id: str | None = None
     internal_store_id: str | None = None
     host_customer_id: str | None = None

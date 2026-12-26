@@ -117,11 +117,10 @@ async def commit_source_billing(
             expected_actions=BILLING_OVERRIDE_ACTIONS,
             control_db=control_db,
             consume=True,
+            commit_on_consume=True,
         )
         verified_override_action = claims.get("action_type")
         verified_supervisor_id = claims.get("supervisor_user_id")
-        if hasattr(control_db, "commit"):
-            await control_db.commit()
 
     credit_override_requested = bool(request.invoice.credit_override_reason or raw_override_code) and (
         (request.invoice.payment_mode or "").strip().upper() in {"CREDIT", "ON_ACCOUNT"}
@@ -460,11 +459,10 @@ async def checkout(
             expected_actions=BILLING_OVERRIDE_ACTIONS,
             control_db=control_db,
             consume=True,
+            commit_on_consume=True,
         )
         verified_override_action = claims.get("action_type")
         verified_supervisor_id = claims.get("supervisor_user_id")
-        if hasattr(control_db, "commit"):
-            await control_db.commit()
 
     credit_override_requested = bool(req.credit_override_reason or req.context.supervisor_override_code) and (
         (req.payment_mode or "").strip().upper() in {"CREDIT", "ON_ACCOUNT"}

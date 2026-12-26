@@ -19,7 +19,7 @@ import asyncio
 from decimal import Decimal
 from datetime import datetime, timezone
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 sys.path.insert(0, "backend")
 from app.main import app
@@ -85,9 +85,10 @@ async def test_simultaneous_last_unit_sale_oversell_conflict():
         company_id = "COMP-001"
         prod_id = f"prod_soak_{uuid.uuid4().hex[:8]}"
 
+        sysparam_id = f"sysparam_neg_stock_{uuid.uuid4().hex[:8]}"
         db.add(
             SystemParameter(
-                id=f"sysparam_neg_stock_{uuid.uuid4().hex[:8]}",
+                id=sysparam_id,
                 company_id=company_id,
                 param_code="SMRITI.STOCK.ALLOW_NEGATIVE_STOCK",
                 canonical_code="SMRITI.STOCK.ALLOW_NEGATIVE_STOCK",
@@ -127,59 +128,75 @@ async def test_simultaneous_last_unit_sale_oversell_conflict():
         await seed_opening_stock(db, prod, 1)
         await db.commit()
 
-        # Terminal 1 syncs Sale 1 (Qty = 1) -> Stock decreases to 0
-        item1 = SyncOperationItem(
-            client_id=f"tx_term1_{uuid.uuid4().hex[:8]}",
-            invoice_no=f"POS1-INV-{uuid.uuid4().hex[:6]}",
-            customer_id="CUST-WALKIN",
-            items=[{"product_id": prod_id, "name": prod.name, "qty": 1, "price": 1000.00}],
-            payment_mode="CASH"
-        )
-        batch1 = SyncBatchRequest(batch_id=f"batch_{uuid.uuid4().hex[:6]}", terminal_id="POS-01", transactions=[item1])
-        res1 = await OfflineConflictResolutionEngine.resolve_sync_batch(db, company_id, "BR-001", batch1)
-        await db.commit()
+        try:
+            # Terminal 1 syncs Sale 1 (Qty = 1) -> Stock decreases to 0
+            item1 = SyncOperationItem(
+                client_id=f"tx_term1_{uuid.uuid4().hex[:8]}",
+                invoice_no=f"POS1-INV-{uuid.uuid4().hex[:6]}",
+                customer_id="CUST-WALKIN",
+                items=[{"product_id": prod_id, "name": prod.name, "qty": 1, "price": 1000.00}],
+                payment_mode="CASH"
+            )
+            batch1 = SyncBatchRequest(
+                batch_id=f"batch_{uuid.uuid4().hex[:6]}", terminal_id="POS-01", transactions=[item1]
+            )
+            res1 = await OfflineConflictResolutionEngine.resolve_sync_batch(db, company_id, "BR-001", batch1)
+            await db.commit()
 
-        assert res1.accepted_count == 1
-        assert res1.results[0].status == SyncResolutionStatus.ACCEPTED
+            assert res1.accepted_count == 1
+            assert res1.results[0].status == SyncResolutionStatus.ACCEPTED
 
-        # Verify stock decreased to 0 after Sale 1
-        await db.refresh(prod)
-        assert prod.stock == 0
+            # Verify stock decreased to 0 after Sale 1
+            await db.refresh(prod)
+            assert prod.stock == 0
 
-        # Terminal 2 syncs Sale 2 (Qty = 1) with allow_negative_stock=True (Tier 1 + 4 Warning) -> Stock becomes -1
-        item2 = SyncOperationItem(
-            client_id=f"tx_term2_{uuid.uuid4().hex[:8]}",
-            invoice_no=f"POS2-INV-{uuid.uuid4().hex[:6]}",
-            customer_id="CUST-WALKIN",
-            items=[{"product_id": prod_id, "name": prod.name, "qty": 1, "price": 1000.00}],
-            payment_mode="CASH"
-        )
-        batch2 = SyncBatchRequest(batch_id=f"batch_{uuid.uuid4().hex[:6]}", terminal_id="POS-02", allow_negative_stock=True, transactions=[item2])
-        res2 = await OfflineConflictResolutionEngine.resolve_sync_batch(db, company_id, "BR-001", batch2)
-        await db.commit()
+            # Terminal 2 syncs Sale 2 (Qty = 1) with allow_negative_stock=True (Tier 1 + 4 Warning) -> Stock becomes -1
+            item2 = SyncOperationItem(
+                client_id=f"tx_term2_{uuid.uuid4().hex[:8]}",
+                invoice_no=f"POS2-INV-{uuid.uuid4().hex[:6]}",
+                customer_id="CUST-WALKIN",
+                items=[{"product_id": prod_id, "name": prod.name, "qty": 1, "price": 1000.00}],
+                payment_mode="CASH"
+            )
+            batch2 = SyncBatchRequest(
+                batch_id=f"batch_{uuid.uuid4().hex[:6]}",
+                terminal_id="POS-02",
+                allow_negative_stock=True,
+                transactions=[item2],
+            )
+            res2 = await OfflineConflictResolutionEngine.resolve_sync_batch(db, company_id, "BR-001", batch2)
+            await db.commit()
 
-        assert res2.accepted_warn_count == 1
-        assert res2.results[0].status == SyncResolutionStatus.ACCEPTED_WARN
-        assert res2.results[0].conflict_category == SyncConflictCategory.INVENTORY_STOCK
+            assert res2.accepted_warn_count == 1
+            assert res2.results[0].status == SyncResolutionStatus.ACCEPTED_WARN
+            assert res2.results[0].conflict_category == SyncConflictCategory.INVENTORY_STOCK
 
-        await db.refresh(prod)
-        assert prod.stock == -1
+            await db.refresh(prod)
+            assert prod.stock == -1
 
-        # Terminal 3 syncs Sale 3 with allow_negative_stock=False (Escalation to Reconciliation Queue)
-        item3 = SyncOperationItem(
-            client_id=f"tx_term3_{uuid.uuid4().hex[:8]}",
-            invoice_no=f"POS3-INV-{uuid.uuid4().hex[:6]}",
-            customer_id="CUST-WALKIN",
-            items=[{"product_id": prod_id, "name": prod.name, "qty": 1, "price": 1000.00}],
-            payment_mode="CASH"
-        )
-        batch3 = SyncBatchRequest(batch_id=f"batch_{uuid.uuid4().hex[:6]}", terminal_id="POS-03", allow_negative_stock=False, transactions=[item3])
-        res3 = await OfflineConflictResolutionEngine.resolve_sync_batch(db, company_id, "BR-001", batch3)
-        await db.commit()
+            # Terminal 3 syncs Sale 3 with allow_negative_stock=False (Escalation to Reconciliation Queue)
+            item3 = SyncOperationItem(
+                client_id=f"tx_term3_{uuid.uuid4().hex[:8]}",
+                invoice_no=f"POS3-INV-{uuid.uuid4().hex[:6]}",
+                customer_id="CUST-WALKIN",
+                items=[{"product_id": prod_id, "name": prod.name, "qty": 1, "price": 1000.00}],
+                payment_mode="CASH"
+            )
+            batch3 = SyncBatchRequest(
+                batch_id=f"batch_{uuid.uuid4().hex[:6]}",
+                terminal_id="POS-03",
+                allow_negative_stock=False,
+                transactions=[item3],
+            )
+            res3 = await OfflineConflictResolutionEngine.resolve_sync_batch(db, company_id, "BR-001", batch3)
+            await db.commit()
 
-        assert res3.needs_review_count == 1
-        assert res3.results[0].status == SyncResolutionStatus.NEEDS_REVIEW
-        assert res3.results[0].resolution_strategy == SyncConflictResolutionStrategy.RECONCILIATION_QUEUE
+            assert res3.needs_review_count == 1
+            assert res3.results[0].status == SyncResolutionStatus.NEEDS_REVIEW
+            assert res3.results[0].resolution_strategy == SyncConflictResolutionStrategy.RECONCILIATION_QUEUE
+        finally:
+            await db.execute(delete(SystemParameter).where(SystemParameter.id == sysparam_id))
+            await db.commit()
 
 
 @pytest.mark.asyncio
