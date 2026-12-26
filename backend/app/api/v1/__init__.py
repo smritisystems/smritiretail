@@ -72,5 +72,8 @@ from . import (
     store_day,
     clearing,
     credit_settlement,
+    retail_floor,
+    franchisee,
+    supervisory,
 )
 

@@ -226,12 +226,35 @@ describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () 
     expect(FEATURE_FLAGS.ENABLE_CC_BATCH_CLEARING).toBe(true);
     expect(FEATURE_FLAGS.ENABLE_CREDIT_SALE_CLEAR_CN).toBe(true);
     expect(FEATURE_FLAGS.ENABLE_CREDIT_SALE_OPENING).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_SALES_ADVICE_SLIPS).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_WALKIN_REGISTER).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_SERVICE_ORDER).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_ITEM_TRACKER).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_REMOTE_ITEM_SEARCH).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_FRANCHISEE_REMITTANCE).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_SUPERVISORY_REOPEN_DAY).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_SUPERVISORY_RECLASS).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_SUPERVISORY_TAX_RECOMPUTE).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_SUPERVISORY_COST_VARIANCE).toBe(true);
     expect(visibleIds.has('till-open-drawer')).toBe(true);
     expect(visibleIds.has('till-reprint')).toBe(true);
     expect(visibleIds.has('change-payment-mode')).toBe(true);
     expect(visibleIds.has('cc-submission')).toBe(true);
     expect(visibleIds.has('cc-realisation')).toBe(true);
     expect(visibleIds.has('credit-sale-clear-cn')).toBe(true);
+    expect(visibleIds.has('sales-advice-slips')).toBe(true);
+    expect(visibleIds.has('walkin-entry')).toBe(true);
+    expect(visibleIds.has('service-order')).toBe(true);
+    expect(visibleIds.has('item-tracker')).toBe(true);
+    expect(visibleIds.has('remote-item-search')).toBe(true);
+    expect(visibleIds.has('fran-payments-ho')).toBe(true);
+    expect(visibleIds.has('fran-payin-slip')).toBe(true);
+    expect(visibleIds.has('fran-outstanding')).toBe(true);
+    expect(visibleIds.has('sup-reopen-day')).toBe(true);
+    expect(visibleIds.has('sup-item-reclass')).toBe(true);
+    expect(visibleIds.has('sup-tax-recompute')).toBe(true);
+    expect(visibleIds.has('sup-cost-variance')).toBe(true);
+    expect(visibleIds.has('sup-data-rebuild')).toBe(true);
 
     // Simulate live resolved menu IDs from /api/v1/menus/resolved (without dedicated Phase 3 rows)
     const baselineResolved = filterNavigationTree(ENTERPRISE_MENU_ITEMS, [
@@ -245,25 +268,6 @@ describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () 
     expect(baselineVisibleIds.has('cc-realisation')).toBe(true);
     expect(baselineVisibleIds.has('credit-sale-clear-cn')).toBe(true);
     expect(baselineVisibleIds.has('credit-sale-opening')).toBe(true);
-
-    // Unimplemented Phase 3+ items MUST still be hidden by default
-    const hiddenModules = [
-      'fran-payments-ho',
-      'fran-payin-slip',
-      'fran-outstanding',
-      'service-order',
-      'walkin-entry',
-      'sup-item-reclass',
-      'sup-cost-variance',
-      'sup-tax-recompute',
-      'sup-year-end',
-      'sup-db-archival',
-      'sup-reopen-day',
-      'sup-data-rebuild',
-    ];
-    for (const mod of hiddenModules) {
-      expect(visibleIds.has(mod)).toBe(false);
-    }
 
     // Raw catalog items MUST never point placeholder items to unrelated screens
     const rawEntries = flattenMenuSearchCatalog(ENTERPRISE_MENU_ITEMS);

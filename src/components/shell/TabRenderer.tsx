@@ -96,6 +96,13 @@ const SalesFactorsStudioTab = lazy(() => import("../pricing/SalesFactorsStudioTa
 const CostTruthDashboardTab = lazy(() => import("../finance/CostTruthDashboardTab.tsx").then(m => ({ default: m.CostTruthDashboardTab })));
 const CardClearingWorkspace = lazy(() => import("../finance/CardClearingWorkspace.tsx").then(m => ({ default: m.CardClearingWorkspace })));
 const CreditSaleSettlementWorkspace = lazy(() => import("../finance/CreditSaleSettlementWorkspace.tsx").then(m => ({ default: m.CreditSaleSettlementWorkspace })));
+const SalesAdviceSlipsWorkspace = lazy(() => import("../sales/SalesAdviceSlipsWorkspace.tsx").then(m => ({ default: m.SalesAdviceSlipsWorkspace })));
+const WalkinRegisterWorkspace = lazy(() => import("../sales/WalkinRegisterWorkspace.tsx").then(m => ({ default: m.WalkinRegisterWorkspace })));
+const ServiceOrderWorkspace = lazy(() => import("../sales/ServiceOrderWorkspace.tsx").then(m => ({ default: m.ServiceOrderWorkspace })));
+const ItemTrackerWorkspace = lazy(() => import("../inventory/ItemTrackerWorkspace.tsx").then(m => ({ default: m.ItemTrackerWorkspace })));
+const RemoteItemSearchWorkspace = lazy(() => import("../inventory/RemoteItemSearchWorkspace.tsx").then(m => ({ default: m.RemoteItemSearchWorkspace })));
+const FranchiseeAccountsWorkspace = lazy(() => import("../finance/FranchiseeAccountsWorkspace.tsx").then(m => ({ default: m.FranchiseeAccountsWorkspace })));
+const SupervisoryUtilitiesWorkspace = lazy(() => import("../admin/SupervisoryUtilitiesWorkspace.tsx").then(m => ({ default: m.SupervisoryUtilitiesWorkspace })));
 const GstTaxMappingStudio = lazy(() => import("../catalogue/GstTaxMappingStudio.tsx").then(m => ({ default: m.GstTaxMappingStudio })));
 const PaymentModesStudio = lazy(() => import("../catalogue/PaymentModesStudio.tsx").then(m => ({ default: m.PaymentModesStudio })));
 const MerchandiseHierarchyTab = lazy(() => import("../catalogue/MerchandiseHierarchyTab.tsx").then(m => ({ default: m.MerchandiseHierarchyTab })));
@@ -1021,31 +1028,34 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
       return <CreditSaleSettlementWorkspace key="cs-open" initialTab="OPENING_BALANCE" onNotification={addNotification} />;
     case "credit-sale-clear-cn":
       return <CreditSaleSettlementWorkspace key="cs-cn" initialTab="CLEAR_CN" onNotification={addNotification} />;
-    case "fran-payments-ho":
-    case "fran-outstanding":
-    case "fran-payin-slip":
-    case "service-order":
-    case "walkin-entry":
     case "sales-advice-slips":
+      return <SalesAdviceSlipsWorkspace key="sales-advice-slips" onNotification={addNotification} />;
+    case "walkin-entry":
+      return <WalkinRegisterWorkspace key="walkin-entry" onNotification={addNotification} />;
+    case "service-order":
+      return <ServiceOrderWorkspace key="service-order" onNotification={addNotification} />;
     case "item-tracker":
+      return <ItemTrackerWorkspace key="item-tracker" onNotification={addNotification} />;
     case "remote-item-search":
-    case "sup-data-rebuild":
-    case "sup-cost-variance":
-    case "sup-year-end":
+      return <RemoteItemSearchWorkspace key="remote-item-search" onNotification={addNotification} />;
+    case "fran-payments-ho":
+      return <FranchiseeAccountsWorkspace key="fran-ho" initialTab="PAYMENTS_HO" onNotification={addNotification} />;
+    case "fran-outstanding":
+      return <FranchiseeAccountsWorkspace key="fran-out" initialTab="OUTSTANDING" onNotification={addNotification} />;
+    case "fran-payin-slip":
+      return <FranchiseeAccountsWorkspace key="fran-pis" initialTab="PAYIN_SLIP" onNotification={addNotification} />;
     case "sup-reopen-day":
-    case "sup-db-archival":
+      return <SupervisoryUtilitiesWorkspace key="sup-reopen" initialTab="REOPEN_DAY" onNotification={addNotification} />;
     case "sup-item-reclass":
+      return <SupervisoryUtilitiesWorkspace key="sup-reclass" initialTab="RECLASSIFY" onNotification={addNotification} />;
     case "sup-tax-recompute":
-      return (
-        <div className="p-6 max-w-xl mx-auto mt-10 bg-white dark:bg-[#191c1e] border border-[#c4c5d5] dark:border-[#444653] rounded-xl text-xs space-y-2">
-          <div className="font-bold text-sm text-[#191c1d] dark:text-white">
-            Module Disabled by Feature Flag ({tabId})
-          </div>
-          <p className="text-[#565e74] dark:text-[#bec6e0]">
-            This workflow is scheduled for a later phase and is disabled in the current release.
-          </p>
-        </div>
-      );
+      return <SupervisoryUtilitiesWorkspace key="sup-tax" initialTab="TAX_RECOMPUTE" onNotification={addNotification} />;
+    case "sup-cost-variance":
+      return <SupervisoryUtilitiesWorkspace key="sup-cost" initialTab="COST_VARIANCE" onNotification={addNotification} />;
+    case "sup-data-rebuild":
+    case "sup-year-end":
+    case "sup-db-archival":
+      return <SupervisoryUtilitiesWorkspace key={`sup-${tabId}`} initialTab="REBUILD_READINESS" onNotification={addNotification} />;
     default:
       return <div className="p-4 text-theme-muted font-mono text-xs">Tab {tabId} not found.</div>;
   }

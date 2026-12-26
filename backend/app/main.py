@@ -76,7 +76,10 @@ from .api.v1 import (
     einvoice,
     exchange,
     finance,
+    franchisee,
     fulfillment,
+    retail_floor,
+    supervisory,
     gift_cards,
     governance,
     governed_logic,
@@ -471,6 +474,9 @@ _ROUTER_REGISTRY = [
     (pos_tills,             "/pos/tills",            ["POS Till Accountability"]),
     (clearing,              "/clearing",             ["Card Acquirer Clearing"]),
     (credit_settlement,     "/credit-settlements",   ["Credit Sale & CN Settlement"]),
+    (retail_floor,          "/retail-floor",         ["Retail Floor Operations"]),
+    (franchisee,            "/franchisee",           ["Franchisee Accounts & Remittances"]),
+    (supervisory,           "/supervisory",          ["Supervisory Admin Utilities"]),
 
     # --- Masters & Configuration ---
     (localization,                          "",                      ["Control Plane Reference Data & Localization"]),
