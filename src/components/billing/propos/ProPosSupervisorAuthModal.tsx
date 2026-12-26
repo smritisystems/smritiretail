@@ -26,7 +26,9 @@ export type SupervisorActionType =
   | "BLIND_RETURN"
   | "EXPIRED_RETURN_WINDOW"
   | "SALES_RETURN_OVERRIDE"
-  | "WMS_DISPATCH_OVERRIDE";
+  | "WMS_DISPATCH_OVERRIDE"
+  | "CHANGE_PAYMENT_MODE"
+  | "NO_SALE_DRAWER_OPEN";
 
 export interface SupervisorAuthResult {
   supervisor_id: string;
@@ -81,6 +83,8 @@ export const ProPosSupervisorAuthModal: React.FC<ProPosSupervisorAuthModalProps>
     EXPIRED_RETURN_WINDOW: "Supervisor PIN: Expired Return Window Override",
     SALES_RETURN_OVERRIDE: "Supervisor PIN: Sales Return Override Approval",
     WMS_DISPATCH_OVERRIDE: "Supervisor PIN: WMS Partial Dispatch Override",
+    CHANGE_PAYMENT_MODE: "Supervisor PIN: Post-Bill Payment Mode Amendment",
+    NO_SALE_DRAWER_OPEN: "Supervisor PIN: Audited No-Sale Drawer Kick",
   };
 
   const handleKeypadPress = (val: string) => {

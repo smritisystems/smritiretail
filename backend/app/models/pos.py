@@ -13,7 +13,7 @@ Classification: Internal
 """
 
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, Column, String, Numeric, ForeignKey, Text, DateTime, Integer, Date
+from sqlalchemy import Boolean, CheckConstraint, Column, String, Numeric, ForeignKey, Text, DateTime, Integer, Date, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 from ..db.base import BaseEntity, Base
@@ -38,6 +38,9 @@ class CashRegister(BaseEntity):
     warehouse_id = Column(String(50), ForeignKey("warehouses.id", ondelete="SET NULL"), nullable=True, index=True)
     warehouse = Column(String(100), nullable=True)           # serving warehouse code (compat)
     is_locked = Column(Boolean, default=False, nullable=False)  # terminal lock
+    max_cash_limit = Column(Numeric(15, 2), nullable=True)
+    alert_threshold_pct = Column(Integer, nullable=False, default=85, server_default=text("85"))
+    is_center_cash = Column(Boolean, nullable=False, default=False, server_default=text("false"))
 
     warehouse_rel = relationship("Warehouse", foreign_keys=[warehouse_id])
 
@@ -111,9 +114,38 @@ class ShiftCashTransaction(BaseEntity):
     gl_voucher_no    = Column(String(100), nullable=True)
     receipt_ref      = Column(String(100), nullable=True)
     idempotency_key  = Column(String(100), nullable=True, index=True)
+    from_register_id = Column(String(50), ForeignKey("cash_registers.id", ondelete="RESTRICT"), nullable=True)
+    to_register_id   = Column(String(50), ForeignKey("cash_registers.id", ondelete="RESTRICT"), nullable=True)
+    denomination_breakdown_json = Column(JSONB, nullable=True)
+    event_subtype    = Column(String(50), nullable=True)
 
     # Relationships
     shift            = relationship("Shift", back_populates="cash_transactions")
+
+
+class TillDrawerEvent(Base):
+    """
+    Immutable audit log of every manual no-sale cash drawer kick at a POS till.
+    """
+    __tablename__ = "till_drawer_events"
+    __table_args__ = (
+        CheckConstraint(
+            "length(trim(reason_code)) > 0 AND length(trim(reason_text)) > 0",
+            name="ck_till_drawer_events_nonempty_reason",
+        ),
+    )
+
+    id                    = Column(String(50), primary_key=True)
+    company_id            = Column(String(50), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True)
+    branch_id             = Column(String(50), ForeignKey("branches.id", ondelete="RESTRICT"), nullable=True)
+    register_id           = Column(String(50), ForeignKey("cash_registers.id", ondelete="RESTRICT"), nullable=False, index=True)
+    shift_id              = Column(String(50), ForeignKey("shifts.id", ondelete="RESTRICT"), nullable=False, index=True)
+    user_id               = Column(String(50), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    reason_code           = Column(String(50), nullable=False)
+    reason_text           = Column(Text, nullable=False)
+    hardware_command_sent = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    supervisor_auth_id    = Column(String(50), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    created_at            = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class POSParkedCart(BaseEntity):

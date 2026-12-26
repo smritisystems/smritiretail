@@ -92,6 +92,7 @@ import {
   SmritiBillPrefixService,
   BillPrefixResolveResult
 } from "../../services/smritiBillPrefixService.ts";
+import { TillCashStatusBadge } from "./propos/TillCashStatusBadge.tsx";
 import { SmritiInvoiceSettlementModal } from "./InvoiceSettlementD.tsx";
 import { BillingHelpModal, type BillingHelpSectionId } from "./BillingHelpModal.tsx";
 import type { ResolvedCartItem } from "./BarcodeCSVImportModal.tsx";
@@ -201,6 +202,10 @@ interface SmritiBillingTerminalProps {
   onOpenEodReport?: () => void;
   onOpenShiftManager?: () => void;
   onOpenHotkeys?: (section?: BillingHelpSectionId) => void;
+  onOpenCashDrawer?: () => void;
+  onOpenCashLift?: () => void;
+  onOpenTillReprint?: () => void;
+  onOpenAmendTender?: () => void;
 }
 
 interface BillingSalespersonOption {
@@ -277,6 +282,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   onOpenEodReport,
   onOpenShiftManager,
   onOpenHotkeys,
+  onOpenCashDrawer,
+  onOpenCashLift,
+  onOpenTillReprint,
+  onOpenAmendTender,
 }) => {
   const settlementIdempotencyKeyRef = useRef<{ key: string; fingerprint: string } | null>(null);
   const onNotificationRef = useRef(onNotification);
@@ -2257,6 +2266,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         e.preventDefault();
         customerInputRef.current?.focus();
         customerInputRef.current?.select();
+      } else if (e.ctrlKey && e.shiftKey && (e.key === "o" || e.key === "O")) {
+        e.preventDefault();
+        e.stopPropagation();
+        onOpenCashDrawer?.();
       } else if (e.ctrlKey && (e.key === "p" || e.key === "P")) {
         e.preventDefault();
         e.stopPropagation();
@@ -4764,6 +4777,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       };
 
       setLastCompletedInvoice(completedInvoice);
+      window.dispatchEvent(new CustomEvent("smriti:till-cash-updated"));
       setShowSettlementModal(false);
       setShowPrintModal(true);
       void openCanonicalInvoicePrint(saved.id);
@@ -5276,6 +5290,51 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       <span>Close Cashier Shift (EOD)</span>
                     </button>
                   )}
+                  {(onOpenCashDrawer || onOpenCashLift || onOpenTillReprint || onOpenAmendTender) && (
+                    <>
+                      <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
+                      {onOpenCashDrawer && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenCashDrawer(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <Package size={14} className="text-amber-600" />
+                          <span>Open Cash Drawer (Ctrl+Shift+O)</span>
+                        </button>
+                      )}
+                      {onOpenCashLift && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenCashLift(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <Banknote size={14} className="text-emerald-600" />
+                          <span>Cash Lift / Inter-Till Transfer</span>
+                        </button>
+                      )}
+                      {onOpenTillReprint && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenTillReprint(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <Printer size={14} className="text-blue-600" />
+                          <span>Reprint Till Slips</span>
+                        </button>
+                      )}
+                      {onOpenAmendTender && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenAmendTender(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <CreditCard size={14} className="text-indigo-600" />
+                          <span>Amend Invoice Payment Mode</span>
+                        </button>
+                      )}
+                    </>
+                  )}
                   <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
                   <button
                     type="button"
@@ -5422,29 +5481,36 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           {/* Active Shift Badge (Live Shift & Register State — never hardcoded) */}
           {(() => {
             const liveShiftRegister = resolveLiveShiftRegisterState(shifts, profiles);
+            const activeShiftObj = shifts.find((s) => String(s.status || "").toUpperCase() === "OPEN") || null;
             const shiftText = liveShiftRegister.isUnavailable
               ? `${liveShiftRegister.registerLabel} · unknown`
               : liveShiftRegister.isShiftOpen
                 ? `${liveShiftRegister.registerLabel} · Shift Active`
                 : `${liveShiftRegister.registerLabel} · ${liveShiftRegister.shiftLabel}`;
             return (
-              <div
-                onClick={() => onOpenShiftManager?.()}
-                data-testid="billing-shift-register-badge"
-                className={`hidden lg:flex items-center gap-1.5 border px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition shadow-2xs ${
-                  liveShiftRegister.isShiftOpen
-                    ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
-                    : "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100"
-                }`}
-                title="Register & Shift Status (Click to inspect)"
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    liveShiftRegister.isShiftOpen ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
-                  }`}
+              <>
+                <TillCashStatusBadge
+                  shiftId={activeShiftObj?.id || null}
+                  onTriggerCashLift={onOpenCashLift}
                 />
-                <span>{shiftText}</span>
-              </div>
+                <div
+                  onClick={() => onOpenShiftManager?.()}
+                  data-testid="billing-shift-register-badge"
+                  className={`hidden lg:flex items-center gap-1.5 border px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition shadow-2xs ${
+                    liveShiftRegister.isShiftOpen
+                      ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
+                      : "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100"
+                  }`}
+                  title="Register & Shift Status (Click to inspect)"
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      liveShiftRegister.isShiftOpen ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+                    }`}
+                  />
+                  <span>{shiftText}</span>
+                </div>
+              </>
             );
           })()}
 

@@ -62,6 +62,10 @@ class POSService:
     async def create_register(self, req: CashRegisterCreate) -> CashRegister:
         reg = CashRegister(
             id=req.id, name=req.name, code=req.code, notes=req.notes,
+            cashier=req.cashier, warehouse_id=req.warehouse_id, warehouse=req.warehouse,
+            max_cash_limit=req.max_cash_limit,
+            alert_threshold_pct=req.alert_threshold_pct,
+            is_center_cash=req.is_center_cash,
             is_active=True, is_deleted=False,
             company_id=self.tenant.company_id,
             branch_id=self.tenant.branch_id,
@@ -113,8 +117,12 @@ class POSService:
             code=code,
             notes=req.notes,
             cashier=req.cashier,
+            warehouse_id=req.warehouse_id,
             warehouse=req.warehouse,
             is_locked=req.is_locked or False,
+            max_cash_limit=req.max_cash_limit,
+            alert_threshold_pct=req.alert_threshold_pct,
+            is_center_cash=req.is_center_cash,
             is_active=True,
             is_deleted=False,
             company_id=self.tenant.company_id,
@@ -153,6 +161,12 @@ class POSService:
             reg.warehouse = req.warehouse
         if req.is_locked is not None:
             reg.is_locked = req.is_locked
+        if "max_cash_limit" in getattr(req, "model_fields_set", set()):
+            reg.max_cash_limit = req.max_cash_limit
+        if req.alert_threshold_pct is not None:
+            reg.alert_threshold_pct = req.alert_threshold_pct
+        if req.is_center_cash is not None:
+            reg.is_center_cash = req.is_center_cash
         try:
             await self.db.commit()
         except IntegrityError:

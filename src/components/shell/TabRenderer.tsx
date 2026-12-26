@@ -956,10 +956,23 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           onNotification={addNotification}
           isStandaloneTab={Boolean(isStandaloneTab)}
           initialMode="RETAIL_POS"
+          initialOpenModal="OPEN_DRAWER"
         />
       );
     case "till-reprint":
-      return <PrintHistoryTab />;
+      return (
+        <BillingWorkspace
+          products={products}
+          profiles={profiles}
+          shifts={shifts}
+          currentUser={currentUser}
+          onRefreshData={fetchSystemState}
+          onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
+          initialMode="RETAIL_POS"
+          initialOpenModal="TILL_REPRINT"
+        />
+      );
     case "change-payment-mode":
       return (
         <BillingWorkspace
@@ -971,6 +984,7 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           onNotification={addNotification}
           isStandaloneTab={Boolean(isStandaloneTab)}
           initialMode="RETAIL_POS"
+          initialOpenModal="AMEND_TENDER"
         />
       );
     case "cc-submission":

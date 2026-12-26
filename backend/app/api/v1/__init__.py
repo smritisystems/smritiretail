@@ -45,6 +45,7 @@ from . import (
     metadata,
     numbering,
     pos,
+    pos_tills,
     physical_stock,
     product_identity,
     product_resolution,

@@ -17,7 +17,9 @@ import { X, Printer, Search, FileText, CheckCircle, Clock, Calendar, RefreshCw }
 import { apiFetchV1 } from "../../../lib/apiFetchV1.ts";
 
 interface SmritiProPosReprintDlgProps {
-  onReprintBill: (docType: "BILL" | "RETURN", docNo: string) => void;
+  initialDocType?: "BILL" | "RETURN" | "TILL";
+  onReprintBill: (docType: "BILL" | "RETURN" | "TILL", docNo: string) => void;
+  onAmendTender?: (invoice: { invoice_id: string; invoice_no: string; payment_mode: string; grand_total: number; customer_name?: string }) => void;
   onClose: () => void;
 }
 
@@ -29,29 +31,39 @@ const FALLBACK_DOCUMENTS = [
 ];
 
 export const SmritiProPosReprintDlg: React.FC<SmritiProPosReprintDlgProps> = ({
+  initialDocType = "BILL",
   onReprintBill,
+  onAmendTender,
   onClose
 }) => {
-  const [docType, setDocType] = useState<"BILL" | "RETURN">("BILL");
-  const [docPrefix, setDocPrefix] = useState<string>("INV");
+  const [docType, setDocType] = useState<"BILL" | "RETURN" | "TILL">(initialDocType);
+  const [docPrefix, setDocPrefix] = useState<string>(initialDocType === "RETURN" ? "CRN" : initialDocType === "TILL" ? "TILL" : "INV");
   const [docNumber, setDocNumber] = useState<string>("");
   const [documents, setDocuments] = useState<any[]>(FALLBACK_DOCUMENTS);
   const [selectedDoc, setSelectedDoc] = useState<string>(FALLBACK_DOCUMENTS[0].docNo);
+  const [tillThermalSlip, setTillThermalSlip] = useState<string[] | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    setDocType(initialDocType);
+  }, [initialDocType]);
 
   useEffect(() => {
     let isMounted = true;
     const fetchLiveDocs = async () => {
       setIsLoading(true);
+      setTillThermalSlip(null);
       try {
         if (docType === "BILL") {
           const res = await apiFetchV1<any>("/sales/invoices?page_size=20");
           const list = Array.isArray(res) ? res : (res?.items || []);
           if (isMounted) {
             const mapped = list.map((inv: any) => ({
+              invoiceId: inv.id,
               docNo: inv.invoice_no || inv.id,
               docType: "BILL" as const,
               customer: inv.customer_name || "Counter Customer",
+              paymentMode: inv.payment_mode || "CASH",
               time: inv.date || "Today",
               amount: Number(inv.grand_total || 0),
               itemsCount: Array.isArray(inv.items) ? inv.items.length : 1
@@ -59,6 +71,22 @@ export const SmritiProPosReprintDlg: React.FC<SmritiProPosReprintDlgProps> = ({
             const finalList = mapped.length > 0 ? mapped : FALLBACK_DOCUMENTS;
             setDocuments(finalList);
             setSelectedDoc(finalList[0].docNo);
+          }
+        } else if (docType === "TILL") {
+          const res = await apiFetchV1<Array<any>>("/pos/tills/till-events?limit=30");
+          const list = Array.isArray(res) ? res : [];
+          if (isMounted) {
+            const mapped = list.map((ev: any) => ({
+              docNo: ev.event_id,
+              docType: "TILL" as const,
+              customer: `${ev.receipt_type} · ${ev.register_name || ev.register_id}`,
+              time: String(ev.created_at || "").slice(0, 16).replace("T", " "),
+              amount: Number(ev.amount || 0),
+              itemsCount: 1,
+              reason: ev.reason,
+            }));
+            setDocuments(mapped);
+            setSelectedDoc(mapped[0]?.docNo || "");
           }
         } else {
           const res = await apiFetchV1<any>("/sales/returns?page_size=20");
@@ -90,7 +118,24 @@ export const SmritiProPosReprintDlg: React.FC<SmritiProPosReprintDlgProps> = ({
     return () => { isMounted = false; };
   }, [docType]);
 
-  const handlePrint = (targetNo?: string) => {
+  const handlePrint = async (targetNo?: string) => {
+    if (docType === "TILL") {
+      const targetEventId = targetNo || selectedDoc;
+      if (!targetEventId) return;
+      try {
+        const receipt = await apiFetchV1<any>(`/pos/tills/till-events/${encodeURIComponent(targetEventId)}/receipt`);
+        if (receipt?.thermal_lines) {
+          setTillThermalSlip(receipt.thermal_lines);
+          onReprintBill("TILL", targetEventId);
+          return;
+        }
+      } catch {
+        // Fallback to parent callback
+      }
+      onReprintBill("TILL", targetEventId);
+      onClose();
+      return;
+    }
     const finalNo = targetNo || (docNumber.trim() ? `${docPrefix}-${docNumber.trim()}` : selectedDoc);
     if (!finalNo) return;
     onReprintBill(docType, finalNo);
@@ -154,6 +199,22 @@ export const SmritiProPosReprintDlg: React.FC<SmritiProPosReprintDlgProps> = ({
             <FileText size={15} />
             <span>Sales Return (Credit Note)</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDocType("TILL");
+              setDocPrefix("TILL");
+            }}
+            className={`flex-1 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
+              docType === "TILL"
+                ? "bg-[#00288e] text-white shadow-xs"
+                : "bg-white dark:bg-[#2d3133] border border-[#c4c5d5] dark:border-[#444653] text-[#565e74]"
+            }`}
+          >
+            <Printer size={15} />
+            <span>Till Slips</span>
+          </button>
         </div>
 
         {/* Input & Recent Documents */}
@@ -216,9 +277,32 @@ export const SmritiProPosReprintDlg: React.FC<SmritiProPosReprintDlgProps> = ({
                         </div>
                       </div>
 
-                      <div className="text-right">
-                        <span className="font-mono font-bold text-xs">₹{doc.amount.toFixed(2)}</span>
-                        <div className="text-[10px] text-[#565e74] dark:text-[#bec6e0]">{doc.itemsCount} items</div>
+                      <div className="text-right flex items-center gap-2">
+                        {docType === "BILL" && doc.invoiceId && onAmendTender && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAmendTender({
+                                invoice_id: doc.invoiceId,
+                                invoice_no: doc.docNo,
+                                payment_mode: doc.paymentMode || "CASH",
+                                grand_total: doc.amount,
+                                customer_name: doc.customer,
+                              });
+                              onClose();
+                            }}
+                            className="px-2 py-1 rounded border border-[#c4c5d5] bg-white hover:bg-slate-100 text-[10px] font-bold text-[#00288e] cursor-pointer"
+                          >
+                            Amend Tender
+                          </button>
+                        )}
+                        <div>
+                          <span className="font-mono font-bold text-xs">₹{doc.amount.toFixed(2)}</span>
+                          <div className="text-[10px] text-[#565e74] dark:text-[#bec6e0]">
+                            {docType === "TILL" ? doc.reason || "Till Slip" : `${doc.itemsCount} items`}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   );
@@ -227,6 +311,12 @@ export const SmritiProPosReprintDlg: React.FC<SmritiProPosReprintDlgProps> = ({
 
             </div>
           </div>
+
+          {tillThermalSlip && (
+            <pre className="p-3 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[11px] leading-snug overflow-x-auto border border-slate-700">
+              {tillThermalSlip.join("\n")}
+            </pre>
+          )}
 
         </div>
 

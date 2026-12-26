@@ -103,6 +103,7 @@ from .api.v1 import (
     pdt,
     physical_stock,
     pos,
+    pos_tills,
     pricing,
     procurement_phase2,
     product_identity,
@@ -465,6 +466,7 @@ _ROUTER_REGISTRY = [
 
     # --- POS ---
     (pos,                   "",                      ["POS Shift"]),
+    (pos_tills,             "/pos/tills",            ["POS Till Accountability"]),
 
     # --- Masters & Configuration ---
     (localization,                          "",                      ["Control Plane Reference Data & Localization"]),

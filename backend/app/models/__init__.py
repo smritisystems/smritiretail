@@ -41,7 +41,7 @@ from .purchase import (
     SupplierRfq, SupplierRfqItem,
     SupplierQuotation, SupplierQuotationItem,
 )
-from .pos import CashRegister, Shift, ShiftCashTransaction
+from .pos import CashRegister, Shift, ShiftCashTransaction, TillDrawerEvent
 from .product_identity import BarcodeProvider, IdentityRule, ProductIdentity
 from .user_assignment import UserCompanyAssignment, UserBranchAssignment
 from .workflow import WorkflowEvent

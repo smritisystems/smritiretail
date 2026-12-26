@@ -13,18 +13,21 @@ License      : Proprietary Commercial Software
 
 from decimal import Decimal
 from datetime import datetime, timezone
-from typing import List, Optional, Dict, Any
+from typing import List, Literal, Optional, Dict, Any
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 
 class CashRegisterCreate(BaseModel):
-    id:           str = Field(..., max_length=50)
-    name:         str = Field(..., min_length=2, max_length=100)
-    code:         str = Field(..., min_length=2, max_length=50)
-    notes:        Optional[str] = Field(None, max_length=500)
-    cashier:      Optional[str] = None
-    warehouse_id: Optional[str] = None
-    warehouse:    Optional[str] = None
+    id:                  str = Field(..., max_length=50)
+    name:                str = Field(..., min_length=2, max_length=100)
+    code:                str = Field(..., min_length=2, max_length=50)
+    notes:               Optional[str] = Field(None, max_length=500)
+    cashier:             Optional[str] = None
+    warehouse_id:        Optional[str] = None
+    warehouse:           Optional[str] = None
+    max_cash_limit:      Optional[Decimal] = Field(None, ge=Decimal("0.00"))
+    alert_threshold_pct: int = Field(85, ge=1, le=100)
+    is_center_cash:      bool = False
 
 
 class CashRegisterResponse(BaseModel):
@@ -44,6 +47,9 @@ class CashRegisterResponse(BaseModel):
     cashier:             Optional[str] = None
     warehouse_id:        Optional[str] = None
     warehouse:           Optional[str] = None
+    max_cash_limit:      Optional[Decimal] = None
+    alert_threshold_pct: int = 85
+    is_center_cash:      bool = False
     company_id:          Optional[str] = None
     branch_id:           Optional[str] = None
     model_config = {"from_attributes": True}
@@ -53,29 +59,35 @@ class CashRegisterResponse(BaseModel):
 
 class POSProfileCreate(BaseModel):
     """Maps the frontend PosProfilesTab create form to CashRegister fields."""
-    name:         str = Field(default="Counter 01 - Express Billing", min_length=2, max_length=100)
-    code:         Optional[str] = Field(default="REG-01", max_length=50)
-    cashier:      Optional[str] = Field(default="EMP001 - John Doe", max_length=100)
-    warehouse_id: Optional[str] = Field(default=None, max_length=50,
-                                        description="FK to warehouses.id — preferred over the legacy warehouse text field.")
-    warehouse:    Optional[str] = Field(default=None, max_length=100,
-                                        description="Legacy warehouse code text — kept for backward compat. Prefer warehouse_id.")
-    is_locked:    Optional[bool] = False
-    notes:        Optional[str] = Field(default="Default installation POS terminal profile", max_length=500)
+    name:                str = Field(default="Counter 01 - Express Billing", min_length=2, max_length=100)
+    code:                Optional[str] = Field(default="REG-01", max_length=50)
+    cashier:             Optional[str] = Field(default="EMP001 - John Doe", max_length=100)
+    warehouse_id:        Optional[str] = Field(default=None, max_length=50,
+                                               description="FK to warehouses.id — preferred over the legacy warehouse text field.")
+    warehouse:           Optional[str] = Field(default=None, max_length=100,
+                                               description="Legacy warehouse code text — kept for backward compat. Prefer warehouse_id.")
+    is_locked:           Optional[bool] = False
+    notes:               Optional[str] = Field(default="Default installation POS terminal profile", max_length=500)
+    max_cash_limit:      Optional[Decimal] = Field(default=None, ge=Decimal("0.00"))
+    alert_threshold_pct: int = Field(default=85, ge=1, le=100)
+    is_center_cash:      bool = False
 
 
 class POSProfileResponse(BaseModel):
     """Frontend-facing view of a CashRegister as a POS Profile."""
-    id:           str
-    name:         str
-    code:         str
-    cashier:      Optional[str] = None
-    warehouse_id: Optional[str] = None  # R-001: governed FK column
-    warehouse:    Optional[str] = None  # Legacy text — retained for backward compat
-    is_locked:    bool = False
-    is_active:    bool = True
-    created_at:   datetime
-    modified_at:  datetime
+    id:                  str
+    name:                str
+    code:                str
+    cashier:             Optional[str] = None
+    warehouse_id:        Optional[str] = None  # R-001: governed FK column
+    warehouse:           Optional[str] = None  # Legacy text — retained for backward compat
+    is_locked:           bool = False
+    is_active:           bool = True
+    max_cash_limit:      Optional[Decimal] = None
+    alert_threshold_pct: int = 85
+    is_center_cash:      bool = False
+    created_at:          datetime
+    modified_at:         datetime
     model_config = {"from_attributes": True}
 
     @classmethod
@@ -90,6 +102,9 @@ class POSProfileResponse(BaseModel):
             warehouse=getattr(reg, "warehouse", None),
             is_locked=getattr(reg, "is_locked", False),
             is_active=reg.is_active,
+            max_cash_limit=getattr(reg, "max_cash_limit", None),
+            alert_threshold_pct=int(getattr(reg, "alert_threshold_pct", 85) or 85),
+            is_center_cash=bool(getattr(reg, "is_center_cash", False)),
             created_at=reg.created_at or now,
             modified_at=reg.modified_at or now,
         )
@@ -416,3 +431,104 @@ class POSCheckoutResponse(BaseModel):
     balance_amount: Optional[Decimal] = None
     change_amount:  Optional[Decimal] = None
     model_config = {"from_attributes": True}
+
+
+# ─────────────────────────── Track 1B: Till Accountability ───────────────────────────
+
+
+class OpenDrawerRequest(BaseModel):
+    """Audited no-sale cash drawer kick request."""
+    register_id:           str = Field(..., min_length=1, max_length=50)
+    shift_id:              Optional[str] = Field(None, max_length=50)
+    reason_code:           str = Field(..., min_length=1, max_length=50)
+    reason_text:           str = Field(..., min_length=1, max_length=500)
+    hardware_command_sent: bool = True
+    supervisor_auth_token: Optional[str] = None
+
+    @field_validator("reason_code", "reason_text")
+    @classmethod
+    def reject_blank_reason(cls, v: str) -> str:
+        clean = (v or "").strip()
+        if not clean:
+            raise ValueError("Reason code and description cannot be blank.")
+        return clean
+
+
+class OpenDrawerResponse(BaseModel):
+    event_id:              str
+    register_id:           str
+    shift_id:              str
+    user_id:               str
+    reason_code:           str
+    reason_text:           str
+    hardware_command_sent: bool
+    supervisor_auth_id:    Optional[str] = None
+    escpos_pulse_base64:   str
+    escpos_pulse_hex:      str
+    created_at:            datetime
+
+
+class DenominationMatrixEntry(BaseModel):
+    face_value: Decimal = Field(..., gt=Decimal("0.00"))
+    count:      int = Field(..., ge=0)
+
+
+class CashLiftRequest(BaseModel):
+    """Safe Cash Lift or Inter-Till Cash Transfer with strict denomination reconciliation."""
+    amount:              Decimal = Field(..., gt=Decimal("0.00"))
+    destination_type:    Literal["CENTER_CASH", "INTER_TILL"] = "CENTER_CASH"
+    to_register_id:      Optional[str] = Field(None, max_length=50)
+    reason:              str = Field(..., min_length=3, max_length=255)
+    receipt_ref:         Optional[str] = Field(None, max_length=100)
+    idempotency_key:     str = Field(..., min_length=8, max_length=100)
+    denominations:       List[DenominationMatrixEntry] = Field(..., min_length=1)
+
+
+class CashLimitStatusResponse(BaseModel):
+    shift_id:            str
+    register_id:         str
+    register_name:       Optional[str] = None
+    current_cash:        Decimal
+    max_cash_limit:      Optional[Decimal] = None
+    alert_threshold_pct: int
+    utilization_pct:     float
+    status:              Literal["OK", "WARNING", "EXCEEDED"]
+
+
+class CashLiftResponse(BaseModel):
+    source_transaction:      ShiftCashTransactionResponse
+    destination_transaction: Optional[ShiftCashTransactionResponse] = None
+    destination_shift_id:    Optional[str] = None
+    cash_limit_status:       CashLimitStatusResponse
+
+
+class TillEventListItem(BaseModel):
+    event_id:        str
+    receipt_type:    Literal["OPENING_FLOAT", "CASH_LIFT", "TILL_TRANSFER", "CASH_IN", "CASH_DROP", "TILL_EXPENSE", "RECONCILIATION"]
+    shift_id:        str
+    register_id:     str
+    register_name:   Optional[str] = None
+    amount:          Decimal
+    reason:          str
+    performed_by:    str
+    gl_voucher_no:   Optional[str] = None
+    created_at:      datetime
+
+
+class TillEventReceiptResponse(BaseModel):
+    event_id:                str
+    receipt_type:            str
+    slip_number:             str
+    date_time:               datetime
+    register_id:             str
+    register_name:           Optional[str] = None
+    shift_id:                str
+    cashier_id:              str
+    amount:                  Decimal
+    from_register_id:        Optional[str] = None
+    to_register_id:          Optional[str] = None
+    reason:                  str
+    gl_voucher_no:           Optional[str] = None
+    denomination_breakdown:  Optional[Any] = None
+    thermal_lines:           List[str]
+

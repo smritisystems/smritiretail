@@ -52,6 +52,15 @@ const PackingSlipManagementModal = React.lazy(() =>
 const BillingProfileConfigModal = React.lazy(() =>
   import("./modals/BillingProfileConfigModal.tsx").then((m) => ({ default: m.BillingProfileConfigModal }))
 );
+const ProPosOpenDrawerModal = React.lazy(() =>
+  import("./propos/ProPosOpenDrawerModal.tsx").then((m) => ({ default: m.ProPosOpenDrawerModal }))
+);
+const SmritiProPosCashMovementsModal = React.lazy(() =>
+  import("./propos/ProPosCashMovesDlg.tsx").then((m) => ({ default: m.SmritiProPosCashMovementsModal }))
+);
+const SmritiProPosReprintDlg = React.lazy(() =>
+  import("./propos/ProPosReprintDlg.tsx").then((m) => ({ default: m.SmritiProPosReprintDlg }))
+);
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
 import {
   Receipt,
@@ -79,6 +88,7 @@ import { APP_VERSION } from "../../config/version.ts";
 
 export type BillingWorkspaceMode = "RETAIL_POS" | "CREDIT_BILLING" | "B2B_DISTRIBUTOR";
 export type BillingAuxiliaryView = "WORKSPACE" | "EOD_Z_REPORT" | "SHIFT_REPORTS" | "CREDIT_BILLING" | "B2B_DISTRIBUTOR" | "SALES_MANAGEMENT" | "CREDIT_TAX_INVOICE";
+export type BillingInitialModal = "OPEN_DRAWER" | "TILL_REPRINT" | "AMEND_TENDER" | "CASH_LIFT" | null;
 
 export const normalizeBillingAuxiliaryView = (view: BillingAuxiliaryView): BillingAuxiliaryView =>
   view === "CREDIT_BILLING" || view === "B2B_DISTRIBUTOR" || view === "CREDIT_TAX_INVOICE"
@@ -108,6 +118,7 @@ export interface BillingWorkspaceProps {
   onNotification?: (title: string, msg: string, type: "success" | "error" | "info" | "warning") => void;
   initialMode?: BillingWorkspaceMode;
   initialView?: BillingAuxiliaryView;
+  initialOpenModal?: BillingInitialModal;
   isStandaloneTab?: boolean;
 }
 
@@ -121,6 +132,7 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   onNotification,
   initialMode = "RETAIL_POS",
   initialView = "WORKSPACE",
+  initialOpenModal = null,
   isStandaloneTab = false,
 }) => {
   const [auxView, setAuxView] = useState<BillingAuxiliaryView>(() => normalizeBillingAuxiliaryView(initialView));
@@ -161,8 +173,23 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   const [showBillingPolicyModal, setShowBillingPolicyModal] = useState<boolean>(false);
   const [billingProfileData, setBillingProfileData] = useState<any>(null);
   const [billingEffectiveConfiguration, setBillingEffectiveConfiguration] = useState<any>({});
+  const [showOpenDrawerModal, setShowOpenDrawerModal] = useState<boolean>(initialOpenModal === "OPEN_DRAWER");
+  const [showCashLiftModal, setShowCashLiftModal] = useState<boolean>(initialOpenModal === "CASH_LIFT");
+  const [showTillReprintModal, setShowTillReprintModal] = useState<boolean>(initialOpenModal === "TILL_REPRINT");
+  const [reprintInitialDocType, setReprintInitialDocType] = useState<"BILL" | "RETURN" | "TILL">(
+    initialOpenModal === "TILL_REPRINT" ? "TILL" : "BILL",
+  );
   // REC-07: Secondary toolbar overflow menu
   const [showOverflowMenu, setShowOverflowMenu] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (initialOpenModal === "OPEN_DRAWER") setShowOpenDrawerModal(true);
+    if (initialOpenModal === "CASH_LIFT") setShowCashLiftModal(true);
+    if (initialOpenModal === "TILL_REPRINT") {
+      setReprintInitialDocType("TILL");
+      setShowTillReprintModal(true);
+    }
+  }, [initialOpenModal]);
 
   // Clock ticker
   useEffect(() => {
@@ -450,6 +477,12 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
               onOpenEodReport={() => setAuxView("EOD_Z_REPORT")}
               onOpenShiftManager={() => setAuxView("SHIFT_REPORTS")}
               onOpenHotkeys={(section) => openBillingHelp(section || "all")}
+              onOpenCashDrawer={() => setShowOpenDrawerModal(true)}
+              onOpenCashLift={() => setShowCashLiftModal(true)}
+              onOpenTillReprint={() => {
+                setReprintInitialDocType("TILL");
+                setShowTillReprintModal(true);
+              }}
             />
           </div>
         )}
@@ -582,6 +615,38 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
               });
             }}
             onNotification={showToast}
+          />
+        )}
+
+        {showOpenDrawerModal && (
+          <ProPosOpenDrawerModal
+            isOpen={showOpenDrawerModal}
+            onClose={() => setShowOpenDrawerModal(false)}
+            registerId={(activeShift as any)?.register_id || (activeShift as any)?.registerId || (activeShift as any)?.profileId}
+            shiftId={activeShift?.id}
+            onNotification={(t, m, ty) => showToast(t, m, ty)}
+          />
+        )}
+
+        {showCashLiftModal && activeShift && (
+          <SmritiProPosCashMovementsModal
+            shiftId={activeShift.id}
+            initialMode="CASH_LIFT"
+            onSuccess={() => {
+              onRefreshData?.();
+            }}
+            onClose={() => setShowCashLiftModal(false)}
+            onNotification={(t, m, ty) => showToast(t, m, ty)}
+          />
+        )}
+
+        {showTillReprintModal && (
+          <SmritiProPosReprintDlg
+            initialDocType={reprintInitialDocType}
+            onReprintBill={(docType, docNo) => {
+              showToast("Reprint Dispatched", `${docType} slip ${docNo} prepared for thermal/A4 output.`, "info");
+            }}
+            onClose={() => setShowTillReprintModal(false)}
           />
         )}
       </Suspense>
