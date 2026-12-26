@@ -126,6 +126,9 @@ const BulkAddItemsModal = React.lazy(() =>
 const SourceBillingSelectionModal = React.lazy(() =>
   import("./modals/SourceBillingSelectionModal.tsx").then((m) => ({ default: m.SourceBillingSelectionModal }))
 );
+const OrderRecallModal = React.lazy(() =>
+  import("./modals/OrderRecallModal.tsx").then((m) => ({ default: m.OrderRecallModal }))
+);
 import { BillingGridColumnSettings } from "./BillingGridColumnSettings.tsx";
 import {
   DEFAULT_BILLING_GRID_LAYOUT,
@@ -331,6 +334,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     errors: string[];
   }>({ loading: false, counts: { salesOrders: 0, packingSlips: 0, parkedCarts: 0, drafts: 0 }, errors: [] });
   const [sourceBillingModalType, setSourceBillingModalType] = useState<"SALES_ORDER" | "PACKING_SLIP" | null>(null);
+  const [showOrderRecallModal, setShowOrderRecallModal] = useState(false);
   const [sourceBillingSelection, setSourceBillingSelection] = useState<SelectedSourceBilling | null>(null);
   const [sourceOrderValidationEnabled, setSourceOrderValidationEnabled] = useState(true);
   const [sourceOrderRejectedRows, setSourceOrderRejectedRows] = useState<SourceBarcodeQuantityResult["rejectedRows"]>([]);
@@ -857,6 +861,51 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   useEffect(() => {
     if (headerState.customer?.id) void loadCustomerPOs(headerState.customer.id);
   }, [headerState.customer?.id]);
+
+  const applyRecalledSalesOrder = async (customerObj: Customer, selection: SelectedSourceBilling) => {
+    if (items.length > 0 && !sourceBillingSelection) {
+      onNotification?.("Active Bill Preserved", "Clear or finish the current cart before recalling a Sales Order.", "info");
+      return;
+    }
+    setHeaderState(prev => ({
+      ...prev,
+      customer: customerObj,
+      billingSource: "SALES_ORDER",
+      customerPoId: null,
+      poReference: selection.prepared.po_reference || selection.prepared.sales_order_number || "",
+    }));
+    setCustomerSearchInput(customerObj.name || "");
+    if (customerObj.id) {
+      fetchCustomerB2BData(customerObj.id, customerObj.gstNumber);
+      void loadBillingTransactionPolicy(customerObj.id);
+    }
+    usePreparedBillingSource(selection);
+    setShowOrderRecallModal(false);
+  };
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("smriti_pending_so_billing");
+      if (!raw) return;
+      sessionStorage.removeItem("smriti_pending_so_billing");
+      const parsed = JSON.parse(raw) as SelectedSourceBilling;
+      if (!parsed?.prepared?.customer_id) return;
+      const fallbackCustomer: Customer = {
+        id: parsed.prepared.customer_id,
+        name: parsed.prepared.customer_name || "Customer",
+        mobile: "",
+        gstNumber: "",
+        customerType: "Individual",
+        customerGroupId: "",
+        outstanding: 0,
+        status: "Active",
+        createdDate: new Date().toISOString().slice(0, 10),
+      };
+      void applyRecalledSalesOrder(fallbackCustomer, parsed);
+    } catch {
+      // ignore invalid session payload
+    }
+  }, []);
 
   useEffect(() => {
     const customer = headerState.customer;
@@ -2275,6 +2324,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         e.preventDefault();
         e.stopPropagation();
         setShowLocalHotkeysDlg(true);
+      } else if (e.altKey && (e.key === "o" || e.key === "O")) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowOrderRecallModal(true);
       } else if (e.key === "F7") {
         e.preventDefault();
         if (shoperBillingFlags.instantCashCheckoutF7) {
@@ -6327,20 +6380,31 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                           </button>
                         )}
                         {permittedSources.includes("SALES_ORDER") && (
-                          <button
-                            type="button"
-                            aria-pressed={sourceBillingSelection?.sourceType === "SALES_ORDER"}
-                            onClick={() => handleBillingSourceChoice("SALES_ORDER")}
-                            disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
-                            className={`min-h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-100 ${
-                              sourceBillingSelection?.sourceType === "SALES_ORDER"
-                                ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
-                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                            }`}
-                            title="Choose one order for a source draft, or select multiple eligible orders for one atomic consolidated invoice"
-                          >
-                            Sales Order
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              aria-pressed={sourceBillingSelection?.sourceType === "SALES_ORDER"}
+                              onClick={() => handleBillingSourceChoice("SALES_ORDER")}
+                              disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
+                              className={`min-h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-100 ${
+                                sourceBillingSelection?.sourceType === "SALES_ORDER"
+                                  ? "border-blue-500 bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+                                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              }`}
+                              title="Choose one order for a source draft, or select multiple eligible orders for one atomic consolidated invoice"
+                            >
+                              Sales Order
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowOrderRecallModal(true)}
+                              disabled={isReadOnlyView || Boolean(sourceBillingSelection)}
+                              className="min-h-8 rounded-md border border-indigo-300 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
+                              title="Quick-recall an open Sales Order by Order #, Mobile, or PO Ref (Alt+O)"
+                            >
+                              Recall Order (Alt+O)
+                            </button>
+                          </>
                         )}
                         {permittedSources.includes("PACKING_SLIP_CONSOLIDATED") && (
                           <button
@@ -7849,6 +7913,16 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
               setHeaderState(prev => ({ ...prev, billingSource: "DIRECT" }));
             }}
             onUseSource={usePreparedBillingSource}
+          />
+        </Suspense>
+      )}
+
+      {showOrderRecallModal && (
+        <Suspense fallback={null}>
+          <OrderRecallModal
+            isOpen={showOrderRecallModal}
+            onClose={() => setShowOrderRecallModal(false)}
+            onRecallOrder={(cust, sel) => { void applyRecalledSalesOrder(cust, sel); }}
           />
         </Suspense>
       )}

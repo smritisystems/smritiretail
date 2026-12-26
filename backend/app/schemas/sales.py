@@ -315,6 +315,9 @@ class SalesOrderItemBase(BaseModel):
     line_total: Optional[Decimal] = Field(None, validation_alias=AliasChoices("line_total", "lineTotal"))
     delivery_date: Optional[datetime_date] = Field(None, validation_alias=AliasChoices("delivery_date", "deliveryDate"))
     site_code: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("site_code", "siteCode"))
+    measurements_json: Optional[dict] = Field(None, validation_alias=AliasChoices("measurements_json", "measurementsJson"))
+    item_remarks: Optional[str] = Field(None, max_length=500, validation_alias=AliasChoices("item_remarks", "itemRemarks"))
+    linked_purchase_order_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("linked_purchase_order_id", "linkedPurchaseOrderId"))
 
 class SalesOrderItemCreate(SalesOrderItemBase):
     pass
@@ -346,6 +349,66 @@ class SalesOrderInvoiceAllocationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class SalesOrderAdvanceReceiptCreate(BaseModel):
+    reason_code: str = Field("ADV-RCPT", max_length=50, validation_alias=AliasChoices("reason_code", "reasonCode"))
+    tender_type: str = Field(..., max_length=30, validation_alias=AliasChoices("tender_type", "tenderType", "mode"))
+    payment_mode_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("payment_mode_id", "paymentModeId"))
+    shift_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("shift_id", "shiftId"))
+    amount: Decimal = Field(..., gt=Decimal("0"))
+    reference_no: Optional[str] = Field(None, max_length=120, validation_alias=AliasChoices("reference_no", "referenceNo"))
+    remarks: Optional[str] = Field(None, max_length=500)
+
+
+class SalesOrderAdvanceRefundRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class SalesOrderAdvanceReceiptResponse(BaseModel):
+    id: str
+    order_id: str
+    customer_id: Optional[str] = None
+    shift_id: Optional[str] = None
+    payment_mode_id: Optional[str] = None
+    receipt_no: str
+    reason_code: str
+    tender_type: str
+    amount: Decimal
+    adjusted_amount: Decimal = Decimal("0.00")
+    refunded_amount: Decimal = Decimal("0.00")
+    reference_no: Optional[str] = None
+    remarks: Optional[str] = None
+    status: str
+    received_by: Optional[str] = None
+    received_at: Optional[datetime] = None
+    adjusted_invoice_id: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SalesOrderRecallSummary(BaseModel):
+    id: str
+    order_no: str
+    date: datetime_date
+    delivery_date: Optional[datetime_date] = None
+    trial_date: Optional[datetime_date] = None
+    customer_id: Optional[str] = None
+    customer_name: str
+    customer_phone: Optional[str] = None
+    customer_gstin: Optional[str] = None
+    po_number: Optional[str] = None
+    total_qty: Decimal = Decimal("0.0000")
+    billed_qty: Decimal = Decimal("0.0000")
+    pending_qty: Decimal = Decimal("0.0000")
+    grand_total: Decimal = Decimal("0.00")
+    pending_value: Decimal = Decimal("0.00")
+    advance_paid_total: Decimal = Decimal("0.00")
+    advance_adjusted_total: Decimal = Decimal("0.00")
+    advance_available_total: Decimal = Decimal("0.00")
+    status: str
+    fulfillment_status: str = "UNFULFILLED"
+    line_count: int = 0
+
+
 class SalesOrderBase(BaseModel):
     order_no: str = Field(..., max_length=100, validation_alias=AliasChoices("order_no", "orderNo"))
     date: datetime_date = Field(default_factory=datetime_date.today)
@@ -360,6 +423,9 @@ class SalesOrderBase(BaseModel):
     po_date: Optional[datetime_date] = Field(None, validation_alias=AliasChoices("po_date", "poDate"))
     delivery_date: Optional[datetime_date] = Field(None, validation_alias=AliasChoices("delivery_date", "deliveryDate"))
     site_code: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("site_code", "siteCode"))
+    measurements_json: Optional[dict] = Field(None, validation_alias=AliasChoices("measurements_json", "measurementsJson"))
+    item_remarks: Optional[str] = Field(None, max_length=500, validation_alias=AliasChoices("item_remarks", "itemRemarks"))
+    linked_purchase_order_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("linked_purchase_order_id", "linkedPurchaseOrderId"))
     site_name: Optional[str] = Field(None, max_length=255, validation_alias=AliasChoices("site_name", "siteName"))
     delivery_address: Optional[str] = Field(None, validation_alias=AliasChoices("delivery_address", "deliveryAddress"))
     vendor_code: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("vendor_code", "vendorCode"))
@@ -374,6 +440,13 @@ class SalesOrderBase(BaseModel):
     pending_value: Optional[Decimal] = Field(Decimal("0.00"), validation_alias=AliasChoices("pending_value", "pendingValue"))
     fulfillment_status: Optional[str] = Field("UNFULFILLED", validation_alias=AliasChoices("fulfillment_status", "fulfillmentStatus"))
     po_metadata: Optional[dict] = Field(default_factory=dict, validation_alias=AliasChoices("po_metadata", "poMetadata"))
+    trial_date: Optional[datetime_date] = Field(None, validation_alias=AliasChoices("trial_date", "trialDate"))
+    advance_paid_total: Optional[Decimal] = Field(Decimal("0.00"), validation_alias=AliasChoices("advance_paid_total", "advancePaidTotal"))
+    advance_adjusted_total: Optional[Decimal] = Field(Decimal("0.00"), validation_alias=AliasChoices("advance_adjusted_total", "advanceAdjustedTotal"))
+    salesperson_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("salesperson_id", "salespersonId"))
+    remarks: Optional[str] = Field(None, max_length=1000)
+    delivery_terms: Optional[str] = Field(None, max_length=100, validation_alias=AliasChoices("delivery_terms", "deliveryTerms"))
+    payment_terms: Optional[str] = Field(None, max_length=100, validation_alias=AliasChoices("payment_terms", "paymentTerms"))
 
 class SalesOrderCreate(SalesOrderBase):
     id: Optional[str] = Field(None, max_length=50, description="REJECTED if provided. Persistent technical IDs are governed and generated server-side by IdentityEngine.")
@@ -412,6 +485,11 @@ class SalesOrderUpdate(BaseModel):
     pending_value: Optional[Decimal] = None
     fulfillment_status: Optional[str] = None
     po_metadata: Optional[dict] = None
+    trial_date: Optional[datetime_date] = Field(None, validation_alias=AliasChoices("trial_date", "trialDate"))
+    salesperson_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("salesperson_id", "salespersonId"))
+    remarks: Optional[str] = Field(None, max_length=1000)
+    delivery_terms: Optional[str] = Field(None, max_length=100, validation_alias=AliasChoices("delivery_terms", "deliveryTerms"))
+    payment_terms: Optional[str] = Field(None, max_length=100, validation_alias=AliasChoices("payment_terms", "paymentTerms"))
     items: Optional[List[SalesOrderItemCreate]] = None
 
 class SalesOrderLineActionRequest(BaseModel):
@@ -429,6 +507,9 @@ class SalesOrderResponse(SalesOrderBase):
     version: Optional[int] = 1
     items: List[SalesOrderItemResponse] = []
     allocations: List[SalesOrderInvoiceAllocationResponse] = []
+    advances: List[SalesOrderAdvanceReceiptResponse] = []
+    advance_available_total: Decimal = Decimal("0.00")
+    reserved_qty_total: Decimal = Decimal("0.0000")
 
     model_config = ConfigDict(from_attributes=True)
 

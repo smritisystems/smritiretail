@@ -89,6 +89,7 @@ services:
       SKIP_MIGRATIONS: "${SKIP_MIGRATIONS:-false}"
       # Skip startup seeding, reconciliation, and schedulers when database records must remain untouched.
       SKIP_STARTUP_MUTATIONS: "${SKIP_STARTUP_MUTATIONS:-false}"
+      SMRITI_SOURCE_BILLING_ENABLED: "${SMRITI_SOURCE_BILLING_ENABLED:-true}"
     volumes:
       - smriti_backup_volume:/app/backups
       - ./:/workspace

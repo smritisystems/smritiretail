@@ -15,6 +15,7 @@ from ..models.inventory import Product
 from ..models.sales import (
     SalesInvoice,
     SalesOrder,
+    SalesOrderAdvanceReceipt,
     SalesOrderInvoiceAllocation,
     SalesOrderItem,
     SalesOrderReservation,
@@ -90,6 +91,117 @@ class SourceBillingService:
     def __init__(self, session: AsyncSession, tenant_ctx: TenantContext):
         self.session = session
         self.tenant_ctx = tenant_ctx
+
+    async def _resolve_so_policies(self) -> tuple[bool, bool]:
+        try:
+            from .system_parameter import SystemParameterService
+            p_rate = await SystemParameterService.resolve_parameter(
+                db=self.session,
+                param_code="SMRITI.SALES.SO.ALLOW_RATE_EDIT_ON_CONVERSION",
+                company_id=getattr(self.tenant_ctx, "company_id", None),
+                branch_id=getattr(self.tenant_ctx, "branch_id", None),
+            )
+            p_extra = await SystemParameterService.resolve_parameter(
+                db=self.session,
+                param_code="SMRITI.SALES.SO.ALLOW_EXTRA_ITEMS_WITH_RECALL",
+                company_id=getattr(self.tenant_ctx, "company_id", None),
+                branch_id=getattr(self.tenant_ctx, "branch_id", None),
+            )
+            allow_rate = bool(getattr(p_rate, "effective_value", False)) if p_rate else False
+            allow_extra = bool(getattr(p_extra, "effective_value", True)) if p_extra else True
+            return allow_rate, allow_extra
+        except Exception:
+            return False, True
+
+    async def _available_advance_for_orders(self, order_ids: list[str]) -> Decimal:
+        if not order_ids:
+            return Decimal("0.00")
+        try:
+            rows = (await self.session.execute(
+                select(SalesOrderAdvanceReceipt).where(
+                    SalesOrderAdvanceReceipt.order_id.in_(order_ids),
+                    SalesOrderAdvanceReceipt.company_id == self.tenant_ctx.company_id,
+                    SalesOrderAdvanceReceipt.status.in_(("ACTIVE", "PARTIAL")),
+                    SalesOrderAdvanceReceipt.is_deleted.is_(False),
+                )
+            )).scalars().all()
+            total = Decimal("0.00")
+            for row in rows:
+                avail = (
+                    Decimal(str(row.amount or 0))
+                    - Decimal(str(row.adjusted_amount or 0))
+                    - Decimal(str(row.refunded_amount or 0))
+                )
+                if avail > 0:
+                    total += avail
+            return total.quantize(Decimal("0.01"))
+        except Exception:
+            return Decimal("0.00")
+
+    async def _apply_advance_deposits(
+        self,
+        orders_by_id: dict[str, SalesOrder],
+        invoice: SalesInvoice,
+    ) -> Decimal:
+        order_ids = sorted(orders_by_id.keys())
+        if not order_ids:
+            return Decimal("0.00")
+        grand_total = Decimal(str(invoice.grand_total or 0))
+        already_paid = Decimal(str(invoice.paid_amount or 0))
+        remaining_payable = max(Decimal("0.00"), grand_total - already_paid)
+        if remaining_payable <= 0:
+            return Decimal("0.00")
+
+        receipts = (await self.session.execute(
+            select(SalesOrderAdvanceReceipt)
+            .where(
+                SalesOrderAdvanceReceipt.order_id.in_(order_ids),
+                SalesOrderAdvanceReceipt.company_id == self.tenant_ctx.company_id,
+                SalesOrderAdvanceReceipt.status.in_(("ACTIVE", "PARTIAL")),
+                SalesOrderAdvanceReceipt.is_deleted.is_(False),
+            )
+            .order_by(SalesOrderAdvanceReceipt.received_at.asc())
+            .with_for_update()
+        )).scalars().all()
+
+        applied_total = Decimal("0.00")
+        applied_map: dict[str, str] = {}
+        for receipt in receipts:
+            if remaining_payable <= 0:
+                break
+            avail = (
+                Decimal(str(receipt.amount or 0))
+                - Decimal(str(receipt.adjusted_amount or 0))
+                - Decimal(str(receipt.refunded_amount or 0))
+            )
+            if avail <= 0:
+                continue
+            take = min(avail, remaining_payable).quantize(Decimal("0.01"))
+            if take <= 0:
+                continue
+            receipt.adjusted_amount = (Decimal(str(receipt.adjusted_amount or 0)) + take).quantize(Decimal("0.01"))
+            receipt.adjusted_invoice_id = invoice.id
+            rem_after = (
+                Decimal(str(receipt.amount or 0))
+                - Decimal(str(receipt.adjusted_amount or 0))
+                - Decimal(str(receipt.refunded_amount or 0))
+            )
+            receipt.status = "ADJUSTED" if rem_after <= 0 else "PARTIAL"
+            order = orders_by_id.get(receipt.order_id)
+            if order:
+                order.advance_adjusted_total = (Decimal(str(order.advance_adjusted_total or 0)) + take).quantize(Decimal("0.01"))
+            applied_total += take
+            remaining_payable -= take
+            applied_map[receipt.id] = str(take)
+
+        if applied_total > 0:
+            invoice.paid_amount = (already_paid + applied_total).quantize(Decimal("0.01"))
+            invoice.balance_amount = max(Decimal("0.00"), grand_total - invoice.paid_amount).quantize(Decimal("0.01"))
+            snapshots = dict(getattr(invoice, "rule_snapshots", None) or {})
+            snapshots["sales_order_advance_adjusted"] = str(applied_total)
+            snapshots["sales_order_advance_allocations"] = applied_map
+            invoice.rule_snapshots = snapshots
+        return applied_total
 
     async def _load_order(self, identifier: str, *, lock: bool = False) -> SalesOrder:
         if not self.tenant_ctx.company_id or not self.tenant_ctx.branch_id:
@@ -314,6 +426,8 @@ class SourceBillingService:
 
         customer = await self._require_visible_customer(orders[0].customer_id)
         await self._attach_stock_levels(lines)
+        allow_rate, allow_extra = await self._resolve_so_policies()
+        advance_avail = await self._available_advance_for_orders([o.id for o in orders])
         return SourceBillingPrepareResponse(
             source_type="SALES_ORDER",
             source_document_id=None,
@@ -323,6 +437,9 @@ class SourceBillingService:
             customer_name=customer.name,
             company_id=self.tenant_ctx.company_id or "",
             branch_id=self.tenant_ctx.branch_id or "",
+            advance_available_total=advance_avail,
+            allow_rate_edit_on_conversion=allow_rate,
+            allow_extra_items_with_recall=allow_extra,
             lines=lines,
         )
 
@@ -404,6 +521,8 @@ class SourceBillingService:
             line.source_document_id = slip.id if slip else order.id
             line.source_document_number = slip.packing_slip_number if slip else order.order_no
         await self._attach_stock_levels(lines)
+        allow_rate, allow_extra = await self._resolve_so_policies()
+        advance_avail = await self._available_advance_for_orders([order.id])
 
         return SourceBillingPrepareResponse(
             source_type=request.source_type,
@@ -422,6 +541,9 @@ class SourceBillingService:
             customer_name=customer.name,
             company_id=self.tenant_ctx.company_id,
             branch_id=self.tenant_ctx.branch_id,
+            advance_available_total=advance_avail,
+            allow_rate_edit_on_conversion=allow_rate,
+            allow_extra_items_with_recall=allow_extra,
             lines=lines,
         )
 
@@ -583,6 +705,7 @@ class SourceBillingService:
                 )
 
             requested: dict[tuple[str, str], Decimal] = {}
+            requested_prices: dict[tuple[str, str], Optional[Decimal]] = {}
             source_rows: list[tuple[str, SalesOrder, SalesOrderItem, Decimal]] = []
             seen_lines: set[tuple[str, str]] = set()
             for line in request.lines:
@@ -597,7 +720,21 @@ class SourceBillingService:
                 if not order_item or order_item.order_id != order.id:
                     raise HTTPException(status_code=404, detail=f"Sales Order line {line.source_line_id} was not found on {order.order_no}.")
                 requested[key] = line.quantity
+                requested_prices[key] = line.unit_price
                 source_rows.append((line.source_line_id, order, order_item, line.quantity))
+
+            has_price_override = any(
+                requested_prices[(order.id, source_line_id)] is not None
+                and Decimal(str(requested_prices[(order.id, source_line_id)])) != Decimal(str(order_item.price))
+                for source_line_id, order, order_item, _ in source_rows
+            )
+            if has_price_override and not authorized_price_override:
+                allow_rate, _ = await self._resolve_so_policies()
+                if not allow_rate:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Rate override on Sales Order conversion requires POLICY.SO.ALLOW_RATE_EDIT_ON_CONVERSION or price override authorization.",
+                    )
 
             if request.invoice.customer_id and request.invoice.customer_id != customer.id:
                 raise HTTPException(status_code=422, detail="Invoice customer must match the source Sales Orders.")
@@ -625,6 +762,11 @@ class SourceBillingService:
                     allocated_quantity,
                     quantity,
                 )
+                effective_price = (
+                    requested_prices[(order.id, source_line_id)]
+                    if requested_prices[(order.id, source_line_id)] is not None
+                    else order_item.price
+                )
                 invoice_lines.append({
                     "product_id": order_item.product_id,
                     "item_id": order_item.item_id,
@@ -632,7 +774,7 @@ class SourceBillingService:
                     "code": order_item.code,
                     "name": order_item.name,
                     "quantity": quantity,
-                    "price": order_item.price,
+                    "price": effective_price,
                     "mrp": order_item.mrp,
                     "hsn_code": order_item.hsn_code,
                     "gst_rate": order_item.gst_rate,
@@ -874,6 +1016,14 @@ class SourceBillingService:
                     },
                 ))
 
+            advance_applied = Decimal("0.00")
+            has_unadjusted_advance = any(
+                (Decimal(str(getattr(o, "advance_paid_total", 0) or 0)) - Decimal(str(getattr(o, "advance_adjusted_total", 0) or 0))) > 0
+                for o in orders
+            )
+            if getattr(request, "apply_advance_deposit", True) and has_unadjusted_advance:
+                advance_applied = await self._apply_advance_deposits(order_by_id, invoice)
+
             await self.session.flush()
             from .outbox_service import OutboxService
             await OutboxService.record_event(
@@ -887,6 +1037,7 @@ class SourceBillingService:
                     "invoice_id": invoice.id,
                     "invoice_no": invoice.invoice_no,
                     "allocated_quantity": str(allocated_quantity_total),
+                    "advance_adjusted_total": str(advance_applied),
                     "company_id": self.tenant_ctx.company_id,
                     "branch_id": self.tenant_ctx.branch_id,
                 },
@@ -906,6 +1057,7 @@ class SourceBillingService:
                 source_document_ids=sorted(selected_ids),
                 allocated_lines=len(source_rows),
                 allocated_quantity=allocated_quantity_total,
+                advance_adjusted_total=advance_applied,
             )
         except Exception:
             await self.session.rollback()
@@ -974,10 +1126,12 @@ class SourceBillingService:
                 slip_items = {str(item.id): item for item in slip_result.scalars().all()}
 
             requested: dict[str, Decimal] = {}
+            requested_prices: dict[str, Optional[Decimal]] = {}
             for line in request.lines:
                 if line.source_line_id in requested:
                     raise HTTPException(status_code=422, detail="Duplicate source line in billing request.")
                 requested[line.source_line_id] = line.quantity
+                requested_prices[line.source_line_id] = line.unit_price
 
             if request.invoice.customer_id and request.invoice.customer_id != customer.id:
                 raise HTTPException(status_code=422, detail="Invoice customer must match the source document customer.")
@@ -1012,6 +1166,19 @@ class SourceBillingService:
                 "is_draft": False,
                 "items": [],
             })
+            has_price_override = any(
+                requested_prices.get(source_line_id) is not None
+                and Decimal(str(requested_prices[source_line_id])) != Decimal(str(order_item.price))
+                for source_line_id, order_item, _, _ in source_rows
+            )
+            if has_price_override and not authorized_price_override:
+                allow_rate, _ = await self._resolve_so_policies()
+                if not allow_rate:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Rate override on Sales Order conversion requires POLICY.SO.ALLOW_RATE_EDIT_ON_CONVERSION or price override authorization.",
+                    )
+
             invoice_lines: list[dict[str, Any]] = []
             billed_quantity_by_order_line: dict[int, Decimal] = {}
             for source_line_id, order_item, slip_item, quantity in source_rows:
@@ -1029,6 +1196,11 @@ class SourceBillingService:
                     allocated_quantity,
                     quantity,
                 )
+                effective_price = (
+                    requested_prices[source_line_id]
+                    if requested_prices.get(source_line_id) is not None
+                    else order_item.price
+                )
                 invoice_lines.append({
                     "product_id": order_item.product_id,
                     "item_id": order_item.item_id,
@@ -1036,7 +1208,7 @@ class SourceBillingService:
                     "code": order_item.code,
                     "name": order_item.name,
                     "quantity": quantity,
-                    "price": order_item.price,
+                    "price": effective_price,
                     "mrp": order_item.mrp,
                     "hsn_code": order_item.hsn_code,
                     "gst_rate": order_item.gst_rate,
@@ -1284,6 +1456,14 @@ class SourceBillingService:
                 slip.status = "BILLED" if all_slip_items_remaining else "PARTIALLY_BILLED"
                 slip.sales_invoice_id = invoice.id
 
+            advance_applied = Decimal("0.00")
+            has_unadjusted_advance = (
+                Decimal(str(getattr(order, "advance_paid_total", 0) or 0))
+                - Decimal(str(getattr(order, "advance_adjusted_total", 0) or 0))
+            ) > 0
+            if getattr(request, "apply_advance_deposit", True) and has_unadjusted_advance:
+                advance_applied = await self._apply_advance_deposits({order.id: order}, invoice)
+
             await self.session.flush()
             from .outbox_service import OutboxService
             await OutboxService.record_event(
@@ -1297,6 +1477,7 @@ class SourceBillingService:
                     "invoice_id": invoice.id,
                     "invoice_no": invoice.invoice_no,
                     "allocated_quantity": str(allocated_quantity_total),
+                    "advance_adjusted_total": str(advance_applied),
                     "company_id": self.tenant_ctx.company_id,
                     "branch_id": self.tenant_ctx.branch_id,
                 },
@@ -1316,6 +1497,7 @@ class SourceBillingService:
                 source_document_id=slip.id if slip else order.id,
                 allocated_lines=len(source_rows),
                 allocated_quantity=allocated_quantity_total,
+                advance_adjusted_total=advance_applied,
             )
         except Exception:
             await self.session.rollback()
@@ -1522,3 +1704,33 @@ class SourceBillingService:
                 .limit(1)
             )).scalars().first()
             slip.sales_invoice_id = latest_allocation.invoice_id if latest_allocation else "UNBILLED"
+
+        # Restore any SalesOrderAdvanceReceipt amounts adjusted against this reversed invoice
+        adv_allocs = (getattr(invoice, "rule_snapshots", None) or {}).get("sales_order_advance_allocations") or {}
+        if adv_allocs and isinstance(adv_allocs, dict):
+            adv_rows = (await self.session.execute(
+                select(SalesOrderAdvanceReceipt).where(
+                    SalesOrderAdvanceReceipt.id.in_(list(adv_allocs.keys())),
+                    SalesOrderAdvanceReceipt.company_id == self.tenant_ctx.company_id,
+                    SalesOrderAdvanceReceipt.is_deleted.is_(False),
+                ).with_for_update()
+            )).scalars().all()
+            order_restore: dict[str, Decimal] = {}
+            for adv_row in adv_rows:
+                restore_amt = Decimal(str(adv_allocs.get(adv_row.id) or 0))
+                if restore_amt <= 0:
+                    continue
+                adv_row.adjusted_amount = max(Decimal("0.00"), Decimal(str(adv_row.adjusted_amount or 0)) - restore_amt)
+                adv_row.status = "PARTIAL" if adv_row.adjusted_amount > 0 else "ACTIVE"
+                if adv_row.adjusted_invoice_id == invoice.id:
+                    adv_row.adjusted_invoice_id = None
+                order_restore[adv_row.order_id] = order_restore.get(adv_row.order_id, Decimal("0.00")) + restore_amt
+            if order_restore:
+                ord_rows = (await self.session.execute(
+                    select(SalesOrder).where(SalesOrder.id.in_(list(order_restore.keys()))).with_for_update()
+                )).scalars().all()
+                for ord_row in ord_rows:
+                    ord_row.advance_adjusted_total = max(
+                        Decimal("0.00"),
+                        Decimal(str(ord_row.advance_adjusted_total or 0)) - order_restore.get(ord_row.id, Decimal("0.00")),
+                    )

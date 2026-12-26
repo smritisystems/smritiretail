@@ -70,10 +70,13 @@ export interface StockItem {
 }
 
 export interface SalesOrderFormData {
+  id?: string;
   docPrefix: string;
   docNumber: string;
   docDate: string;
   docTime: string;
+  deliveryDate?: string;
+  trialDate?: string;
   referenceNo: string;
   deliveryTerms: string;
   paymentTerms: string;
@@ -81,6 +84,7 @@ export interface SalesOrderFormData {
   customerId: string;
   customerCode: string;
   customerName: string;
+  customerGstin?: string;
   salesStaff: string;
   remarks: string;
   items: SalesOrderItem[];

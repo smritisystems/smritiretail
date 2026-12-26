@@ -23,6 +23,7 @@ from ...schemas.sales import (
     SalesInvoiceCreate, SalesInvoiceUpdate, SalesInvoiceResponse,
     SalesQuotationCreate, SalesQuotationUpdate, SalesQuotationResponse, SalesQuotationItemResponse,
     SalesOrderCreate, SalesOrderUpdate, SalesOrderResponse, SalesOrderItemResponse, SalesOrderInvoiceAllocationResponse, SalesOrderLineActionRequest,
+    SalesOrderAdvanceReceiptCreate, SalesOrderAdvanceRefundRequest, SalesOrderAdvanceReceiptResponse, SalesOrderRecallSummary,
     SalesReturnCreate, SalesReturnUpdate, SalesReturnResponse, SalesReturnItemResponse,
     SalesReturnContextResponse,
     SalesReturnPreviewRequest,
@@ -736,6 +737,21 @@ async def get_sales_order_reconciliation(
     return await SalesService(db, tenant_ctx).get_customer_reconciliation(customer_id)
 
 
+@router.get(
+    "/orders/recall/search",
+    response_model=List[SalesOrderRecallSummary],
+    summary="Fast POS Counter Recall Search for Open Sales Orders",
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
+)
+async def recall_sales_orders(
+    q: Optional[str] = Query(default=None, max_length=120, description="Search by Order No, Customer Name, Mobile, or PO No"),
+    limit: int = Query(default=25, ge=1, le=100),
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    return await SalesService(db, tenant_ctx).recall_sales_orders(q=q, limit=limit)
+
+
 @router.get("/orders/{order_id}", response_model=SalesOrderResponse)
 async def get_sales_order(
     order_id: str,
@@ -790,6 +806,63 @@ async def release_sales_order_reservation(
     tenant_ctx: TenantContext = Depends(get_tenant_context),
 ):
     return await SalesService(db, tenant_ctx).release_sales_order_reservations(order_id, request_in.reason)
+
+
+@router.get(
+    "/orders/{order_id}/advances",
+    response_model=List[SalesOrderAdvanceReceiptResponse],
+    summary="List Advance Deposit Receipts for a Sales Order",
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
+)
+async def list_sales_order_advances(
+    order_id: str,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    return await SalesService(db, tenant_ctx).list_sales_order_advances(order_id)
+
+
+@router.post(
+    "/orders/{order_id}/advances",
+    response_model=SalesOrderAdvanceReceiptResponse,
+    status_code=201,
+    summary="Collect Advance Receipt Against a Sales Order",
+    dependencies=[Depends(require_permission("sales_billing", "NEW"))],
+)
+async def record_sales_order_advance(
+    order_id: str,
+    advance_in: SalesOrderAdvanceReceiptCreate,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: User = Depends(get_current_user),
+):
+    return await SalesService(db, tenant_ctx).record_sales_order_advance(
+        order_id=order_id,
+        adv_in=advance_in,
+        user_id=getattr(current_user, "id", None),
+    )
+
+
+@router.post(
+    "/orders/{order_id}/advances/{advance_id}/refund",
+    response_model=SalesOrderAdvanceReceiptResponse,
+    summary="Refund Unadjusted Advance Receipt on Sales Order",
+    dependencies=[Depends(require_role(UserRole.SYSADMIN, UserRole.MANAGER))],
+)
+async def refund_sales_order_advance(
+    order_id: str,
+    advance_id: str,
+    req_in: SalesOrderAdvanceRefundRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: User = Depends(get_current_user),
+):
+    return await SalesService(db, tenant_ctx).refund_sales_order_advance(
+        order_id=order_id,
+        advance_id=advance_id,
+        reason=req_in.reason,
+        user_id=getattr(current_user, "id", None),
+    )
 
 
 @router.delete(
