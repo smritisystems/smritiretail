@@ -42,7 +42,9 @@ from httpx import AsyncClient
 from httpx._transports.asgi import ASGITransport
 from sqlalchemy import text
 
+from app.core.tenant_context import TenantContext
 from app.main import app
+from app.models.auth import User, UserRole
 
 
 # ---------------------------------------------------------------------------
@@ -62,8 +64,39 @@ def _base_url() -> str:
 
 
 def _headers() -> dict:
-    """No-auth headers — conftest auto_override_company_db injects the test session."""
+    """Minimal headers — auth & company DB are overridden in fixtures."""
     return {"X-Company-ID": "test-co", "X-Branch-ID": "test-br"}
+
+
+@pytest.fixture(autouse=True)
+def _override_gift_cards_auth():
+    from app.api.deps import get_current_user, get_tenant_context
+
+    async def _mock_user():
+        return User(
+            id="usr-gc-test",
+            username="gc_mgr",
+            role=UserRole.MANAGER,
+            role_id=None,
+            company_id="test-co",
+            branch_id="test-br",
+            is_active=True,
+            is_deleted=False,
+        )
+
+    async def _mock_tenant():
+        return TenantContext(
+            company_id="test-co",
+            branch_id="test-br",
+            role=UserRole.MANAGER,
+            user_id="usr-gc-test",
+        )
+
+    app.dependency_overrides[get_current_user] = _mock_user
+    app.dependency_overrides[get_tenant_context] = _mock_tenant
+    yield
+    app.dependency_overrides.pop(get_current_user, None)
+    app.dependency_overrides.pop(get_tenant_context, None)
 
 
 async def _issue_card(ac: AsyncClient, face_value: float = 500.0, card_no: str | None = None) -> dict:

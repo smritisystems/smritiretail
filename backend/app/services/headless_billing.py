@@ -850,15 +850,32 @@ class HeadlessBillingCore:
 
             effective_product_id = identity.legacy_product_id or line_res.product_id
             if not item.is_fee_line and effective_product_id:
-                batch_deductions.append({
-                    "product_id": effective_product_id,
-                    "batch_no": item.batch_no or "DEFAULT",
-                    "quantity": qty,
-                    "line_no": line_no,
-                    "batch_id": getattr(item, "batch_id", None),
-                    "serial_id": getattr(item, "serial_id", None),
-                    "warehouse_location_id": getattr(item, "warehouse_location_id", None),
-                })
+                is_stock_tracked = True
+                prod_tracking = (
+                    await session.execute(
+                        select(Product.tracking_mode).where(Product.id == effective_product_id)
+                    )
+                ).scalar_one_or_none()
+                if (prod_tracking or "").strip().lower() == "no-stock":
+                    is_stock_tracked = False
+                if is_stock_tracked and identity.canonical_item_id:
+                    is_inv_item = (
+                        await session.execute(
+                            select(Item.is_inventory_yn).where(Item.id == identity.canonical_item_id)
+                        )
+                    ).scalar_one_or_none()
+                    if is_inv_item is False:
+                        is_stock_tracked = False
+                if is_stock_tracked:
+                    batch_deductions.append({
+                        "product_id": effective_product_id,
+                        "batch_no": item.batch_no or "DEFAULT",
+                        "quantity": qty,
+                        "line_no": line_no,
+                        "batch_id": getattr(item, "batch_id", None),
+                        "serial_id": getattr(item, "serial_id", None),
+                        "warehouse_location_id": getattr(item, "warehouse_location_id", None),
+                    })
 
         # 5b. Process Pre-Tax Specific SAC Fee Lines (e.g. Dedicated Transport Service SAC 9965)
         for s_idx, spec_adj in enumerate(pre_tax_specific_addons):

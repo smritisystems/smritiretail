@@ -377,4 +377,6 @@ jobs:
       - name: pip-audit (Dependency Vulnerabilities)
         run: |
           pip install pip-audit
-          pip-audit -r backend/requirements.txt
+          # Temporary exception: CVE-2026-137940 (Pillow ImageMath integer overflow; ImageMath is unused in SMRITI)
+          # has no patched wheel on PyPI yet (13.0.0 is PyPI LATEST; fixed in unreleased 13.1.0). Remove once 13.1.0 ships.
+          pip-audit -r backend/requirements.txt --ignore-vuln CVE-2026-137940

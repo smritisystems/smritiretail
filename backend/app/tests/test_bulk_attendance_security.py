@@ -161,7 +161,7 @@ async def test_unauthorized_roles_blocked_403(db_session):
             headers={"Authorization": f"Bearer {token}"},
         )
         assert res.status_code == 403
-        assert "Manager or HR authorization is required" in res.json()["detail"]
+        assert "SYSADMIN, MANAGER, HR_EXECUTIVE" in res.json()["detail"]
 
 
 @pytest.mark.asyncio

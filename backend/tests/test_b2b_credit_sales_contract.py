@@ -25,12 +25,15 @@ from sqlalchemy import select, delete
 from app.db.session import get_company_sessionmaker
 from app.api.deps import TenantContext
 from app.models.crm import Customer, CustomerCreditLedgerEntry, CustomerGroup
-from app.models.inventory import Product, ProductBatchStock, StockMovement
+from conftest import utmih_delete_stock_movements
+from app.models.inventory import Product, ProductBatchStock, Warehouse
 from app.models.psv import PSVParty, PSVPartySkuTracking, PSVStockBalance, PSVStockEvent
 from app.models.sales import SalesInvoice, SalesInvoiceItem
 from app.schemas.sales import SalesInvoiceCreate, SalesInvoiceItemCreate
 from app.services.billing_profile_service import BillingProfileService
+from app.services.inventory_warehouse_resolver import InventoryWarehouseResolver
 from app.services.sales import SalesService
+from app.services.stock_ledger import InternalCost, MovementRequest, StockLedger
 
 
 def _get_tenant_context() -> TenantContext:
@@ -42,15 +45,34 @@ def _get_tenant_context() -> TenantContext:
 
 @pytest.fixture
 async def credit_test_env():
-    """Setup isolated test customer, corporate customer group, and product in smriti001."""
+    """Setup isolated test customer, corporate customer group, dispatch warehouse, and opening stock in smriti001."""
     suffix = uuid.uuid4().hex[:6]
     cg_id = f"cg-corp-{suffix}"
     cust_id = f"cust-corp-{suffix}"
     prod_id = f"prod-test-{suffix}"
     prod_code = f"SKU-{suffix}"
+    wh_id = f"wh-credit-{suffix}"
+    wh_code = f"WH-CR-{suffix}"
 
     session_factory = get_company_sessionmaker("smriti001")
     async with session_factory() as session:
+        # Create Dispatch Warehouse with valid state and 6-digit pincode
+        wh = Warehouse(
+            id=wh_id,
+            uuid=str(uuid.uuid4()),
+            company_id="COMP-001",
+            branch_id="MAIN",
+            code=wh_code,
+            name=f"B2B Credit Test Depot {suffix}",
+            address="100 Depot Road",
+            city="Mumbai",
+            state="Maharashtra",
+            pincode="400001",
+            is_active=True,
+            is_deleted=False,
+        )
+        session.add(wh)
+
         # Create Corporate CustomerGroup
         cg = CustomerGroup(
             id=cg_id,
@@ -85,7 +107,7 @@ async def credit_test_env():
         )
         session.add(cust)
 
-        # Create Test Product
+        # Create Test Product and seed opening stock via StockLedger
         prod = Product(
             id=prod_id,
             company_id="COMP-001",
@@ -93,15 +115,36 @@ async def credit_test_env():
             name=f"B2B Test Widget {suffix}",
             price=Decimal("100.00"),
             mrp=Decimal("120.00"),
+            cost_price=Decimal("50.00"),
             gst_percentage=Decimal("18.00"),
             hsn_code="8471",
             category="Industrial",
             barcode=f"BAR-{suffix}",
-            stock=500,
+            stock=0,
             is_active=True,
             is_deleted=False
         )
         session.add(prod)
+        await session.flush()
+
+        await StockLedger.post(
+            session,
+            MovementRequest(
+                company_id="COMP-001",
+                branch_id="MAIN",
+                product_id=prod_id,
+                movement_type="OPENING_STOCK",
+                quantity=Decimal("500.00"),
+                reference_doc_type="OPENING_STOCK",
+                reference_doc_id=f"OPEN-B2B-{suffix}",
+                warehouse_id=wh_id,
+                batch_no="DEFAULT",
+                internal_cost=InternalCost(unit_cost=Decimal("50.00"), cost_source="PRODUCT_COST"),
+                remarks=f"Opening stock for {prod_id}",
+                source_module="TestFixture",
+                user="SYSTEM",
+            ),
+        )
         await session.commit()
 
     yield {
@@ -110,13 +153,14 @@ async def credit_test_env():
         "cust_id": cust_id,
         "prod_id": prod_id,
         "prod_code": prod_code,
+        "wh_id": wh_id,
     }
 
     # Cleanup
     async with session_factory() as session:
         await session.execute(delete(SalesInvoiceItem).where(SalesInvoiceItem.product_id == prod_id))
         await session.execute(delete(SalesInvoice).where(SalesInvoice.customer_id == cust_id))
-        await session.execute(delete(StockMovement).where(StockMovement.product_id == prod_id))
+        await utmih_delete_stock_movements(session, "product_id = :prod_id", {"prod_id": prod_id})
         await session.execute(delete(ProductBatchStock).where(ProductBatchStock.product_id == prod_id))
         await session.execute(delete(PSVStockEvent).where(PSVStockEvent.product_id == prod_id))
         await session.execute(delete(PSVStockBalance).where(PSVStockBalance.product_id == prod_id))
@@ -126,6 +170,7 @@ async def credit_test_env():
         await session.execute(delete(CustomerCreditLedgerEntry).where(CustomerCreditLedgerEntry.customer_id == cust_id))
         await session.execute(delete(Customer).where(Customer.id == cust_id))
         await session.execute(delete(CustomerGroup).where(CustomerGroup.id == cg_id))
+        await session.execute(delete(Warehouse).where(Warehouse.id == wh_id))
         await session.commit()
 
 
@@ -139,6 +184,8 @@ async def test_credit_invoice_payment_mode_is_credit(credit_test_env):
         inv = await sales_svc.create_sales_invoice(
             SalesInvoiceCreate(
                 customer_id=env["cust_id"],
+                warehouse_id=env["wh_id"],
+                dispatch_from_location_id=env["wh_id"],
                 status="Completed",
                 payment_mode="CREDIT",
                 items=[
@@ -169,6 +216,8 @@ async def test_credit_invoice_paid_amount_is_zero(credit_test_env):
         inv = await sales_svc.create_sales_invoice(
             SalesInvoiceCreate(
                 customer_id=env["cust_id"],
+                warehouse_id=env["wh_id"],
+                dispatch_from_location_id=env["wh_id"],
                 status="Completed",
                 payment_mode="CREDIT",
                 items=[
@@ -199,6 +248,8 @@ async def test_credit_invoice_balance_amount_equals_grand_total(credit_test_env)
         inv = await sales_svc.create_sales_invoice(
             SalesInvoiceCreate(
                 customer_id=env["cust_id"],
+                warehouse_id=env["wh_id"],
+                dispatch_from_location_id=env["wh_id"],
                 status="Completed",
                 payment_mode="CREDIT",
                 items=[
@@ -246,6 +297,8 @@ async def test_credit_invoice_nonzero_opening_outstanding_delta(credit_test_env)
         inv = await sales_svc.create_sales_invoice(
             SalesInvoiceCreate(
                 customer_id=cust_id,
+                warehouse_id=env["wh_id"],
+                dispatch_from_location_id=env["wh_id"],
                 status="Completed",
                 payment_mode="CREDIT",
                 items=[
@@ -307,6 +360,8 @@ async def test_credit_control_fails_closed_on_unexpected_policy_error(credit_tes
 
         inv_payload = SalesInvoiceCreate(
             customer_id=cust_id,
+            warehouse_id=env["wh_id"],
+            dispatch_from_location_id=env["wh_id"],
             status="Completed",
             payment_mode="CREDIT",
             items=[
@@ -357,6 +412,8 @@ async def test_cash_sale_preserves_existing_behavior(credit_test_env):
         inv = await sales_svc.create_sales_invoice(
             SalesInvoiceCreate(
                 customer_id=cust_id,
+                warehouse_id=env["wh_id"],
+                dispatch_from_location_id=env["wh_id"],
                 status="Completed",
                 payment_mode="CASH",
                 paid_amount=Decimal("118.00"),
@@ -402,6 +459,8 @@ async def test_credit_limit_exceeded_raises_400(credit_test_env):
         sales_svc = SalesService(session, _get_tenant_context())
         inv_payload = SalesInvoiceCreate(
             customer_id=cust_id,
+            warehouse_id=env["wh_id"],
+            dispatch_from_location_id=env["wh_id"],
             status="Completed",
             payment_mode="CREDIT",
             items=[
@@ -446,6 +505,8 @@ async def test_credit_hold_raises_400(credit_test_env):
         sales_svc = SalesService(session, _get_tenant_context())
         inv_payload = SalesInvoiceCreate(
             customer_id=cust_id,
+            warehouse_id=env["wh_id"],
+            dispatch_from_location_id=env["wh_id"],
             status="Completed",
             payment_mode="CREDIT",
             items=[
@@ -485,6 +546,8 @@ async def test_idempotency_safe_retry_same_key(credit_test_env):
         sales_svc = SalesService(session, _get_tenant_context())
         inv_payload = SalesInvoiceCreate(
             customer_id=cust_id,
+            warehouse_id=env["wh_id"],
+            dispatch_from_location_id=env["wh_id"],
             status="Draft",
             items=[
                 SalesInvoiceItemCreate(
@@ -523,6 +586,8 @@ async def test_duplicate_invoice_number_raises_409(credit_test_env):
             SalesInvoiceCreate(
                 invoice_no=custom_inv_no,
                 customer_id=cust_id,
+                warehouse_id=env["wh_id"],
+                dispatch_from_location_id=env["wh_id"],
                 status="Draft",
                 items=[
                     SalesInvoiceItemCreate(
@@ -546,6 +611,8 @@ async def test_duplicate_invoice_number_raises_409(credit_test_env):
                 SalesInvoiceCreate(
                     invoice_no=custom_inv_no,
                     customer_id=cust_id,
+                    warehouse_id=env["wh_id"],
+                    dispatch_from_location_id=env["wh_id"],
                     status="Draft",
                     items=[
                         SalesInvoiceItemCreate(
@@ -581,6 +648,8 @@ async def test_canonical_document_series_allocation(credit_test_env):
         inv = await sales_svc.create_sales_invoice(
             SalesInvoiceCreate(
                 customer_id=cust_id,
+                warehouse_id=env["wh_id"],
+                dispatch_from_location_id=env["wh_id"],
                 status="Draft",
                 items=[
                     SalesInvoiceItemCreate(
@@ -625,6 +694,8 @@ async def test_cash_sale_succeeds_even_when_customer_credit_hold_is_active(credi
         inv = await sales_svc.create_sales_invoice(
             SalesInvoiceCreate(
                 customer_id=cust_id,
+                warehouse_id=env["wh_id"],
+                dispatch_from_location_id=env["wh_id"],
                 status="Completed",
                 payment_mode="CASH",
                 paid_amount=Decimal("118.00"),
@@ -669,6 +740,8 @@ async def test_interstate_cash_sale_preserves_cash_mode_and_zero_balance(credit_
         inv = await sales_svc.create_sales_invoice(
             SalesInvoiceCreate(
                 customer_id=cust_id,
+                warehouse_id=env["wh_id"],
+                dispatch_from_location_id=env["wh_id"],
                 status="Completed",
                 payment_mode="CASH",
                 is_interstate=True,
@@ -758,6 +831,8 @@ async def test_partial_tender_checks_credit_limit_only_on_unpaid_balance_amount(
         inv = await sales_svc.create_sales_invoice(
             SalesInvoiceCreate(
                 customer_id=cust_id,
+                warehouse_id=env["wh_id"],
+                dispatch_from_location_id=env["wh_id"],
                 status="Completed",
                 payment_mode="SPLIT",
                 paid_amount=Decimal("1180.00"),
@@ -785,3 +860,78 @@ async def test_partial_tender_checks_credit_limit_only_on_unpaid_balance_amount(
         )
         assert Decimal(str(inv.paid_amount)) == Decimal("1100.00")
         assert Decimal(str(inv.balance_amount)) == Decimal("80.00")
+
+
+@pytest.mark.asyncio
+async def test_missing_dispatch_location_still_rejected_with_loc006(credit_test_env, monkeypatch):
+    """Negative rule proof: missing dispatch/warehouse location raises SMRITI-LOC-006."""
+    env = credit_test_env
+
+    async def _no_warehouse(*args, **kwargs):
+        raise ValueError("INVENTORY_WAREHOUSE_NOT_CONFIGURED")
+
+    monkeypatch.setattr(InventoryWarehouseResolver, "resolve", _no_warehouse)
+
+    session_factory = get_company_sessionmaker("smriti001")
+    async with session_factory() as session:
+        sales_svc = SalesService(session, _get_tenant_context())
+        with pytest.raises(HTTPException) as exc_info:
+            await sales_svc.create_sales_invoice(
+                SalesInvoiceCreate(
+                    customer_id=env["cust_id"],
+                    status="Completed",
+                    payment_mode="CASH",
+                    paid_amount=Decimal("118.00"),
+                    balance_amount=Decimal("0.00"),
+                    items=[
+                        SalesInvoiceItemCreate(
+                            product_id=env["prod_id"],
+                            code=env["prod_code"],
+                            name="Widget",
+                            quantity=Decimal("1.00"),
+                            price=Decimal("100.00"),
+                            gst_rate=Decimal("18.00"),
+                            is_tax_inclusive=False,
+                            total_amount=Decimal("118.00"),
+                        )
+                    ],
+                )
+            )
+        assert exc_info.value.status_code == 400
+        assert "SMRITI-LOC-006" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_insufficient_stock_still_rejected_on_excess_quantity(credit_test_env):
+    """Negative rule proof: sale quantity exceeding seeded stock (500) raises SMRITI-STOCK-001."""
+    env = credit_test_env
+    session_factory = get_company_sessionmaker("smriti001")
+    async with session_factory() as session:
+        sales_svc = SalesService(session, _get_tenant_context())
+        with pytest.raises(HTTPException) as exc_info:
+            await sales_svc.create_sales_invoice(
+                SalesInvoiceCreate(
+                    customer_id=env["cust_id"],
+                    warehouse_id=env["wh_id"],
+                    dispatch_from_location_id=env["wh_id"],
+                    status="Completed",
+                    payment_mode="CASH",
+                    paid_amount=Decimal("70800.00"),
+                    balance_amount=Decimal("0.00"),
+                    items=[
+                        SalesInvoiceItemCreate(
+                            product_id=env["prod_id"],
+                            code=env["prod_code"],
+                            name="Widget",
+                            quantity=Decimal("600.00"),
+                            price=Decimal("100.00"),
+                            gst_rate=Decimal("18.00"),
+                            is_tax_inclusive=False,
+                            total_amount=Decimal("70800.00"),
+                        )
+                    ],
+                )
+            )
+        assert exc_info.value.status_code == 400
+        assert "SMRITI-STOCK-001" in str(exc_info.value.detail)
+        assert "Short by 100" in str(exc_info.value.detail)

@@ -109,10 +109,10 @@ async def test_create_vendor_atomic_party_and_legacy_projection():
             code="VTEST-001",
             legal_name="Apex Fabrics & Textiles Pvt Ltd",
             trade_name="Apex Textiles",
-            gstin="27AAACA1234A1Z5",
-            pan="AAACA1234A",
+            gstin="27VTSTA8841K1Z5",
+            pan="VTSTA8841K",
             email="accounts@apextextiles.com",
-            mobile="9920011223",
+            mobile="9920088410",
             phone="02228490001",
             address_line1="Plot 42, Textile Industrial Area",
             city="Mumbai",
@@ -166,8 +166,8 @@ async def test_create_vendor_atomic_party_and_legacy_projection():
         assert vendor.code == "VTEST-001"
         assert vendor.legal_name == "Apex Fabrics & Textiles Pvt Ltd"
         assert vendor.trade_name == "Apex Textiles"
-        assert vendor.gstin == "27AAACA1234A1Z5"
-        assert vendor.pan == "AAACA1234A"
+        assert vendor.gstin == "27VTSTA8841K1Z5"
+        assert vendor.pan == "VTSTA8841K"
         assert "SUPPLIER" in vendor.roles
 
         # 2. Assert Commercial & Compliance
@@ -195,7 +195,7 @@ async def test_create_vendor_atomic_party_and_legacy_projection():
         assert legacy_sup is not None
         assert legacy_sup.id == "sup-vtest-001"
         assert legacy_sup.name == "Apex Fabrics & Textiles Pvt Ltd"
-        assert legacy_sup.gst_number == "27AAACA1234A1Z5"
+        assert legacy_sup.gst_number == "27VTSTA8841K1Z5"
         assert legacy_sup.outstanding == Decimal("25000.00")
 
         # 5. Assert Migration Audit Entry
@@ -222,7 +222,7 @@ async def test_vendor_duplicate_prevention():
             code="VTEST-DUP",
             legal_name="Original Supplier Pvt Ltd",
             gstin="27AAACC9999Z1Z8",
-            mobile="9876543210",
+            mobile="9920088419",
         )
         await svc.create_vendor(req1)
 
