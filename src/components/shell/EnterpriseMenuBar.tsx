@@ -17,12 +17,14 @@ import { createPortal } from "react-dom";
 import { filterNavigationTree } from "./navigationAccess";
 import { dispatchSmritiReportLaunch } from "../reports/smritiReportRegistry";
 import type { CommandSearchEntry } from "./TopBarCommandSearch";
+import type { FeatureFlagKey } from "../../config/featureFlags";
 
 export interface MenuItemDef {
   id: string;
   label: string;
   icon?: string;
   moduleId?: string;
+  featureFlag?: FeatureFlagKey;
   actionId?: "open-about-modal" | "open-shortcuts" | "open-f9-dashboard";
   shortcutKey?: string;
   shortcutBadge?: string;
@@ -52,19 +54,19 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
       { id: "billing-workspace", label: "Billing & Sales", moduleId: "billing-workspace", icon: "point_of_sale", shortcutBadge: "F11" },
       { id: "credit-billing", label: "Credit Billing", moduleId: "credit-billing", icon: "credit_score" },
       { id: "tax-invoice", label: "Tax & B2B Invoice", moduleId: "tax-invoice", icon: "request_quote" },
-      { id: "sales-advice-slips", label: "Sales Advice Slips", moduleId: "sales", icon: "description" },
-      { id: "service-order", label: "Service Order", moduleId: "sales-orders", icon: "build_circle" },
+      { id: "sales-advice-slips", label: "Sales Advice Slips", moduleId: "sales-advice-slips", featureFlag: "ENABLE_SALES_ADVICE_SLIPS", icon: "description" },
+      { id: "service-order", label: "Service Order", moduleId: "service-order", featureFlag: "ENABLE_SERVICE_ORDER", icon: "build_circle" },
       { id: "sales-orders", label: "Sales Order", moduleId: "sales-orders", icon: "receipt_long" },
       { id: "sales-order-conversion", label: "Sales Order Conversion", moduleId: "sales-orders", icon: "published_with_changes" },
       { id: "credit-note", label: "Sales Returns & Credit Notes", moduleId: "credit-note", icon: "assignment_return" },
-      { id: "walkin-entry", label: "Walk-in Entry", moduleId: "customer-master", icon: "directions_walk" },
-      { id: "change-payment-mode", label: "Change Payment Mode", moduleId: "sales", icon: "swap_horiz" },
+      { id: "walkin-entry", label: "Walk-in Entry", moduleId: "walkin-entry", featureFlag: "ENABLE_WALKIN_REGISTER", icon: "directions_walk" },
+      { id: "change-payment-mode", label: "Change Payment Mode", moduleId: "change-payment-mode", featureFlag: "ENABLE_CHANGE_PAYMENT_MODE", icon: "swap_horiz" },
       { id: "pending-order-closure", label: "Pending Order / Trn Closure", moduleId: "sales-orders", icon: "pending_actions" },
       { id: "gst-excise-invoice", label: "GST / Excise Invoice Generation", moduleId: "tax-invoice-print", icon: "receipt" },
       { id: "transport-receipt-entry", label: "Transport Receipt & E-Way Entry", moduleId: "ewaybill-management", icon: "verified_user" },
       { id: "update-customer-info", label: "Update Customer Info.", moduleId: "customer-master", icon: "person_edit" },
-      { id: "item-tracker", label: "Item Tracker", moduleId: "stock-ledger", icon: "track_changes" },
-      { id: "remote-item-search", label: "Remote Item Search", moduleId: "item-master", icon: "manage_search" },
+      { id: "item-tracker", label: "Item Tracker", moduleId: "item-tracker", featureFlag: "ENABLE_ITEM_TRACKER", icon: "track_changes" },
+      { id: "remote-item-search", label: "Remote Item Search", moduleId: "remote-item-search", featureFlag: "ENABLE_REMOTE_ITEM_SEARCH", icon: "manage_search" },
       {
         id: "delivery-management-group",
         label: "Delivery Management",
@@ -104,8 +106,8 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
         icon: "credit_card",
         dividerBefore: true,
         children: [
-          { id: "cc-submission", label: "Submission", moduleId: "business-ledger", icon: "upload_file" },
-          { id: "cc-realisation", label: "Realisation & Settlement", moduleId: "cost-truth", icon: "price_check" },
+          { id: "cc-submission", label: "Submission", moduleId: "cc-submission", featureFlag: "ENABLE_CC_BATCH_CLEARING", icon: "upload_file" },
+          { id: "cc-realisation", label: "Realisation & Settlement", moduleId: "cc-realisation", featureFlag: "ENABLE_CC_BATCH_CLEARING", icon: "price_check" },
         ],
       },
       {
@@ -113,10 +115,10 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
         label: "Franchisee / Store A/C",
         icon: "store",
         children: [
-          { id: "fran-payments-ho", label: "Payments to HO", moduleId: "accounting-sync", icon: "account_balance" },
+          { id: "fran-payments-ho", label: "Payments to HO", moduleId: "fran-payments-ho", featureFlag: "ENABLE_FRANCHISEE_REMITTANCE", icon: "account_balance" },
           { id: "fran-details-form", label: "Franchisee Details Form", moduleId: "franchisee-details", icon: "storefront" },
-          { id: "fran-outstanding", label: "Franchisee Outstanding", moduleId: "business-ledger", icon: "menu_book" },
-          { id: "fran-payin-slip", label: "Pay-in Slip Generation", moduleId: "accounting-sync", icon: "receipt_long" },
+          { id: "fran-outstanding", label: "Franchisee Outstanding", moduleId: "fran-outstanding", featureFlag: "ENABLE_FRANCHISEE_REMITTANCE", icon: "menu_book" },
+          { id: "fran-payin-slip", label: "Pay-in Slip Generation", moduleId: "fran-payin-slip", featureFlag: "ENABLE_FRANCHISEE_REMITTANCE", icon: "receipt_long" },
         ],
       },
       {
@@ -128,8 +130,8 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
           { id: "till-opening-balance", label: "Set Opening Balance", moduleId: "day-close", icon: "account_balance_wallet" },
           { id: "till-cash-lift", label: "Cash Lift", moduleId: "day-close", icon: "savings" },
           { id: "day-close", label: "Reconciliation & Day Close", moduleId: "day-close", icon: "lock_clock", shortcutBadge: "Alt+2" },
-          { id: "till-open-drawer", label: "Open Cash Drawer", moduleId: "day-close", icon: "inbox" },
-          { id: "till-reprint", label: "Till - Reprint", moduleId: "print-history", icon: "print" },
+          { id: "till-open-drawer", label: "Open Cash Drawer", moduleId: "till-open-drawer", featureFlag: "ENABLE_TILL_CASH_CONTROLS", shortcutBadge: "Ctrl+Shift+O", icon: "inbox" },
+          { id: "till-reprint", label: "Till - Reprint", moduleId: "till-reprint", featureFlag: "ENABLE_TILL_CASH_CONTROLS", icon: "print" },
         ],
       },
       {
@@ -138,8 +140,8 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
         icon: "credit_score",
         children: [
           { id: "business-ledger", label: "Collect Payment", moduleId: "business-ledger", icon: "payments", shortcutBadge: "Alt+3" },
-          { id: "credit-sale-opening", label: "Set Opening Balance", moduleId: "business-ledger", icon: "account_balance" },
-          { id: "credit-sale-clear-cn", label: "Clear Credit Note", moduleId: "credit-note", icon: "assignment_return" },
+          { id: "credit-sale-opening", label: "Set Opening Balance", moduleId: "credit-sale-opening", featureFlag: "ENABLE_CREDIT_SALE_OPENING", icon: "account_balance" },
+          { id: "credit-sale-clear-cn", label: "Clear Credit Note", moduleId: "credit-sale-clear-cn", featureFlag: "ENABLE_CREDIT_SALE_CLEAR_CN", icon: "assignment_return" },
         ],
       },
     ],
@@ -642,17 +644,17 @@ export const ENTERPRISE_MENU_ITEMS: MenuItemDef[] = [
         icon: "admin_panel_settings",
         children: [
           { id: "staff-management", label: "Node Management", moduleId: "store-directory", icon: "hub" },
-          { id: "legacy-migration", label: "Data Rebuild", moduleId: "legacy-migration", icon: "published_with_changes" },
-          { id: "sup-cost-variance", label: "Cost Price Variance Fixing", moduleId: "cost-truth", icon: "price_check" },
-          { id: "sup-year-end", label: "Year End Process", moduleId: "store-policies", icon: "event_repeat" },
-          { id: "sup-reopen-day", label: "Re-Open Day", moduleId: "day-close", icon: "lock_open" },
-          { id: "sup-db-archival", label: "Database Archival", moduleId: "backup-restore", icon: "archive" },
+          { id: "legacy-migration", label: "Data Rebuild", moduleId: "sup-data-rebuild", featureFlag: "ENABLE_SUPERVISORY_DATA_REBUILD", icon: "published_with_changes" },
+          { id: "sup-cost-variance", label: "Cost Price Variance Fixing", moduleId: "sup-cost-variance", featureFlag: "ENABLE_SUPERVISORY_COST_VARIANCE", icon: "price_check" },
+          { id: "sup-year-end", label: "Year End Process", moduleId: "sup-year-end", featureFlag: "ENABLE_SUPERVISORY_YEAR_END", icon: "event_repeat" },
+          { id: "sup-reopen-day", label: "Re-Open Day", moduleId: "sup-reopen-day", featureFlag: "ENABLE_SUPERVISORY_REOPEN_DAY", icon: "lock_open" },
+          { id: "sup-db-archival", label: "Database Archival", moduleId: "sup-db-archival", featureFlag: "ENABLE_SUPERVISORY_DB_ARCHIVAL", icon: "archive" },
           { id: "store-policies", label: "Manage DayEnd / DayBegin Activity List", moduleId: "store-policies", icon: "checklist" },
           { id: "security-management", label: "Security Management", moduleId: "security-management", icon: "security" },
           { id: "sup-staff-360", label: "Staff 360 & HR Governance", moduleId: "staff-management", icon: "group" },
           { id: "sup-price-rev-auth", label: "Price Revision Authorisation", moduleId: "price-revision", icon: "verified" },
-          { id: "sup-item-reclass", label: "Item Reclassification", moduleId: "item-master", icon: "drive_file_move" },
-          { id: "sup-tax-recompute", label: "Tax Re-computation", moduleId: "ufe", icon: "calculate" },
+          { id: "sup-item-reclass", label: "Item Reclassification", moduleId: "sup-item-reclass", featureFlag: "ENABLE_SUPERVISORY_RECLASS", icon: "drive_file_move" },
+          { id: "sup-tax-recompute", label: "Tax Re-computation", moduleId: "sup-tax-recompute", featureFlag: "ENABLE_SUPERVISORY_TAX_RECOMPUTE", icon: "calculate" },
         ],
       },
       { id: "menu-manager", label: "Navigation & Menus", moduleId: "menu-manager", icon: "menu_open", dividerBefore: true },

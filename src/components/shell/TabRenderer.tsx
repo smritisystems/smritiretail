@@ -945,6 +945,63 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
           onBack={() => setActiveTab("customer-master")}
         />
       );
+    case "till-open-drawer":
+      return (
+        <BillingWorkspace
+          products={products}
+          profiles={profiles}
+          shifts={shifts}
+          currentUser={currentUser}
+          onRefreshData={fetchSystemState}
+          onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
+          initialMode="RETAIL_POS"
+        />
+      );
+    case "till-reprint":
+      return <PrintHistoryTab />;
+    case "change-payment-mode":
+      return (
+        <BillingWorkspace
+          products={products}
+          profiles={profiles}
+          shifts={shifts}
+          currentUser={currentUser}
+          onRefreshData={fetchSystemState}
+          onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
+          initialMode="RETAIL_POS"
+        />
+      );
+    case "cc-submission":
+    case "cc-realisation":
+    case "fran-payments-ho":
+    case "fran-outstanding":
+    case "fran-payin-slip":
+    case "credit-sale-opening":
+    case "credit-sale-clear-cn":
+    case "service-order":
+    case "walkin-entry":
+    case "sales-advice-slips":
+    case "item-tracker":
+    case "remote-item-search":
+    case "sup-data-rebuild":
+    case "sup-cost-variance":
+    case "sup-year-end":
+    case "sup-reopen-day":
+    case "sup-db-archival":
+    case "sup-item-reclass":
+    case "sup-tax-recompute":
+      return (
+        <div className="p-6 max-w-xl mx-auto mt-10 bg-white dark:bg-[#191c1e] border border-[#c4c5d5] dark:border-[#444653] rounded-xl text-xs space-y-2">
+          <div className="font-bold text-sm text-[#191c1d] dark:text-white">
+            Module Disabled by Feature Flag ({tabId})
+          </div>
+          <p className="text-[#565e74] dark:text-[#bec6e0]">
+            This workflow is scheduled for a later phase and is disabled in the current release.
+          </p>
+        </div>
+      );
     default:
       return <div className="p-4 text-theme-muted font-mono text-xs">Tab {tabId} not found.</div>;
   }

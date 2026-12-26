@@ -22,6 +22,8 @@ import {
   resolveActiveMenuNodeIds,
   type MenuItemDef,
 } from '../components/shell/EnterpriseMenuBar.tsx';
+import { filterNavigationTree } from '../components/shell/navigationAccess.ts';
+import { FEATURE_FLAGS } from '../config/featureFlags.ts';
 import { TopBarCommandSearch } from '../components/shell/TopBarCommandSearch.tsx';
 import { FocusedHomeWorkspace } from '../components/dashboard/FocusedHomeWorkspace.tsx';
 import { WorkspaceStatusBar } from '../components/shell/WorkspaceStatusBar.tsx';
@@ -211,5 +213,51 @@ describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () 
     expect(cataloguePath.has('stock-menu')).toBe(false);
     expect(cataloguePath.has('housekeeping-menu')).toBe(false);
     expect(cataloguePath.has('setup-menu')).toBe(false);
+  });
+
+  it('9. Feature-flag gating hides unimplemented Phase 2/3 items and wires till-open-drawer, till-reprint, change-payment-mode cleanly', () => {
+    const filtered = filterNavigationTree(ENTERPRISE_MENU_ITEMS, getAllNavigationIds());
+    const visibleEntries = flattenMenuSearchCatalog(filtered);
+    const visibleIds = new Set(visibleEntries.map((e) => e.moduleId));
+
+    // Active Track 1B/1C items MUST be visible and routed to canonical IDs
+    expect(FEATURE_FLAGS.ENABLE_TILL_CASH_CONTROLS).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_CHANGE_PAYMENT_MODE).toBe(true);
+    expect(visibleIds.has('till-open-drawer')).toBe(true);
+    expect(visibleIds.has('till-reprint')).toBe(true);
+    expect(visibleIds.has('change-payment-mode')).toBe(true);
+
+    // Unimplemented Phase 2/3 items MUST be hidden by default
+    const hiddenModules = [
+      'cc-submission',
+      'cc-realisation',
+      'fran-payments-ho',
+      'fran-payin-slip',
+      'fran-outstanding',
+      'credit-sale-clear-cn',
+      'service-order',
+      'walkin-entry',
+      'sup-item-reclass',
+      'sup-cost-variance',
+      'sup-tax-recompute',
+      'sup-year-end',
+      'sup-db-archival',
+      'sup-reopen-day',
+      'sup-data-rebuild',
+    ];
+    for (const mod of hiddenModules) {
+      expect(visibleIds.has(mod)).toBe(false);
+    }
+
+    // Raw catalog items MUST never point placeholder items to unrelated screens
+    const rawEntries = flattenMenuSearchCatalog(ENTERPRISE_MENU_ITEMS);
+    const findMod = (label: string, catHint: string) =>
+      rawEntries.find((e) => e.label === label && e.category.includes(catHint))?.moduleId;
+    expect(findMod('Submission', 'Credit Card Management')).toBe('cc-submission');
+    expect(findMod('Realisation & Settlement', 'Credit Card Management')).toBe('cc-realisation');
+    expect(findMod('Service Order', 'Sales')).toBe('service-order');
+    expect(findMod('Walk-in Entry', 'Sales')).toBe('walkin-entry');
+    expect(findMod('Year End Process', 'Supervisory')).toBe('sup-year-end');
+    expect(findMod('Tax Re-computation', 'Supervisory')).toBe('sup-tax-recompute');
   });
 });
