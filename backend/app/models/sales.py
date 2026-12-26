@@ -224,6 +224,9 @@ class SalesQuotationItem(Base):
     gst_rate     = Column(Numeric(5, 2), default=18.00)
     tax_amount   = Column(Numeric(15, 2), default=0.00)
     total_amount = Column(Numeric(15, 2), nullable=False)
+    reason_code  = Column(String(50), nullable=True)
+    condition    = Column(String(20), nullable=False, server_default="GOOD", default="GOOD")
+    salesperson_id = Column(String(50), nullable=True)
 
     # Relationships
     quotation = relationship("SalesQuotation", back_populates="items")
@@ -299,6 +302,9 @@ class SalesOrderItem(Base):
     gst_rate     = Column(Numeric(5, 2), default=18.00)
     tax_amount   = Column(Numeric(15, 2), default=0.00)
     total_amount = Column(Numeric(15, 2), nullable=False)
+    reason_code  = Column(String(50), nullable=True)
+    condition    = Column(String(20), nullable=False, server_default="GOOD", default="GOOD")
+    salesperson_id = Column(String(50), nullable=True)
 
     # Extended PO Line Identifiers
     sr_no        = Column(Integer)
@@ -394,11 +400,14 @@ class SalesReturn(BaseEntity):
         UniqueConstraint("company_id", "return_no", name="uq_sales_returns_company_return_no"),
     )
 
-    return_no          = Column(String(100), nullable=False, index=True)
-    original_invoice_id = Column(String(50), ForeignKey("sales_invoices.id", ondelete="RESTRICT"), nullable=False, index=True)
-    credit_note_number = Column(String(100), nullable=True)
-    date               = Column(Date, nullable=False, server_default=text("CURRENT_DATE"), default=lambda: datetime.now(timezone.utc).date())
-    reason             = Column(Text, nullable=True)
+    return_no              = Column(String(100), nullable=False, index=True)
+    original_invoice_id    = Column(String(50), ForeignKey("sales_invoices.id", ondelete="RESTRICT"), nullable=True, index=True)
+    return_reference_type  = Column(String(30), nullable=False, server_default="WITH_REFERENCE", default="WITH_REFERENCE")
+    exchange_invoice_id    = Column(String(50), ForeignKey("sales_invoices.id", ondelete="SET NULL"), nullable=True, index=True)
+    credit_note_number     = Column(String(100), nullable=True)
+    date                   = Column(Date, nullable=False, server_default=text("CURRENT_DATE"), default=lambda: datetime.now(timezone.utc).date())
+    reason_code            = Column(String(50), nullable=True)
+    reason                 = Column(Text, nullable=True)
     tax_total          = Column(Numeric(15, 2), default=0.00)
     grand_total        = Column(Numeric(15, 2), nullable=False, default=0.00)
     is_interstate      = Column(Boolean, default=False)
@@ -442,6 +451,9 @@ class SalesReturnItem(Base):
     gst_rate     = Column(Numeric(5, 2), default=18.00)
     tax_amount   = Column(Numeric(15, 2), default=0.00)
     total_amount = Column(Numeric(15, 2), nullable=False)
+    reason_code  = Column(String(50), nullable=True)
+    condition    = Column(String(20), nullable=False, server_default="GOOD", default="GOOD")
+    salesperson_id = Column(String(50), nullable=True)
 
     # Tracking Foreign Keys (Phase 5)
     batch_id     = Column(String(50), ForeignKey("item_batches.id", ondelete="SET NULL"), nullable=True, index=True)
@@ -474,3 +486,28 @@ class InvoiceCustomerChangeLog(BaseEntity):
     promo_diff_summary     = Column(JSONB, nullable=True)
     changed_by             = Column(String(50), nullable=False)
     changed_at             = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class CreditNote(BaseEntity):
+    """
+    Canonical redeemable Credit Note ledger issued on sales returns (referenced or blind).
+    Supports atomic partial/full redemption during POS exchange billing and balance carryover
+    when ReUseCreditNote is enabled.
+    """
+    __tablename__ = "credit_notes"
+    __table_args__ = (
+        UniqueConstraint("company_id", "credit_note_no", name="uq_credit_notes_company_no"),
+    )
+
+    credit_note_no      = Column(String(100), nullable=False, index=True)
+    sales_return_id     = Column(String(50), ForeignKey("sales_returns.id", ondelete="RESTRICT"), nullable=False, index=True)
+    customer_id         = Column(String(50), ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True)
+    exchange_invoice_id = Column(String(50), ForeignKey("sales_invoices.id", ondelete="SET NULL"), nullable=True, index=True)
+    issued_amount       = Column(Numeric(15, 2), nullable=False)
+    redeemed_amount     = Column(Numeric(15, 2), nullable=False, server_default="0.00", default=0.00)
+    remaining_balance   = Column(Numeric(15, 2), nullable=False)
+    status              = Column(String(25), nullable=False, server_default="OPEN", default="OPEN")
+    reuse_allowed       = Column(Boolean, nullable=False, default=True)
+    expires_at          = Column(DateTime(timezone=True), nullable=True)
+
+    sales_return = relationship("SalesReturn", foreign_keys=[sales_return_id], lazy="selectin")

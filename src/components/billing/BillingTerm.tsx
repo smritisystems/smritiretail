@@ -97,6 +97,8 @@ import { SmritiProPosHotkeysDlg } from "./propos/ProPosHotkeysDlg.tsx";
 import { SmritiInvoiceSettlementModal } from "./InvoiceSettlementD.tsx";
 import { BillingHelpModal, type BillingHelpSectionId } from "./BillingHelpModal.tsx";
 import { canViewRawCost, DEFAULT_COST_MASK_CIPHER, encodeCostPrice } from "../../utils/costMask.ts";
+import { SalesReturnService } from "../../services/salesReturnService.ts";
+import type { ExchangeCreditNoteHandoff } from "./propos/ProPosSalesReturnD.tsx";
 import type { ResolvedCartItem } from "./BarcodeCSVImportModal.tsx";
 import type { SelectedSourceBilling } from "./modals/SourceBillingSelectionModal.tsx";
 
@@ -210,6 +212,8 @@ interface SmritiBillingTerminalProps {
   onOpenReprint?: () => void;
   onOpenBlindReturn?: () => void;
   onOpenAmendTender?: () => void;
+  activeExchangeCreditNote?: ExchangeCreditNoteHandoff | null;
+  onExchangeCreditNoteConsumed?: (creditNoteNo: string) => void;
 }
 
 interface BillingSalespersonOption {
@@ -292,6 +296,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   onOpenReprint,
   onOpenBlindReturn,
   onOpenAmendTender,
+  activeExchangeCreditNote = null,
+  onExchangeCreditNoteConsumed,
 }) => {
   const settlementIdempotencyKeyRef = useRef<{ key: string; fingerprint: string } | null>(null);
   const onNotificationRef = useRef(onNotification);
@@ -4848,6 +4854,23 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           : result;
       }
 
+      // Redeem any Credit Note tender rows atomically against the saved exchange invoice
+      const cnTenderRows = effectiveTenderRows.filter(
+        (t) => t.mode === "CREDIT_NOTE" && Boolean(t.refNo)
+      );
+      for (const cnRow of cnTenderRows) {
+        try {
+          await SalesReturnService.redeemCreditNote(cnRow.refNo, saved.id, cnRow.amount);
+          onExchangeCreditNoteConsumed?.(cnRow.refNo);
+        } catch (cnErr: any) {
+          onNotification?.(
+            "Credit Note Redemption Warning",
+            cnErr?.message || `Invoice saved, but Credit Note ${cnRow.refNo} redemption did not complete.`,
+            "error"
+          );
+        }
+      }
+
       const completedInvoice = {
         invoiceId: saved.id,
         invoiceNumber: saved.invoice_no || "",
@@ -7812,6 +7835,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         netAmount={summaryTotals.netAmount}
         transaction={headerState.transaction === "Credit" ? "Credit" : "Cash"}
         defaultPaymentMode={shoperBillingFlags.defaultPayMode}
+        activeExchangeCreditNote={activeExchangeCreditNote}
         onCompleteSettlement={handleCompleteSettlement}
         onSuspendBill={handleSuspendInvoice}
         onClose={() => setShowSettlementModal(false)}

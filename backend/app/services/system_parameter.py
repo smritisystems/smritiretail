@@ -146,6 +146,62 @@ class SystemParameterService:
             "retailDefaults": {"Fixed": "Variable", "Boolean": "1"},
             "distributorDefaults": {"Fixed": "Variable", "Boolean": "1"},
         },
+        {
+            "paramCode": "AllowRateAlterationWOR",
+            "canonicalCode": "SMRITI.BILLING.RETURN.ALLOW_RATE_ALTERATION_WOR",
+            "category": "11. Billing",
+            "categoryDescription": "Billing",
+            "description": (
+                "Allow cashier or supervisor to alter the unit refund rate on unreferenced "
+                "(without bill) sales returns."
+            ),
+            "type": "B",
+            "displayOrder": 911,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "0"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "0"},
+        },
+        {
+            "paramCode": "ApplyLSQForReturnWOR",
+            "canonicalCode": "SMRITI.BILLING.RETURN.APPLY_LSQ_FOR_RETURN_WOR",
+            "category": "11. Billing",
+            "categoryDescription": "Billing",
+            "description": (
+                "Automatically apply the catalog lowest selling rate and promo guard when "
+                "valuing unreferenced returns."
+            ),
+            "type": "B",
+            "displayOrder": 912,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "1"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "1"},
+        },
+        {
+            "paramCode": "MinValForCreditNote",
+            "canonicalCode": "SMRITI.BILLING.RETURN.MIN_VAL_FOR_CREDIT_NOTE",
+            "category": "11. Billing",
+            "categoryDescription": "Billing",
+            "description": (
+                "Minimum refund value eligible for issuing a formal redeemable Credit Note "
+                "before cash settlement is advised."
+            ),
+            "type": "C",
+            "displayOrder": 913,
+            "retailDefaults": {"Fixed": "Variable", "Cur": "100.00"},
+            "distributorDefaults": {"Fixed": "Variable", "Cur": "100.00"},
+        },
+        {
+            "paramCode": "ReUseCreditNote",
+            "canonicalCode": "SMRITI.BILLING.RETURN.REUSE_CREDIT_NOTE",
+            "category": "11. Billing",
+            "categoryDescription": "Billing",
+            "description": (
+                "Allow remaining Credit Note balance after partial exchange or billing "
+                "redemption to stay OPEN for future visits."
+            ),
+            "type": "B",
+            "displayOrder": 914,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "1"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "1"},
+        },
     ]
 
     _BUILTIN_LOOKUPS_FALLBACK: Dict[str, List[Dict[str, Any]]] = {

@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 
-from ..models.sales import SalesReturn, SalesInvoice
+from ..models.sales import SalesReturn, SalesInvoice, CreditNote
 from ..models.payment_ledger import PaymentTransaction, PaymentAllocation
 from ..models.crm import Customer
 from ..services.sales_return_policy import ResolvedSalesReturnPolicy
@@ -45,11 +45,12 @@ class SalesReturnRefundAdapter:
         company_id: str,
         branch_id: str,
         sales_return: SalesReturn,
-        orig_invoice: SalesInvoice,
+        orig_invoice: Optional[SalesInvoice],
         policy: ResolvedSalesReturnPolicy,
         requested_refund_mode: Optional[str] = None,
         idempotency_key: Optional[str] = None,
         actor_user_id: Optional[str] = None,
+        reuse_credit_note: bool = True,
     ) -> Dict[str, Any]:
         refund_amount = Decimal(str(sales_return.grand_total)).quantize(Decimal("0.01"))
         if refund_amount <= Decimal("0.00"):
@@ -106,6 +107,11 @@ class SalesReturnRefundAdapter:
 
         # Determine actual tender
         if mode == "ORIGINAL_PAYMENT":
+            if orig_invoice is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Original payment refund is not allowed for unreferenced returns without an original invoice.",
+                )
             orig_payment_mode = (orig_invoice.payment_mode or "CASH").upper()
             tender_type = orig_payment_mode
         elif mode == "CASH":
@@ -118,6 +124,7 @@ class SalesReturnRefundAdapter:
         now = datetime.now(timezone.utc)
         tx_id = IdentityEngine.generate_technical_id()
         tx_no = f"REF-{now.strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
+        resolved_party_id = sales_return.customer_id or (orig_invoice.customer_id if orig_invoice else None)
 
         refund_tx = PaymentTransaction(
             id=tx_id,
@@ -126,7 +133,7 @@ class SalesReturnRefundAdapter:
             transaction_no=tx_no,
             reference_doc_type="SALES_RETURN",
             reference_doc_id=sales_return.id,
-            party_id=sales_return.customer_id or orig_invoice.customer_id,
+            party_id=resolved_party_id,
             tender_type=tender_type,
             amount=refund_amount,
             currency="INR",
@@ -139,6 +146,40 @@ class SalesReturnRefundAdapter:
             created_by=actor_user_id,
         )
         session.add(refund_tx)
+
+        credit_note_id: Optional[str] = None
+        if mode == "CREDIT_NOTE" and sales_return.credit_note_number:
+            existing_cn = (
+                await session.execute(
+                    select(CreditNote).where(
+                        CreditNote.company_id == company_id,
+                        CreditNote.credit_note_no == sales_return.credit_note_number,
+                        CreditNote.is_deleted.is_(False),
+                    )
+                )
+            ).scalars().first()
+            if existing_cn:
+                credit_note_id = existing_cn.id
+            else:
+                credit_note_id = f"cn-{uuid.uuid4().hex[:12]}"
+                session.add(
+                    CreditNote(
+                        id=credit_note_id,
+                        uuid=credit_note_id,
+                        company_id=company_id,
+                        branch_id=branch_id,
+                        credit_note_no=sales_return.credit_note_number,
+                        sales_return_id=sales_return.id,
+                        customer_id=resolved_party_id,
+                        issued_amount=refund_amount,
+                        redeemed_amount=Decimal("0.00"),
+                        remaining_balance=refund_amount,
+                        status="OPEN",
+                        reuse_allowed=bool(reuse_credit_note),
+                        created_by=actor_user_id,
+                        updated_by=actor_user_id,
+                    )
+                )
 
         # If store credit / credit memo, update customer outstanding or credit balance if customer exists
         if mode in ("STORE_CREDIT", "CREDIT_NOTE") and sales_return.customer_id:
@@ -180,9 +221,10 @@ class SalesReturnRefundAdapter:
             action_summary=f"Refund of ₹{refund_amount} ({tender_type}) posted for return {sales_return.return_no}",
             after_state={
                 "return_id": sales_return.id,
-                "invoice_id": orig_invoice.id,
+                "invoice_id": orig_invoice.id if orig_invoice else None,
                 "refund_transaction_id": tx_id,
                 "refund_transaction_no": tx_no,
+                "credit_note_id": credit_note_id,
                 "refund_amount": float(refund_amount),
                 "tender_type": tender_type,
                 "idempotency_key": refund_idem_key,
@@ -195,4 +237,5 @@ class SalesReturnRefundAdapter:
             "refund_mode": tender_type,
             "transaction_id": tx_id,
             "transaction_no": tx_no,
+            "credit_note_id": credit_note_id,
         }

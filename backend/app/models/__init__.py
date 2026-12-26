@@ -24,6 +24,7 @@ from .sales import (
     SalesQuotation, SalesQuotationItem,
     SalesReturn, SalesReturnItem,
     InvoiceCustomerChangeLog, SalesOrderInvoiceAllocation,
+    CreditNote,
 )
 from .customer_article_mapping import CustomerArticleMapping
 from .customer_po import CustomerPurchaseOrder, CustomerPurchaseOrderLine

@@ -27,6 +27,11 @@ from ...schemas.sales import (
     SalesReturnContextResponse,
     SalesReturnPreviewRequest,
     SalesReturnPreviewResponse,
+    BlindReturnPreviewRequest,
+    BlindReturnPreviewResponse,
+    CustomerInvoiceSummary,
+    CreditNoteResponse,
+    CreditNoteRedeemRequest,
     EWayBillCreate, EWayBillResponse,
 )
 from ...services.payment_amendment_svc import (
@@ -356,6 +361,22 @@ async def list_suspended_sales_invoices(
         skip=skip,
         limit=limit,
     )
+
+
+@router.get(
+    "/invoices/by-customer-phone",
+    response_model=List[CustomerInvoiceSummary],
+    summary="Lost-Receipt Customer Phone Invoice Lookup",
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
+)
+async def find_invoices_by_customer_phone(
+    phone: str = Query(..., min_length=4, max_length=30),
+    limit: int = Query(15, ge=1, le=50),
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Find recent non-cancelled sales invoices matching a customer mobile number or code."""
+    return await SalesService(db, tenant_ctx).find_invoices_by_customer_phone(phone=phone, limit=limit)
 
 
 @router.get(
@@ -901,6 +922,58 @@ async def preview_sales_invoice_return(
     """Compute exact server refund amounts, GST split, and required supervisor actions without mutating DB."""
     service = SalesService(db, tenant_ctx, control_db=control_db)
     return await service.preview_sales_return(invoice_id, preview_in)
+
+
+@router.post(
+    "/returns/blind-preview",
+    response_model=BlindReturnPreviewResponse,
+    summary="Compute Authoritative Server Refund Preview for Unreferenced Return",
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
+)
+async def preview_blind_sales_return(
+    preview_in: BlindReturnPreviewRequest,
+    control_db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Compute exact refund totals, GST split, Store Policy rate locks, and supervisor actions without original bill."""
+    service = SalesService(db, tenant_ctx, control_db=control_db)
+    return await service.preview_blind_sales_return(preview_in)
+
+
+@router.get(
+    "/credit-notes/{credit_note_no}",
+    response_model=CreditNoteResponse,
+    summary="Get Redeemable Credit Note Details",
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
+)
+async def get_credit_note(
+    credit_note_no: str,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Retrieve Credit Note balance and eligibility for POS billing exchange settlement."""
+    return await SalesService(db, tenant_ctx).get_credit_note(credit_note_no)
+
+
+@router.post(
+    "/credit-notes/{credit_note_no}/redeem",
+    response_model=CreditNoteResponse,
+    summary="Redeem Credit Note Balance Against Sales/Exchange Invoice",
+)
+async def redeem_credit_note(
+    credit_note_no: str,
+    req: CreditNoteRedeemRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: User = Depends(require_role(UserRole.CASHIER, UserRole.MANAGER, UserRole.SYSADMIN, UserRole.ACCOUNTANT)),
+):
+    """Atomically deduct redeemed balance from Credit Note and record CREDIT_NOTE tender transaction."""
+    return await SalesService(db, tenant_ctx).redeem_credit_note(
+        credit_note_no=credit_note_no,
+        req=req,
+        actor_user_id=current_user.id,
+    )
 
 
 @router.post(

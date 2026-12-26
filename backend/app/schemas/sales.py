@@ -215,7 +215,7 @@ class SalesQuotationItemBase(BaseModel):
     hsn_code: Optional[str] = Field(None, max_length=15)
     gst_rate: Decimal = Decimal("18.00")
     tax_amount: Decimal = Decimal("0.00")
-    total_amount: Decimal = Field(..., ge=0)
+    total_amount: Decimal = Field(Decimal("0.00"), ge=0)
 
 class SalesQuotationItemCreate(SalesQuotationItemBase):
     pass
@@ -445,7 +445,10 @@ class SalesReturnItemBase(BaseModel):
     price: Decimal = Field(..., ge=0)
     gst_rate: Decimal = Decimal("18.00")
     tax_amount: Decimal = Decimal("0.00")
-    total_amount: Decimal = Field(..., ge=0)
+    total_amount: Decimal = Field(Decimal("0.00"), ge=0)
+    reason_code: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("reason_code", "reasonCode"))
+    condition: str = Field("GOOD", max_length=20)
+    salesperson_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("salesperson_id", "salespersonId"))
 
 class SalesReturnItemCreate(SalesReturnItemBase):
     pass
@@ -459,10 +462,14 @@ class SalesReturnItemResponse(SalesReturnItemBase):
 
 class SalesReturnBase(BaseModel):
     return_no: str = Field(..., max_length=100)
-    original_invoice_id: str = Field(..., max_length=50)
+    original_invoice_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("original_invoice_id", "originalInvoiceId"))
+    return_reference_type: str = Field("WITH_REFERENCE", max_length=30, validation_alias=AliasChoices("return_reference_type", "returnReferenceType"))
+    exchange_invoice_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("exchange_invoice_id", "exchangeInvoiceId"))
     credit_note_number: Optional[str] = Field(None, max_length=100)
     date: datetime_date = Field(default_factory=datetime_date.today)
+    reason_code: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("reason_code", "reasonCode"))
     reason: Optional[str] = None
+    customer_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("customer_id", "customerId"))
     tax_total: Decimal = Decimal("0.00")
     grand_total: Decimal = Decimal("0.00")
     is_interstate: bool = False
@@ -578,6 +585,84 @@ class SalesReturnPreviewResponse(BaseModel):
     supervisor_threshold: Decimal
     threshold_exceeded: bool
     required_actions: List[str] = []
+
+
+class BlindReturnPreviewItem(BaseModel):
+    product_id: str = Field(..., max_length=50, validation_alias=AliasChoices("product_id", "productId"))
+    quantity: Decimal = Decimal("1.0000")
+    override_rate: Optional[Decimal] = Field(None, ge=0, validation_alias=AliasChoices("override_rate", "overrideRate"))
+    condition: str = Field("GOOD", max_length=20)
+    reason_code: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("reason_code", "reasonCode"))
+    salesperson_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("salesperson_id", "salespersonId"))
+
+
+class BlindReturnPreviewRequest(BaseModel):
+    customer_id: Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("customer_id", "customerId"))
+    items: List[BlindReturnPreviewItem] = []
+    refund_mode: Optional[str] = Field("CREDIT_NOTE", validation_alias=AliasChoices("refund_mode", "refundMode"))
+
+
+class BlindReturnPreviewLineResult(BaseModel):
+    product_id: str
+    code: str
+    name: str
+    quantity: Decimal
+    catalog_unit_price: Decimal
+    applied_unit_price: Decimal
+    gst_rate: Decimal
+    tax_amount: Decimal
+    total_amount: Decimal
+    rate_altered: bool
+    lsq_applied: bool
+
+
+class BlindReturnPreviewResponse(BaseModel):
+    lines: List[BlindReturnPreviewLineResult] = []
+    tax_total: Decimal
+    grand_total: Decimal
+    supervisor_threshold: Decimal
+    threshold_exceeded: bool
+    required_actions: List[str] = []
+    allow_rate_alteration_wor: bool
+    apply_lsq_for_return_wor: bool
+    min_val_for_credit_note: Decimal
+    below_min_credit_note_value: bool
+    reuse_credit_note: bool
+
+
+class CustomerInvoiceSummary(BaseModel):
+    invoice_id: str
+    invoice_no: str
+    date: datetime_date
+    customer_id: Optional[str] = None
+    customer_name: Optional[str] = None
+    customer_phone: Optional[str] = None
+    grand_total: Decimal
+    payment_mode: Optional[str] = None
+    status: str
+    item_count: int = 0
+
+
+class CreditNoteResponse(BaseModel):
+    id: str
+    credit_note_no: str
+    sales_return_id: str
+    customer_id: Optional[str] = None
+    exchange_invoice_id: Optional[str] = None
+    issued_amount: Decimal
+    redeemed_amount: Decimal
+    remaining_balance: Decimal
+    status: str
+    reuse_allowed: bool
+    expires_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CreditNoteRedeemRequest(BaseModel):
+    invoice_id: str = Field(..., max_length=50, validation_alias=AliasChoices("invoice_id", "invoiceId"))
+    amount: Optional[Decimal] = Field(None, gt=0)
 
 
 class EWayBillCreate(BaseModel):
