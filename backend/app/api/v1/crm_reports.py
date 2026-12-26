@@ -261,7 +261,7 @@ async def customer_outstanding(
         FROM sales_invoices si
         LEFT JOIN customers c ON c.id = si.customer_id
         WHERE {where}
-        GROUP BY si.customer_id, customer_name
+        GROUP BY si.customer_id, COALESCE(si.customer_name, c.name, 'Unknown')
         HAVING SUM(GREATEST(COALESCE(si.grand_total, 0) - COALESCE(si.paid_amount, 0), 0)) > 0
         ORDER BY outstanding DESC
         LIMIT 500

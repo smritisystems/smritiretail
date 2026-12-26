@@ -76,7 +76,7 @@ export async function fetchSelectedReportData(ctx: ReportDataFetchContext): Prom
     const data = await apiFetchV1(`/reports/daily-sales${reportDateParam}`);
     setSalesReportData(data);
   
-    const valData = await apiFetchV1("/reports/stock-valuation");
+    const valData = await apiFetchV1("/reports/stock-valuation?limit=500");
     setStockValuationData(valData);
   } else if (selectedReport.id === "RPT-SAL-016") {
     const viewMode = criteria?.viewMode || "detail";
@@ -137,20 +137,20 @@ export async function fetchSelectedReportData(ctx: ReportDataFetchContext): Prom
     const data = await apiFetchV1(`/inventory-reports/adjustments${params}`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-TAX-001") {
-    const data = await apiFetchV1(`/reports/tax-register${params}`);
+    const data = await apiFetchV1(`/reports/tax-register${params}&limit=500`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-TAX-002") {
-    const data = await apiFetchV1(`/reports/bill-wise-sales${params}`);
+    const data = await apiFetchV1(`/reports/bill-wise-sales${params}&limit=500`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-TAX-003") {
-    const data = await apiFetchV1(`/reports/item-wise-sales${params}`);
+    const data = await apiFetchV1(`/reports/item-wise-sales${params}&limit=500`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-TAX-004") {
     const data = await apiFetchV1(`/reports/cancelled-bills${params}`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-TAX-005" || selectedReport.id === "RPT-SAL-013") {
     try {
-      const data = await apiFetchV1(`/reports/bill-wise-items${params}`);
+      const data = await apiFetchV1(`/reports/bill-wise-items${params}&limit=500`);
       if (data?.lines && data.lines.length > 0) {
         setGenericReportData(data);
       } else {
@@ -171,10 +171,10 @@ export async function fetchSelectedReportData(ctx: ReportDataFetchContext): Prom
     const data = await apiFetchV1(`/reports/item-wise-returns${params}`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-MRC-001") {
-    const data = await apiFetchV1(`/reports/attribute-size-sales${params}`);
+    const data = await apiFetchV1(`/reports/attribute-size-sales${params}&limit=500`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-TAX-006") {
-    const data = await apiFetchV1(`/reports/tax-invoices-master-register${params}&include_archived=true`);
+    const data = await apiFetchV1(`/reports/tax-invoices-master-register${params}&include_archived=true&limit=500`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-TAX-007") {
     const data = await apiFetchV1("/reports/invoice-reconciliation?bill_from=18&bill_to=137&include_archived=true");
@@ -273,7 +273,7 @@ export async function fetchSelectedReportData(ctx: ReportDataFetchContext): Prom
     const data = await apiFetchV1(`/sales-reports/gross-margin${params}`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-MIS-007") {
-    const data = await apiFetchV1(`/inventory-reports/non-moving${params}${whParam}`);
+    const data = await apiFetchV1(`/inventory-reports/non-moving${params}${whParam}&limit=500`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-MRC-002") {
     const data = await apiFetchV1(`/sales-reports/rate-variation${params}`);

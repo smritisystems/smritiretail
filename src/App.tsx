@@ -776,11 +776,13 @@ const AppContent: React.FC = () => {
       {/* Authoritative Single Application Workspace Canvas */}
       <div className="flex-1 flex flex-col h-full w-full min-w-0 max-w-none overflow-hidden relative">
         {!activeZeroChromeFocus && activeTab !== "dashboard" && <DrillDownBreadcrumbs />}
-        <div className={`flex-1 min-w-0 w-full max-w-none relative ${
-          activeZeroChromeFocus || activeTab === "grn-studio" || activeTab === "billing-workspace" || activeTab === "pos" || activeTab === "grn" || activeTab === "launchpad" || activeTab === "workspaces" || activeTab === "sales" || activeTab === "purchase" || activeTab === "item-master" || activeTab === "stock-ledger" || activeTab === "report-designer"
+        <div className={`flex-1 min-h-0 min-w-0 w-full max-w-none relative ${
+          activeZeroChromeFocus || activeTab === "grn-studio" || activeTab === "billing-workspace" || activeTab === "pos" || activeTab === "grn" || activeTab === "launchpad" || activeTab === "workspaces" || activeTab === "sales" || activeTab === "purchase" || activeTab === "item-master" || activeTab === "stock-ledger"
             ? "p-0 overflow-hidden"
             : activeTab === "dashboard"
             ? "p-0 overflow-y-auto overflow-x-hidden"
+            : activeTab === "report-designer" || activeTab === "reports"
+            ? "p-2 md:p-3 overflow-y-auto overflow-x-hidden"
             : "overflow-y-auto overflow-x-hidden p-2"
         }`}>
           <AnimatePresence mode="wait">
@@ -790,7 +792,11 @@ const AppContent: React.FC = () => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.15 }}
-              className="w-full h-full min-w-0 max-w-none"
+              className={`w-full min-w-0 max-w-none ${
+                activeTab === "report-designer" || activeTab === "reports" || activeTab === "dashboard"
+                  ? "min-h-full"
+                  : "h-full"
+              }`}
               style={
                 globalZoom !== 1
                   ? ({ zoom: globalZoom } as React.CSSProperties)

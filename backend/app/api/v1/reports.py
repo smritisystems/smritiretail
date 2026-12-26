@@ -263,10 +263,12 @@ async def get_report_studios(
 
 @router.get("/stock-valuation", response_model=StockValuationReport)
 async def stock_valuation_report(
+    limit: Optional[int] = Query(default=None, ge=1, le=5000, description="Max rows to return"),
+    offset: int = Query(default=0, ge=0, description="Pagination offset"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
 ):
-    return await ReportsService(db, tenant).stock_valuation()
+    return await ReportsService(db, tenant).stock_valuation(limit=limit, offset=offset)
 
 @router.get("/daily-sales", response_model=DailySalesSummary)
 async def daily_sales_report(
@@ -417,34 +419,40 @@ async def rfq_quotation_register_report(
 async def bill_wise_sales(
     from_date: Optional[date] = Query(default=None, description="Start date YYYY-MM-DD"),
     to_date:   Optional[date] = Query(default=None, description="End date YYYY-MM-DD"),
+    limit:     Optional[int]  = Query(default=None, ge=1, le=5000, description="Max rows to return"),
+    offset:    int            = Query(default=0, ge=0, description="Pagination offset"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
-    """RPT-TAX-002 — Bill-wise Sales (Shoper9: SR202400.EXE)."""
-    return await ReportsService(db, tenant).bill_wise_sales(from_date, to_date)
+    """RPT-TAX-002 — Bill-wise Sales."""
+    return await ReportsService(db, tenant).bill_wise_sales(from_date, to_date, limit=limit, offset=offset)
 
 @router.get("/item-wise-sales", response_model=ItemWiseSalesReport)
 async def item_wise_sales(
     from_date: Optional[date] = Query(default=None, description="Start date YYYY-MM-DD"),
     to_date:   Optional[date] = Query(default=None, description="End date YYYY-MM-DD"),
+    limit:     Optional[int]  = Query(default=None, ge=1, le=5000, description="Max rows to return"),
+    offset:    int            = Query(default=0, ge=0, description="Pagination offset"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
-    """RPT-TAX-003 — Item-wise Sales (Shoper9: SR202200.EXE)."""
-    return await ReportsService(db, tenant).item_wise_sales(from_date, to_date)
+    """RPT-TAX-003 — Item-wise Sales."""
+    return await ReportsService(db, tenant).item_wise_sales(from_date, to_date, limit=limit, offset=offset)
 
 @router.get("/tax-register", response_model=TaxRegisterReport)
 async def tax_register(
     from_date: Optional[date] = Query(default=None, description="Start date YYYY-MM-DD"),
     to_date:   Optional[date] = Query(default=None, description="End date YYYY-MM-DD"),
+    limit:     Optional[int]  = Query(default=None, ge=1, le=5000, description="Max rows to return"),
+    offset:    int            = Query(default=0, ge=0, description="Pagination offset"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
-    """RPT-TAX-001 — Tax Register (Shoper9: SR202300.EXE)."""
-    return await ReportsService(db, tenant).tax_register(from_date, to_date)
+    """RPT-TAX-001 — Tax Register."""
+    return await ReportsService(db, tenant).tax_register(from_date, to_date, limit=limit, offset=offset)
 
 @router.get("/cancelled-bills", response_model=CancelledBillsReport)
 async def cancelled_bills(
@@ -472,12 +480,14 @@ async def salesperson_discount(
 async def bill_wise_items(
     from_date: Optional[date] = Query(default=None, description="Start date YYYY-MM-DD"),
     to_date:   Optional[date] = Query(default=None, description="End date YYYY-MM-DD"),
+    limit:     Optional[int]  = Query(default=None, ge=1, le=5000, description="Max rows to return"),
+    offset:    int            = Query(default=0, ge=0, description="Pagination offset"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
-    """RPT-TAX-005 — Bill-wise Items Detail (Shoper9: SR202000.EXE)."""
-    return await ReportsService(db, tenant).bill_wise_items(from_date, to_date)
+    """RPT-TAX-005 — Bill-wise Items Detail."""
+    return await ReportsService(db, tenant).bill_wise_items(from_date, to_date, limit=limit, offset=offset)
 
 @router.get("/discount-summary", response_model=DiscountSummaryReport)
 async def discount_summary(
@@ -505,12 +515,14 @@ async def item_wise_returns(
 async def attribute_size_sales(
     from_date: Optional[date] = Query(default=None, description="Start date YYYY-MM-DD"),
     to_date:   Optional[date] = Query(default=None, description="End date YYYY-MM-DD"),
+    limit:     Optional[int]  = Query(default=None, ge=1, le=5000, description="Max rows to return"),
+    offset:    int            = Query(default=0, ge=0, description="Pagination offset"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
-    """RPT-MRC-001 — Attribute+Size wise Sales (Shoper9: SR236300.EXE)."""
-    return await ReportsService(db, tenant).attribute_size_sales(from_date, to_date)
+    """RPT-MRC-001 — Attribute+Size wise Sales."""
+    return await ReportsService(db, tenant).attribute_size_sales(from_date, to_date, limit=limit, offset=offset)
 
 
 @router.get("/tax-invoices-master-register", response_model=TaxInvoiceMasterRegisterReport)
@@ -521,6 +533,8 @@ async def tax_invoices_master_register(
     bill_to:   Optional[int] = Query(default=None, description="Ending Bill Number"),
     status:    Optional[str] = Query(default=None, description="Status filter (COMPLETED/CANCELLED)"),
     include_archived: bool = Query(default=True, description="Include archived invoice history"),
+    limit:     Optional[int]  = Query(default=None, ge=1, le=5000, description="Max rows to return"),
+    offset:    int            = Query(default=0, ge=0, description="Pagination offset"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
@@ -528,7 +542,7 @@ async def tax_invoices_master_register(
     """RPT-TAX-006 — Statutory GST Tax Invoices Master Register."""
     return await ReportsService(db, tenant).tax_invoices_master_register(
         from_date=from_date, to_date=to_date, bill_from=bill_from, bill_to=bill_to, status_filter=status,
-        include_archived=include_archived,
+        include_archived=include_archived, limit=limit, offset=offset,
     )
 
 

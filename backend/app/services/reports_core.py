@@ -65,16 +65,23 @@ class ReportsCoreMixin:
         self.db = db
         self.tenant = tenant
 
-    async def stock_valuation(self) -> StockValuationReport:
-        stmt = select(Product).where(
+    async def stock_valuation(self, limit: Optional[int] = None, offset: int = 0) -> StockValuationReport:
+        stmt = select(
+            Product.id,
+            Product.item_id,
+            Product.item_variant_id,
+            Product.variant_id,
+            Product.code,
+            Product.name,
+            Product.cost_price,
+        ).where(
             Product.is_deleted == False,
             Product.is_active == True,
         )
         if self.tenant and self.tenant.company_id:
             stmt = stmt.where(Product.company_id == self.tenant.company_id)
         stmt = stmt.order_by(Product.name)
-        res = await self.db.execute(stmt)
-        products = res.scalars().all()
+        rows = (await self.db.execute(stmt)).all()
         stock_balances = (
             await get_authoritative_stock_by_product(
                 self.db,
@@ -85,19 +92,25 @@ class ReportsCoreMixin:
             else {}
         )
 
-        lines = []
+        total_items = len(rows)
         total_value = Decimal("0.00")
-        for p in products:
-            stock      = stock_balances.get(p.id, Decimal("0"))
-            cost_price = Decimal(str(p.cost_price or "0"))
-            value      = (stock * cost_price).quantize(Decimal("0.01"))
-            total_value += value
+        for r in rows:
+            stock = stock_balances.get(r.id, Decimal("0"))
+            cost_price = Decimal(str(r.cost_price or "0"))
+            total_value += (stock * cost_price).quantize(Decimal("0.01"))
+
+        sliced_rows = rows[offset:offset + limit] if limit is not None else (rows[offset:] if offset else rows)
+        lines = []
+        for r in sliced_rows:
+            stock = stock_balances.get(r.id, Decimal("0"))
+            cost_price = Decimal(str(r.cost_price or "0"))
+            value = (stock * cost_price).quantize(Decimal("0.01"))
             lines.append(StockValuationLine(
-                product_id=p.id,
-                item_id=getattr(p, "item_id", None),
-                variant_id=getattr(p, "item_variant_id", None) or (str(p.variant_id) if getattr(p, "variant_id", None) else None),
-                code=p.code,
-                name=p.name,
+                product_id=r.id,
+                item_id=r.item_id,
+                variant_id=r.item_variant_id or (str(r.variant_id) if r.variant_id is not None else None),
+                code=r.code,
+                name=r.name,
                 stock=stock,
                 cost_price=cost_price,
                 stock_value=value,
@@ -105,7 +118,7 @@ class ReportsCoreMixin:
 
         return StockValuationReport(
             generated_at=datetime.now(timezone.utc).isoformat(),
-            total_items=len(lines),
+            total_items=total_items,
             total_value=total_value.quantize(Decimal("0.01")),
             lines=lines,
         )
@@ -244,48 +257,70 @@ class ReportsCoreMixin:
         )
 
     async def purchase_summary(self, from_date: Optional[date] = None, to_date: Optional[date] = None) -> List[PurchaseSummaryLine]:
-        sup_res = await self.db.execute(
-            select(Supplier).where(
-                Supplier.company_id == self.tenant.company_id,
-                Supplier.is_deleted == False,
+        suppliers = (
+            await self.db.execute(
+                select(
+                    Supplier.id,
+                    Supplier.name,
+                    Supplier.code,
+                    Supplier.outstanding,
+                ).where(
+                    Supplier.company_id == self.tenant.company_id,
+                    Supplier.is_deleted == False,
+                )
             )
-        )
-        suppliers = sup_res.scalars().all()
-        result = []
-        for sup in suppliers:
-            po_res = await self.db.execute(
-                select(PurchaseOrder).where(
-                    PurchaseOrder.supplier_id == sup.id,
+        ).all()
+        if not suppliers:
+            return []
+
+        po_rows = (
+            await self.db.execute(
+                select(
+                    PurchaseOrder.supplier_id,
+                    func.count(PurchaseOrder.id).label("po_count"),
+                    func.coalesce(func.sum(PurchaseOrder.grand_total), 0).label("total_ordered"),
+                )
+                .where(
                     PurchaseOrder.company_id == self.tenant.company_id,
                     PurchaseOrder.is_deleted == False,
                     *self._datetime_conditions(PurchaseOrder, from_date, to_date),
                 )
+                .group_by(PurchaseOrder.supplier_id)
             )
-            pos = po_res.scalars().all()
+        ).all()
+        po_map = {r.supplier_id: (int(r.po_count or 0), Decimal(str(r.total_ordered or "0.00"))) for r in po_rows}
 
-            grn_res = await self.db.execute(
-                select(PurchaseReceipt).where(
-                    PurchaseReceipt.supplier_id == sup.id,
+        grn_rows = (
+            await self.db.execute(
+                select(
+                    PurchaseReceipt.supplier_id,
+                    func.count(PurchaseReceipt.id).label("grn_count"),
+                    func.coalesce(func.sum(PurchaseReceipt.grand_total), 0).label("total_received"),
+                )
+                .where(
                     PurchaseReceipt.company_id == self.tenant.company_id,
                     PurchaseReceipt.is_deleted == False,
                     *self._datetime_conditions(PurchaseReceipt, from_date, to_date),
                 )
+                .group_by(PurchaseReceipt.supplier_id)
             )
-            grns = grn_res.scalars().all()
+        ).all()
+        grn_map = {r.supplier_id: (int(r.grn_count or 0), Decimal(str(r.total_received or "0.00"))) for r in grn_rows}
 
-            total_ordered = sum((getattr(p, "total_amount", None) or getattr(p, "grand_total", Decimal("0.00")) or Decimal("0.00")) for p in pos)
-            total_received = sum((getattr(g, "total_amount", None) or getattr(g, "grand_total", Decimal("0.00")) or Decimal("0.00")) for g in grns)
-
+        result = []
+        for sup in suppliers:
+            po_count, total_ordered = po_map.get(sup.id, (0, Decimal("0.00")))
+            grn_count, total_received = grn_map.get(sup.id, (0, Decimal("0.00")))
             result.append(PurchaseSummaryLine(
                 supplier_id=sup.id,
                 supplier_name=sup.name,
                 supplier_code=sup.code or "",
-                po_count=len(pos),
-                grn_count=len(grns),
-                total_ordered=Decimal(str(total_ordered)),
-                total_received=Decimal(str(total_received)),
-                ordered_amount=Decimal(str(total_ordered)),
-                received_amount=Decimal(str(total_received)),
+                po_count=po_count,
+                grn_count=grn_count,
+                total_ordered=total_ordered,
+                total_received=total_received,
+                ordered_amount=total_ordered,
+                received_amount=total_received,
                 outstanding=Decimal(str(sup.outstanding or "0.00")),
             ))
         return result

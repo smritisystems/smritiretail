@@ -100,13 +100,79 @@ class ReportsTaxGstMixin:
         from .invoice_pdf_service import number_to_indian_words
         return number_to_indian_words(num)
 
-    async def tax_invoices_master_register(self, from_date=None, to_date=None, bill_from: Optional[int] = None, bill_to: Optional[int] = None, status_filter: Optional[str] = None, include_archived: bool = True):
-        """RPT-TAX-006 -- Statutory GST Tax Invoices Master Register."""
+    async def tax_invoices_master_register(
+        self,
+        from_date=None,
+        to_date=None,
+        bill_from: Optional[int] = None,
+        bill_to: Optional[int] = None,
+        status_filter: Optional[str] = None,
+        include_archived: bool = True,
+        limit: Optional[int] = None,
+        offset: int = 0,
+    ):
+        """RPT-TAX-006 -- Statutory GST Tax Invoices Master Register (SQL-aggregated items)."""
         from ..schemas.reports import TaxInvoiceMasterRegisterLine, TaxInvoiceMasterRegisterReport
-        from sqlalchemy.orm import selectinload
         import re
 
-        stmt = select(SalesInvoice).options(selectinload(SalesInvoice.items))
+        item_qty = func.coalesce(SalesInvoiceItem.quantity, 0)
+        item_price = func.coalesce(SalesInvoiceItem.price, 0)
+        item_disc = func.coalesce(SalesInvoiceItem.disc_pct, 0)
+        item_tx = case(
+            (
+                (item_price > 1500) & (item_disc > 0),
+                item_qty * (item_price * (Decimal("1.00") - (item_disc / Decimal("100.00")))),
+            ),
+            (
+                func.coalesce(SalesInvoiceItem.taxable_value, 0) != 0,
+                SalesInvoiceItem.taxable_value,
+            ),
+            else_=item_qty * item_price,
+        )
+        item_tax = case(
+            (func.coalesce(SalesInvoiceItem.tax_amount, 0) != 0, SalesInvoiceItem.tax_amount),
+            else_=item_tx * (func.coalesce(SalesInvoiceItem.gst_rate, Decimal("5.00")) / Decimal("100.00")),
+        )
+        item_agg_sq = (
+            select(
+                SalesInvoiceItem.invoice_id.label("invoice_id"),
+                func.count(SalesInvoiceItem.id).label("items_count"),
+                func.coalesce(func.sum(item_qty), 0).label("sum_qty"),
+                func.coalesce(func.sum(item_tx), 0).label("sum_taxable"),
+                func.coalesce(func.sum(item_tax), 0).label("sum_tax"),
+            )
+            .where(SalesInvoiceItem.is_deleted == False)
+            .group_by(SalesInvoiceItem.invoice_id)
+            .subquery()
+        )
+
+        stmt = select(
+            SalesInvoice.id,
+            SalesInvoice.invoice_no,
+            SalesInvoice.date,
+            SalesInvoice.status,
+            SalesInvoice.sis_code,
+            SalesInvoice.customer_name,
+            SalesInvoice.customer_gstin,
+            SalesInvoice.pos_state,
+            SalesInvoice.is_interstate,
+            SalesInvoice.po_reference,
+            SalesInvoice.eway_bill_no,
+            SalesInvoice.irn,
+            SalesInvoice.site_name,
+            SalesInvoice.billing_address,
+            SalesInvoice.shipping_address,
+            SalesInvoice.taxable_value,
+            SalesInvoice.net_amount,
+            SalesInvoice.grand_total,
+            SalesInvoice.tax_total,
+            SalesInvoice.rounding_amount,
+            SalesInvoice.amount_in_words,
+            func.coalesce(item_agg_sq.c.items_count, 0).label("items_count"),
+            func.coalesce(item_agg_sq.c.sum_qty, 0).label("sum_qty"),
+            func.coalesce(item_agg_sq.c.sum_taxable, 0).label("sum_taxable"),
+            func.coalesce(item_agg_sq.c.sum_tax, 0).label("sum_tax"),
+        ).outerjoin(item_agg_sq, item_agg_sq.c.invoice_id == SalesInvoice.id)
         if not include_archived:
             stmt = stmt.where(SalesInvoice.is_deleted == False)
         stmt = self._tenant_filter(stmt, SalesInvoice)
@@ -114,12 +180,15 @@ class ReportsTaxGstMixin:
         if status_filter:
             stmt = stmt.where(SalesInvoice.status == status_filter)
 
-        invoices = (await self.db.execute(stmt.order_by(SalesInvoice.date, SalesInvoice.invoice_no))).scalars().all()
+        invoices = (await self.db.execute(stmt.order_by(SalesInvoice.date, SalesInvoice.invoice_no))).all()
         company = (
             await self.db.execute(
-                select(Company).where(Company.id == self.tenant.company_id)
+                select(Company.name, Company.gst_number, Company.state).where(Company.id == self.tenant.company_id)
             )
-        ).scalars().first()
+        ).first()
+        comp_name = (company.name if company else None) or ""
+        comp_gstin = company.gst_number if company else None
+        comp_state = (company.state if company else None) or ""
 
         lines: List[TaxInvoiceMasterRegisterLine] = []
         tot_qty = Decimal("0.00")
@@ -131,67 +200,43 @@ class ReportsTaxGstMixin:
         tot_grand = Decimal("0.00")
         completed_cnt = 0
         cancelled_cnt = 0
+        filtered_rows = []
 
         for inv in invoices:
-            inv_no = getattr(inv, "invoice_no", None) or getattr(inv, "invoice_number", None) or inv.id
-            m = re.search(r'TT2026-2027/([0-9]+)', inv_no)
+            inv_no = inv.invoice_no or inv.id
+            m = re.search(r"TT2026-2027/([0-9]+)", inv_no)
             b_no = int(m.group(1)) if m else None
             if bill_from and (b_no is None or b_no < bill_from):
                 continue
             if bill_to and (b_no is None or b_no > bill_to):
                 continue
 
-            inv_status = str(getattr(inv, "status", "COMPLETED") or "COMPLETED").upper()
+            inv_status = str(inv.status or "COMPLETED").upper()
             if inv_status == "CANCELLED":
                 cancelled_cnt += 1
             else:
                 completed_cnt += 1
 
-            # Aggregate items if header taxable is 0
-            items = inv.items or []
-            item_sum_qty = Decimal("0.00")
-            item_sum_taxable = Decimal("0.00")
-            item_sum_tax = Decimal("0.00")
-            for it in items:
-                q = Decimal(str(it.quantity or 0))
-                p = Decimal(str(it.price or 0))
-                tx = Decimal(str(it.taxable_value or (q * p) or 0))
-                # Reconcile if rate was MRP (> 1500)
-                if p > 1500 and (it.disc_pct or Decimal(0)) > 0:
-                    tx = (q * (p * (Decimal("1.00") - (Decimal(str(it.disc_pct)) / Decimal("100.00"))))).quantize(Decimal("0.01"))
-                elif tx == 0 and p > 0:
-                    tx = (q * p).quantize(Decimal("0.01"))
-                
-                t_amt = Decimal(str(it.tax_amount or (tx * (Decimal(str(it.gst_rate or 5.00)) / Decimal("100.00"))))).quantize(Decimal("0.01"))
-                item_sum_qty += q
-                item_sum_taxable += tx
-                item_sum_tax += t_amt
+            item_sum_qty = Decimal(str(inv.sum_qty or "0.00"))
+            item_sum_taxable = Decimal(str(inv.sum_taxable or "0.00")).quantize(Decimal("0.01"))
+            item_sum_tax = Decimal(str(inv.sum_tax or "0.00")).quantize(Decimal("0.01"))
 
-            h_taxable = Decimal(str(getattr(inv, "taxable_value", None) or 0))
+            h_taxable = Decimal(str(inv.taxable_value or 0))
             taxable_val = h_taxable if h_taxable > 0 else item_sum_taxable
-            grand_val = Decimal(str(getattr(inv, "grand_total", None) or getattr(inv, "net_amount", None) or (taxable_val + item_sum_tax) or 0))
+            grand_val = Decimal(str(inv.grand_total or inv.net_amount or (taxable_val + item_sum_tax) or 0))
 
-            is_inter = bool(getattr(inv, "is_interstate", True))
-            pos_disp, sup_type = self._format_pos(inv.pos_state, inv.customer_gstin, is_inter)
-
+            is_inter = True if inv.is_interstate is None else bool(inv.is_interstate)
             if is_inter:
                 cgst_a = Decimal("0.00")
                 sgst_a = Decimal("0.00")
-                igst_a = Decimal(str(getattr(inv, "tax_total", None) or item_sum_tax or (taxable_val * Decimal("0.05")))).quantize(Decimal("0.01"))
+                igst_a = Decimal(str(inv.tax_total or item_sum_tax or (taxable_val * Decimal("0.05")))).quantize(Decimal("0.01"))
             else:
-                h_tax = Decimal(str(getattr(inv, "tax_total", None) or item_sum_tax or (taxable_val * Decimal("0.05")))).quantize(Decimal("0.01"))
+                h_tax = Decimal(str(inv.tax_total or item_sum_tax or (taxable_val * Decimal("0.05")))).quantize(Decimal("0.01"))
                 cgst_a = (h_tax / Decimal("2.00")).quantize(Decimal("0.01"))
                 sgst_a = h_tax - cgst_a
                 igst_a = Decimal("0.00")
 
             t_tax = cgst_a + sgst_a + igst_a
-            effective_rate = (
-                (t_tax / taxable_val * Decimal("100.00")).quantize(Decimal("0.01"))
-                if taxable_val else Decimal("0.00")
-            )
-            rnd = Decimal(str(getattr(inv, "rounding_amount", None) or (grand_val - (taxable_val + t_tax)))).quantize(Decimal("0.01"))
-            words = getattr(inv, "amount_in_words", None) or self._number_to_indian_words(float(grand_val))
-
             tot_qty += item_sum_qty
             tot_taxable += taxable_val
             tot_cgst += cgst_a
@@ -199,31 +244,45 @@ class ReportsTaxGstMixin:
             tot_igst += igst_a
             tot_tax += t_tax
             tot_grand += grand_val
+            filtered_rows.append((inv, b_no, inv_no, inv_status, item_sum_qty, taxable_val, cgst_a, sgst_a, igst_a, t_tax, grand_val, is_inter))
+
+        total_invoices = len(filtered_rows)
+        paged_rows = filtered_rows[offset:offset + limit] if limit is not None else (filtered_rows[offset:] if offset else filtered_rows)
+
+        for inv, b_no, inv_no, inv_status, item_sum_qty, taxable_val, cgst_a, sgst_a, igst_a, t_tax, grand_val, is_inter in paged_rows:
+            pos_disp, sup_type = self._format_pos(inv.pos_state, inv.customer_gstin, is_inter)
+            effective_rate = (
+                (t_tax / taxable_val * Decimal("100.00")).quantize(Decimal("0.01"))
+                if taxable_val
+                else Decimal("0.00")
+            )
+            rnd = Decimal(str(inv.rounding_amount if inv.rounding_amount is not None else (grand_val - (taxable_val + t_tax)))).quantize(Decimal("0.01"))
+            words = inv.amount_in_words or self._number_to_indian_words(float(grand_val))
 
             lines.append(
                 TaxInvoiceMasterRegisterLine(
                     invoice_id=inv.id,
                     bill_no=b_no,
                     invoice_number=inv_no,
-                    invoice_date=str(getattr(inv, "date", "") or ""),
+                    invoice_date=str(inv.date or ""),
                     status=inv_status,
                     document_type="TAX INVOICE",
-                    sis_code=getattr(inv, "sis_code", None),
-                    supplier_name=getattr(company, "name", None) or "",
-                    supplier_gstin=getattr(company, "gst_number", None),
-                    supplier_state=getattr(company, "state", None) or "",
-                    customer_name=getattr(inv, "customer_name", "Reliance Retail Limited"),
-                    customer_gstin=getattr(inv, "customer_gstin", None),
+                    sis_code=inv.sis_code,
+                    supplier_name=comp_name,
+                    supplier_gstin=comp_gstin,
+                    supplier_state=comp_state,
+                    customer_name=inv.customer_name or "Walk-in Customer",
+                    customer_gstin=inv.customer_gstin,
                     place_of_supply=pos_disp,
                     supply_type=sup_type,
                     reverse_charge="No",
-                    po_reference=getattr(inv, "po_reference", None),
-                    eway_bill_no=getattr(inv, "eway_bill_no", None),
-                    irn=getattr(inv, "irn", None),
-                    site_name=getattr(inv, "site_name", None),
-                    billing_address=getattr(inv, "billing_address", None),
-                    shipping_address=getattr(inv, "shipping_address", None),
-                    items_count=len(items),
+                    po_reference=inv.po_reference,
+                    eway_bill_no=inv.eway_bill_no,
+                    irn=inv.irn,
+                    site_name=inv.site_name,
+                    billing_address=inv.billing_address,
+                    shipping_address=inv.shipping_address,
+                    items_count=int(inv.items_count or 0),
                     total_quantity=item_sum_qty,
                     taxable_value=taxable_val,
                     gst_rate=effective_rate,
@@ -241,7 +300,7 @@ class ReportsTaxGstMixin:
             from_date=str(from_date or ""),
             to_date=str(to_date or ""),
             generated_at=datetime.now(timezone.utc).isoformat(),
-            total_invoices=len(lines),
+            total_invoices=total_invoices,
             completed_count=completed_cnt,
             cancelled_count=cancelled_cnt,
             total_quantity=tot_qty,
@@ -344,11 +403,29 @@ class ReportsTaxGstMixin:
     async def store_wise_summary(self, from_date=None, to_date=None):
         """RPT-OPS-006 -- Store-Wise SIS Tax Invoice & Distribution Register."""
         from ..schemas.reports import StoreWiseSummaryLine, StoreWiseSummaryReport
-        from sqlalchemy.orm import selectinload
 
+        item_qty_sq = (
+            select(
+                SalesInvoiceItem.invoice_id.label("invoice_id"),
+                func.coalesce(func.sum(SalesInvoiceItem.quantity), 0).label("sum_qty"),
+            )
+            .where(SalesInvoiceItem.is_deleted == False)
+            .group_by(SalesInvoiceItem.invoice_id)
+            .subquery()
+        )
         stmt = (
-            select(SalesInvoice)
-            .options(selectinload(SalesInvoice.items))
+            select(
+                SalesInvoice.sis_code,
+                SalesInvoice.status,
+                SalesInvoice.site_name,
+                SalesInvoice.shipping_address,
+                SalesInvoice.grand_total,
+                SalesInvoice.net_amount,
+                SalesInvoice.tax_total,
+                SalesInvoice.taxable_value,
+                func.coalesce(item_qty_sq.c.sum_qty, 0).label("sum_qty"),
+            )
+            .outerjoin(item_qty_sq, item_qty_sq.c.invoice_id == SalesInvoice.id)
             .where(
                 SalesInvoice.is_deleted == False,
                 or_(SalesInvoice.status.is_(None), func.upper(SalesInvoice.status).notin_(('DRAFT', 'HOLD'))),
@@ -357,19 +434,19 @@ class ReportsTaxGstMixin:
         stmt = self._tenant_filter(stmt, SalesInvoice)
         stmt = self._date_filter(stmt, SalesInvoice, from_date, to_date)
 
-        invoices = (await self.db.execute(stmt)).scalars().all()
+        invoices = (await self.db.execute(stmt)).all()
 
         agg: Dict[str, dict] = {}
         for inv in invoices:
-            sis = getattr(inv, "sis_code", None) or "UNKNOWN"
-            st = str(getattr(inv, "status", "COMPLETED") or "COMPLETED").upper()
-            site = getattr(inv, "site_name", None) or getattr(inv, "shipping_address", "") or sis
-            grand = Decimal(str(getattr(inv, "grand_total", None) or getattr(inv, "net_amount", "0") or 0))
-            tax = Decimal(str(getattr(inv, "tax_total", None) or getattr(inv, "tax_amount", None) or 0))
-            taxable = Decimal(str(getattr(inv, "taxable_value", None) or (grand - tax) or 0)).quantize(Decimal("0.01"))
+            sis = inv.sis_code or "UNKNOWN"
+            st = str(inv.status or "COMPLETED").upper()
+            site = inv.site_name or inv.shipping_address or sis
+            grand = Decimal(str(inv.grand_total or inv.net_amount or "0"))
+            tax = Decimal(str(inv.tax_total or "0"))
+            taxable = Decimal(str(inv.taxable_value or (grand - tax) or 0)).quantize(Decimal("0.01"))
             if tax <= 0 and taxable > 0:
                 tax = (grand - taxable).quantize(Decimal("0.01"))
-            quantity = sum((Decimal(str(item.quantity or 0)) for item in (inv.items or [])), Decimal("0"))
+            quantity = Decimal(str(inv.sum_qty or "0"))
 
             if sis not in agg:
                 agg[sis] = {

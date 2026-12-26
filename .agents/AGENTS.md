@@ -1111,6 +1111,11 @@ All AI coding agents working on this repository MUST follow these rules on every
 - Before finishing any task, run `npm run lint` (`tsc --noEmit`) and relevant Vitest suites (`npx vitest run`).
 - Never leave temporary scripts, scratch screenshots, or untracked artifacts in the repository root.
 
+## 5. Single-Row Report Header & Layout Standard (SEUIP-RPT-v1.0)
+- **Mandatory Wrapper:** All existing and future report views MUST render inside `<ReportLayout>` and `<ReportHeader />` (`src/components/reports/ReportLayout.tsx` and `src/components/reports/ReportHeader.tsx`).
+- **Prohibited Chrome:** Multi-row report headers, inline descriptions/subtitles outside the `ⓘ` tooltip popover, standalone `Drill Path` breadcrumb bars, duplicate per-view headers, and separate inline filter rows are strictly prohibited.
+- **Single-Row Constraint (`>= 1280px`):** `<ReportHeader />` MUST remain a single `48px–52px` horizontal row (`xl:flex-nowrap whitespace-nowrap`, `min-w-0 truncate` title, `shrink-0` action controls), with excess criteria placed in the `Filters (N)` popover / `ReportParameterModal` and secondary actions grouped under `Export ▾` and `More ▾`. Active filter chips appear only as a slim `28px` strip when non-default filters are active.
+
 ---
 
 *DAGPMP Rule 16 | UADHP-v1.0 | STIF-IMMUTABLE-v1.0 | SAIB-NO-GEMINI-v1.0 | AUGP-v1.0 | SEUIP-v1.0 | Effective 2026-12-25 | Jawahar Ramkripal Mallah | support@smritibooks.com*

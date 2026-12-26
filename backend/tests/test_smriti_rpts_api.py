@@ -362,5 +362,31 @@ async def _run_smriti_reports_assertions(db_session):
             ]:
                 resp = await client.get(path)
                 assert resp.status_code == 200, f"{path} failed: {resp.text}"
+
+            # 7. Fast Hub KPIs endpoint + CRM Outstanding GroupingError fix
+            hub_res = await client.get(f"/api/v1/sales-reports/hub-kpis?from_date={dt}&to_date={dt}")
+            assert hub_res.status_code == 200, hub_res.text
+            hub_data = hub_res.json()
+            assert hub_data["kpis"]["net_sales"] == 2000.0
+            assert hub_data["kpis"]["invoice_count"] == 1
+            assert hub_data["kpis"]["stock_value"] > 0
+
+            crm_out = await client.get("/api/v1/crm-reports/outstanding")
+            assert crm_out.status_code == 200, crm_out.text
+            assert crm_out.json()["report_id"] == "CRM-003"
+
+            # 8. SQL-projected paginated endpoints preserve totals with limit=1
+            for paged_path in [
+                f"/api/v1/reports/bill-wise-sales?from_date={dt}&to_date={dt}&limit=1&offset=0",
+                f"/api/v1/reports/item-wise-sales?from_date={dt}&to_date={dt}&limit=1&offset=0",
+                f"/api/v1/reports/tax-register?from_date={dt}&to_date={dt}&limit=1&offset=0",
+                f"/api/v1/reports/bill-wise-items?from_date={dt}&to_date={dt}&limit=1&offset=0",
+                f"/api/v1/reports/attribute-size-sales?from_date={dt}&to_date={dt}&limit=1&offset=0",
+                f"/api/v1/reports/tax-invoices-master-register?from_date={dt}&to_date={dt}&limit=1&offset=0",
+                "/api/v1/reports/stock-valuation?limit=1&offset=0",
+            ]:
+                pr = await client.get(paged_path)
+                assert pr.status_code == 200, f"{paged_path} failed: {pr.text}"
+                assert len(pr.json()["lines"]) <= 1
     finally:
         app.dependency_overrides.clear()

@@ -71,6 +71,8 @@ export interface SmritiReportEngineProps {
   systemMessage?: string;
   onRefresh?: () => void;
   isLoading?: boolean;
+  showKpiCards?: boolean;
+  embeddedInReportLayout?: boolean;
   activeRole?: string;
   onNotification?: (type: "success" | "error" | "info", message: string) => void;
   onEntityClick?: (entityType: string, entityId: string) => void;
@@ -91,6 +93,8 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
   systemMessage,
   onRefresh,
   isLoading = false,
+  showKpiCards = true,
+  embeddedInReportLayout = false,
   activeRole = "Store Manager",
   onNotification,
   onEntityClick,
@@ -591,7 +595,8 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* 1. TOP HEADER & METRIC SUMMARY */}
+      {/* 1. TOP HEADER & METRIC SUMMARY (hidden when rendered inside canonical ReportLayout) */}
+      {!embeddedInReportLayout ? (
       <div className="bg-theme-surface-1 border border-theme-border p-5 rounded-xl shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-theme-divider">
           <div>
@@ -712,6 +717,7 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
         </div>
 
         {/* Live Executive KPI Cards */}
+        {showKpiCards && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
           {Object.entries(kpis).map(([label, val], idx) => {
             if (val === null || val === undefined) return null;
@@ -727,10 +733,30 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
             );
           })}
         </div>
+        )}
       </div>
+      ) : (
+        showKpiCards && Object.keys(kpis).length > 0 && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {Object.entries(kpis).map(([label, val], idx) => {
+              if (val === null || val === undefined) return null;
+              return (
+                <div key={idx} className="p-3 bg-theme-surface-2 border border-theme-border rounded-lg">
+                  <span className="text-[10px] font-mono uppercase font-bold text-theme-muted tracking-wider block">
+                    {label}
+                  </span>
+                  <p className="text-base font-black font-mono text-theme-body mt-1">
+                    {val}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )
+      )}
 
       {/* System Message / Audit Guidance Banner */}
-      {systemMessage && (
+      {!embeddedInReportLayout && systemMessage && (
         <div className="px-4 py-2 bg-theme-surface-1 border border-theme-border rounded-xl text-xs font-mono text-theme-muted flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles size={13} className="text-indigo-400" />
@@ -777,8 +803,8 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
         </div>
       )}
 
-      {/* 2. UNIVERSAL FILTER & SUMMARY CONFIGURATION BAR */}
-
+      {/* 2. UNIVERSAL FILTER & SUMMARY CONFIGURATION BAR (only shown when standalone) */}
+      {!embeddedInReportLayout && (
       <div className="bg-theme-surface-1 border border-theme-border p-4 rounded-xl shadow-xs space-y-3">
         {/* Preset Date Buttons Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-theme-divider">
@@ -987,6 +1013,7 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* 3. REPORT DATA GRID & ACCORDION GROUP VIEW */}
       <div className={`grid grid-cols-1 ${showInspector ? "xl:grid-cols-[minmax(0,1fr)_248px]" : ""} gap-4 items-start`}>

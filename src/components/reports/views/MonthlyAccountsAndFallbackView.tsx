@@ -28,6 +28,7 @@ export interface MonthlyAccountsAndFallbackViewProps {
   setAcctMonth: (m: number | "") => void;
   genericReportData: any;
   loadingReports: boolean;
+  showKpiCards?: boolean;
   activeRole: string;
   showNotification: (type: "success" | "error" | "info", text: string) => void;
 }
@@ -41,6 +42,7 @@ export const MonthlyAccountsAndFallbackView: React.FC<MonthlyAccountsAndFallback
   setAcctMonth,
   genericReportData,
   loadingReports,
+  showKpiCards = true,
   activeRole,
   showNotification,
 }) => {
@@ -114,6 +116,8 @@ export const MonthlyAccountsAndFallbackView: React.FC<MonthlyAccountsAndFallback
                   chartConfig={acctEnvelope?.chart_config ?? undefined}
                   systemMessage={acctEnvelope?.system_message ?? undefined}
                   isLoading={loadingReports}
+                  showKpiCards={showKpiCards}
+                  embeddedInReportLayout={true}
                   activeRole={activeRole}
                   onNotification={(type, msg) => showNotification(type, msg)}
                 />
@@ -170,6 +174,8 @@ export const MonthlyAccountsAndFallbackView: React.FC<MonthlyAccountsAndFallback
                   }
                   activeRole={activeRole}
                   isLoading={loadingReports}
+                  showKpiCards={showKpiCards}
+                  embeddedInReportLayout={true}
                   onNotification={(type, msg) => showNotification(type, msg)}
                 />
               </div>

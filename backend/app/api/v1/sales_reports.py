@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import func, distinct, desc, or_
+from sqlalchemy import func, distinct, desc, or_, literal
 
 from ...api.deps import get_company_db, get_tenant_context, get_current_user, TenantContext
 from ...models.sales import SalesInvoice, SalesInvoiceItem, SalesReturn, SalesReturnItem
@@ -1273,4 +1273,202 @@ async def rate_variation_report(
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "total_lines":  len(lines),
         "lines":        lines,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Lightweight Hub KPI & Trend Summary (replaces 7 heavy Hub burst requests)
+# GET /api/v1/sales-reports/hub-kpis
+# ---------------------------------------------------------------------------
+
+@router.get("/hub-kpis")
+async def reports_hub_kpis(
+    from_date: Optional[date] = Query(default=None),
+    to_date:   Optional[date] = Query(default=None),
+    branch_id: Optional[str]  = Query(default=None),
+    tenant: TenantContext     = Depends(get_tenant_context),
+    db: AsyncSession          = Depends(get_company_db),
+    current_user              = Depends(get_current_user),
+):
+    """Lightweight SQL-aggregated KPI and trend summary for Reporting Center Hub."""
+    from ...models.inventory import StockMovement
+    from ...models.purchase import PurchaseReceipt, Supplier
+    from ...services.stock_ledger_query import get_authoritative_stock_by_product
+
+    effective_branch = (
+        branch_id
+        if branch_id and branch_id not in ("ALL_STORES", "MAIN_STORE", "ALL")
+        else None
+    )
+
+    def _scope_inv(stmt):
+        if tenant and tenant.company_id:
+            stmt = stmt.where(
+                (SalesInvoice.company_id == tenant.company_id) | (SalesInvoice.company_id.is_(None))
+            )
+        if effective_branch:
+            stmt = stmt.where(SalesInvoice.branch_id == effective_branch)
+        elif tenant and tenant.branch_id and branch_id not in ("ALL_STORES", "MAIN_STORE", "ALL"):
+            stmt = stmt.where(
+                (SalesInvoice.branch_id == tenant.branch_id) | (SalesInvoice.branch_id.is_(None))
+            )
+        if from_date:
+            stmt = stmt.where(SalesInvoice.date >= from_date)
+        if to_date:
+            stmt = stmt.where(SalesInvoice.date <= to_date)
+        return stmt
+
+    # 1. Sales KPIs + Daily Trend (single SQL query)
+    day_stmt = _scope_inv(
+        select(
+            SalesInvoice.date.label("dt"),
+            func.count(SalesInvoice.id).label("bills"),
+            func.coalesce(func.sum(func.coalesce(func.nullif(SalesInvoice.net_amount, 0), SalesInvoice.grand_total, 0)), 0).label("net_sales"),
+            func.coalesce(func.sum(SalesInvoice.tax_total), 0).label("tax_total"),
+        ).where(
+            SalesInvoice.is_deleted == False,
+            or_(SalesInvoice.status.is_(None), SalesInvoice.status.notin_(["CANCELLED", "DRAFT"])),
+        )
+    ).group_by(SalesInvoice.date).order_by(SalesInvoice.date.asc())
+    day_rows = (await db.execute(day_stmt)).all()
+
+    net_sales = round(sum(float(r.net_sales or 0) for r in day_rows), 2)
+    invoice_count = sum(int(r.bills or 0) for r in day_rows)
+    tax_total = round(sum(float(r.tax_total or 0) for r in day_rows), 2)
+    sales_series = [
+        {"month": str(r.dt or ""), "value": round(float(r.net_sales or 0))}
+        for r in day_rows[-14:]
+    ]
+
+    # 2. Gross margin (COGS vs net sales in SQL)
+    cost_expr = func.coalesce(Product.cost_price, Product.buying_price, 0)
+    margin_stmt = _scope_inv(
+        select(
+            func.coalesce(func.sum(SalesInvoiceItem.total_amount), 0).label("item_sales"),
+            func.coalesce(func.sum(SalesInvoiceItem.quantity * cost_expr), 0).label("item_cost"),
+        )
+        .select_from(SalesInvoiceItem)
+        .join(SalesInvoice, SalesInvoiceItem.invoice_id == SalesInvoice.id)
+        .outerjoin(Product, SalesInvoiceItem.product_id == Product.id)
+        .where(
+            SalesInvoice.is_deleted == False,
+            or_(SalesInvoice.status.is_(None), SalesInvoice.status.notin_(["CANCELLED", "DRAFT"])),
+        )
+    )
+    margin_row = (await db.execute(margin_stmt)).one()
+    gross_margin = round(float(margin_row[0] or 0) - float(margin_row[1] or 0), 2)
+    gross_margin_pct = round((gross_margin / net_sales) * 100, 1) if net_sales > 0 and gross_margin > 0 else 0.0
+
+    # 3. Stock Value & On-Hand Qty (authoritative valuation parity)
+    prod_stmt = select(Product.id, Product.cost_price).where(
+        Product.is_deleted == False,
+        Product.is_active == True,
+    )
+    if tenant and tenant.company_id:
+        prod_stmt = prod_stmt.where(Product.company_id == tenant.company_id)
+    prod_rows = (await db.execute(prod_stmt)).all()
+    stock_balances = (
+        await get_authoritative_stock_by_product(
+            db,
+            tenant.company_id,
+            branch_id=effective_branch or tenant.branch_id,
+        )
+        if tenant and tenant.company_id
+        else {}
+    )
+    stock_qty = 0.0
+    stock_value = 0.0
+    for pr in prod_rows:
+        qty_d = float(stock_balances.get(pr.id, 0) or 0)
+        if qty_d > 0:
+            stock_qty += qty_d
+            stock_value += qty_d * float(pr.cost_price or 0)
+    stock_qty = round(stock_qty, 2)
+    stock_value = round(stock_value, 2)
+
+    stock_filters = [StockMovement.is_deleted.is_(False)]
+    if tenant and tenant.company_id:
+        stock_filters.append(StockMovement.company_id == tenant.company_id)
+
+    # 4. Receivables & Payables (single scalar queries)
+    rec_stmt = select(
+        func.coalesce(func.sum(func.greatest(func.coalesce(SalesInvoice.grand_total, 0) - func.coalesce(SalesInvoice.paid_amount, 0), 0)), 0)
+    ).where(
+        SalesInvoice.is_deleted == False,
+        SalesInvoice.payment_mode == "CREDIT",
+        or_(SalesInvoice.status.is_(None), SalesInvoice.status.notin_(["CANCELLED", "DRAFT"])),
+    )
+    if tenant and tenant.company_id:
+        rec_stmt = rec_stmt.where(SalesInvoice.company_id == tenant.company_id)
+    receivables = round(float((await db.execute(rec_stmt)).scalar() or 0), 2)
+
+    pay_stmt = select(func.coalesce(func.sum(Supplier.outstanding), 0)).where(Supplier.is_deleted == False)
+    if tenant and tenant.company_id:
+        pay_stmt = pay_stmt.where(Supplier.company_id == tenant.company_id)
+    payables = round(float((await db.execute(pay_stmt)).scalar() or 0), 2)
+
+    # 5. Purchase trend (top 8 suppliers by GRN value)
+    pur_stmt = (
+        select(
+            func.coalesce(Supplier.name, literal("Supplier")).label("sname"),
+            func.coalesce(func.sum(PurchaseReceipt.grand_total), 0).label("amt"),
+        )
+        .select_from(PurchaseReceipt)
+        .outerjoin(Supplier, Supplier.id == PurchaseReceipt.supplier_id)
+        .where(PurchaseReceipt.is_deleted == False)
+    )
+    if tenant and tenant.company_id:
+        pur_stmt = pur_stmt.where(PurchaseReceipt.company_id == tenant.company_id)
+    if from_date:
+        pur_stmt = pur_stmt.where(PurchaseReceipt.created_at >= datetime.combine(from_date, datetime.min.time()))
+    if to_date:
+        pur_stmt = pur_stmt.where(PurchaseReceipt.created_at < datetime.combine(to_date + timedelta(days=1), datetime.min.time()))
+    pur_rows = (await db.execute(pur_stmt.group_by(Supplier.name).order_by(desc("amt")).limit(8))).all()
+    purchase_series = [
+        {"month": str(r[0] or "Supplier")[:14], "value": round(float(r[1] or 0))}
+        for r in pur_rows
+    ] or [{"month": "Period Total", "value": 0}]
+
+    # 6. Stock movement daily trend (last 14 dates in period)
+    mov_day_col = func.date(StockMovement.created_at)
+    mov_stmt = select(
+        mov_day_col.label("dt"),
+        func.coalesce(func.sum(func.abs(StockMovement.quantity) * func.coalesce(StockMovement.unit_cost, 0)), 0).label("val"),
+    ).where(*stock_filters)
+    if from_date:
+        mov_stmt = mov_stmt.where(StockMovement.created_at >= datetime.combine(from_date, datetime.min.time()))
+    if to_date:
+        mov_stmt = mov_stmt.where(StockMovement.created_at < datetime.combine(to_date + timedelta(days=1), datetime.min.time()))
+    mov_rows = (await db.execute(mov_stmt.group_by(mov_day_col).order_by(mov_day_col.asc()))).all()
+    stock_series = [
+        {"month": str(r[0] or ""), "value": round(float(r[1] or 0))}
+        for r in mov_rows[-14:]
+    ] or [{"month": "Current Stock", "value": round(stock_value)}]
+
+    margin_series = [
+        {"month": pt["month"], "value": round((pt["value"] * gross_margin_pct) / 100) if gross_margin_pct > 0 else 0}
+        for pt in sales_series
+    ]
+
+    return {
+        "from_date": str(from_date or ""),
+        "to_date": str(to_date or ""),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "kpis": {
+            "net_sales": net_sales,
+            "invoice_count": invoice_count,
+            "tax_total": tax_total,
+            "stock_value": stock_value,
+            "stock_qty": stock_qty,
+            "receivables": receivables,
+            "payables": payables,
+            "gross_margin": gross_margin,
+            "gross_margin_pct": gross_margin_pct,
+        },
+        "series": {
+            "sales": sales_series or [{"month": str(to_date or date.today()), "value": round(net_sales)}],
+            "purchase": purchase_series,
+            "stock": stock_series,
+            "margin": margin_series or [{"month": str(to_date or date.today()), "value": 0}],
+        },
     }

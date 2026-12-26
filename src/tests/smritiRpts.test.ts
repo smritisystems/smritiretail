@@ -101,11 +101,19 @@ describe("SMRITI Retail OS Reports Refactor — Deep-Link Registry, Live Hub & C
     expect(fetcherSrc).toContain("stock_filter=");
     expect(fetcherSrc).toContain("valuation_basis=");
 
+    const headerSrc = fs.readFileSync(path.resolve("src/components/reports/ReportHeader.tsx"), "utf8");
+    expect(headerSrc).toContain("report-viewer-run-f8-btn");
+    expect(headerSrc).toContain("By Cost Price");
+    expect(headerSrc).toContain("By Selling Price");
+    expect(headerSrc).toContain("Include Void / Cancelled");
+    expect(headerSrc).toContain("min-h-[52px]");
+
+    const layoutSrc = fs.readFileSync(path.resolve("src/components/reports/ReportLayout.tsx"), "utf8");
+    expect(layoutSrc).toContain("ReportHeader");
+    expect(layoutSrc).toContain("activeFilterBadges.length > 0");
+
     const toolbarSrc = fs.readFileSync(path.resolve("src/components/reports/views/ReportViewerToolbar.tsx"), "utf8");
-    expect(toolbarSrc).toContain("report-viewer-run-f8-btn");
-    expect(toolbarSrc).toContain("By Cost Price");
-    expect(toolbarSrc).toContain("By Selling Price");
-    expect(toolbarSrc).toContain("Include Void / Cancelled");
+    expect(toolbarSrc).toContain("ReportHeader");
 
     const engineSrc = fs.readFileSync(path.resolve("src/components/reports/SmritiReportEngine.tsx"), "utf8");
     expect(engineSrc).toContain("PAGE_SIZE = 50");

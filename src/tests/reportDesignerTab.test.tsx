@@ -205,7 +205,7 @@ describe("MOD-11 Characterization: ReportDesignerTab & ProcurementVisualReportsT
     });
 
     expect(mockApiFetchV1).toHaveBeenCalledWith("/reports/studios");
-    expect(container.textContent).toContain("Daily Sales Register");
+    expect(container.textContent).toContain("Daily Sales Book");
 
     const viewAllBtn = Array.from(container.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("View All Reports"),

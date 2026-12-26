@@ -87,59 +87,7 @@ export const PurchaseInwardReportViews: React.FC<PurchaseInwardReportViewsProps>
     <>
             {/* Standard Purchase Inward Register (GRN) View */}
             {selectedReport.id === "RPT-PUR-001" && (
-              <div className="space-y-4">
-                {/* Header Controls */}
-                <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-theme-surface-2 border border-theme-border">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500">
-                      <Truck className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-base font-bold text-theme-heading">Purchase Inward Register (GRN)</h2>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
-                          {activeStoreName} · Single Store
-                        </span>
-                      </div>
-                      <p className="text-xs text-theme-muted">
-                        Verified Goods Receipt Notes (GRN) with supplier, article code, received quantities, landed cost, and GST.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center bg-theme-surface-3 p-0.5 rounded-lg border border-theme-border text-xs">
-                      <button
-                        onClick={() => setGrnViewMode("detailed")}
-                        className={`px-3 py-1.5 rounded-md font-medium transition-all ${
-                          grnViewMode === "detailed"
-                            ? "bg-theme-surface text-theme-heading shadow-sm"
-                            : "text-theme-muted hover:text-theme-body"
-                        }`}
-                      >
-                        Detailed Line Items View
-                      </button>
-                      <button
-                        onClick={() => setGrnViewMode("grn_summary")}
-                        className={`px-3 py-1.5 rounded-md font-medium transition-all ${
-                          grnViewMode === "grn_summary"
-                            ? "bg-theme-surface text-theme-heading shadow-sm"
-                            : "text-theme-muted hover:text-theme-body"
-                        }`}
-                      >
-                        GRN Summary View
-                      </button>
-                    </div>
-                    <button
-                      onClick={() => setSelectedReport(null)}
-                      className="px-3 py-1.5 rounded-lg border border-theme-border hover:bg-theme-surface-hover text-theme-body text-xs font-medium transition-colors"
-                      title="Return to BI Hub"
-                    >
-                      Return to BI Hub
-                    </button>
-                  </div>
-                </div>
-
+              <div className="p-4 space-y-4">
                 {/* 4 Standard Inward KPI Cards */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <div className="p-3.5 rounded-xl bg-theme-surface border border-theme-border">

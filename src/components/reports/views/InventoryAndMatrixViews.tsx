@@ -26,6 +26,7 @@ export interface InventoryAndMatrixViewsProps {
   stockTotals: { totalArticles: number; totalQty: number; totalValuation: number; lowStockCount: number };
   reportSearchQuery: string;
   setReportSearchQuery: (q: string) => void;
+  showKpiCards?: boolean;
 }
 
 export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = ({
@@ -35,6 +36,7 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
   stockTotals,
   reportSearchQuery,
   setReportSearchQuery,
+  showKpiCards = true,
 }) => {
   const locationUi = useLocationUiConfig();
   const caption = locationUi.locationCaption || "Godown";
@@ -81,6 +83,7 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
             {selectedReport.id === "RPT-INV-001" && (
               <div className="p-4 space-y-4">
                 {/* KPI Cards */}
+                {showKpiCards && (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <div className="p-3 bg-theme-surface-2 border border-theme-divider rounded-xl">
                     <span className="text-[10px] uppercase font-bold text-theme-muted font-mono">TOTAL ARTICLES / SKUS</span>
@@ -109,51 +112,30 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
                     <p className="text-[10px] text-theme-muted mt-0.5 font-mono">Below reorder threshold</p>
                   </div>
                 </div>
+                )}
 
-                {/* Instant Search Bar & Matrix Toggle */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-theme-surface-2 p-3 rounded-xl border border-theme-divider">
-                  <div className="text-xs font-bold text-theme-body flex items-center gap-2 flex-wrap">
-                    <Boxes size={14} className="text-purple-500" />
-                    <span>
-                      {matrixActive
-                        ? `Physical Stock Balance — ${caption}-wise Matrix (${reportWarehouses.length} ${caption}s)`
-                        : "Physical Stock Balance Summary"}
-                    </span>
-                    {reportWarehouses.length > 0 && (
-                      <button
-                        type="button"
-                        data-testid="toggle-rpt-godown-matrix"
-                        onClick={() => setShowGodownMatrix((v) => !v)}
-                        className="ml-2 inline-flex items-center gap-1 rounded-lg border border-theme-border bg-theme-surface-1 px-2.5 py-1 text-[11px] font-semibold text-theme-body hover:border-theme-primary cursor-pointer"
-                      >
-                        <Warehouse size={12} />
-                        {showGodownMatrix ? "Summary Only" : `Show ${caption} Columns`}
-                      </button>
-                    )}
+                {/* Compact Matrix Toggle Strip */}
+                {reportWarehouses.length > 0 && (
+                  <div className="flex items-center justify-between gap-3 px-1">
+                    <div className="text-xs font-semibold text-theme-muted flex items-center gap-1.5">
+                      <Boxes size={14} className="text-purple-500" />
+                      <span>
+                        {matrixActive
+                          ? `${caption}-wise Matrix (${reportWarehouses.length} ${caption}s)`
+                          : "Stock Balance Summary"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="toggle-rpt-godown-matrix"
+                      onClick={() => setShowGodownMatrix((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-theme-border bg-theme-surface-1 px-2.5 py-1 text-[11px] font-semibold text-theme-body hover:border-theme-primary cursor-pointer"
+                    >
+                      <Warehouse size={12} />
+                      {showGodownMatrix ? "Summary Only" : `Show ${caption} Columns`}
+                    </button>
                   </div>
-                  <div className="relative w-full sm:w-80">
-                    <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-theme-muted" />
-                    <input
-                      type="text"
-                      value={reportSearchQuery}
-                      onChange={(e) => setReportSearchQuery(e.target.value)}
-                      placeholder="Search Article No, Description, Category..."
-                      className="w-full bg-theme-surface-1 border border-theme-border rounded-lg pl-9 pr-3 py-1.5 text-xs text-theme-body placeholder-theme-muted focus:outline-none focus:border-theme-primary font-medium"
-                    />
-                    {reportSearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReportSearchQuery("");
-                          setCurrentPage(1);
-                        }}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-theme-muted hover:text-theme-body text-xs"
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-                </div>
+                )}
 
                 {/* Stock Table */}
                 <div className="overflow-x-auto border border-theme-divider rounded-xl">

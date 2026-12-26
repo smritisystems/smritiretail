@@ -54,6 +54,7 @@ import {
   RefreshCw,
   Zap,
   Search,
+  FileBarChart,
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetchV1";
 import { safeNumber } from "../../utils/formatters";
@@ -83,6 +84,7 @@ export interface BusinessFunctionCategory {
 
 export interface ReportingCenterHubProps {
   onRunReport: (reportId: string) => void;
+  onOpenReportParameters?: (reportId: string) => void;
   onViewAllReports: () => void;
   onSelectCategory?: (categoryId: string) => void;
   currentStore?: string;
@@ -113,6 +115,7 @@ export function formatInrFull(val: number): string {
 
 export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
   onRunReport,
+  onOpenReportParameters,
   onViewAllReports,
   onSelectCategory,
   currentStore = "All Stores",
@@ -217,93 +220,38 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
           ? `&branch_id=${encodeURIComponent(selectedStore)}`
           : "";
 
-      const [dayWiseRes, dailySalesRes, stockValRes, crmOutRes, supplierOutRes, purchaseSumRes, movRes] =
-        await Promise.all([
-          apiFetchV1<any>(`/sales-reports/day-wise?from_date=${startDate}&to_date=${endDate}${branchQuery}`).catch(() => null),
-          apiFetchV1<any>(`/reports/daily-sales?report_date=${endDate}${branchQuery}`).catch(() => null),
-          apiFetchV1<any>("/reports/stock-valuation").catch(() => null),
-          apiFetchV1<any>("/crm-reports/outstanding").catch(() => null),
-          apiFetchV1<any>("/reports/supplier-outstanding").catch(() => null),
-          apiFetchV1<any>(`/reports/purchase-summary?from_date=${startDate}&to_date=${endDate}`).catch(() => null),
-          apiFetchV1<any>(`/inventory-reports/movement?from_date=${startDate}&to_date=${endDate}`).catch(() => null),
-        ]);
-
-      const dayRows: any[] = Array.isArray(dayWiseRes?.days)
-        ? dayWiseRes.days
-        : Array.isArray(dayWiseRes?.lines)
-          ? dayWiseRes.lines
-          : Array.isArray(dayWiseRes?.rows)
-            ? dayWiseRes.rows
-            : [];
-
-      const summedSales = dayRows.reduce((acc, r) => acc + safeNumber(r.net_sales ?? r.total_sales ?? r.revenue, 0), 0);
-      const summedInvoices = dayRows.reduce((acc, r) => acc + safeNumber(r.invoice_count ?? r.bills, 0), 0);
-      const summedTax = dayRows.reduce((acc, r) => acc + safeNumber(r.tax_total ?? r.gst_total, 0), 0);
-
-      const fallbackDaySales = safeNumber(dailySalesRes?.total_sales, 0);
-      const netSales = dayRows.length > 0 ? summedSales : fallbackDaySales;
-      const invoiceCount = dayRows.length > 0 ? summedInvoices : safeNumber(dailySalesRes?.total_invoices, 0);
-      const taxTotal = dayRows.length > 0 ? summedTax : safeNumber(dailySalesRes?.tax_total, 0);
-
-      const stockValue = safeNumber(stockValRes?.total_valuation, 0);
-      const stockQty = safeNumber(stockValRes?.total_items ?? stockValRes?.total_qty, 0);
-
-      const customerReceivables = safeNumber(
-        crmOutRes?.total_outstanding ??
-          (Array.isArray(crmOutRes?.customers)
-            ? crmOutRes.customers.reduce((acc: number, c: any) => acc + safeNumber(c.outstanding_balance ?? c.balance, 0), 0)
-            : 0),
-        0
+      const hubRes = await apiFetchV1<any>(
+        `/sales-reports/hub-kpis?from_date=${startDate}&to_date=${endDate}${branchQuery}`
       );
-      const supplierPayables = safeNumber(
-        supplierOutRes?.total_outstanding ??
-          (Array.isArray(supplierOutRes)
-            ? supplierOutRes.reduce((acc: number, s: any) => acc + safeNumber(s.outstanding ?? s.balance, 0), 0)
-            : 0),
-        0
-      );
-      const receivables = customerReceivables > 0 ? customerReceivables : safeNumber(dailySalesRes?.credit_sales, 0);
+      const kpis = hubRes?.kpis || {};
+      const series = hubRes?.series || {};
 
-      const grossMargin = safeNumber(dayWiseRes?.total_gross_margin ?? dailySalesRes?.total_gross_margin, 0);
-      const grossMarginPct = netSales > 0 && grossMargin > 0 ? Number(((grossMargin / netSales) * 100).toFixed(1)) : 0;
+      const netSales = safeNumber(kpis.net_sales, 0);
+      const invoiceCount = safeNumber(kpis.invoice_count, 0);
+      const taxTotal = safeNumber(kpis.tax_total, 0);
+      const stockValue = safeNumber(kpis.stock_value, 0);
+      const stockQty = safeNumber(kpis.stock_qty, 0);
+      const receivables = safeNumber(kpis.receivables, 0);
+      const supplierPayables = safeNumber(kpis.payables, 0);
+      const grossMargin = safeNumber(kpis.gross_margin, 0);
+      const grossMarginPct = safeNumber(kpis.gross_margin_pct, 0);
 
-      // Build live time series cleanly
       const salesSeries =
-        dayRows.length > 0
-          ? dayRows.slice(-14).map((r) => ({
-              month: String(r.date || r.sale_date || "Day"),
-              value: Math.round(safeNumber(r.net_sales ?? r.total_sales ?? r.revenue, 0)),
-            }))
+        Array.isArray(series.sales) && series.sales.length > 0
+          ? series.sales
           : [{ month: endDate, value: Math.round(netSales) }];
-
-      const purchaseList: any[] = Array.isArray(purchaseSumRes) ? purchaseSumRes : [];
       const purchaseSeries =
-        purchaseList.length > 0
-          ? purchaseList
-              .slice(0, 8)
-              .map((p) => ({
-                month: String(p.supplier_name || "Supplier").slice(0, 14),
-                value: Math.round(safeNumber(p.total_received ?? p.total_ordered, 0)),
-              }))
+        Array.isArray(series.purchase) && series.purchase.length > 0
+          ? series.purchase
           : [{ month: "Period Total", value: 0 }];
-
-      const movList: any[] = Array.isArray(movRes?.lines) ? movRes.lines : [];
-      const movByDate = new Map<string, number>();
-      for (const m of movList) {
-        const d = String(m.movement_date || m.date || endDate).slice(0, 10);
-        movByDate.set(d, (movByDate.get(d) || 0) + safeNumber(m.total_value ?? m.quantity, 0));
-      }
       const stockSeries =
-        movByDate.size > 0
-          ? Array.from(movByDate.entries())
-              .slice(-14)
-              .map(([d, v]) => ({ month: d, value: Math.round(Math.abs(v)) }))
+        Array.isArray(series.stock) && series.stock.length > 0
+          ? series.stock
           : [{ month: "Current Stock", value: Math.round(stockValue) }];
-
-      const marginSeries = salesSeries.map((pt) => ({
-        month: pt.month,
-        value: grossMarginPct > 0 ? Math.round((pt.value * grossMarginPct) / 100) : 0,
-      }));
+      const marginSeries =
+        Array.isArray(series.margin) && series.margin.length > 0
+          ? series.margin
+          : [{ month: endDate, value: 0 }];
 
       setLiveKpis({
         netSales,
@@ -578,8 +526,19 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
           </div>
         </div>
 
-        {/* Right: SMRITI Quick Search + Filters Bar (Store / Godown + Period + Apply) */}
+        {/* Right: SMRITI Quick Search + Reports Modal Trigger + Filters Bar */}
         <div className="flex flex-wrap items-end gap-3 self-stretch lg:self-auto">
+          <button
+            id="hub-open-report-params-btn"
+            type="button"
+            onClick={() => (onOpenReportParameters || onRunReport)("RPT-SAL-016")}
+            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer shrink-0"
+            title="Open parameterized report filter dialog"
+          >
+            <FileBarChart size={14} />
+            <span>Reports</span>
+          </button>
+
           {/* SMRITI Instant Report Launcher Search */}
           <div className="flex flex-col gap-1 min-w-[230px] relative">
             <label className="text-[11px] font-semibold text-slate-500 tracking-wide">
@@ -593,7 +552,7 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
                 onChange={(e) => setHubReportSearch(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && reportQuickMatches.length > 0) {
-                    onRunReport(reportQuickMatches[0].reportId);
+                    (onOpenReportParameters || onRunReport)(reportQuickMatches[0].reportId);
                     setHubReportSearch("");
                   }
                 }}
@@ -608,7 +567,7 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
                     key={spec.reportId}
                     type="button"
                     onClick={() => {
-                      onRunReport(spec.reportId);
+                      (onOpenReportParameters || onRunReport)(spec.reportId);
                       setHubReportSearch("");
                     }}
                     className="w-full text-left px-3 py-2 hover:bg-blue-50 transition-colors cursor-pointer flex items-center justify-between gap-2"
@@ -1040,7 +999,7 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
                 <button
                   key={q.id}
                   type="button"
-                  onClick={() => onRunReport(q.id)}
+                  onClick={() => (onOpenReportParameters || onRunReport)(q.id)}
                   className="w-full flex items-center justify-between py-2.5 px-2 hover:bg-slate-50/80 rounded-lg transition-colors group cursor-pointer text-left"
                 >
                   <div className="flex items-center gap-3">
@@ -1076,7 +1035,7 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
               {recentReports.slice(0, 4).map((r) => (
                 <div
                   key={r.id + r.executedAt}
-                  onClick={() => onRunReport(r.reportCode || r.id)}
+                  onClick={() => (onOpenReportParameters || onRunReport)(r.reportCode || r.id)}
                   className="flex items-center justify-between py-2.5 px-2 hover:bg-slate-50/80 rounded-lg transition-colors cursor-pointer group"
                 >
                   <div className="space-y-0.5 pr-2 truncate">

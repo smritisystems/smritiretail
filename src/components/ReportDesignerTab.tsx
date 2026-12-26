@@ -38,7 +38,16 @@ import {
   type SmritiReportLaunchPayload,
 } from "./reports/smritiReportRegistry";
 import { ReportCatalogGridView } from "./reports/views/ReportCatalogGridView";
-import { ReportViewerToolbar, type ReportCriteriaState } from "./reports/views/ReportViewerToolbar";
+import { ReportLayout } from "./reports/ReportLayout";
+import {
+  type ActiveFilterBadge,
+  type ReportCriteriaState,
+} from "./reports/ReportHeader";
+import {
+  ReportParameterModal,
+  type ReportFilterOption,
+  type ReportParameterPayload,
+} from "./reports/modals/ReportParameterModal";
 import { PurchaseInwardReportViews } from "./reports/views/PurchaseInwardReportViews";
 import { TaxAndSalesRegisterViews } from "./reports/views/TaxAndSalesRegisterViews";
 import { InventoryAndMatrixViews } from "./reports/views/InventoryAndMatrixViews";
@@ -144,12 +153,22 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
   const [selectedStoreScope, setSelectedStoreScope] = useState<string>("CURRENT_STORE");
   const [availableBranches, setAvailableBranches] = useState<any[]>([]);
   const [availableWarehouses, setAvailableWarehouses] = useState<any[]>([]);
+  const [lookupCategories, setLookupCategories] = useState<string[]>([]);
+  const [lookupBrands, setLookupBrands] = useState<string[]>([]);
+  const [parameterModalOpen, setParameterModalOpen] = useState<boolean>(false);
+  const [parameterModalTarget, setParameterModalTarget] = useState<any | null>(null);
   const [criteriaState, setCriteriaState] = useState<ReportCriteriaState>({
     viewMode: "detail",
     stockFilter: "all",
     valuationBasis: "cost",
     includeVoid: false,
     warehouseId: "ALL",
+    warehouseIds: [],
+    categories: [],
+    brands: [],
+    paymentModes: [],
+    statuses: [],
+    displayLayout: "kpi_and_grid",
   });
 
   useEffect(() => {
@@ -158,26 +177,39 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
       if (bName) setActiveStoreName(bName);
       const locMgmt = getLocationUiConfig().locationApplicable;
       setIsLocationsManagementEnabled(locMgmt);
-      if (locMgmt) {
-        apiFetchV1<any>("/branches")
-          .then((res: any) => {
-            if (Array.isArray(res)) {
-              setAvailableBranches(res);
-            } else if (res && Array.isArray(res.branches)) {
-              setAvailableBranches(res.branches);
-            }
-          })
-          .catch(() => {});
-        apiFetchV1<any>("/wms/warehouses")
-          .then((res: any) => {
-            if (Array.isArray(res)) {
-              setAvailableWarehouses(res);
-            } else if (res && Array.isArray(res.warehouses)) {
-              setAvailableWarehouses(res.warehouses);
-            }
-          })
-          .catch(() => {});
-      }
+      apiFetchV1<any>("/branches")
+        .then((res: any) => {
+          if (Array.isArray(res)) {
+            setAvailableBranches(res);
+          } else if (res && Array.isArray(res.branches)) {
+            setAvailableBranches(res.branches);
+          }
+        })
+        .catch(() => {});
+      apiFetchV1<any>("/wms/warehouses")
+        .then((res: any) => {
+          if (Array.isArray(res)) {
+            setAvailableWarehouses(res);
+          } else if (res && Array.isArray(res.warehouses)) {
+            setAvailableWarehouses(res.warehouses);
+          }
+        })
+        .catch(() => {});
+      apiFetchV1<any>("/item-domain/lookups")
+        .then((res: any) => {
+          const dims = res?.dimensions || {};
+          const extractNames = (arr: any[]) =>
+            Array.isArray(arr)
+              ? arr
+                  .map((v: any) => String(v?.value_name || v?.label || v?.name || v?.code || v || "").trim())
+                  .filter(Boolean)
+              : [];
+          const cats = extractNames(dims.CATEGORY || dims.category || []);
+          const brs = extractNames(dims.BRAND || dims.brand || []);
+          if (cats.length > 0) setLookupCategories(Array.from(new Set(cats)).sort());
+          if (brs.length > 0) setLookupBrands(Array.from(new Set(brs)).sort());
+        })
+        .catch(() => {});
     };
     syncLocationScope();
     window.addEventListener("smriti:sysparams-updated", syncLocationScope);
@@ -404,10 +436,83 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
     return [];
   }, [genericReportData]);
 
+  const rowMatchesMultiCriteria = (row: any): boolean => {
+    if (!row || typeof row !== "object") return true;
+    const selWarehouses = criteriaState.warehouseIds || [];
+    const selCats = criteriaState.categories || [];
+    const selBrands = criteriaState.brands || [];
+    const selPay = criteriaState.paymentModes || [];
+    const selStatuses = criteriaState.statuses || [];
+
+    if (selWarehouses.length > 0) {
+      const rowWh = String(
+        row.warehouse_id || row.warehouseId || row.branch_id || row.store_code || row.warehouse || ""
+      );
+      const whQtys = row.warehouse_qtys || row.warehouseQtys;
+      const hasQtyMatch = whQtys && selWarehouses.some((wid) => Number(whQtys[wid] || 0) > 0);
+      if (rowWh) {
+        if (!selWarehouses.includes(rowWh) && !hasQtyMatch) return false;
+      } else if (whQtys && !hasQtyMatch) {
+        return false;
+      }
+    }
+
+    if (selCats.length > 0) {
+      const rowCat = String(row.category || row.category_name || row.product_category || "").trim();
+      if (rowCat && !selCats.some((c) => c.toLowerCase() === rowCat.toLowerCase())) return false;
+    }
+
+    if (selBrands.length > 0) {
+      const rowBrand = String(row.brand || row.brand_name || "").trim();
+      if (rowBrand && !selBrands.some((b) => b.toLowerCase() === rowBrand.toLowerCase())) return false;
+    }
+
+    if (selPay.length > 0) {
+      const rowPay = String(row.payment_mode || row.paymentMode || row.tender_mode || "").trim().toUpperCase();
+      if (rowPay && !selPay.some((p) => p.toUpperCase() === rowPay)) return false;
+    }
+
+    if (selStatuses.length > 0) {
+      const rowStatus = String(row.status || row.fulfillment_status || row.workflow_status || "").trim().toUpperCase();
+      if (rowStatus && !selStatuses.some((s) => s.toUpperCase() === rowStatus)) return false;
+    }
+
+    return true;
+  };
+
+  const filteredGenericReportData = useMemo(() => {
+    if (!genericReportData) return genericReportData;
+    const hasClientMultiFilter =
+      (criteriaState.warehouseIds?.length || 0) > 0 ||
+      (criteriaState.categories?.length || 0) > 0 ||
+      (criteriaState.brands?.length || 0) > 0 ||
+      (criteriaState.paymentModes?.length || 0) > 0 ||
+      (criteriaState.statuses?.length || 0) > 0;
+    if (!hasClientMultiFilter) return genericReportData;
+    if (Array.isArray(genericReportData)) {
+      return genericReportData.filter(rowMatchesMultiCriteria);
+    }
+    const next: Record<string, any> = { ...genericReportData };
+    for (const key of ["lines", "rows", "items", "orders", "bills", "counters", "days", "summary"] as const) {
+      if (Array.isArray(next[key])) {
+        next[key] = next[key].filter(rowMatchesMultiCriteria);
+      }
+    }
+    return next;
+  }, [
+    genericReportData,
+    criteriaState.warehouseIds,
+    criteriaState.categories,
+    criteriaState.brands,
+    criteriaState.paymentModes,
+    criteriaState.statuses,
+  ]);
+
   const filteredSalesLines = useMemo(() => {
-    if (!reportSearchQuery.trim()) return normalizedSalesLines;
+    let list = normalizedSalesLines.filter(rowMatchesMultiCriteria);
+    if (!reportSearchQuery.trim()) return list;
     const q = reportSearchQuery.toLowerCase().trim();
-    return normalizedSalesLines.filter((l: any) =>
+    return list.filter((l: any) =>
       l.invoiceNo.toLowerCase().includes(q) ||
       l.articleNo.toLowerCase().includes(q) ||
       l.itemName.toLowerCase().includes(q) ||
@@ -416,7 +521,15 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
       l.customerName.toLowerCase().includes(q) ||
       l.paymentMode.toLowerCase().includes(q)
     );
-  }, [normalizedSalesLines, reportSearchQuery]);
+  }, [
+    normalizedSalesLines,
+    reportSearchQuery,
+    criteriaState.warehouseIds,
+    criteriaState.categories,
+    criteriaState.brands,
+    criteriaState.paymentModes,
+    criteriaState.statuses,
+  ]);
 
   const salesRegisterTotals = useMemo(() => {
     const totalBills = new Set(filteredSalesLines.map((i: any) => i.invoiceNo)).size;
@@ -455,15 +568,16 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
 
   // Stock Balance lines for RPT-INV-001
   const stockBalanceLines = useMemo(() => {
-    if (!genericReportData) return [];
-    const raw = Array.isArray(genericReportData)
-      ? genericReportData
-      : (genericReportData.lines || genericReportData.items || []);
+    if (!filteredGenericReportData) return [];
+    const raw = Array.isArray(filteredGenericReportData)
+      ? filteredGenericReportData
+      : (filteredGenericReportData.lines || filteredGenericReportData.items || []);
     return raw.map((r: any, idx: number) => ({
       key: r.product_id || r.product_code || String(idx),
       articleNo: r.product_code || r.sku || "—",
       productName: r.product_name || r.name || "—",
       category: r.category || "General",
+      brand: r.brand || "",
       onHand: Number(r.on_hand || 0),
       avgCost: Number(r.avg_cost || 0),
       stockValue: Number(r.stock_value || (Number(r.on_hand || 0) * Number(r.avg_cost || 0))),
@@ -473,7 +587,7 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
       warehouseQtys: r.warehouse_qtys || {},
       inTransitQty: Number(r.in_transit_qty || 0),
     }));
-  }, [genericReportData]);
+  }, [filteredGenericReportData]);
 
   const filteredStockLines = useMemo(() => {
     if (!reportSearchQuery.trim()) return stockBalanceLines;
@@ -551,6 +665,8 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
     if (grnCollectionFilter !== "all") {
       list = list.filter((l: any) => l.collection_type === grnCollectionFilter);
     }
+
+    list = list.filter(rowMatchesMultiCriteria);
 
     // Free-text Search
     if (reportSearchQuery.trim()) {
@@ -721,10 +837,12 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [activeView, selectedReport]);
 
-  // Keep sales register view mode synced with SMRITI criteria Detail vs Summary toggle
+  // Keep sales & GRN register view mode synced with SMRITI criteria Detail vs Summary toggle
   useEffect(() => {
     if (selectedReport?.id === "RPT-TAX-005" || selectedReport?.id === "RPT-SAL-013") {
       setSalesViewMode(criteriaState.viewMode === "summary" ? "bill_summary" : "detailed");
+    } else if (selectedReport?.id === "RPT-PUR-001") {
+      setGrnViewMode(criteriaState.viewMode === "summary" ? "grn_summary" : "detailed");
     }
   }, [criteriaState.viewMode, selectedReport?.id]);
   // Debounced search query audit logging
@@ -964,6 +1082,338 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
     } catch {}
   };
 
+  const resolveReportDescriptor = (reportIdentifier: string | any, overrideTitle?: string) => {
+    if (typeof reportIdentifier === "object" && reportIdentifier !== null) {
+      return reportIdentifier;
+    }
+    const id = String(reportIdentifier || "RPT-SAL-016");
+    const spec = getSmritiReportSpec(id);
+    for (const studio of Object.values(studios)) {
+      const r = (studio as any)?.reports?.find((x: any) => x.id === id || x.code === id);
+      if (r) {
+        return {
+          ...r,
+          title: spec?.title || r.title,
+          description: spec?.description || r.description,
+        };
+      }
+    }
+    if (spec) {
+      return {
+        id: spec.reportId,
+        code: spec.reportId,
+        title: spec.title,
+        category: spec.category,
+        format: spec.format,
+        drillDownEnabled: Boolean(spec.drillDownEnabled),
+        description: spec.description,
+      };
+    }
+    return {
+      id,
+      code: id,
+      title: overrideTitle || id,
+      category: "General",
+      format: "Grid",
+      drillDownEnabled: true,
+      description: "Standard ERP Report",
+    };
+  };
+
+  const handleOpenParameterModal = (reportIdentifier?: string | any, overrideTitle?: string) => {
+    const descriptor = reportIdentifier
+      ? resolveReportDescriptor(reportIdentifier, overrideTitle)
+      : selectedReport || resolveReportDescriptor("RPT-SAL-016", "Daily Sales Book");
+    setParameterModalTarget(descriptor);
+    setParameterModalOpen(true);
+  };
+
+  const parameterWarehouseOptions = useMemo<ReportFilterOption[]>(() => {
+    const map = new Map<string, ReportFilterOption>();
+    availableWarehouses.forEach((w: any) => {
+      if (w?.id) {
+        map.set(w.id, { value: w.id, label: w.name || w.id, meta: w.code || "" });
+      }
+    });
+    availableBranches.forEach((b: any) => {
+      if (b?.id && !map.has(b.id)) {
+        map.set(b.id, { value: b.id, label: b.name || b.id, meta: b.code || "" });
+      }
+    });
+    return Array.from(map.values());
+  }, [availableWarehouses, availableBranches]);
+
+  const parameterDimensionOptions = useMemo(() => {
+    const cats = new Set<string>(lookupCategories);
+    const brands = new Set<string>(lookupBrands);
+    const pays = new Set<string>(["CASH", "UPI", "CARD", "CREDIT"]);
+    const stats = new Set<string>(["COMPLETED", "PAID", "RECEIVED", "PENDING", "PARTIAL", "DRAFT", "CANCELLED", "OK", "LOW"]);
+
+    const inspectArr = (arr: any[]) => {
+      arr.forEach((r) => {
+        if (!r || typeof r !== "object") return;
+        const c = r.category || r.category_name || r.product_category;
+        if (c) cats.add(String(c));
+        const b = r.brand || r.brand_name;
+        if (b) brands.add(String(b));
+        const p = r.payment_mode || r.paymentMode || r.tender_mode;
+        if (p) pays.add(String(p).toUpperCase());
+        const st = r.status || r.fulfillment_status || r.workflow_status;
+        if (st) stats.add(String(st).toUpperCase());
+      });
+    };
+
+    if (Array.isArray(genericReportData)) {
+      inspectArr(genericReportData);
+    } else if (genericReportData) {
+      for (const k of ["lines", "rows", "items", "orders", "bills"]) {
+        if (Array.isArray(genericReportData[k])) inspectArr(genericReportData[k]);
+      }
+    }
+    if (Array.isArray(purchaseInwardData?.lines)) inspectArr(purchaseInwardData.lines);
+
+    return {
+      categories: Array.from(cats).filter(Boolean).sort(),
+      brands: Array.from(brands).filter(Boolean).sort(),
+      paymentModes: Array.from(pays).filter(Boolean).sort(),
+      statuses: Array.from(stats).filter(Boolean).sort(),
+    };
+  }, [lookupCategories, lookupBrands, genericReportData, purchaseInwardData]);
+
+  const defaultParameterValues = useMemo<ReportParameterPayload>(
+    () => ({
+      granularity: "detail",
+      datePreset: "all",
+      startDate: "2026-04-01",
+      endDate: new Date().toISOString().split("T")[0],
+      warehouseIds: [],
+      categories: [],
+      brands: [],
+      paymentModes: [],
+      statuses: [],
+      displayLayout: "kpi_and_grid",
+      stockFilter: "all",
+      valuationBasis: "cost",
+      includeVoid: false,
+    }),
+    []
+  );
+
+  const currentParameterValues = useMemo<ReportParameterPayload>(
+    () => ({
+      granularity: criteriaState.viewMode,
+      datePreset: activeDatePreset,
+      startDate: filters.startDate,
+      endDate: filters.endDate,
+      warehouseIds:
+        criteriaState.warehouseIds && criteriaState.warehouseIds.length > 0
+          ? criteriaState.warehouseIds
+          : criteriaState.warehouseId && criteriaState.warehouseId !== "ALL"
+            ? [criteriaState.warehouseId]
+            : [],
+      categories: criteriaState.categories || [],
+      brands: criteriaState.brands || [],
+      paymentModes:
+        criteriaState.paymentModes && criteriaState.paymentModes.length > 0
+          ? criteriaState.paymentModes
+          : filters.paymentMode && filters.paymentMode !== "All"
+            ? [filters.paymentMode]
+            : [],
+      statuses: criteriaState.statuses || [],
+      displayLayout: criteriaState.displayLayout || "kpi_and_grid",
+      stockFilter: criteriaState.stockFilter,
+      valuationBasis: criteriaState.valuationBasis,
+      includeVoid: criteriaState.includeVoid,
+    }),
+    [criteriaState, activeDatePreset, filters]
+  );
+
+  const handleApplyReportParameters = (payload: ReportParameterPayload) => {
+    setActiveDatePreset(payload.datePreset);
+    setFilters((prev) => ({
+      ...prev,
+      startDate: payload.startDate,
+      endDate: payload.endDate,
+      paymentMode: payload.paymentModes.length === 1 ? payload.paymentModes[0] : "All",
+    }));
+    setCriteriaState((prev) => ({
+      ...prev,
+      viewMode: payload.granularity,
+      stockFilter: payload.stockFilter,
+      valuationBasis: payload.valuationBasis,
+      includeVoid: payload.includeVoid,
+      warehouseId: payload.warehouseIds.length === 1 ? payload.warehouseIds[0] : "ALL",
+      warehouseIds: payload.warehouseIds,
+      categories: payload.categories,
+      brands: payload.brands,
+      paymentModes: payload.paymentModes,
+      statuses: payload.statuses,
+      displayLayout: payload.displayLayout,
+    }));
+    setParameterModalOpen(false);
+    if (parameterModalTarget) {
+      if (!selectedReport || parameterModalTarget.id !== selectedReport.id) {
+        findAndRunReport(parameterModalTarget);
+      } else {
+        setReportRefreshKey((k) => k + 1);
+      }
+    }
+  };
+
+  const activeFilterBadges = useMemo<ActiveFilterBadge[]>(() => {
+    const badges: ActiveFilterBadge[] = [];
+    if (activeDatePreset !== "all" || filters.startDate !== "2026-04-01") {
+      badges.push({
+        key: "date",
+        dimension: "date",
+        value: `${filters.startDate}_${filters.endDate}`,
+        label: `Period: ${filters.startDate} to ${filters.endDate}`,
+      });
+    }
+    if (criteriaState.viewMode === "summary") {
+      badges.push({
+        key: "granularity:summary",
+        dimension: "granularity",
+        value: "summary",
+        label: "View: Summary",
+      });
+    }
+    if (criteriaState.displayLayout === "grid_only") {
+      badges.push({
+        key: "layout:grid_only",
+        dimension: "displayLayout",
+        value: "grid_only",
+        label: "Layout: Grid Only",
+      });
+    }
+    const activeWhIds =
+      criteriaState.warehouseIds && criteriaState.warehouseIds.length > 0
+        ? criteriaState.warehouseIds
+        : criteriaState.warehouseId && criteriaState.warehouseId !== "ALL"
+          ? [criteriaState.warehouseId]
+          : [];
+    activeWhIds.forEach((wid) => {
+      const opt = parameterWarehouseOptions.find((w) => w.value === wid);
+      badges.push({
+        key: `wh:${wid}`,
+        dimension: "warehouse",
+        value: wid,
+        label: `Location: ${opt?.label || wid}`,
+      });
+    });
+    (criteriaState.categories || []).forEach((cat) => {
+      badges.push({ key: `cat:${cat}`, dimension: "category", value: cat, label: `Category: ${cat}` });
+    });
+    (criteriaState.brands || []).forEach((br) => {
+      badges.push({ key: `brand:${br}`, dimension: "brand", value: br, label: `Brand: ${br}` });
+    });
+    const activePayModes =
+      criteriaState.paymentModes && criteriaState.paymentModes.length > 0
+        ? criteriaState.paymentModes
+        : filters.paymentMode && filters.paymentMode !== "All"
+          ? [filters.paymentMode]
+          : [];
+    activePayModes.forEach((pm) => {
+      badges.push({ key: `pm:${pm}`, dimension: "paymentMode", value: pm, label: `Tender: ${pm}` });
+    });
+    (criteriaState.statuses || []).forEach((st) => {
+      badges.push({ key: `st:${st}`, dimension: "status", value: st, label: `Status: ${st}` });
+    });
+    if (criteriaState.stockFilter !== "all") {
+      badges.push({
+        key: `stock:${criteriaState.stockFilter}`,
+        dimension: "stockFilter",
+        value: criteriaState.stockFilter,
+        label: `Stock: ${criteriaState.stockFilter}`,
+      });
+    }
+    if (criteriaState.valuationBasis !== "cost") {
+      badges.push({
+        key: "val:selling",
+        dimension: "valuationBasis",
+        value: "selling",
+        label: "Valuation: Selling Price",
+      });
+    }
+    if (criteriaState.includeVoid) {
+      badges.push({
+        key: "void:true",
+        dimension: "includeVoid",
+        value: "true",
+        label: "Including Void/Cancelled",
+      });
+    }
+    return badges;
+  }, [activeDatePreset, filters, criteriaState, parameterWarehouseOptions]);
+
+  const handleRemoveFilterBadge = (badge: ActiveFilterBadge) => {
+    if (badge.dimension === "date") {
+      setDatePreset("all");
+      return;
+    }
+    if (badge.dimension === "paymentMode") {
+      const next = (criteriaState.paymentModes || []).filter((v) => v !== badge.value);
+      setCriteriaState((p) => ({ ...p, paymentModes: next }));
+      setFilters((p) => ({ ...p, paymentMode: next.length === 1 ? next[0] : "All" }));
+      return;
+    }
+    if (badge.dimension === "warehouse") {
+      const currentList =
+        criteriaState.warehouseIds && criteriaState.warehouseIds.length > 0
+          ? criteriaState.warehouseIds
+          : criteriaState.warehouseId && criteriaState.warehouseId !== "ALL"
+            ? [criteriaState.warehouseId]
+            : [];
+      const next = currentList.filter((v) => v !== badge.value);
+      setCriteriaState((p) => ({
+        ...p,
+        warehouseIds: next,
+        warehouseId: next.length === 1 ? next[0] : "ALL",
+      }));
+      return;
+    }
+    if (badge.dimension === "category") {
+      setCriteriaState((p) => ({
+        ...p,
+        categories: (p.categories || []).filter((v) => v !== badge.value),
+      }));
+      return;
+    }
+    if (badge.dimension === "brand") {
+      setCriteriaState((p) => ({
+        ...p,
+        brands: (p.brands || []).filter((v) => v !== badge.value),
+      }));
+      return;
+    }
+    if (badge.dimension === "status") {
+      setCriteriaState((p) => ({
+        ...p,
+        statuses: (p.statuses || []).filter((v) => v !== badge.value),
+      }));
+      return;
+    }
+    if (badge.dimension === "granularity") {
+      setCriteriaState((p) => ({ ...p, viewMode: "detail" }));
+      return;
+    }
+    if (badge.dimension === "displayLayout") {
+      setCriteriaState((p) => ({ ...p, displayLayout: "kpi_and_grid" }));
+      return;
+    }
+    if (badge.dimension === "stockFilter") {
+      setCriteriaState((p) => ({ ...p, stockFilter: "all" }));
+      return;
+    }
+    if (badge.dimension === "valuationBasis") {
+      setCriteriaState((p) => ({ ...p, valuationBasis: "cost" }));
+      return;
+    }
+    if (badge.dimension === "includeVoid") {
+      setCriteriaState((p) => ({ ...p, includeVoid: false }));
+    }
+  };
+
   const findAndRunReport = (reportIdentifier: string | any, overrideTitle?: string) => {
     if (typeof reportIdentifier === "object" && reportIdentifier !== null) {
       runReport(reportIdentifier);
@@ -1072,7 +1522,7 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
   );
 
   return (
-    <div className="space-y-6 select-none">
+    <div className="space-y-4 pb-8 select-none">
       {/* SMRITI Global Notification Banner */}
       <AnimatePresence>
         {notifMessage && (
@@ -1097,6 +1547,7 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
       {activeView === "bi_center" && !showFullCatalogTable && (
         <ReportingCenterHub
           onRunReport={findAndRunReport}
+          onOpenReportParameters={handleOpenParameterModal}
           onViewAllReports={() => setShowFullCatalogTable(true)}
           onSelectCategory={(studioId) => {
             setActiveStudio(studioId);
@@ -1222,48 +1673,88 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
         </div>
       )}
 
-      {/* SMRITI ACTIVE REPORT VIEWER (Genuinely interactive tables with mock drill-down state) */}
+      {/* SMRITI ACTIVE REPORT VIEWER — Canonical ReportLayout + Single-Row 52px ReportHeader */}
       {activeView === "viewer" && selectedReport && (
-        <div className="space-y-6">
-
-          <ReportViewerToolbar
-            selectedReport={selectedReport}
-            setSelectedReport={setSelectedReport}
-            setActiveView={setActiveView}
-            setShowFullCatalogTable={setShowFullCatalogTable}
-            setReportRefreshKey={setReportRefreshKey}
-            loadingReports={loadingReports}
-            handleTriggerExport={handleTriggerExport}
-            handleOpenInGoogleSheets={handleOpenInGoogleSheets}
-            setShareType={setShareType}
-            setShowShareModal={setShowShareModal}
-            setShowScheduleModal={setShowScheduleModal}
-            showTechnicalDetails={showTechnicalDetails}
-            setShowTechnicalDetails={setShowTechnicalDetails}
-            breadcrumbs={breadcrumbs}
-            handleBreadcrumbClick={handleBreadcrumbClick}
-            drillLevel={drillLevel}
-            drillFilter={drillFilter}
-            genericReportData={genericReportData}
-            filters={filters}
-            setFilters={setFilters}
-            activeDatePreset={activeDatePreset}
-            setDatePreset={setDatePreset}
-            setActiveDatePreset={setActiveDatePreset}
-            activeStoreName={activeStoreName}
-            availableWarehouses={availableWarehouses}
-            criteriaState={criteriaState}
-            setCriteriaState={setCriteriaState}
-            onSwitchReport={(id) => findAndRunReport(id)}
-            showNotification={showNotification}
-          />
-          {/* Render Actual Data Table with Drill-down responses */}
-          <div className="bg-theme-surface-1 border border-theme-divider rounded-2xl shadow-xl overflow-hidden">
-
+        <ReportLayout
+          headerProps={{
+            reportId: selectedReport.id,
+            title: selectedReport.title,
+            subtitle: selectedReport.description,
+            reportCode: selectedReport.code || selectedReport.id,
+            onBackToHub: () => {
+              setSelectedReport(null);
+              setActiveView("bi_center");
+              setShowFullCatalogTable(false);
+            },
+            breadcrumbs,
+            drillLevel,
+            onBreadcrumbClick: handleBreadcrumbClick,
+            onSwitchReport: (id) => findAndRunReport(id),
+            filters,
+            setFilters,
+            activeDatePreset,
+            setDatePreset,
+            setActiveDatePreset,
+            activeStoreName,
+            availableWarehouses,
+            criteriaState,
+            setCriteriaState,
+            activeFilterCount: activeFilterBadges.length,
+            searchQuery: reportSearchQuery,
+            onSearchChange: setReportSearchQuery,
+            loadingReports,
+            onRunReport: () => setReportRefreshKey((k) => k + 1),
+            onOpenParameterModal: () => handleOpenParameterModal(selectedReport),
+            onOpenBuilder: () => {
+              setActiveView("designer");
+              showNotification("info", `Opened ${selectedReport.title} in SMRITI Report Builder.`);
+            },
+            onTriggerExport: handleTriggerExport,
+            onOpenGoogleSheets: handleOpenInGoogleSheets,
+            onOpenShareModal: (type) => {
+              setShareType(type);
+              setShowShareModal(true);
+            },
+            onOpenScheduleModal: () => setShowScheduleModal(true),
+            showTechnicalDetails,
+            onToggleTechnicalDetails: () => setShowTechnicalDetails(!showTechnicalDetails),
+            showNotification,
+          }}
+          activeFilterBadges={activeFilterBadges}
+          onRemoveFilterBadge={handleRemoveFilterBadge}
+          onClearAllFilters={() => {
+            setDatePreset("all");
+            setReportSearchQuery("");
+            setFilters((p) => ({ ...p, paymentMode: "All", productGroup: "All" }));
+            setCriteriaState({
+              viewMode: "detail",
+              stockFilter: "all",
+              valuationBasis: "cost",
+              includeVoid: false,
+              warehouseId: "ALL",
+              warehouseIds: [],
+              categories: [],
+              brands: [],
+              paymentModes: [],
+              statuses: [],
+              displayLayout: "kpi_and_grid",
+            });
+          }}
+          showTechnicalDetails={showTechnicalDetails}
+          technicalContext={{
+            reportCode: selectedReport?.id || "N/A",
+            category: selectedReport?.category || "Standard",
+            format: selectedReport?.format || "Grid",
+            drillLevel,
+            drillFilter,
+            rowCount: genericReportData?.lines?.length ?? genericReportData?.rows?.length ?? 0,
+            generatedAt: genericReportData?.generated_at,
+          }}
+        >
             <TaxAndSalesRegisterViews
               selectedReport={selectedReport}
               salesReportData={salesReportData}
-              genericReportData={genericReportData}
+              genericReportData={filteredGenericReportData}
               handleLaunchStandardReport={handleLaunchStandardReport}
               salesViewMode={salesViewMode}
               setSalesViewMode={setSalesViewMode}
@@ -1276,6 +1767,7 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
               salesRegisterTotals={salesRegisterTotals}
               handleReportSort={handleReportSort}
               getSortIndicator={getSortIndicator}
+              showKpiCards={criteriaState.displayLayout !== "grid_only"}
             />
             <PurchaseInwardReportViews
               selectedReport={selectedReport}
@@ -1311,20 +1803,21 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
             />
             <InventoryAndMatrixViews
               selectedReport={selectedReport}
-              genericReportData={genericReportData}
+              genericReportData={filteredGenericReportData}
               filteredStockLines={filteredStockLines}
               stockTotals={stockTotals}
               reportSearchQuery={reportSearchQuery}
               setReportSearchQuery={setReportSearchQuery}
+              showKpiCards={criteriaState.displayLayout !== "grid_only"}
             />
             <SalesOrderSummaryViews
               selectedReport={selectedReport}
-              genericReportData={genericReportData}
+              genericReportData={filteredGenericReportData}
               handlePreviewSO={handlePreviewSO}
             />
             <SalesOrderTrackingViews
               selectedReport={selectedReport}
-              genericReportData={genericReportData}
+              genericReportData={filteredGenericReportData}
             />
             <MonthlyAccountsAndFallbackView
               selectedReport={selectedReport}
@@ -1333,14 +1826,13 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
               setAcctYear={setAcctYear}
               acctMonth={acctMonth}
               setAcctMonth={setAcctMonth}
-              genericReportData={genericReportData}
+              genericReportData={filteredGenericReportData}
               loadingReports={loadingReports}
+              showKpiCards={criteriaState.displayLayout !== "grid_only"}
               activeRole={activeRole}
               showNotification={showNotification}
             />
-          </div>
-
-        </div>
+        </ReportLayout>
       )}
 
       {/* CANONICAL CONSOLIDATED BALANCE SHEET MODAL */}
@@ -1379,6 +1871,21 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
         handleShareReport={handleShareReport}
         selectedReport={selectedReport}
         activeRole={activeRole}
+      />
+      <ReportParameterModal
+        isOpen={parameterModalOpen}
+        reportId={parameterModalTarget?.id || selectedReport?.id || "RPT-SAL-016"}
+        reportTitle={parameterModalTarget?.title || selectedReport?.title || "Daily Sales Book"}
+        reportCategory={parameterModalTarget?.category || selectedReport?.category || "Operational Report"}
+        initialValues={currentParameterValues}
+        defaultValues={defaultParameterValues}
+        warehouseOptions={parameterWarehouseOptions}
+        categoryOptions={parameterDimensionOptions.categories}
+        brandOptions={parameterDimensionOptions.brands}
+        paymentModeOptions={parameterDimensionOptions.paymentModes}
+        statusOptions={parameterDimensionOptions.statuses}
+        onClose={() => setParameterModalOpen(false)}
+        onApply={handleApplyReportParameters}
       />
       {/* SALES ORDER CONFIRMATION / PROFORMA PRINT PREVIEW MODAL */}
       <AnimatePresence>

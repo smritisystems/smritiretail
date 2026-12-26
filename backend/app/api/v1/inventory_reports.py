@@ -956,14 +956,25 @@ async def non_moving_items(
     from_date: Optional[date] = Query(default=None),
     to_date:   Optional[date] = Query(default=None),
     warehouse: Optional[str]  = Query(default=None),
+    limit:     Optional[int]  = Query(default=None, ge=1, le=5000),
+    offset:    int            = Query(default=0, ge=0),
     tenant: TenantContext     = Depends(get_tenant_context),
     db: AsyncSession          = Depends(get_company_db),
     current_user              = Depends(get_current_user),
 ):
     """RPT-MIS-007 -- Items holding positive stock with zero sales in period."""
-    p_stmt = select(Product).where(Product.is_deleted == False, Product.is_active == True)
+    p_stmt = select(
+        Product.id,
+        Product.sku,
+        Product.code,
+        Product.name,
+        Product.category,
+        Product.brand,
+        Product.cost_price,
+        Product.buying_price,
+    ).where(Product.is_deleted == False, Product.is_active == True)
     p_stmt = _tenant_inv(p_stmt, Product, tenant)
-    products = (await db.execute(p_stmt)).scalars().all()
+    products = (await db.execute(p_stmt)).all()
 
     balances = await get_authoritative_stock_by_product(
         db,
@@ -978,6 +989,7 @@ async def non_moving_items(
         .where(
             SalesInvoice.is_deleted == False,
             SalesInvoice.status.notin_(["CANCELLED", "DRAFT"]),
+            SalesInvoiceItem.product_id.is_not(None),
         )
     )
     if tenant and tenant.company_id:
@@ -986,32 +998,35 @@ async def non_moving_items(
         sold_stmt = sold_stmt.where(SalesInvoice.date >= from_date)
     if to_date:
         sold_stmt = sold_stmt.where(SalesInvoice.date <= to_date)
-    sold_product_ids = {r[0] for r in (await db.execute(sold_stmt.distinct())).all() if r[0]}
+    sold_product_ids = {r[0] for r in (await db.execute(sold_stmt.distinct())).all()}
 
     lines = []
     for prod in products:
         qty = balances.get(prod.id, Decimal(0))
         if qty <= 0 or prod.id in sold_product_ids:
             continue
-        unit_cost = Decimal(str(getattr(prod, "cost_price", None) or getattr(prod, "buying_price", None) or 0))
+        unit_cost = Decimal(str(prod.cost_price if prod.cost_price is not None else (prod.buying_price or 0)))
         lines.append({
             "product_id":   prod.id,
-            "product_code": getattr(prod, "sku", None) or getattr(prod, "code", prod.id),
+            "product_code": prod.sku or prod.code or prod.id,
             "product_name": prod.name,
-            "category":     getattr(prod, "category", None) or "General",
-            "brand":        getattr(prod, "brand", None) or "—",
+            "category":     prod.category or "General",
+            "brand":        prod.brand or "—",
             "on_hand":      float(qty),
             "unit_cost":    float(unit_cost),
             "blocked_value": round(float(qty * unit_cost), 2),
         })
     lines.sort(key=lambda x: -x["blocked_value"])
+    total_items = len(lines)
+    total_blocked_value = round(sum(l["blocked_value"] for l in lines), 2)
+    paged_lines = lines[offset:offset + limit] if limit is not None else (lines[offset:] if offset else lines)
     return {
         "report_id":    "RPT-MIS-007",
         "sh9_exe":      "NONMOVING",
         "from_date":    str(from_date or ""),
         "to_date":      str(to_date or ""),
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "total_items":  len(lines),
-        "total_blocked_value": round(sum(l["blocked_value"] for l in lines), 2),
-        "lines":        lines,
+        "total_items":  total_items,
+        "total_blocked_value": total_blocked_value,
+        "lines":        paged_lines,
     }

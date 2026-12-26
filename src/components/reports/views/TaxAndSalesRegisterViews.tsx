@@ -35,6 +35,7 @@ export interface TaxAndSalesRegisterViewsProps {
   salesRegisterTotals: { totalBills: number; totalQuantity: number; totalDiscount: number; totalTax: number; totalNet: number };
   handleReportSort: (key: string) => void;
   getSortIndicator: (key: string) => string;
+  showKpiCards?: boolean;
 }
 
 export const TaxAndSalesRegisterViews: React.FC<TaxAndSalesRegisterViewsProps> = ({
@@ -53,6 +54,7 @@ export const TaxAndSalesRegisterViews: React.FC<TaxAndSalesRegisterViewsProps> =
   salesRegisterTotals,
   handleReportSort,
   getSortIndicator,
+  showKpiCards = true,
 }) => {
   return (
     <>
@@ -60,6 +62,7 @@ export const TaxAndSalesRegisterViews: React.FC<TaxAndSalesRegisterViewsProps> =
             {selectedReport.id === "RPT-SAL-001" && (
               <div className="p-4 space-y-4">
                 {/* 4 Payment Tender KPI Cards */}
+                {showKpiCards && (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <div className="p-3 bg-theme-surface-2 border border-theme-divider rounded-xl">
                     <span className="text-[10px] uppercase font-bold text-theme-muted font-mono">💵 CASH IN HAND</span>
@@ -90,6 +93,7 @@ export const TaxAndSalesRegisterViews: React.FC<TaxAndSalesRegisterViewsProps> =
                     <p className="text-[10px] text-theme-muted mt-0.5 font-mono">Khata / account receivable</p>
                   </div>
                 </div>
+                )}
 
                 {/* Banner & Total Collections Action Bar */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-theme-surface-2 via-theme-surface-1 to-theme-surface-2 p-4 rounded-xl border border-theme-divider">
@@ -466,75 +470,6 @@ export const TaxAndSalesRegisterViews: React.FC<TaxAndSalesRegisterViewsProps> =
                     <p className="text-[10px] text-theme-muted mt-0.5 font-mono">
                       Incl. GST ₹{salesRegisterTotals.totalTax.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </p>
-                  </div>
-                </div>
-
-                {/* Search Bar & View Mode Toggle */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-theme-surface-2 p-3 rounded-xl border border-theme-divider">
-                  {/* View Mode Toggle & Active Store Scope */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1 bg-theme-surface-1 p-1 rounded-lg border border-theme-border text-xs font-semibold">
-                      <button
-                        type="button"
-                        onClick={() => setSalesViewMode("detailed")}
-                        className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${
-                          salesViewMode === "detailed"
-                            ? "bg-theme-primary text-white font-bold shadow-xs"
-                            : "text-theme-muted hover:text-theme-body"
-                        }`}
-                      >
-                        <TableProperties size={13} />
-                        Detailed Items View
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSalesViewMode("bill_summary")}
-                        className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${
-                          salesViewMode === "bill_summary"
-                            ? "bg-theme-primary text-white font-bold shadow-xs"
-                            : "text-theme-muted hover:text-theme-body"
-                        }`}
-                      >
-                        <Receipt size={13} />
-                        Bill Summary View
-                      </button>
-                    </div>
-
-                    {/* Active Store Badge: Single Store by default */}
-                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-theme-surface-1 border border-theme-border text-xs">
-                      <Store size={13} className="text-blue-500 shrink-0" />
-                      <span className="font-semibold text-theme-body">{activeStoreName}</span>
-                      {!isLocationsManagementEnabled ? (
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-600 font-bold border border-emerald-500/20 font-mono">
-                          Single Store
-                        </span>
-                      ) : (
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-600 font-bold border border-blue-500/20 font-mono">
-                          Multi-Store
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Instant Filter Search */}
-                  <div className="relative w-full sm:w-80">
-                    <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-theme-muted" />
-                    <input
-                      type="text"
-                      value={reportSearchQuery}
-                      onChange={(e) => setReportSearchQuery(e.target.value)}
-                      placeholder="Filter Invoice #, Article, Barcode, Size..."
-                      className="w-full bg-theme-surface-1 border border-theme-border rounded-lg pl-9 pr-3 py-1.5 text-xs text-theme-body placeholder-theme-muted focus:outline-none focus:border-theme-primary font-medium"
-                    />
-                    {reportSearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setReportSearchQuery("")}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-theme-muted hover:text-theme-body text-xs"
-                      >
-                        ×
-                      </button>
-                    )}
                   </div>
                 </div>
 

@@ -273,9 +273,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     async function fetchDashboardData() {
       setIsLoadingReport(true);
       try {
-        let url = "/reports/tax-invoices-master-register";
+        let url = "/reports/tax-invoices-master-register?limit=500";
         if (startDate && endDate) {
-          url += `?from_date=${startDate}&to_date=${endDate}`;
+          url += `&from_date=${startDate}&to_date=${endDate}`;
         }
         const report = await apiFetchV1<any>(url);
         if (isMounted && report) {
@@ -288,7 +288,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       }
 
       try {
-        const val = await apiFetchV1<any>("/reports/stock-valuation");
+        const val = await apiFetchV1<any>("/reports/stock-valuation?limit=500");
         if (isMounted && val) {
           setLiveStockValuation(val);
         }
