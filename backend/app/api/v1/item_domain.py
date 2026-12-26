@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...api.deps import get_company_db, get_db, get_current_user, require_role, require_permission
 from ...models.auth import UserRole
 from ...services.item_domain_svc import ItemDomainService, BusinessLogicError
+from ...utils.cost_mask import apply_cost_mask, extract_caller_role, resolve_cost_mask_cipher
 from ...schemas.item_master import (
     ItemStyleCreateRequest,
     ItemStyleResponse,
@@ -161,7 +162,8 @@ async def list_item_variants(
         offset=offset,
         company_id=company_id,
     )
-    return variants
+    cipher = await resolve_cost_mask_cipher(db, company_id)
+    return apply_cost_mask(variants, role=extract_caller_role(current_user), cipher=cipher)
 
 
 @router.post(
@@ -243,7 +245,9 @@ async def get_item_variant_details(
     variant = await ItemDomainService.get_variant(db, variant_id, company_id=company_id)
     if not variant:
         raise HTTPException(status_code=404, detail=f"Item variant '{variant_id}' not found.")
-    return ItemVariantResponse(**ItemDomainService._serialize_variant_response(variant))
+    dto = ItemVariantResponse(**ItemDomainService._serialize_variant_response(variant))
+    cipher = await resolve_cost_mask_cipher(db, company_id)
+    return apply_cost_mask(dto, role=extract_caller_role(current_user), cipher=cipher)
 
 
 @router.get("/item-variants/{variant_id}/readiness", response_model=ItemReadinessResponse, summary="Get Item Variant Readiness Evaluation")

@@ -52,6 +52,21 @@ const PackingSlipManagementModal = React.lazy(() =>
 const BillingProfileConfigModal = React.lazy(() =>
   import("./modals/BillingProfileConfigModal.tsx").then((m) => ({ default: m.BillingProfileConfigModal }))
 );
+const ProPosOpenDrawerModal = React.lazy(() =>
+  import("./propos/ProPosOpenDrawerModal.tsx").then((m) => ({ default: m.ProPosOpenDrawerModal }))
+);
+const SmritiProPosCashMovementsModal = React.lazy(() =>
+  import("./propos/ProPosCashMovesDlg.tsx").then((m) => ({ default: m.SmritiProPosCashMovementsModal }))
+);
+const SmritiProPosReprintDlg = React.lazy(() =>
+  import("./propos/ProPosReprintDlg.tsx").then((m) => ({ default: m.SmritiProPosReprintDlg }))
+);
+const ProPosAmendTenderModal = React.lazy(() =>
+  import("./propos/ProPosAmendTenderModal.tsx").then((m) => ({ default: m.ProPosAmendTenderModal }))
+);
+const SmritiProPosSalesReturnModal = React.lazy(() =>
+  import("./propos/ProPosSalesReturnD.tsx").then((m) => ({ default: m.SmritiProPosSalesReturnModal }))
+);
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
 import {
   Receipt,
@@ -79,6 +94,7 @@ import { APP_VERSION } from "../../config/version.ts";
 
 export type BillingWorkspaceMode = "RETAIL_POS" | "CREDIT_BILLING" | "B2B_DISTRIBUTOR";
 export type BillingAuxiliaryView = "WORKSPACE" | "EOD_Z_REPORT" | "SHIFT_REPORTS" | "CREDIT_BILLING" | "B2B_DISTRIBUTOR" | "SALES_MANAGEMENT" | "CREDIT_TAX_INVOICE";
+export type BillingInitialModal = "OPEN_DRAWER" | "TILL_REPRINT" | "AMEND_TENDER" | "CASH_LIFT" | null;
 
 export const normalizeBillingAuxiliaryView = (view: BillingAuxiliaryView): BillingAuxiliaryView =>
   view === "CREDIT_BILLING" || view === "B2B_DISTRIBUTOR" || view === "CREDIT_TAX_INVOICE"
@@ -108,6 +124,7 @@ export interface BillingWorkspaceProps {
   onNotification?: (title: string, msg: string, type: "success" | "error" | "info" | "warning") => void;
   initialMode?: BillingWorkspaceMode;
   initialView?: BillingAuxiliaryView;
+  initialOpenModal?: BillingInitialModal;
   isStandaloneTab?: boolean;
 }
 
@@ -121,6 +138,7 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   onNotification,
   initialMode = "RETAIL_POS",
   initialView = "WORKSPACE",
+  initialOpenModal = null,
   isStandaloneTab = false,
 }) => {
   const [auxView, setAuxView] = useState<BillingAuxiliaryView>(() => normalizeBillingAuxiliaryView(initialView));
@@ -161,8 +179,36 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   const [showBillingPolicyModal, setShowBillingPolicyModal] = useState<boolean>(false);
   const [billingProfileData, setBillingProfileData] = useState<any>(null);
   const [billingEffectiveConfiguration, setBillingEffectiveConfiguration] = useState<any>({});
+  const [showOpenDrawerModal, setShowOpenDrawerModal] = useState<boolean>(initialOpenModal === "OPEN_DRAWER");
+  const [showCashLiftModal, setShowCashLiftModal] = useState<boolean>(initialOpenModal === "CASH_LIFT");
+  const [showTillReprintModal, setShowTillReprintModal] = useState<boolean>(initialOpenModal === "TILL_REPRINT");
+  const [reprintInitialDocType, setReprintInitialDocType] = useState<"BILL" | "RETURN" | "TILL">(
+    initialOpenModal === "TILL_REPRINT" ? "TILL" : "BILL",
+  );
+  const [showSalesReturnModal, setShowSalesReturnModal] = useState<boolean>(false);
+  const [salesReturnInitialMode, setSalesReturnInitialMode] = useState<"WITH_REFERENCE" | "BLIND_RETURN">("WITH_REFERENCE");
+  const [showAmendTenderModal, setShowAmendTenderModal] = useState<boolean>(initialOpenModal === "AMEND_TENDER");
+  const [amendInvoiceTarget, setAmendInvoiceTarget] = useState<any>(null);
+  const [activeExchangeCreditNote, setActiveExchangeCreditNote] = useState<{
+    creditNoteNo: string;
+    amount: number;
+    customerId?: string;
+    customerName?: string;
+    returnNo: string;
+    reuseAllowed: boolean;
+  } | null>(null);
   // REC-07: Secondary toolbar overflow menu
   const [showOverflowMenu, setShowOverflowMenu] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (initialOpenModal === "OPEN_DRAWER") setShowOpenDrawerModal(true);
+    if (initialOpenModal === "CASH_LIFT") setShowCashLiftModal(true);
+    if (initialOpenModal === "TILL_REPRINT") {
+      setReprintInitialDocType("TILL");
+      setShowTillReprintModal(true);
+    }
+    if (initialOpenModal === "AMEND_TENDER") setShowAmendTenderModal(true);
+  }, [initialOpenModal]);
 
   // Clock ticker
   useEffect(() => {
@@ -427,30 +473,79 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
             <SmritiDailyReportsDashboard />
           </Suspense>
         ) : (
-          <div className="h-full min-w-0 overflow-hidden">
-            <BillingTerm
-              key={initialMode}
-              products={products}
-              customers={customers}
-              profiles={profiles}
-              shifts={shifts}
-              currentUser={currentUser}
-              onRefreshData={onRefreshData}
-              onNotification={showToast}
-              isStandaloneTab={isStandaloneTab}
-              initialTransaction={getBillingDefaults(initialMode).transaction}
-              initialSalesChannel={getBillingDefaults(initialMode).salesChannel}
-              onOpenSalesDocuments={() => setAuxView("SALES_MANAGEMENT")}
-              onOpenPackingSlips={(customerId) => {
-                setPackingSlipCustomerId(customerId);
-                setShowPackingSlipModal(true);
-              }}
-              onOpenBillingConfiguration={canManageBillingPolicy ? () => { void openBillingPolicyModal(); } : undefined}
-              onOpenShiftReports={() => setAuxView("SHIFT_REPORTS")}
-              onOpenEodReport={() => setAuxView("EOD_Z_REPORT")}
-              onOpenShiftManager={() => setAuxView("SHIFT_REPORTS")}
-              onOpenHotkeys={(section) => openBillingHelp(section || "all")}
-            />
+          <div className="h-full min-w-0 flex flex-col overflow-hidden">
+            {activeExchangeCreditNote && (
+              <div className="px-4 py-2 bg-[#f0f4ff] dark:bg-[#1a233b] border-b border-[#00288e]/30 flex items-center justify-between text-xs shrink-0">
+                <div className="flex items-center gap-3">
+                  <span className="px-2 py-0.5 rounded bg-[#00288e] text-white font-mono font-bold text-[11px]">
+                    EXCHANGE CN: {activeExchangeCreditNote.creditNoteNo}
+                  </span>
+                  <span className="font-semibold text-[#191c1e] dark:text-[#eff1f3]">
+                    Available Balance: ₹{activeExchangeCreditNote.amount.toFixed(2)}
+                    {activeExchangeCreditNote.customerName ? ` • ${activeExchangeCreditNote.customerName}` : ""}
+                  </span>
+                  <span className="text-[11px] text-[#565e74] dark:text-[#bec6e0]">
+                    Add exchange items and settle to auto-apply Credit Note tender.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveExchangeCreditNote(null)}
+                  className="text-xs font-bold text-[#ba1a1a] hover:underline"
+                >
+                  Clear CN
+                </button>
+              </div>
+            )}
+            <div className="flex-1 min-h-0 overflow-hidden">
+              <BillingTerm
+                key={initialMode}
+                products={products}
+                customers={customers}
+                profiles={profiles}
+                shifts={shifts}
+                currentUser={currentUser}
+                onRefreshData={onRefreshData}
+                onNotification={showToast}
+                isStandaloneTab={isStandaloneTab}
+                initialTransaction={getBillingDefaults(initialMode).transaction}
+                initialSalesChannel={getBillingDefaults(initialMode).salesChannel}
+                onOpenSalesDocuments={() => setAuxView("SALES_MANAGEMENT")}
+                onOpenPackingSlips={(customerId) => {
+                  setPackingSlipCustomerId(customerId);
+                  setShowPackingSlipModal(true);
+                }}
+                onOpenBillingConfiguration={canManageBillingPolicy ? () => { void openBillingPolicyModal(); } : undefined}
+                onOpenShiftReports={() => setAuxView("SHIFT_REPORTS")}
+                onOpenEodReport={() => setAuxView("EOD_Z_REPORT")}
+                onOpenShiftManager={() => setAuxView("SHIFT_REPORTS")}
+                onOpenHotkeys={(section) => openBillingHelp(section || "all")}
+                onOpenCashDrawer={() => setShowOpenDrawerModal(true)}
+                onOpenCashLift={() => setShowCashLiftModal(true)}
+                onOpenTillReprint={() => {
+                  setReprintInitialDocType("TILL");
+                  setShowTillReprintModal(true);
+                }}
+                onOpenReprint={() => {
+                  setReprintInitialDocType("BILL");
+                  setShowTillReprintModal(true);
+                }}
+                onOpenReferencedReturn={() => {
+                  setSalesReturnInitialMode("WITH_REFERENCE");
+                  setShowSalesReturnModal(true);
+                }}
+                onOpenBlindReturn={() => {
+                  setSalesReturnInitialMode("BLIND_RETURN");
+                  setShowSalesReturnModal(true);
+                }}
+                onOpenAmendTender={() => {
+                  setAmendInvoiceTarget(null);
+                  setShowAmendTenderModal(true);
+                }}
+                activeExchangeCreditNote={activeExchangeCreditNote}
+                onExchangeCreditNoteConsumed={() => setActiveExchangeCreditNote(null)}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -582,6 +677,83 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
               });
             }}
             onNotification={showToast}
+          />
+        )}
+
+        {showOpenDrawerModal && (
+          <ProPosOpenDrawerModal
+            isOpen={showOpenDrawerModal}
+            onClose={() => setShowOpenDrawerModal(false)}
+            registerId={(activeShift as any)?.register_id || (activeShift as any)?.registerId || (activeShift as any)?.profileId}
+            shiftId={activeShift?.id}
+            onNotification={(t, m, ty) => showToast(t, m, ty)}
+          />
+        )}
+
+        {showCashLiftModal && activeShift && (
+          <SmritiProPosCashMovementsModal
+            shiftId={activeShift.id}
+            initialMode="CASH_LIFT"
+            onSuccess={() => {
+              onRefreshData?.();
+            }}
+            onClose={() => setShowCashLiftModal(false)}
+            onNotification={(t, m, ty) => showToast(t, m, ty)}
+          />
+        )}
+
+        {showTillReprintModal && (
+          <SmritiProPosReprintDlg
+            initialDocType={reprintInitialDocType}
+            onReprintBill={(docType, docNo) => {
+              showToast("Reprint Dispatched", `${docType} slip ${docNo} prepared for thermal/A4 output.`, "info");
+            }}
+            onAmendTender={(inv) => {
+              setAmendInvoiceTarget(inv);
+              setShowAmendTenderModal(true);
+            }}
+            onClose={() => setShowTillReprintModal(false)}
+          />
+        )}
+
+        {showSalesReturnModal && (
+          <SmritiProPosSalesReturnModal
+            initialReturnMode={salesReturnInitialMode}
+            products={products}
+            onProcessReturn={(ret) => {
+              showToast(
+                ret.isBlindReturn ? "Blind Return Recorded" : "Sales Return Recorded",
+                `${ret.creditNoteNumber || "Credit Note"} generated for ₹${Number(ret.totalRefund || 0).toFixed(2)}.`,
+                "success",
+              );
+              onRefreshData?.();
+            }}
+            onExchangeWithCreditNote={(cn) => {
+              setActiveExchangeCreditNote(cn);
+              setShowSalesReturnModal(false);
+              showToast(
+                "Exchange Bill Ready",
+                `Credit Note ${cn.creditNoteNo} (₹${Number(cn.amount || 0).toFixed(2)}) attached for exchange checkout.`,
+                "success",
+              );
+            }}
+            onClose={() => setShowSalesReturnModal(false)}
+          />
+        )}
+
+        {showAmendTenderModal && (
+          <ProPosAmendTenderModal
+            isOpen={showAmendTenderModal}
+            invoice={amendInvoiceTarget}
+            onClose={() => {
+              setShowAmendTenderModal(false);
+              setAmendInvoiceTarget(null);
+            }}
+            onAmended={() => {
+              window.dispatchEvent(new CustomEvent("smriti:till-cash-updated"));
+              onRefreshData?.();
+            }}
+            onNotification={(t, m, ty) => showToast(t, m, ty)}
           />
         )}
       </Suspense>

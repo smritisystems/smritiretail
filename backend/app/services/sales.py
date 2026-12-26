@@ -30,10 +30,12 @@ from ..models.sales import (
     SalesOrder, SalesOrderItem, SalesOrderInvoiceAllocation,
     SalesOrderReservation,
     SalesReturn, SalesReturnItem,
+    CreditNote,
 )
 from ..models.inventory import Product, StockMovement
 from ..models.tenant import Company, Branch
-from ..models.crm import CustomerCreditLedgerEntry
+from ..models.crm import Customer, CustomerCreditLedgerEntry
+from ..models.payment_ledger import PaymentTransaction
 from ..core.gst_engine import (
     GST_STATE_CODES,
     round_currency,
@@ -49,6 +51,8 @@ from ..schemas.sales import (
     SalesReturnCreate,
     SalesReturnPreviewRequest,
     SalesReturnUpdate,
+    BlindReturnPreviewRequest,
+    CreditNoteRedeemRequest,
 )
 from .crm import CrmService
 from .inventory import InventoryService
@@ -1549,27 +1553,318 @@ class SalesService:
             "required_actions": required_actions,
         }
 
-    async def create_sales_return(self, sr_in: SalesReturnCreate, idempotency_key: Optional[str] = None) -> SalesReturn:
-        # Lock the invoice while validating returnable quantities and creating effects.
-        inv_res = await self.db.execute(
-            select(SalesInvoice).options(selectinload(SalesInvoice.items)).filter(
-                SalesInvoice.id == sr_in.original_invoice_id,
+    async def _resolve_return_wor_params(self) -> Dict[str, Any]:
+        """Resolve Store Policy parameters governing unreferenced returns & reusable credit notes."""
+        from ..models.system_parameter import SystemParameter
+        from .system_parameter import SystemParameterService
+
+        allow_rate_alt = False
+        apply_lsq = True
+        min_cn_val = Decimal("100.00")
+        reuse_cn = True
+        try:
+            p_rate = await SystemParameterService.resolve_parameter(
+                db=self.db,
+                param_code="AllowRateAlterationWOR",
+                company_id=self.tenant_ctx.company_id,
+                branch_id=self.tenant_ctx.branch_id,
+            )
+            if isinstance(p_rate, SystemParameter):
+                allow_rate_alt = bool(p_rate.effective_value)
+            p_lsq = await SystemParameterService.resolve_parameter(
+                db=self.db,
+                param_code="ApplyLSQForReturnWOR",
+                company_id=self.tenant_ctx.company_id,
+                branch_id=self.tenant_ctx.branch_id,
+            )
+            if isinstance(p_lsq, SystemParameter):
+                apply_lsq = bool(p_lsq.effective_value)
+            p_min = await SystemParameterService.resolve_parameter(
+                db=self.db,
+                param_code="MinValForCreditNote",
+                company_id=self.tenant_ctx.company_id,
+                branch_id=self.tenant_ctx.branch_id,
+            )
+            if isinstance(p_min, SystemParameter) and p_min.effective_value is not None:
+                min_cn_val = Decimal(str(p_min.effective_value)).quantize(Decimal("0.01"))
+            p_reuse = await SystemParameterService.resolve_parameter(
+                db=self.db,
+                param_code="ReUseCreditNote",
+                company_id=self.tenant_ctx.company_id,
+                branch_id=self.tenant_ctx.branch_id,
+            )
+            if isinstance(p_reuse, SystemParameter):
+                reuse_cn = bool(p_reuse.effective_value)
+        except Exception:
+            pass
+        return {
+            "allow_rate_alteration_wor": allow_rate_alt,
+            "apply_lsq_for_return_wor": apply_lsq,
+            "min_val_for_credit_note": min_cn_val,
+            "reuse_credit_note": reuse_cn,
+        }
+
+    async def find_invoices_by_customer_phone(self, phone: str, limit: int = 15) -> List[Dict[str, Any]]:
+        """Lost-receipt lookup: find recent non-cancelled invoices matching customer mobile digits."""
+        cleaned = "".join(ch for ch in (phone or "") if ch.isdigit())
+        search_term = cleaned[-10:] if len(cleaned) >= 6 else (phone or "").strip()
+        if not search_term:
+            return []
+
+        stmt = (
+            select(SalesInvoice, Customer)
+            .outerjoin(Customer, Customer.id == SalesInvoice.customer_id)
+            .options(selectinload(SalesInvoice.items))
+            .where(
                 SalesInvoice.company_id == self.tenant_ctx.company_id,
-                (SalesInvoice.branch_id == self.tenant_ctx.branch_id) | (SalesInvoice.branch_id.is_(None)),
-                SalesInvoice.is_deleted == False
-            ).with_for_update()
+                SalesInvoice.is_deleted.is_(False),
+                SalesInvoice.status != "Cancelled",
+                or_(
+                    Customer.mobile.ilike(f"%{search_term}%"),
+                    Customer.code.ilike(f"%{search_term}%"),
+                    SalesInvoice.invoice_no.ilike(f"%{search_term}%"),
+                ),
+            )
+            .order_by(SalesInvoice.date.desc(), SalesInvoice.created_at.desc())
+            .limit(limit)
         )
-        orig_invoice = inv_res.scalars().first()
-        if not orig_invoice:
-            raise HTTPException(status_code=404, detail="Original sales invoice not found")
+        rows = (await self.db.execute(stmt)).all()
+        results: List[Dict[str, Any]] = []
+        for inv, cust in rows:
+            results.append(
+                {
+                    "invoice_id": inv.id,
+                    "invoice_no": inv.invoice_no,
+                    "date": inv.date,
+                    "customer_id": inv.customer_id,
+                    "customer_name": cust.name if cust else "Walk-in Customer",
+                    "customer_phone": cust.mobile if cust else None,
+                    "grand_total": Decimal(str(inv.grand_total or "0.00")),
+                    "payment_mode": inv.payment_mode,
+                    "status": inv.status or "Submitted",
+                    "item_count": len(inv.items or []),
+                }
+            )
+        return results
+
+    async def _price_blind_return_lines(
+        self,
+        req_items: List[Any],
+        allow_rate_alt: bool,
+        apply_lsq: bool,
+        use_item_price_fallback: bool = False,
+    ) -> tuple[List[Dict[str, Any]], Decimal, Decimal]:
+        """Resolve catalog price, GST split, and Store Policy rate checks for unreferenced returns."""
+        priced_lines: List[Dict[str, Any]] = []
+        tax_total = Decimal("0.00")
+        grand_total = Decimal("0.00")
+
+        for req_item in req_items:
+            qty = Decimal(str(getattr(req_item, "quantity", 0) or 0))
+            if qty <= Decimal("0"):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Return quantity must be positive for product {req_item.product_id}.",
+                )
+
+            p_res = await self.db.execute(
+                select(Product).where(
+                    Product.id == req_item.product_id,
+                    Product.company_id == self.tenant_ctx.company_id,
+                    Product.is_deleted.is_(False),
+                )
+            )
+            prod = p_res.scalars().first()
+            if not prod:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Product with ID {req_item.product_id} not found.",
+                )
+
+            selling_price = Decimal(str(prod.price or 0)).quantize(Decimal("0.01"))
+            mrp_price = Decimal(str(prod.mrp or 0)).quantize(Decimal("0.01"))
+            if apply_lsq and mrp_price > Decimal("0.00") and selling_price > Decimal("0.00"):
+                catalog_price = min(selling_price, mrp_price)
+                lsq_applied = True
+            else:
+                catalog_price = selling_price if selling_price > Decimal("0.00") else mrp_price
+                lsq_applied = False
+
+            raw_override = getattr(req_item, "override_rate", None)
+            if raw_override is None and use_item_price_fallback:
+                raw_price = getattr(req_item, "price", None)
+                if raw_price is not None and Decimal(str(raw_price)) > Decimal("0.00"):
+                    raw_override = Decimal(str(raw_price))
+
+            rate_altered = False
+            if raw_override is not None:
+                override_dec = Decimal(str(raw_override)).quantize(Decimal("0.01"))
+                if abs(override_dec - catalog_price) > Decimal("0.01"):
+                    if not allow_rate_alt:
+                        raise HTTPException(
+                            status_code=422,
+                            detail=(
+                                f"Rate alteration on unreferenced sales return for '{prod.name}' "
+                                "is disabled by Store Policy (AllowRateAlterationWOR)."
+                            ),
+                        )
+                    applied_price = override_dec
+                    rate_altered = True
+                else:
+                    applied_price = catalog_price
+            else:
+                applied_price = catalog_price
+
+            gst_rate = (
+                Decimal("0.00")
+                if getattr(prod, "tax_exempt", False)
+                else Decimal(str(getattr(prod, "gst_percentage", 18) or 0)).quantize(Decimal("0.01"))
+            )
+            tax_inclusive = bool(getattr(prod, "tax_inclusive", True))
+            if tax_inclusive:
+                item_total = round_currency(qty * applied_price)
+                taxable = (
+                    round_currency(item_total * Decimal("100") / (Decimal("100") + gst_rate))
+                    if gst_rate > Decimal("0")
+                    else item_total
+                )
+                item_tax = max(Decimal("0.00"), item_total - taxable)
+            else:
+                taxable = round_currency(qty * applied_price)
+                item_tax = round_currency(taxable * gst_rate / Decimal("100"))
+                item_total = taxable + item_tax
+
+            tax_total += item_tax
+            grand_total += item_total
+
+            priced_lines.append(
+                {
+                    "req_item": req_item,
+                    "product": prod,
+                    "catalog_unit_price": catalog_price,
+                    "applied_unit_price": applied_price,
+                    "gst_rate": gst_rate,
+                    "item_tax": item_tax,
+                    "item_total": item_total,
+                    "rate_altered": rate_altered,
+                    "lsq_applied": lsq_applied,
+                }
+            )
+
+        return priced_lines, tax_total, grand_total
+
+    async def preview_blind_sales_return(self, preview_in: BlindReturnPreviewRequest) -> Dict[str, Any]:
+        """Server-authoritative preview for unreferenced (without-bill) sales returns."""
+        policy = await self.sales_return_policy_resolver.resolve(
+            tenant=self.tenant_ctx.company_id,
+            branch=self.tenant_ctx.branch_id,
+            document_type="SALES_INVOICE",
+            customer_context=(
+                {"customer_id": preview_in.customer_id} if preview_in.customer_id else None
+            ),
+            transaction_context={"is_blind_return": True},
+        )
+        auth_policy = policy.values.get("authorization_policy")
+        if not isinstance(auth_policy, dict) or "supervisor_threshold" not in auth_policy:
+            raise HTTPException(
+                status_code=500,
+                detail="SALES_RETURN_POLICY_NOT_CONFIGURED: missing authorization_policy.supervisor_threshold in the effective policy.",
+            )
+        supervisor_threshold = Decimal(str(auth_policy["supervisor_threshold"]))
+        wor_params = await self._resolve_return_wor_params()
+
+        active_items = [
+            it for it in (preview_in.items or []) if Decimal(str(it.quantity or 0)) > Decimal("0")
+        ]
+        if active_items:
+            priced_lines, tax_total, grand_total = await self._price_blind_return_lines(
+                active_items,
+                allow_rate_alt=wor_params["allow_rate_alteration_wor"],
+                apply_lsq=wor_params["apply_lsq_for_return_wor"],
+                use_item_price_fallback=False,
+            )
+        else:
+            priced_lines = []
+            tax_total = Decimal("0.00")
+            grand_total = Decimal("0.00")
+
+        required_actions: List[str] = []
+        if not policy.values.get("is_blind_return_allowed", False):
+            required_actions.append("BLIND_RETURN")
+        threshold_exceeded = grand_total > supervisor_threshold
+        if threshold_exceeded:
+            required_actions.append("HIGH_VALUE_RETURN")
+
+        min_val_cn = wor_params["min_val_for_credit_note"]
+        return {
+            "lines": [
+                {
+                    "product_id": pl["product"].id,
+                    "code": pl["product"].code,
+                    "name": pl["product"].name,
+                    "quantity": Decimal(str(pl["req_item"].quantity)),
+                    "catalog_unit_price": pl["catalog_unit_price"],
+                    "applied_unit_price": pl["applied_unit_price"],
+                    "gst_rate": pl["gst_rate"],
+                    "tax_amount": pl["item_tax"],
+                    "total_amount": pl["item_total"],
+                    "rate_altered": pl["rate_altered"],
+                    "lsq_applied": pl["lsq_applied"],
+                }
+                for pl in priced_lines
+            ],
+            "tax_total": tax_total,
+            "grand_total": grand_total,
+            "supervisor_threshold": supervisor_threshold,
+            "threshold_exceeded": threshold_exceeded,
+            "required_actions": required_actions,
+            "allow_rate_alteration_wor": wor_params["allow_rate_alteration_wor"],
+            "apply_lsq_for_return_wor": wor_params["apply_lsq_for_return_wor"],
+            "min_val_for_credit_note": min_val_cn,
+            "below_min_credit_note_value": grand_total > Decimal("0.00") and grand_total < min_val_cn,
+            "reuse_credit_note": wor_params["reuse_credit_note"],
+        }
+
+    async def create_sales_return(self, sr_in: SalesReturnCreate, idempotency_key: Optional[str] = None) -> SalesReturn:
+        has_orig_invoice_id = bool(sr_in.original_invoice_id and str(sr_in.original_invoice_id).strip())
+        ref_type_upper = str(getattr(sr_in, "return_reference_type", "") or "").strip().upper()
+        is_blind_unreferenced = (not has_orig_invoice_id) and (
+            bool(getattr(sr_in, "is_blind_return", False)) or ref_type_upper == "WITHOUT_REFERENCE"
+        )
+        if not has_orig_invoice_id and not is_blind_unreferenced:
+            raise HTTPException(
+                status_code=422,
+                detail="Original sales invoice reference is required unless is_blind_return is true.",
+            )
+
+        orig_invoice: Optional[SalesInvoice] = None
+        if has_orig_invoice_id:
+            # Lock the invoice while validating returnable quantities and creating effects.
+            inv_res = await self.db.execute(
+                select(SalesInvoice).options(selectinload(SalesInvoice.items)).filter(
+                    SalesInvoice.id == sr_in.original_invoice_id,
+                    SalesInvoice.company_id == self.tenant_ctx.company_id,
+                    (SalesInvoice.branch_id == self.tenant_ctx.branch_id) | (SalesInvoice.branch_id.is_(None)),
+                    SalesInvoice.is_deleted == False
+                ).with_for_update()
+            )
+            orig_invoice = inv_res.scalars().first()
+            if not orig_invoice:
+                raise HTTPException(status_code=404, detail="Original sales invoice not found")
+
+        effective_customer_id = (
+            orig_invoice.customer_id
+            if orig_invoice
+            else getattr(sr_in, "customer_id", None)
+        )
 
         # Resolve policy across contextual precedence
         policy = await self.sales_return_policy_resolver.resolve(
             tenant=self.tenant_ctx.company_id,
             branch=self.tenant_ctx.branch_id,
             document_type="SALES_INVOICE",
-            customer_context={"customer_id": orig_invoice.customer_id} if orig_invoice else None,
-            transaction_context={"is_blind_return": getattr(sr_in, "is_blind_return", False)},
+            customer_context={"customer_id": effective_customer_id} if effective_customer_id else None,
+            transaction_context={"is_blind_return": bool(getattr(sr_in, "is_blind_return", False) or is_blind_unreferenced)},
         )
 
         raw_sup_token = getattr(sr_in, "supervisor_auth_token", None)
@@ -1587,11 +1882,19 @@ class SalesService:
                 return str(raw_sup_token).strip()
             return None
 
-        expected_return_refs = [
-            str(ref).strip()
-            for ref in (getattr(orig_invoice, "id", None), getattr(orig_invoice, "invoice_no", None))
-            if ref is not None and str(ref).strip()
-        ]
+        require_ref_bind = orig_invoice is not None
+        if orig_invoice is not None:
+            expected_return_refs = [
+                str(ref).strip()
+                for ref in (getattr(orig_invoice, "id", None), getattr(orig_invoice, "invoice_no", None))
+                if ref is not None and str(ref).strip()
+            ]
+        else:
+            expected_return_refs = [
+                str(ref).strip()
+                for ref in (getattr(sr_in, "return_no", None), getattr(sr_in, "id", None))
+                if ref is not None and str(ref).strip()
+            ]
         window_expired = False
         blind_needs_auth = False
 
@@ -1600,7 +1903,7 @@ class SalesService:
         window_days = policy.values.get("return_window_days")
         if window_days is None:
             raise HTTPException(status_code=500, detail="SALES_RETURN_POLICY_NOT_CONFIGURED: missing return_window_days in the effective policy.")
-        if orig_invoice.date and sr_in.date:
+        if orig_invoice and orig_invoice.date and sr_in.date:
             inv_d = orig_invoice.date if isinstance(orig_invoice.date, date) else datetime.strptime(str(orig_invoice.date), "%Y-%m-%d").date()
             sr_d = sr_in.date if isinstance(sr_in.date, date) else datetime.strptime(str(sr_in.date), "%Y-%m-%d").date()
             if sr_d < inv_d:
@@ -1618,7 +1921,7 @@ class SalesService:
                     )
 
         # Blind return check
-        if getattr(sr_in, "is_blind_return", False):
+        if getattr(sr_in, "is_blind_return", False) or is_blind_unreferenced:
             blind_allowed = policy.values.get("is_blind_return_allowed", False)
             if not blind_allowed:
                 blind_needs_auth = True
@@ -1637,7 +1940,7 @@ class SalesService:
                 expected_user_id=getattr(self.tenant_ctx, "user_id", None),
                 expected_actions={"EXPIRED_RETURN_WINDOW"},
                 expected_references=expected_return_refs,
-                require_reference_binding=True,
+                require_reference_binding=require_ref_bind,
                 control_db=self.control_db,
                 consume=False,
             )
@@ -1649,7 +1952,7 @@ class SalesService:
                 expected_user_id=getattr(self.tenant_ctx, "user_id", None),
                 expected_actions={"BLIND_RETURN"},
                 expected_references=expected_return_refs,
-                require_reference_binding=True,
+                require_reference_binding=require_ref_bind,
                 control_db=self.control_db,
                 consume=False,
             )
@@ -1671,10 +1974,12 @@ class SalesService:
                 expected_user_id=getattr(self.tenant_ctx, "user_id", None),
                 expected_actions=pre_actions,
                 expected_references=expected_return_refs,
-                require_reference_binding=True,
+                require_reference_binding=require_ref_bind,
                 control_db=self.control_db,
                 consume=False,
             )
+
+        wor_params: Optional[Dict[str, Any]] = None
 
         from .transaction_integrity_engine import TransactionIntegrityEngine
 
@@ -1700,15 +2005,16 @@ class SalesService:
                     if cached_sr:
                         return cached_sr
 
-            # Pessimistic row-level lock on original invoice to serialize concurrent returns against it
-            await self.db.execute(
-                select(SalesInvoice)
-                .where(
-                    SalesInvoice.id == orig_invoice.id,
-                    SalesInvoice.company_id == self.tenant_ctx.company_id
+            if orig_invoice is not None:
+                # Pessimistic row-level lock on original invoice to serialize concurrent returns against it
+                await self.db.execute(
+                    select(SalesInvoice)
+                    .where(
+                        SalesInvoice.id == orig_invoice.id,
+                        SalesInvoice.company_id == self.tenant_ctx.company_id
+                    )
+                    .with_for_update()
                 )
-                .with_for_update()
-            )
 
             existing = await self.db.execute(
                 select(SalesReturn).filter(
@@ -1723,52 +2029,99 @@ class SalesService:
                     detail=f"Duplicate document number: Sales return '{sr_in.return_no}' already exists under active company context."
                 )
 
-            aggregates = await self._load_previous_return_aggregates(orig_invoice)
-            for req_item in sr_in.items:
-                p_res = await self.db.execute(
-                    select(Product).where(
-                        Product.id == req_item.product_id,
-                        Product.company_id == self.tenant_ctx.company_id,
-                        Product.is_deleted.is_(False),
+            sr_items: List[SalesReturnItem] = []
+            inventory_return_lines: List[tuple[Any, Any]] = []
+
+            if orig_invoice is not None:
+                aggregates = await self._load_previous_return_aggregates(orig_invoice)
+                for req_item in sr_in.items:
+                    p_res = await self.db.execute(
+                        select(Product).where(
+                            Product.id == req_item.product_id,
+                            Product.company_id == self.tenant_ctx.company_id,
+                            Product.is_deleted.is_(False),
+                        )
                     )
+                    if not p_res.scalars().first():
+                        raise HTTPException(
+                            status_code=404,
+                            detail=f"Product with ID {req_item.product_id} not found",
+                        )
+
+                priced_lines, tax_total, grand_total = self._resolve_and_price_return_lines(
+                    orig_invoice, sr_in.items, aggregates
                 )
-                if not p_res.scalars().first():
+
+                for pl in priced_lines:
+                    item = pl["req_item"]
+                    invoice_item = pl["invoice_item"]
+                    persisted_inv_item_id = pl["persisted_inv_item_id"]
+                    item_tax = pl["item_tax"]
+                    item_total = pl["item_total"]
+                    original_unit_price = invoice_item.price
+                    original_gst_rate = invoice_item.gst_rate or Decimal("0.00")
+                    line_cond = str(getattr(item, "condition", None) or "GOOD").upper()
+                    if line_cond not in ("GOOD", "DEFECTIVE", "DAMAGED"):
+                        line_cond = "GOOD"
+
+                    sr_items.append(SalesReturnItem(
+                        company_id=self.tenant_ctx.company_id,
+                        branch_id=self.tenant_ctx.branch_id,
+                        sales_invoice_item_id=persisted_inv_item_id,
+                        product_id=item.product_id,
+                        item_id=invoice_item.item_id,
+                        variant_id=invoice_item.variant_id,
+                        code=item.code,
+                        name=item.name,
+                        quantity=item.quantity,
+                        price=original_unit_price,
+                        gst_rate=original_gst_rate,
+                        tax_amount=item_tax,
+                        total_amount=item_total,
+                        reason_code=getattr(item, "reason_code", None) or getattr(sr_in, "reason_code", None),
+                        condition=line_cond,
+                        salesperson_id=getattr(item, "salesperson_id", None),
+                    ))
+                    inventory_return_lines.append((item, invoice_item))
+            else:
+                if not sr_in.items:
                     raise HTTPException(
-                        status_code=404,
-                        detail=f"Product with ID {req_item.product_id} not found",
+                        status_code=422,
+                        detail="At least one returned line item is required for an unreferenced sales return.",
                     )
+                wor_params = await self._resolve_return_wor_params()
+                priced_lines, tax_total, grand_total = await self._price_blind_return_lines(
+                    sr_in.items,
+                    allow_rate_alt=wor_params["allow_rate_alteration_wor"],
+                    apply_lsq=wor_params["apply_lsq_for_return_wor"],
+                    use_item_price_fallback=True,
+                )
+                for pl in priced_lines:
+                    item = pl["req_item"]
+                    prod = pl["product"]
+                    line_cond = str(getattr(item, "condition", None) or "GOOD").upper()
+                    if line_cond not in ("GOOD", "DEFECTIVE", "DAMAGED"):
+                        line_cond = "GOOD"
 
-            priced_lines, tax_total, grand_total = self._resolve_and_price_return_lines(
-                orig_invoice, sr_in.items, aggregates
-            )
-
-            sr_items = []
-            inventory_return_lines = []
-            for pl in priced_lines:
-                item = pl["req_item"]
-                invoice_item = pl["invoice_item"]
-                persisted_inv_item_id = pl["persisted_inv_item_id"]
-                item_tax = pl["item_tax"]
-                item_total = pl["item_total"]
-                original_unit_price = invoice_item.price
-                original_gst_rate = invoice_item.gst_rate or Decimal("0.00")
-
-                sr_items.append(SalesReturnItem(
-                    company_id=self.tenant_ctx.company_id,
-                    branch_id=self.tenant_ctx.branch_id,
-                    sales_invoice_item_id=persisted_inv_item_id,
-                    product_id=item.product_id,
-                    item_id=invoice_item.item_id,
-                    variant_id=invoice_item.variant_id,
-                    code=item.code,
-                    name=item.name,
-                    quantity=item.quantity,
-                    price=original_unit_price,
-                    gst_rate=original_gst_rate,
-                    tax_amount=item_tax,
-                    total_amount=item_total
-                ))
-                inventory_return_lines.append((item, invoice_item))
+                    sr_items.append(SalesReturnItem(
+                        company_id=self.tenant_ctx.company_id,
+                        branch_id=self.tenant_ctx.branch_id,
+                        sales_invoice_item_id=None,
+                        product_id=prod.id,
+                        item_id=getattr(prod, "item_id", None),
+                        variant_id=None,
+                        code=prod.code,
+                        name=prod.name,
+                        quantity=item.quantity,
+                        price=pl["applied_unit_price"],
+                        gst_rate=pl["gst_rate"],
+                        tax_amount=pl["item_tax"],
+                        total_amount=pl["item_total"],
+                        reason_code=getattr(item, "reason_code", None) or getattr(sr_in, "reason_code", None),
+                        condition=line_cond,
+                        salesperson_id=getattr(item, "salesperson_id", None),
+                    ))
+                    inventory_return_lines.append((item, prod))
 
             # Check supervisor authorization threshold if applicable
             auth_policy = policy.values.get("authorization_policy")
@@ -1795,7 +2148,7 @@ class SalesService:
                     expected_user_id=getattr(self.tenant_ctx, "user_id", None),
                     expected_actions={"EXPIRED_RETURN_WINDOW"},
                     expected_references=expected_return_refs,
-                    require_reference_binding=True,
+                    require_reference_binding=require_ref_bind,
                     control_db=self.control_db,
                     consume=True,
                 )
@@ -1808,7 +2161,7 @@ class SalesService:
                     expected_user_id=getattr(self.tenant_ctx, "user_id", None),
                     expected_actions={"BLIND_RETURN"},
                     expected_references=expected_return_refs,
-                    require_reference_binding=True,
+                    require_reference_binding=require_ref_bind,
                     control_db=self.control_db,
                     consume=True,
                 )
@@ -1822,7 +2175,7 @@ class SalesService:
                     expected_actions={"HIGH_VALUE_RETURN"},
                     expected_references=expected_return_refs,
                     actual_amount=grand_total,
-                    require_reference_binding=True,
+                    require_reference_binding=require_ref_bind,
                     require_max_amount_binding=True,
                     control_db=self.control_db,
                     consume=True,
@@ -1836,18 +2189,24 @@ class SalesService:
                     expected_user_id=getattr(self.tenant_ctx, "user_id", None),
                     expected_actions=RETURN_OVERRIDE_ACTIONS,
                     expected_references=expected_return_refs,
-                    require_reference_binding=True,
+                    require_reference_binding=require_ref_bind,
                     control_db=self.control_db,
                     consume=True,
                 )
 
-            # Credit Note is policy-driven
+            if wor_params is None:
+                wor_params = await self._resolve_return_wor_params()
+
+            # Credit Note is policy-driven or explicitly requested as refund_mode == CREDIT_NOTE
             credit_note_policy = (policy.values.get("credit_note_policy") or {}) if isinstance(policy.values.get("credit_note_policy"), dict) else {}
             credit_note_required = bool(credit_note_policy.get("required", False))
             auto_generate_credit_note = bool(credit_note_policy.get("auto_generate", False))
+            req_refund_mode = str(getattr(sr_in, "refund_mode", "CREDIT_NOTE") or "CREDIT_NOTE").upper()
             credit_note_no = sr_in.credit_note_number
 
-            if (credit_note_required or auto_generate_credit_note) and (not credit_note_no or credit_note_no == f"CN-{sr_in.return_no}"):
+            if (credit_note_required or auto_generate_credit_note or req_refund_mode == "CREDIT_NOTE") and (
+                not credit_note_no or credit_note_no == f"CN-{sr_in.return_no}"
+            ):
                 try:
                     cn_alloc = await DocumentsEngine.allocate_next_number_in_transaction(
                         session=self.db,
@@ -1858,10 +2217,8 @@ class SalesService:
                     )
                     credit_note_no = cn_alloc.document_no
                 except Exception:
-                    credit_note_no = sr_in.credit_note_number if sr_in.credit_note_number else None
-            elif credit_note_no == f"CN-{sr_in.return_no}":
-                credit_note_no = None
-            elif not credit_note_required and not auto_generate_credit_note:
+                    credit_note_no = sr_in.credit_note_number or (f"CN-{sr_in.return_no}" if req_refund_mode == "CREDIT_NOTE" else None)
+            elif req_refund_mode != "CREDIT_NOTE" and not credit_note_required and not auto_generate_credit_note:
                 credit_note_no = None
 
             sr_tech_id = sr_in.id or IdentityEngine.generate_technical_id()
@@ -1869,9 +2226,12 @@ class SalesService:
                 id=sr_tech_id,
                 uuid=sr_tech_id,
                 return_no=sr_in.return_no,
-                original_invoice_id=sr_in.original_invoice_id,
+                original_invoice_id=orig_invoice.id if orig_invoice else None,
+                return_reference_type="WITHOUT_REFERENCE" if is_blind_unreferenced else "WITH_REFERENCE",
+                exchange_invoice_id=getattr(sr_in, "exchange_invoice_id", None),
                 credit_note_number=credit_note_no,
                 date=sr_in.date,
+                reason_code=getattr(sr_in, "reason_code", None),
                 reason=sr_in.reason,
                 tax_total=tax_total,
                 grand_total=grand_total,
@@ -1881,7 +2241,7 @@ class SalesService:
 
                 company_id=self.tenant_ctx.company_id,
                 branch_id=self.tenant_ctx.branch_id,
-                customer_id=orig_invoice.customer_id if orig_invoice else None,
+                customer_id=effective_customer_id,
                 idempotency_key=idempotency_key,
                 policy_id=policy.policy_id,
                 policy_version=policy.policy_version,
@@ -1890,13 +2250,21 @@ class SalesService:
                     "values": policy.values,
                     "resolution_source": policy.resolution_source,
                     "resolved_at": policy.resolved_at,
-                    "refund_mode": getattr(sr_in, "refund_mode", "CREDIT_NOTE"),
+                    "refund_mode": req_refund_mode,
+                    "wor_params": {
+                        "allow_rate_alteration_wor": wor_params["allow_rate_alteration_wor"],
+                        "apply_lsq_for_return_wor": wor_params["apply_lsq_for_return_wor"],
+                        "reuse_credit_note": wor_params["reuse_credit_note"],
+                    },
                 },
             )
 
+            self.db.add(db_sr)
+            await self.db.flush()
+
             _ret_creator = getattr(self.tenant_ctx, "user_id", None) or "system"
 
-            # Process authoritative refund effect via SalesReturnRefundAdapter
+            # Process authoritative refund effect & CreditNote ledger via SalesReturnRefundAdapter
             await SalesReturnRefundAdapter.process_sales_return_refund(
                 session=self.db,
                 company_id=self.tenant_ctx.company_id,
@@ -1904,9 +2272,10 @@ class SalesService:
                 sales_return=db_sr,
                 orig_invoice=orig_invoice,
                 policy=policy,
-                requested_refund_mode=getattr(sr_in, "refund_mode", "CREDIT_NOTE"),
+                requested_refund_mode=req_refund_mode,
                 idempotency_key=idempotency_key,
                 actor_user_id=_ret_creator,
+                reuse_credit_note=wor_params["reuse_credit_note"],
             )
 
             # Loyalty REVERSAL hook (atomic, pre-commit)
@@ -1916,25 +2285,26 @@ class SalesService:
                 return_id=db_sr.id,
                 company_id=self.tenant_ctx.company_id,
                 branch_id=self.tenant_ctx.branch_id,
-                customer_id=orig_invoice.customer_id if orig_invoice else None,
+                customer_id=effective_customer_id,
                 return_total=grand_total,
                 creator=_ret_creator,
             )
 
-            # Commission REVERSAL hook (atomic, pre-commit)
-            from .sales_hook import write_commission_reversal
-            await write_commission_reversal(
-                db=self.db,
-                company_id=self.tenant_ctx.company_id,
-                branch_id=self.tenant_ctx.branch_id,
-                sales_return_id=db_sr.id,
-                return_no=db_sr.return_no,
-                orig_invoice_id=orig_invoice.id,
-                orig_invoice_no=orig_invoice.invoice_no,
-                return_total=grand_total,
-                orig_grand_total=Decimal(str(orig_invoice.grand_total or "0.00")),
-                creator=_ret_creator,
-            )
+            # Commission REVERSAL hook (atomic, pre-commit when referencing an invoice)
+            if orig_invoice is not None:
+                from .sales_hook import write_commission_reversal
+                await write_commission_reversal(
+                    db=self.db,
+                    company_id=self.tenant_ctx.company_id,
+                    branch_id=self.tenant_ctx.branch_id,
+                    sales_return_id=db_sr.id,
+                    return_no=db_sr.return_no,
+                    orig_invoice_id=orig_invoice.id,
+                    orig_invoice_no=orig_invoice.invoice_no,
+                    return_total=grand_total,
+                    orig_grand_total=Decimal(str(orig_invoice.grand_total or "0.00")),
+                    creator=_ret_creator,
+                )
 
             # Record CREDIT_NOTE_CREATED audit event only when an actual credit note was created.
             if db_sr.credit_note_number:
@@ -1946,7 +2316,11 @@ class SalesService:
                     entity_name="SalesReturn",
                     entity_id=db_sr.id,
                     actor_user_id=_ret_creator,
-                    action_summary=f"Credit note {db_sr.credit_note_number} generated for invoice {db_sr.original_invoice_id} via return {db_sr.return_no}",
+                    action_summary=(
+                        f"Credit note {db_sr.credit_note_number} generated "
+                        f"{'for invoice ' + str(db_sr.original_invoice_id) if db_sr.original_invoice_id else '(unreferenced)'} "
+                        f"via return {db_sr.return_no}"
+                    ),
                     after_state={
                         "credit_note_number": db_sr.credit_note_number,
                         "return_no": db_sr.return_no,
@@ -1964,9 +2338,13 @@ class SalesService:
                 entity_name="SalesReturn",
                 entity_id=db_sr.id,
                 actor_user_id=_ret_creator,
-                action_summary=f"Sales return {db_sr.return_no} created for invoice {db_sr.original_invoice_id}",
+                action_summary=(
+                    f"Sales return {db_sr.return_no} ({db_sr.return_reference_type}) created"
+                    f"{' for invoice ' + str(db_sr.original_invoice_id) if db_sr.original_invoice_id else ''}"
+                ),
                 after_state={
                     "invoice_id": db_sr.original_invoice_id,
+                    "return_reference_type": db_sr.return_reference_type,
                     "return_no": db_sr.return_no,
                     "policy_id": db_sr.policy_id,
                     "policy_version": db_sr.policy_version,
@@ -1976,29 +2354,37 @@ class SalesService:
                 },
             )
 
-            self.db.add(db_sr)
             await self.db.flush()
 
             if str(db_sr.status or "").strip().upper() in {"APPROVED", "PROCESSED", "COMPLETED"}:
                 from .stock_ledger import MovementRequest, StockLedger
 
-                for line_no, (return_item, invoice_item) in enumerate(inventory_return_lines, start=1):
+                resolved_warehouse_id = orig_invoice.warehouse_id if orig_invoice else None
+                if not resolved_warehouse_id:
+                    wh = await InventoryWarehouseResolver(self.db).resolve(
+                        company_id=self.tenant_ctx.company_id,
+                        branch_id=self.tenant_ctx.branch_id,
+                    )
+                    resolved_warehouse_id = wh.id if wh else None
+
+                for line_no, (return_item, ref_obj) in enumerate(inventory_return_lines, start=1):
+                    line_cond = str(getattr(return_item, "condition", None) or "GOOD").upper()
                     await StockLedger.post(
                         self.db,
                         MovementRequest(
                             company_id=self.tenant_ctx.company_id,
                             branch_id=self.tenant_ctx.branch_id,
                             product_id=return_item.product_id,
-                            item_id=invoice_item.item_id,
-                            variant_id=invoice_item.variant_id,
+                            item_id=getattr(ref_obj, "item_id", None),
+                            variant_id=getattr(ref_obj, "variant_id", None) if orig_invoice else None,
                             movement_type="RETURN_INWARD",
                             quantity=Decimal(str(return_item.quantity)),
                             reference_doc_type="SALES_RETURN",
                             reference_doc_id=db_sr.id,
-                            warehouse_id=orig_invoice.warehouse_id,
-                            batch_no=invoice_item.batch_no,
+                            warehouse_id=resolved_warehouse_id,
+                            batch_no=getattr(ref_obj, "batch_no", None),
                             line_ref=f"return-line-{line_no}",
-                            remarks=f"Restock from sales return {db_sr.return_no}",
+                            remarks=f"Restock from sales return {db_sr.return_no} [Condition: {line_cond}]",
                             user=_ret_creator,
                             source_module="Sales",
                             business_date=db_sr.date,
@@ -2018,6 +2404,158 @@ class SalesService:
             .where(SalesReturn.id == db_sr.id)
         )
         return result.scalars().first()
+
+    async def get_credit_note(self, credit_note_no: str) -> CreditNote:
+        """Fetch an authoritative Credit Note by number scoped to active company."""
+        res = await self.db.execute(
+            select(CreditNote).where(
+                CreditNote.company_id == self.tenant_ctx.company_id,
+                CreditNote.credit_note_no == credit_note_no,
+                CreditNote.is_deleted.is_(False),
+            )
+        )
+        cn = res.scalars().first()
+        if not cn:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Credit note '{credit_note_no}' not found.",
+            )
+        return cn
+
+    async def redeem_credit_note(
+        self,
+        credit_note_no: str,
+        req: CreditNoteRedeemRequest,
+        actor_user_id: Optional[str] = None,
+    ) -> CreditNote:
+        """Atomically redeem a Credit Note (full or partial balance) against a sales/exchange invoice."""
+        from .identity.engine import IdentityEngine
+
+        res = await self.db.execute(
+            select(CreditNote)
+            .where(
+                CreditNote.company_id == self.tenant_ctx.company_id,
+                CreditNote.credit_note_no == credit_note_no,
+                CreditNote.is_deleted.is_(False),
+            )
+            .with_for_update()
+        )
+        cn = res.scalars().first()
+        if not cn:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Credit note '{credit_note_no}' not found.",
+            )
+        if cn.status in ("VOID", "EXPIRED", "REDEEMED") or Decimal(str(cn.remaining_balance or 0)) <= Decimal("0.00"):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Credit note '{credit_note_no}' is already {cn.status} and cannot be redeemed.",
+            )
+        if cn.expires_at and cn.expires_at < datetime.now(timezone.utc):
+            cn.status = "EXPIRED"
+            await self.db.commit()
+            raise HTTPException(
+                status_code=422,
+                detail=f"Credit note '{credit_note_no}' has expired.",
+            )
+
+        inv_res = await self.db.execute(
+            select(SalesInvoice).where(
+                SalesInvoice.id == req.invoice_id,
+                SalesInvoice.company_id == self.tenant_ctx.company_id,
+                SalesInvoice.is_deleted.is_(False),
+            )
+        )
+        target_inv = inv_res.scalars().first()
+        if not target_inv:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Exchange invoice '{req.invoice_id}' not found.",
+            )
+
+        rem = Decimal(str(cn.remaining_balance)).quantize(Decimal("0.01"))
+        requested_amt = Decimal(str(req.amount)).quantize(Decimal("0.01")) if req.amount is not None else rem
+        if requested_amt > rem:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Requested redemption ₹{requested_amt} exceeds remaining Credit Note balance ₹{rem}.",
+            )
+
+        now = datetime.now(timezone.utc)
+        apply_amt = requested_amt
+
+        if cn.reuse_allowed:
+            cn.redeemed_amount = (Decimal(str(cn.redeemed_amount or 0)) + apply_amt).quantize(Decimal("0.01"))
+            cn.remaining_balance = max(
+                Decimal("0.00"),
+                (Decimal(str(cn.issued_amount)) - cn.redeemed_amount).quantize(Decimal("0.01")),
+            )
+            cn.status = "REDEEMED" if cn.remaining_balance <= Decimal("0.00") else "PARTIALLY_USED"
+        else:
+            # Single-use credit note: close out any residual balance so CHECK (redeemed + remaining = issued) holds
+            cn.redeemed_amount = Decimal(str(cn.issued_amount)).quantize(Decimal("0.01"))
+            cn.remaining_balance = Decimal("0.00")
+            cn.status = "REDEEMED"
+
+        cn.exchange_invoice_id = target_inv.id
+        cn.updated_by = actor_user_id or "system"
+        cn.modified_at = now
+
+        # Back-link originating SalesReturn.exchange_invoice_id on first exchange
+        if cn.sales_return_id:
+            sr_res = await self.db.execute(
+                select(SalesReturn).where(SalesReturn.id == cn.sales_return_id)
+            )
+            src_sr = sr_res.scalars().first()
+            if src_sr and not src_sr.exchange_invoice_id:
+                src_sr.exchange_invoice_id = target_inv.id
+
+        # Record tender settlement entry in PaymentTransaction
+        tx_id = IdentityEngine.generate_technical_id()
+        tx_no = f"CNRD-{now.strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
+        self.db.add(
+            PaymentTransaction(
+                id=tx_id,
+                company_id=self.tenant_ctx.company_id,
+                branch_id=self.tenant_ctx.branch_id,
+                transaction_no=tx_no,
+                reference_doc_type="SALES_INVOICE",
+                reference_doc_id=target_inv.id,
+                party_id=target_inv.customer_id or cn.customer_id,
+                tender_type="CREDIT_NOTE",
+                amount=apply_amt,
+                currency="INR",
+                idempotency_key=f"CN-REDEEM-{cn.id}-{target_inv.id}",
+                status="SUCCESS",
+                gateway_reference=f"CN:{cn.credit_note_no}",
+                captured_at=now,
+                is_active=True,
+                is_deleted=False,
+                created_by=actor_user_id or "system",
+            )
+        )
+
+        await ComplianceAuditService.record_audit_event(
+            session=self.db,
+            company_id=self.tenant_ctx.company_id,
+            branch_id=self.tenant_ctx.branch_id,
+            event_type="CREDIT_NOTE_REDEEMED",
+            entity_name="CreditNote",
+            entity_id=cn.id,
+            actor_user_id=actor_user_id or "system",
+            action_summary=f"Credit note {cn.credit_note_no} redeemed for ₹{apply_amt} on invoice {target_inv.invoice_no}",
+            after_state={
+                "credit_note_no": cn.credit_note_no,
+                "exchange_invoice_id": target_inv.id,
+                "applied_amount": float(apply_amt),
+                "remaining_balance": float(cn.remaining_balance),
+                "status": cn.status,
+            },
+        )
+
+        await self.db.commit()
+        await self.db.refresh(cn)
+        return cn
 
 
     async def list_sales_returns(

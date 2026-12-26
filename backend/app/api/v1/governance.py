@@ -21,12 +21,11 @@ Shoper9 EXE refs: SR426400, SR123000, SR428100, SR333100, SR320800, SR329700, SR
 """
 
 from datetime import datetime, timezone, date
-from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, Query, Body, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import text, func
+from sqlalchemy import text
 
 from ...api.deps import (
     get_company_db, get_tenant_context, get_current_user,
@@ -69,7 +68,7 @@ async def get_system_params(
     GOV-001 -- System Parameters read (Shoper9: SR426400.EXE MnuNo 720/721).
     Returns all active system configuration key-value pairs.
     """
-    stmt = select(SystemConfig).where(SystemConfig.is_deleted == False)
+    stmt = select(SystemConfig).where(SystemConfig.is_deleted.is_(False))
     if category:
         stmt = stmt.where(SystemConfig.category.ilike(f"%{category}%"))
     if tenant and tenant.company_id:
@@ -109,7 +108,7 @@ async def update_system_param(
     """
     stmt = select(SystemConfig).where(
         SystemConfig.key == key,
-        SystemConfig.is_deleted == False,
+        SystemConfig.is_deleted.is_(False),
     )
     if tenant and tenant.company_id:
         stmt = stmt.where(
@@ -157,7 +156,7 @@ async def get_stock_number_method(
     res = (await db.execute(
         select(SystemConfig).where(
             SystemConfig.key == STOCK_METHOD_KEY,
-            SystemConfig.is_deleted == False,
+            SystemConfig.is_deleted.is_(False),
         )
     )).scalar_one_or_none()
     method = (res.value if res else None) or "AUTO"
@@ -216,51 +215,23 @@ async def run_year_end(
     confirm:     bool = Body(..., description="Must be true to execute"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
     GOV-003 -- Year End Process (Shoper9: SR428100.EXE MnuNo 750/758).
-    Marks the fiscal year as closed and records the closure audit event.
-    Actual stock snapshot and balance carry-forward are performed by the
-    Alembic-managed accounting close job; this endpoint records the intent
-    and creates the governance log entry.
-    Requires SYSADMIN role.
+    Disabled until automated balance carry-forward and stock snapshot job ships.
+    Requires SYSADMIN role; explicitly returns 501 Not Implemented.
     """
-    role = getattr(current_user, "role", None) or getattr(current_user, "user_role", "")
-    if role != "SYSADMIN":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="SMRITI-PERM-002: Year-End Process requires SYSADMIN role."
-        )
-    if not confirm:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="SMRITI-VAL-002: Set confirm=true to authorise year-end closure."
-        )
-
-    # Record governance config entry
-    db.add(SystemConfig(
-        key=f"YEAR_END_{fiscal_year}",
-        value={
-            "fiscal_year":  fiscal_year,
-            "closed_at":    datetime.now(timezone.utc).isoformat(),
-            "closed_by":    getattr(current_user, "username", "system"),
-            "status":       "CLOSED",
+    _ = (fiscal_year, confirm, tenant, db, current_user)
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail={
+            "error_code": "SMRITI-GOV-501",
+            "title": "Year-End Process Not Implemented",
+            "message": "Automated fiscal year-end balance carry-forward and prefix rollover are not yet implemented.",
+            "module": "governance.year_end",
         },
-        category="YearEnd",
-        company_id=tenant.company_id if tenant else None,
-        created_by=getattr(current_user, "username", "system"),
-        is_active=True, is_deleted=False,
-    ))
-    await db.commit()
-
-    return {
-        "status":      "year_end_recorded",
-        "fiscal_year": fiscal_year,
-        "closed_at":   datetime.now(timezone.utc).isoformat(),
-        "closed_by":   getattr(current_user, "username", "system"),
-        "note":        "Balance carry-forward and stock snapshot scheduled for next accounting cycle.",
-    }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -278,30 +249,19 @@ async def reopen_day(
 ):
     """
     GOV-004 -- Re-Open Day (Shoper9: SR333100.EXE MnuNo 750/759).
-    Allows a previously closed day to be re-opened for corrections.
-    Records a governance audit entry; actual shift unlock is done via POS
-    shift endpoint. Requires ADMIN or SYSADMIN role.
+    Disabled until store_business_days unlock orchestration is implemented.
+    Requires SYSADMIN role; explicitly returns 501 Not Implemented.
     """
-    db.add(SystemConfig(
-        key=f"REOPEN_DAY_{reopen_date.isoformat()}",
-        value={
-            "date":        reopen_date.isoformat(),
-            "reason":      reason,
-            "reopened_at": datetime.now(timezone.utc).isoformat(),
-            "reopened_by": getattr(current_user, "username", "system"),
+    _ = (reopen_date, reason, tenant, db, current_user)
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail={
+            "error_code": "SMRITI-GOV-501",
+            "title": "Re-Open Day Not Implemented",
+            "message": "Closed business-day reopening is not yet implemented. Closed or locked store days are immutable.",
+            "module": "governance.reopen_day",
         },
-        category="DayControl",
-        company_id=tenant.company_id if tenant else None,
-        created_by=getattr(current_user, "username", "system"),
-        is_active=True, is_deleted=False,
-    ))
-    await db.commit()
-    return {
-        "status":      "day_reopened",
-        "date":        reopen_date.isoformat(),
-        "reopened_by": getattr(current_user, "username", "system"),
-        "note":        "To post corrections, use POS shift or Sales/Purchase endpoints for the reopened date.",
-    }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -315,52 +275,23 @@ async def data_rebuild(
     confirm: bool = Body(..., description="Must be true to execute"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
     GOV-005 -- Data Rebuild (Shoper9: SR320800.EXE MnuNo 750/756).
-    Triggers a scheduled recalculation of aggregate/cached data
-    (running stock totals, sales summaries) from raw transaction history.
-    Requires SYSADMIN role. Actual rebuild job runs asynchronously.
+    Explicitly returns 501 Not Implemented. Use /api/v1/boundaries/stock/rebuild for stock balance rebuilds.
     """
-    role = getattr(current_user, "role", None) or getattr(current_user, "user_role", "")
-    if role != "SYSADMIN":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="SMRITI-PERM-002: Data Rebuild requires SYSADMIN role."
-        )
-    if not confirm:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="SMRITI-VAL-002: Set confirm=true to authorise data rebuild."
-        )
-    allowed_scopes = {"STOCK", "SALES", "ALL"}
-    if scope.upper() not in allowed_scopes:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"SMRITI-VAL-001: scope must be one of {sorted(allowed_scopes)}"
-        )
-    # Record governance event
-    db.add(SystemConfig(
-        key=f"DATA_REBUILD_{scope.upper()}_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
-        value={
-            "scope":      scope.upper(),
-            "requested_at": datetime.now(timezone.utc).isoformat(),
-            "requested_by": getattr(current_user, "username", "system"),
-            "status":     "QUEUED",
+    _ = (scope, confirm, tenant, db, current_user)
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail={
+            "error_code": "SMRITI-GOV-501",
+            "title": "Legacy Data Rebuild Not Implemented",
+            "message": "Use POST /api/v1/boundaries/stock/rebuild for verified stock balance rebuilds.",
+            "module": "governance.data_rebuild",
+            "recommended_endpoint": "/api/v1/boundaries/stock/rebuild",
         },
-        category="DataRebuild",
-        company_id=tenant.company_id if tenant else None,
-        created_by=getattr(current_user, "username", "system"),
-        is_active=True, is_deleted=False,
-    ))
-    await db.commit()
-    return {
-        "status":       "rebuild_queued",
-        "scope":        scope.upper(),
-        "requested_by": getattr(current_user, "username", "system"),
-        "note":         "Rebuild job queued. Check system logs for completion status.",
-    }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -375,46 +306,22 @@ async def archive_database(
     confirm:        bool = Body(..., description="Must be true to execute"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
-    current_user=Depends(get_current_user),
+    current_user: User = Depends(require_role(UserRole.SYSADMIN)),
 ):
     """
     GOV-006 -- Database Archival (Shoper9: SR329700.EXE MnuNo 750/760).
-    Records an archival intent for transactions before the specified date.
-    Actual data movement is performed by the scheduled archive job.
-    Requires SYSADMIN role.
+    Explicitly returns 501 Not Implemented until cold archival partitioner is implemented.
     """
-    role = getattr(current_user, "role", None) or getattr(current_user, "user_role", "")
-    if role != "SYSADMIN":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="SMRITI-PERM-002: Database Archival requires SYSADMIN role."
-        )
-    if not confirm:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="SMRITI-VAL-002: Set confirm=true to authorise archival."
-        )
-    db.add(SystemConfig(
-        key=f"ARCHIVE_{archive_before.isoformat()}_{archive_type.upper()}",
-        value={
-            "archive_before": archive_before.isoformat(),
-            "archive_type":   archive_type.upper(),
-            "requested_at":   datetime.now(timezone.utc).isoformat(),
-            "requested_by":   getattr(current_user, "username", "system"),
-            "status":         "QUEUED",
+    _ = (archive_before, archive_type, confirm, tenant, db, current_user)
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail={
+            "error_code": "SMRITI-GOV-501",
+            "title": "Database Archival Not Implemented",
+            "message": "Automated partition archival and purge execution are not yet implemented.",
+            "module": "governance.archive",
         },
-        category="Archive",
-        company_id=tenant.company_id if tenant else None,
-        created_by=getattr(current_user, "username", "system"),
-        is_active=True, is_deleted=False,
-    ))
-    await db.commit()
-    return {
-        "status":         "archive_queued",
-        "archive_before": archive_before.isoformat(),
-        "archive_type":   archive_type.upper(),
-        "note":           "Archival job queued. Data before the specified date will be compressed/exported per policy.",
-    }
+    )
 
 
 # ---------------------------------------------------------------------------

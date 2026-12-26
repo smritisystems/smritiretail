@@ -27,6 +27,7 @@ from ...schemas.product_resolution import (
     BatchProductResolutionResponse,
 )
 from ...services.product_resolution_service import ProductResolutionService
+from ...utils.cost_mask import apply_cost_mask, extract_caller_role, resolve_cost_mask_cipher
 
 router = APIRouter(prefix="/products", tags=["Product Resolution & Validation"])
 
@@ -77,7 +78,8 @@ async def resolve_product_get(
                 "identifier_type": result.identifier_type or identifier_type,
             },
         )
-    return result
+    cipher = await resolve_cost_mask_cipher(db, tenant.company_id)
+    return apply_cost_mask(result, role=extract_caller_role(current_user), cipher=cipher)
 
 
 @router.post(
@@ -113,7 +115,8 @@ async def resolve_product_post(
                 "identifier_type": result.identifier_type or req.identifier_type,
             },
         )
-    return result
+    cipher = await resolve_cost_mask_cipher(db, tenant.company_id)
+    return apply_cost_mask(result, role=extract_caller_role(current_user), cipher=cipher)
 
 
 @router.post(
@@ -148,10 +151,12 @@ async def batch_resolve_products(
     tenant: TenantContext = Depends(get_tenant_context),
     current_user: User = Depends(get_current_user),
 ) -> BatchProductResolutionResponse:
-    return await ProductResolutionService.resolve_batch(
+    res = await ProductResolutionService.resolve_batch(
         session=db,
         company_id=tenant.company_id,
         items=req.items,
         allow_inactive=req.allow_inactive,
     )
+    cipher = await resolve_cost_mask_cipher(db, tenant.company_id)
+    return apply_cost_mask(res, role=extract_caller_role(current_user), cipher=cipher)
 

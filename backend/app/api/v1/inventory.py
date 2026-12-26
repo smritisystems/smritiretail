@@ -38,6 +38,7 @@ from ...services.stock_synchronizer import StockSynchronizer
 from ...services.stock_ledger import StockLedger, MovementRequest
 from ...services.stock_ledger_query import get_movement_business_date_expr
 from ...services.identity.engine import IdentityEngine
+from ...utils.cost_mask import apply_cost_mask, extract_caller_role, resolve_cost_mask_cipher
 from ...repositories.product import ProductRepository
 from ...schemas.pagination import PaginatedResponse
 from ...schemas.inventory import (
@@ -241,6 +242,8 @@ async def list_products(
         order=order
     )
     enriched_items = await _serialize_products_with_barcodes(db, tenant_ctx.company_id, items)
+    cipher = await resolve_cost_mask_cipher(db, tenant_ctx.company_id)
+    apply_cost_mask(enriched_items, role=extract_caller_role(tenant_ctx), cipher=cipher)
     total_pages = (total + page_size - 1) // page_size if total > 0 else 0
     return PaginatedResponse(
         items=enriched_items,
@@ -264,7 +267,9 @@ async def search_products(
 ):
     repo = ProductRepository(db, tenant_ctx)
     products = await repo.search(q=q, category=category, skip=skip, limit=limit)
-    return await _serialize_products_with_barcodes(db, tenant_ctx.company_id, products)
+    serialized = await _serialize_products_with_barcodes(db, tenant_ctx.company_id, products)
+    cipher = await resolve_cost_mask_cipher(db, tenant_ctx.company_id)
+    return apply_cost_mask(serialized, role=extract_caller_role(tenant_ctx), cipher=cipher)
 
 
 @router.get("/ledger", response_model=StockLedgerPageResponse)
@@ -540,6 +545,8 @@ async def list_stock_ledger(
             "closing_value": ledger_value["closing_value"],
         }
         items.append(StockMovementResponse(**item_dict))
+    cipher = await resolve_cost_mask_cipher(db, tenant_ctx.company_id)
+    apply_cost_mask(items, role=extract_caller_role(tenant_ctx), cipher=cipher)
     return {
         "items": items,
         "total": len(all_rows),

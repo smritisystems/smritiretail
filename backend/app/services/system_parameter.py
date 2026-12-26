@@ -118,6 +118,90 @@ class SystemParameterService:
             "retailDefaults": {"Fixed": "Variable", "Boolean": "0"},
             "distributorDefaults": {"Fixed": "Variable", "Boolean": "1"},
         },
+        {
+            "paramCode": "PolicyCostMaskCipher",
+            "canonicalCode": "SMRITI.CATALOG.PRICING.POLICY_COST_MASK_CIPHER",
+            "category": "04. Item Master",
+            "categoryDescription": "Item Master",
+            "description": (
+                "10-character digit substitution cipher (0..9) used to mask item cost prices "
+                "for POS cashiers and thermal labels."
+            ),
+            "type": "T",
+            "displayOrder": 901,
+            "retailDefaults": {"Fixed": "Variable", "Txt": "ABCDEFGHIJ"},
+            "distributorDefaults": {"Fixed": "Variable", "Txt": "ABCDEFGHIJ"},
+        },
+        {
+            "paramCode": "InstantCashCheckoutF7",
+            "canonicalCode": "SMRITI.BILLING.INSTANT_CASH_CHECKOUT_F7",
+            "category": "11. Billing",
+            "categoryDescription": "Billing",
+            "description": (
+                "When ON, F7 executes immediate Exact Cash checkout. When OFF, F7 opens "
+                "the Settlement modal pre-selected on Cash."
+            ),
+            "type": "B",
+            "displayOrder": 902,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "1"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "1"},
+        },
+        {
+            "paramCode": "AllowRateAlterationWOR",
+            "canonicalCode": "SMRITI.BILLING.RETURN.ALLOW_RATE_ALTERATION_WOR",
+            "category": "11. Billing",
+            "categoryDescription": "Billing",
+            "description": (
+                "Allow cashier or supervisor to alter the unit refund rate on unreferenced "
+                "(without bill) sales returns."
+            ),
+            "type": "B",
+            "displayOrder": 911,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "0"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "0"},
+        },
+        {
+            "paramCode": "ApplyLSQForReturnWOR",
+            "canonicalCode": "SMRITI.BILLING.RETURN.APPLY_LSQ_FOR_RETURN_WOR",
+            "category": "11. Billing",
+            "categoryDescription": "Billing",
+            "description": (
+                "Automatically apply the catalog lowest selling rate and promo guard when "
+                "valuing unreferenced returns."
+            ),
+            "type": "B",
+            "displayOrder": 912,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "1"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "1"},
+        },
+        {
+            "paramCode": "MinValForCreditNote",
+            "canonicalCode": "SMRITI.BILLING.RETURN.MIN_VAL_FOR_CREDIT_NOTE",
+            "category": "11. Billing",
+            "categoryDescription": "Billing",
+            "description": (
+                "Minimum refund value eligible for issuing a formal redeemable Credit Note "
+                "before cash settlement is advised."
+            ),
+            "type": "C",
+            "displayOrder": 913,
+            "retailDefaults": {"Fixed": "Variable", "Cur": "100.00"},
+            "distributorDefaults": {"Fixed": "Variable", "Cur": "100.00"},
+        },
+        {
+            "paramCode": "ReUseCreditNote",
+            "canonicalCode": "SMRITI.BILLING.RETURN.REUSE_CREDIT_NOTE",
+            "category": "11. Billing",
+            "categoryDescription": "Billing",
+            "description": (
+                "Allow remaining Credit Note balance after partial exchange or billing "
+                "redemption to stay OPEN for future visits."
+            ),
+            "type": "B",
+            "displayOrder": 914,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "1"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "1"},
+        },
     ]
 
     _BUILTIN_LOOKUPS_FALLBACK: Dict[str, List[Dict[str, Any]]] = {
@@ -774,6 +858,22 @@ class SystemParameterService:
                         "title": "One-Time Parameter Locked",
                         "explanation": f"Parameter '{param_code}' has already been set and cannot be changed again.",
                         "suggested_action": "One-time parameters can only be updated once.",
+                    },
+                )
+
+        # Validate cipher parameters strictly before mutation
+        if param.param_code == "PolicyCostMaskCipher":
+            from ..utils.cost_mask import validate_cost_mask_cipher
+            try:
+                value = validate_cost_mask_cipher(None if value is None else str(value))
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "SMRITI-PARAM-005",
+                        "title": "Invalid Cost Mask Cipher",
+                        "explanation": str(exc),
+                        "suggested_action": "Enter exactly 10 distinct non-whitespace characters representing digits 0 through 9.",
                     },
                 )
 

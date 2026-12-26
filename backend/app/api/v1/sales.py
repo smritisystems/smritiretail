@@ -27,7 +27,23 @@ from ...schemas.sales import (
     SalesReturnContextResponse,
     SalesReturnPreviewRequest,
     SalesReturnPreviewResponse,
+    BlindReturnPreviewRequest,
+    BlindReturnPreviewResponse,
+    CustomerInvoiceSummary,
+    CreditNoteResponse,
+    CreditNoteRedeemRequest,
     EWayBillCreate, EWayBillResponse,
+)
+from ...services.payment_amendment_svc import (
+    ChangePaymentModeRequest,
+    ChangePaymentModeResponse,
+    PaymentAmendmentService,
+)
+from ...services.thermal_receipt_dsl import (
+    ThermalReceiptItemLine,
+    ThermalReceiptPayload,
+    ThermalTenderRow,
+    build_thermal_preview_response,
 )
 
 from ...repositories.sales import SalesInvoiceRepository
@@ -345,6 +361,22 @@ async def list_suspended_sales_invoices(
         skip=skip,
         limit=limit,
     )
+
+
+@router.get(
+    "/invoices/by-customer-phone",
+    response_model=List[CustomerInvoiceSummary],
+    summary="Lost-Receipt Customer Phone Invoice Lookup",
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
+)
+async def find_invoices_by_customer_phone(
+    phone: str = Query(..., min_length=4, max_length=30),
+    limit: int = Query(15, ge=1, le=50),
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Find recent non-cancelled sales invoices matching a customer mobile number or code."""
+    return await SalesService(db, tenant_ctx).find_invoices_by_customer_phone(phone=phone, limit=limit)
 
 
 @router.get(
@@ -893,6 +925,58 @@ async def preview_sales_invoice_return(
 
 
 @router.post(
+    "/returns/blind-preview",
+    response_model=BlindReturnPreviewResponse,
+    summary="Compute Authoritative Server Refund Preview for Unreferenced Return",
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
+)
+async def preview_blind_sales_return(
+    preview_in: BlindReturnPreviewRequest,
+    control_db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Compute exact refund totals, GST split, Store Policy rate locks, and supervisor actions without original bill."""
+    service = SalesService(db, tenant_ctx, control_db=control_db)
+    return await service.preview_blind_sales_return(preview_in)
+
+
+@router.get(
+    "/credit-notes/{credit_note_no}",
+    response_model=CreditNoteResponse,
+    summary="Get Redeemable Credit Note Details",
+    dependencies=[Depends(require_permission("sales_billing", "VIEW"))],
+)
+async def get_credit_note(
+    credit_note_no: str,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Retrieve Credit Note balance and eligibility for POS billing exchange settlement."""
+    return await SalesService(db, tenant_ctx).get_credit_note(credit_note_no)
+
+
+@router.post(
+    "/credit-notes/{credit_note_no}/redeem",
+    response_model=CreditNoteResponse,
+    summary="Redeem Credit Note Balance Against Sales/Exchange Invoice",
+)
+async def redeem_credit_note(
+    credit_note_no: str,
+    req: CreditNoteRedeemRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: User = Depends(require_role(UserRole.CASHIER, UserRole.MANAGER, UserRole.SYSADMIN, UserRole.ACCOUNTANT)),
+):
+    """Atomically deduct redeemed balance from Credit Note and record CREDIT_NOTE tender transaction."""
+    return await SalesService(db, tenant_ctx).redeem_credit_note(
+        credit_note_no=credit_note_no,
+        req=req,
+        actor_user_id=current_user.id,
+    )
+
+
+@router.post(
     "/returns",
 
     response_model=SalesReturnResponse,
@@ -1162,6 +1246,124 @@ async def list_eway_bills(
 ):
     """List all registered E-Way Bills / dispatch records."""
     return await SalesRouterService.list_eway_bills(db, tenant_ctx)
+
+
+@router.post(
+    "/invoices/{invoice_id}/change-payment-mode",
+    response_model=ChangePaymentModeResponse,
+    summary="Supervised Post-Bill Change Payment Mode",
+)
+async def change_invoice_payment_mode(
+    invoice_id: str,
+    req: ChangePaymentModeRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: User = Depends(require_role(UserRole.CASHIER, UserRole.MANAGER, UserRole.SYSADMIN)),
+):
+    """Amend invoice tender post-billing with StoreDay/GL/Clearing locks and supervisor override."""
+    return await PaymentAmendmentService(db, tenant_ctx).change_payment_mode(
+        invoice_id, req, user_id=current_user.id
+    )
+
+
+@router.get(
+    "/invoices/{invoice_id}/thermal",
+    summary="Render Fast 40/80-Col ESC/POS Thermal Receipt for Invoice",
+)
+async def get_invoice_thermal_dsl(
+    invoice_id: str,
+    width_cols: int = Query(80, description="40 (58mm) or 80 (80mm)"),
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: User = Depends(require_role(UserRole.CASHIER, UserRole.MANAGER, UserRole.SYSADMIN, UserRole.ACCOUNTANT)),
+):
+    """Builds 40/80-column monospaced Thermal DSL + base64 ESC/POS stream directly from stored invoice rows."""
+    from decimal import Decimal
+    from sqlalchemy.future import select
+    from ...models.tenant import Company, Branch
+    from ...models.sales import SalesInvoice, SalesInvoiceItem
+    from ...models.payment_ledger import PaymentTransaction
+
+    if width_cols not in (40, 80):
+        raise HTTPException(status_code=422, detail="width_cols must be 40 or 80.")
+
+    inv = (
+        await db.execute(
+            select(SalesInvoice).where(
+                SalesInvoice.id == invoice_id,
+                SalesInvoice.company_id == tenant_ctx.company_id,
+                SalesInvoice.is_deleted.is_(False),
+            )
+        )
+    ).scalars().first()
+    if not inv:
+        raise HTTPException(status_code=404, detail=f"Sales invoice '{invoice_id}' not found.")
+
+    comp = (await db.execute(select(Company).where(Company.id == tenant_ctx.company_id))).scalars().first()
+    br = (await db.execute(select(Branch).where(Branch.id == (inv.branch_id or tenant_ctx.branch_id)))).scalars().first()
+    inv_items = (
+        await db.execute(
+            select(SalesInvoiceItem).where(
+                SalesInvoiceItem.invoice_id == inv.id,
+                SalesInvoiceItem.is_deleted.is_(False),
+            )
+        )
+    ).scalars().all()
+    ptxs = (
+        await db.execute(
+            select(PaymentTransaction).where(
+                PaymentTransaction.reference_doc_id == inv.id,
+                PaymentTransaction.company_id == tenant_ctx.company_id,
+                PaymentTransaction.status == "SUCCESS",
+                PaymentTransaction.is_deleted.is_(False),
+            )
+        )
+    ).scalars().all()
+
+    tenders = [
+        ThermalTenderRow(mode=str(t.tender_type or "CASH"), amount=Decimal(str(t.amount or 0)), reference=t.gateway_reference)
+        for t in ptxs
+    ]
+    if not tenders:
+        tenders = [ThermalTenderRow(mode=str(inv.payment_mode or "CASH"), amount=Decimal(str(inv.paid_amount or inv.grand_total or 0)))]
+
+    payload = ThermalReceiptPayload(
+        width_cols=width_cols,
+        store_name=(comp.name if comp else None) or "SMRITI Retail Store",
+        branch_name=br.name if br else None,
+        store_address=comp.address if comp else None,
+        store_gstin=comp.gst_number if comp else None,
+        store_phone=comp.phone if comp else None,
+        document_title="RETAIL TAX INVOICE",
+        invoice_no=inv.invoice_no,
+        invoice_date=str(inv.date),
+        cashier_name=getattr(current_user, "username", "Cashier"),
+        customer_name=getattr(inv, "customer_name", None) or "Walk-in Customer",
+        is_interstate=bool(inv.is_interstate),
+        is_tax_inclusive=True,
+        items=[
+            ThermalReceiptItemLine(
+                name=it.product_name or it.sku or "Item",
+                sku=it.sku,
+                hsn_code=getattr(it, "hsn_code", None),
+                qty=Decimal(str(it.quantity or 1)),
+                rate=Decimal(str(it.rate or 0)),
+                discount=Decimal(str(getattr(it, "discount_amount", 0) or 0)),
+                tax_rate=Decimal(str(getattr(it, "tax_rate", 0) or getattr(it, "gst_percentage", 0) or 0)),
+                tax_amount=Decimal(str(getattr(it, "tax_amount", 0) or 0)),
+                line_total=Decimal(str(it.line_total or 0)),
+            )
+            for it in inv_items
+        ],
+        tenders=tenders,
+        subtotal=Decimal(str(getattr(inv, "taxable_value", None) or inv.grand_total or 0)),
+        total_discount=Decimal(str(getattr(inv, "discount_amount", 0) or 0)),
+        total_tax=Decimal(str(inv.tax_total or 0)),
+        round_off=Decimal(str(getattr(inv, "round_off", 0) or 0)),
+        grand_total=Decimal(str(inv.grand_total or 0)),
+        tendered_amount=Decimal(str(inv.paid_amount or inv.grand_total or 0)),
+    )
+    return build_thermal_preview_response(payload)
 
 
 @router.get("/channel-capabilities", summary="Get Sales Channel Capabilities")

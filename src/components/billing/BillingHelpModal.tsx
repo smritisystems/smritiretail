@@ -41,14 +41,16 @@ export const BILLING_SHORTCUTS: Array<{ label: string; keys: string; segment: st
   { label: "Universal Lookup (Customer / SKU / Recall Lines / Bills)", keys: "F2", segment: "Contextual" },
   { label: "Focus Direct Entry Barcode / SKU", keys: "F11", segment: "Item Entry" },
   { label: "Focus Entry Qty / Selected Row Qty", keys: "F3", segment: "Item Entry" },
+  { label: "Live Bill Totals Summary Overlay", keys: "F9", segment: "Bill Summary" },
   { label: "Bill Discount Amount Focus", keys: "Alt+D", segment: "Bill Summary" },
   { label: "Promotional Discounts Modal", keys: "F6", segment: "Bill Summary" },
-  { label: "Exact Cash Quick Settlement", keys: "F7", segment: "Bill Summary" },
+  { label: "Exact Cash Quick Settlement (Param Gated)", keys: "F7", segment: "Bill Summary" },
   { label: "Tender Settlement & Save Modal", keys: "F8", segment: "Bill Summary" },
   { label: "Hold / Park Active Cart", keys: "F12", segment: "Header" },
   { label: "Recall Held / Suspended Bills", keys: "Ctrl+R", segment: "Header" },
-  { label: "New / Void / Return", keys: "Alt+1 / 2 / 3", segment: "Header" },
-  { label: "Print Invoice / Close Overlay", keys: "Ctrl+P / Esc", segment: "Global" },
+  { label: "New / Void / Return / Blind Return / Reprint", keys: "Alt+1 / 2 / 3 / 5 / 6", segment: "Header" },
+  { label: "Audited No-Sale Cash Drawer Kick", keys: "Ctrl+Shift+O", segment: "Till" },
+  { label: "POS Hotkeys Guide / Print Invoice", keys: "Alt+H / Ctrl+P", segment: "Global" },
 ];
 
 export const BILLING_HELP_TOPICS: HelpTopic[] = [

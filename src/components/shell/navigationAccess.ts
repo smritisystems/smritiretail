@@ -11,9 +11,12 @@
  * License      : Proprietary Commercial Software
  */
 
+import { isFeatureEnabled, type FeatureFlagKey } from "../../config/featureFlags";
+
 export interface NavigationNode {
   id: string;
   moduleId?: string;
+  featureFlag?: FeatureFlagKey;
   children?: NavigationNode[];
 }
 
@@ -79,6 +82,13 @@ const MODULE_ALIASES: Record<string, string[]> = {
   "stock-shifting": ["wms", "stock-ledger", "inventory", "grn-studio"],
   "stock-transfers": ["wms", "stock-ledger", "inventory", "grn-studio"],
   "store-godowns": ["store-directory", "masters", "inventory", "stock-ledger"],
+  "till-open-drawer": ["day-close", "pos", "billing-workspace"],
+  "till-reprint": ["print-history", "day-close", "pos", "billing-workspace"],
+  "change-payment-mode": ["sales", "billing-workspace", "pos"],
+  "cc-submission": ["day-close", "business-ledger", "billing-workspace"],
+  "cc-realisation": ["day-close", "business-ledger", "billing-workspace"],
+  "credit-sale-opening": ["business-ledger", "billing-workspace"],
+  "credit-sale-clear-cn": ["business-ledger", "billing-workspace"],
 };
 
 export function normalizeNavigationId(value: string): string {
@@ -104,14 +114,19 @@ export function isNavigationModuleAllowed(
 export function filterNavigationTree<T extends NavigationNode>(
   items: readonly T[],
   resolvedNavigationIds: readonly string[] | null,
+  featureOverrides?: Partial<Record<FeatureFlagKey, boolean>>,
 ): T[] {
   return items.flatMap((item) => {
+    if (!isFeatureEnabled(item.featureFlag, featureOverrides)) {
+      return [];
+    }
+
     const moduleAllowed = isNavigationModuleAllowed(
       item.moduleId || (item.id === "home" ? "launchpad" : item.id),
       resolvedNavigationIds,
     );
     const children = item.children?.length
-      ? filterNavigationTree(item.children, resolvedNavigationIds)
+      ? filterNavigationTree(item.children, resolvedNavigationIds, featureOverrides)
       : undefined;
 
     if (!moduleAllowed && !children?.length) return [];

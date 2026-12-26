@@ -92,8 +92,13 @@ import {
   SmritiBillPrefixService,
   BillPrefixResolveResult
 } from "../../services/smritiBillPrefixService.ts";
+import { TillCashStatusBadge } from "./propos/TillCashStatusBadge.tsx";
+import { SmritiProPosHotkeysDlg } from "./propos/ProPosHotkeysDlg.tsx";
 import { SmritiInvoiceSettlementModal } from "./InvoiceSettlementD.tsx";
 import { BillingHelpModal, type BillingHelpSectionId } from "./BillingHelpModal.tsx";
+import { canViewRawCost, DEFAULT_COST_MASK_CIPHER, encodeCostPrice } from "../../utils/costMask.ts";
+import { SalesReturnService } from "../../services/salesReturnService.ts";
+import type { ExchangeCreditNoteHandoff } from "./propos/ProPosSalesReturnD.tsx";
 import type { ResolvedCartItem } from "./BarcodeCSVImportModal.tsx";
 import type { SelectedSourceBilling } from "./modals/SourceBillingSelectionModal.tsx";
 
@@ -201,6 +206,15 @@ interface SmritiBillingTerminalProps {
   onOpenEodReport?: () => void;
   onOpenShiftManager?: () => void;
   onOpenHotkeys?: (section?: BillingHelpSectionId) => void;
+  onOpenCashDrawer?: () => void;
+  onOpenCashLift?: () => void;
+  onOpenTillReprint?: () => void;
+  onOpenReprint?: () => void;
+  onOpenReferencedReturn?: () => void;
+  onOpenBlindReturn?: () => void;
+  onOpenAmendTender?: () => void;
+  activeExchangeCreditNote?: ExchangeCreditNoteHandoff | null;
+  onExchangeCreditNoteConsumed?: (creditNoteNo: string) => void;
 }
 
 interface BillingSalespersonOption {
@@ -277,6 +291,15 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   onOpenEodReport,
   onOpenShiftManager,
   onOpenHotkeys,
+  onOpenCashDrawer,
+  onOpenCashLift,
+  onOpenTillReprint,
+  onOpenReprint,
+  onOpenReferencedReturn,
+  onOpenBlindReturn,
+  onOpenAmendTender,
+  activeExchangeCreditNote = null,
+  onExchangeCreditNoteConsumed,
 }) => {
   const settlementIdempotencyKeyRef = useRef<{ key: string; fingerprint: string } | null>(null);
   const onNotificationRef = useRef(onNotification);
@@ -1511,6 +1534,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     grandTotal: number;
   } | null>(null);
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
+  const [showTotalsSummaryOverlay, setShowTotalsSummaryOverlay] = useState<boolean>(false);
+  const [showLocalHotkeysDlg, setShowLocalHotkeysDlg] = useState<boolean>(false);
   const [showAttachmentPanel, setShowAttachmentPanel] = useState<boolean>(false);
   const [suspendedBills, setSuspendedBills] = useState<{ id: string; holdSlipNumber?: string; sourceType?: "PARKED_CART" | "SUSPENDED_INVOICE"; header: BillingHeaderState; items: BillingLineItem[]; transporterRows?: any[]; addonRows?: any[]; rule_snapshots?: any; date: string; netAmount: number }[]>([]);
   const [lastCompletedInvoice, setLastCompletedInvoice] = useState<any>(null);
@@ -1593,6 +1618,11 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     const discountUiConfig = parseShowAllDiscountsConfig(
       smritiSystemParameterService.getString("ShowAllDiscounts", "110"),
     );
+    const instantCashCheckoutF7 = smritiSystemParameterService.getBoolean("InstantCashCheckoutF7", true);
+    const costMaskCipher = smritiSystemParameterService.getString(
+      "PolicyCostMaskCipher",
+      DEFAULT_COST_MASK_CIPHER,
+    );
     return {
       clubDupInBill,
       allowRateAlterInBill,
@@ -1603,6 +1633,8 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       smSelectionCompulsary,
       defaultPayMode,
       discountUiConfig,
+      instantCashCheckoutF7,
+      costMaskCipher,
     };
   }, [systemParametersVersion, billingTransactionPolicy]);
 
@@ -2154,9 +2186,53 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     directStockNoRef.current?.focus();
   }, []);
 
-  // Global Keyboard Shortcuts Listener #1
+  // Global Keyboard Shortcuts Listener #1 (Track 1D Zero-Mouse POS Hotkey Layer)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      const targetTag = (targetEl?.tagName || "").toLowerCase();
+      const isTextAreaOrEditable =
+        targetTag === "textarea" || Boolean(targetEl?.isContentEditable);
+      const hasBlockingModal = Boolean(
+        document.querySelector('[role="dialog"]')
+          || showSettlementModal
+          || showPrintModal
+          || showTransactionBrowserModal
+          || showRecallModal
+          || showSmritiItemSearchModal
+          || showF6PromoModal
+          || showDefinePromosModal
+          || showDefineFactorsModal
+          || showLocalHotkeysDlg,
+      );
+
+      if (e.key === "Escape") {
+        if (showTotalsSummaryOverlay) {
+          e.preventDefault();
+          setShowTotalsSummaryOverlay(false);
+          return;
+        }
+        if (showLocalHotkeysDlg) {
+          e.preventDefault();
+          setShowLocalHotkeysDlg(false);
+          return;
+        }
+      }
+
+      if (e.key === "F9" && !hasBlockingModal) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowTotalsSummaryOverlay((prev) => !prev);
+        return;
+      }
+
+      if (isTextAreaOrEditable && !e.altKey && !e.ctrlKey && !/^F\d{1,2}$/.test(e.key)) {
+        return;
+      }
+      if (hasBlockingModal && e.key !== "Escape") {
+        return;
+      }
+
       // F2 handled by F2DispatcherProvider (F2 Universal Lookup Architecture v2).
       // This screen registers via useF2Screen() above. No screen-level F2 handler.
       if (e.key === "F11") {
@@ -2181,15 +2257,31 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       } else if (e.altKey && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
         setShowDefineFactorsModal(true);
-      } else if (e.key === "F4" || (e.altKey && e.key === "6")) {
+      } else if (e.key === "F4") {
         e.preventDefault();
         setTransactionBrowserTab("INVOICES");
         setTransactionBrowserInvoiceStatus(undefined);
         setTransactionBrowserOpenVersion(version => version + 1);
         setShowTransactionBrowserModal(true);
+      } else if (e.altKey && e.key === "6") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (onOpenReprint) {
+          onOpenReprint();
+        } else {
+          handleReprintInvoice();
+        }
+      } else if (e.altKey && (e.key === "h" || e.key === "H")) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowLocalHotkeysDlg(true);
       } else if (e.key === "F7") {
         e.preventDefault();
-        handleExactCashSettlementRef.current?.();
+        if (shoperBillingFlags.instantCashCheckoutF7) {
+          handleExactCashSettlementRef.current?.();
+        } else {
+          openSettlement();
+        }
       } else if (e.key === "F8") {
         e.preventDefault();
         openSettlement();
@@ -2252,11 +2344,27 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         handleVoidInvoice();
       } else if ((e.ctrlKey && (e.key === "r" || e.key === "R")) || (e.altKey && e.key === "3")) {
         e.preventDefault();
-        handleReturnInvoice();
+        if (onOpenReferencedReturn) {
+          onOpenReferencedReturn();
+        } else {
+          handleReturnInvoice();
+        }
+      } else if (e.altKey && e.key === "5") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (onOpenBlindReturn) {
+          onOpenBlindReturn();
+        } else {
+          handleReturnInvoice();
+        }
       } else if (e.altKey && (e.key === "m" || e.key === "M")) {
         e.preventDefault();
         customerInputRef.current?.focus();
         customerInputRef.current?.select();
+      } else if (e.ctrlKey && e.shiftKey && (e.key === "o" || e.key === "O")) {
+        e.preventDefault();
+        e.stopPropagation();
+        onOpenCashDrawer?.();
       } else if (e.ctrlKey && (e.key === "p" || e.key === "P")) {
         e.preventDefault();
         e.stopPropagation();
@@ -2266,7 +2374,30 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [items, headerState, lastCompletedInvoice, activeItemSearchField, hasGstProfile, selectedRowIndex, editingLineId]);
+  }, [
+    items,
+    headerState,
+    lastCompletedInvoice,
+    activeItemSearchField,
+    hasGstProfile,
+    selectedRowIndex,
+    editingLineId,
+    shoperBillingFlags.instantCashCheckoutF7,
+    showSettlementModal,
+    showPrintModal,
+    showTransactionBrowserModal,
+    showRecallModal,
+    showSmritiItemSearchModal,
+    showF6PromoModal,
+    showDefinePromosModal,
+    showDefineFactorsModal,
+    showTotalsSummaryOverlay,
+    showLocalHotkeysDlg,
+    onOpenReprint,
+    onOpenReferencedReturn,
+    onOpenBlindReturn,
+    onOpenCashDrawer,
+  ]);
 
   const handleSelectCustomer = (c: Customer | null) => {
     if (sourceBillingSelection && c?.id !== sourceBillingSelection.prepared.customer_id) {
@@ -4730,6 +4861,23 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           : result;
       }
 
+      // Redeem any Credit Note tender rows atomically against the saved exchange invoice
+      const cnTenderRows = effectiveTenderRows.filter(
+        (t) => t.mode === "CREDIT_NOTE" && Boolean(t.refNo)
+      );
+      for (const cnRow of cnTenderRows) {
+        try {
+          await SalesReturnService.redeemCreditNote(cnRow.refNo, saved.id, cnRow.amount);
+          onExchangeCreditNoteConsumed?.(cnRow.refNo);
+        } catch (cnErr: any) {
+          onNotification?.(
+            "Credit Note Redemption Warning",
+            cnErr?.message || `Invoice saved, but Credit Note ${cnRow.refNo} redemption did not complete.`,
+            "error"
+          );
+        }
+      }
+
       const completedInvoice = {
         invoiceId: saved.id,
         invoiceNumber: saved.invoice_no || "",
@@ -4764,6 +4912,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       };
 
       setLastCompletedInvoice(completedInvoice);
+      window.dispatchEvent(new CustomEvent("smriti:till-cash-updated"));
       setShowSettlementModal(false);
       setShowPrintModal(true);
       void openCanonicalInvoicePrint(saved.id);
@@ -5140,10 +5289,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             <span>Recall{suspendedBills.length > 0 ? ` (${suspendedBills.length})` : ""}</span>
           </button>
 
-          {/* Direct 1-Click Return */}
+          {/* Direct 1-Click Sales Return (With Bill Ref [Alt+3] / Blind [Alt+5]) */}
           <button
             type="button"
-            onClick={handleReturnInvoice}
+            onClick={() => (onOpenReferencedReturn ? onOpenReferencedReturn() : handleReturnInvoice())}
             className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer shadow-2xs"
             title="Sales Return / Credit Note (Alt+3)"
           >
@@ -5275,6 +5424,71 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       <FileText size={14} className="text-emerald-600" />
                       <span>Close Cashier Shift (EOD)</span>
                     </button>
+                  )}
+                  {(onOpenReferencedReturn || onOpenBlindReturn || onOpenCashDrawer || onOpenCashLift || onOpenTillReprint || onOpenAmendTender) && (
+                    <>
+                      <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
+                      {onOpenReferencedReturn && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenReferencedReturn(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <RotateCcw size={14} className="text-amber-600" />
+                          <span>Sales Return — With Bill (Alt+3)</span>
+                        </button>
+                      )}
+                      {onOpenBlindReturn && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenBlindReturn(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <RotateCcw size={14} className="text-rose-600" />
+                          <span>Sales Return — Without Bill (Alt+5)</span>
+                        </button>
+                      )}
+                      {onOpenCashDrawer && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenCashDrawer(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <Package size={14} className="text-amber-600" />
+                          <span>Open Cash Drawer (Ctrl+Shift+O)</span>
+                        </button>
+                      )}
+                      {onOpenCashLift && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenCashLift(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <Banknote size={14} className="text-emerald-600" />
+                          <span>Cash Lift / Inter-Till Transfer</span>
+                        </button>
+                      )}
+                      {onOpenTillReprint && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenTillReprint(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <Printer size={14} className="text-blue-600" />
+                          <span>Reprint Till Slips</span>
+                        </button>
+                      )}
+                      {onOpenAmendTender && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenAmendTender(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <CreditCard size={14} className="text-indigo-600" />
+                          <span>Amend Invoice Payment Mode</span>
+                        </button>
+                      )}
+                    </>
                   )}
                   <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
                   <button
@@ -5422,29 +5636,36 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           {/* Active Shift Badge (Live Shift & Register State — never hardcoded) */}
           {(() => {
             const liveShiftRegister = resolveLiveShiftRegisterState(shifts, profiles);
+            const activeShiftObj = shifts.find((s) => String(s.status || "").toUpperCase() === "OPEN") || null;
             const shiftText = liveShiftRegister.isUnavailable
               ? `${liveShiftRegister.registerLabel} · unknown`
               : liveShiftRegister.isShiftOpen
                 ? `${liveShiftRegister.registerLabel} · Shift Active`
                 : `${liveShiftRegister.registerLabel} · ${liveShiftRegister.shiftLabel}`;
             return (
-              <div
-                onClick={() => onOpenShiftManager?.()}
-                data-testid="billing-shift-register-badge"
-                className={`hidden lg:flex items-center gap-1.5 border px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition shadow-2xs ${
-                  liveShiftRegister.isShiftOpen
-                    ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
-                    : "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100"
-                }`}
-                title="Register & Shift Status (Click to inspect)"
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    liveShiftRegister.isShiftOpen ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
-                  }`}
+              <>
+                <TillCashStatusBadge
+                  shiftId={activeShiftObj?.id || null}
+                  onTriggerCashLift={onOpenCashLift}
                 />
-                <span>{shiftText}</span>
-              </div>
+                <div
+                  onClick={() => onOpenShiftManager?.()}
+                  data-testid="billing-shift-register-badge"
+                  className={`hidden lg:flex items-center gap-1.5 border px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition shadow-2xs ${
+                    liveShiftRegister.isShiftOpen
+                      ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
+                      : "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100"
+                  }`}
+                  title="Register & Shift Status (Click to inspect)"
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      liveShiftRegister.isShiftOpen ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+                    }`}
+                  />
+                  <span>{shiftText}</span>
+                </div>
+              </>
             );
           })()}
 
@@ -6364,12 +6585,36 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   <span><strong>Stock:</strong> {selectedItemProductMeta.stockQty} {selectedItemProductMeta.uom}</span>
                   <span>•</span>
                   <span><strong>MRP:</strong> ₹{selectedItemProductMeta.mrp.toFixed(2)}</span>
-                  {!(isB2cRetailSale || (currentUser?.role && /^(cashier|sales\s*executive)$/i.test(currentUser.role.trim()))) && (
-                    <>
-                      <span>•</span>
-                      <span><strong>Cost:</strong> ₹{selectedItemProductMeta.costPrice.toFixed(2)}</span>
-                    </>
-                  )}
+                  {(() => {
+                    const encodedCost = encodeCostPrice(
+                      selectedItemProductMeta.costPrice,
+                      shoperBillingFlags.costMaskCipher,
+                    );
+                    const allowRaw = !isB2cRetailSale && canViewRawCost(currentUser?.role);
+                    if (allowRaw) {
+                      return (
+                        <>
+                          <span>•</span>
+                          <span>
+                            <strong>Cost:</strong> ₹{selectedItemProductMeta.costPrice.toFixed(2)}
+                            {encodedCost ? ` (${encodedCost})` : ""}
+                          </span>
+                        </>
+                      );
+                    }
+                    if (encodedCost) {
+                      return (
+                        <>
+                          <span>•</span>
+                          <span title="Masked Cost Code (PolicyCostMaskCipher)">
+                            <strong>Cost Code:</strong>{" "}
+                            <span className="font-mono font-bold tracking-wider">{encodedCost}</span>
+                          </span>
+                        </>
+                      );
+                    }
+                    return null;
+                  })()}
                   <span>•</span>
                   <span><strong>Size/Color:</strong> {selectedItemProductMeta.size}/{selectedItemProductMeta.color}</span>
                   <span>•</span>
@@ -7617,6 +7862,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         netAmount={summaryTotals.netAmount}
         transaction={headerState.transaction === "Credit" ? "Credit" : "Cash"}
         defaultPaymentMode={shoperBillingFlags.defaultPayMode}
+        activeExchangeCreditNote={activeExchangeCreditNote}
         onCompleteSettlement={handleCompleteSettlement}
         onSuspendBill={handleSuspendInvoice}
         onClose={() => setShowSettlementModal(false)}
@@ -8218,6 +8464,68 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
           initialSection={localHelpState.section}
           onClose={() => setLocalHelpState((prev) => ({ ...prev, open: false }))}
         />
+      )}
+
+      {/* Track 1D: F9 Live Bill Totals Summary Overlay */}
+      {showTotalsSummaryOverlay && (
+        <div
+          role="dialog"
+          aria-label="Live Bill Totals Summary (F9)"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          onClick={() => setShowTotalsSummaryOverlay(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-slate-300 bg-white p-5 text-xs text-slate-800 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#00288e]">Bill Totals Summary [F9]</h3>
+                <p className="text-[11px] text-slate-500">
+                  {headerState.docPrefix}-{headerState.docNo} · {summaryTotals.itemCount} line(s)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTotalsSummaryOverlay(false)}
+                className="rounded px-2 py-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                Esc
+              </button>
+            </div>
+            <div className="space-y-1.5 font-mono">
+              <div className="flex justify-between">
+                <span>Gross Sales Value</span>
+                <span>₹{summaryTotals.salesValue.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-emerald-700">
+                <span>Item Discounts</span>
+                <span>-₹{summaryTotals.itemDiscount.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-emerald-700">
+                <span>Bill Discount</span>
+                <span>-₹{summaryTotals.billDiscount.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>GST / Tax Total</span>
+                <span>+₹{summaryTotals.totalTax.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Round Off</span>
+                <span>{summaryTotals.roundOff < 0 ? `-₹${Math.abs(summaryTotals.roundOff).toFixed(2)}` : `₹${summaryTotals.roundOff.toFixed(2)}`}</span>
+              </div>
+              <div className="mt-2 flex justify-between border-t border-slate-300 pt-2 text-sm font-bold text-[#00288e]">
+                <span>NET PAYABLE</span>
+                <span>₹{summaryTotals.netAmount.toFixed(2)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Track 1D: Alt+H POS Hotkeys Guide */}
+      {showLocalHotkeysDlg && (
+        <SmritiProPosHotkeysDlg onClose={() => setShowLocalHotkeysDlg(false)} />
       )}
     </div>
   );

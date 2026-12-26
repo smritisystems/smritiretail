@@ -27,7 +27,8 @@ const HOTKEY_GROUPS = [
       { key: "Alt + 2", desc: "Void / Cancel a bill (Manager PIN gated for shrinkage control)" },
       { key: "Alt + 3", desc: "Record sales return WITH reference (GST Sec. 15 bundle clawback)" },
       { key: "Alt + 5", desc: "Record sales return WITHOUT reference (blind return)" },
-      { key: "Alt + 6", desc: "Quick reprint last receipt or browse past documents" },
+      { key: "Alt + 6", desc: "Open Reprint Dialog (Bills, Returns & Till Slips)" },
+      { key: "Ctrl + Shift + O", desc: "Audited No-Sale Cash Drawer Kick" },
       { key: "F12", desc: "Park active cart (4-hr auto-expire) or Recall suspended bill" },
       { key: "Alt + H", desc: "Show Hotkeys and shortcuts reference guide" }
     ]
@@ -35,26 +36,27 @@ const HOTKEY_GROUPS = [
   {
     category: "Payment & Settlement",
     items: [
-      { key: "F7", desc: "Exact Cash settlement and immediate confirmation" },
+      { key: "F7", desc: "Instant Exact Cash checkout (or Cash Settlement when param OFF)" },
       { key: "F8", desc: "Open Multi-Tender Settlement modal (Split payment)" },
-      { key: "F9", desc: "Display and toggle bill total values breakdown" },
-      { key: "F10", desc: "Instant Settle & Print Tax Invoice receipt" }
+      { key: "F9", desc: "Toggle Live Bill Totals & GST Breakdown Summary Overlay" },
+      { key: "Ctrl + P", desc: "Print / Preview (Tax Invoice & Fast 40/80-Col Thermal ESC/POS)" }
     ]
   },
   {
-    category: "Header & Customer Search",
+    category: "Header & Item Lookup",
     items: [
+      { key: "F11", desc: "Focus Barcode / Stock No input from anywhere on screen" },
+      { key: "F2", desc: "Context-sensitive lookup (Item / Customer / Recall Document)" },
       { key: "Alt + M", desc: "Mid-bill Customer switch with auto promotion re-evaluation" },
-      { key: "F2", desc: "Open Customer Browse & Universal Lookup Window" },
-      { key: "F12 / Alt + S", desc: "Hold / Suspend current active cart to queue (4-hr expire)" },
-      { key: "Alt + R", desc: "Recall suspended bills or sales advice slips" },
-      { key: "Alt + I", desc: "Open CSV Import window" }
+      { key: "Ctrl + R", desc: "Recall suspended bills or sales advice slips" },
+      { key: "F6 / Alt + P", desc: "Promotional Discounts / Sales Promos Master" }
     ]
   },
   {
     category: "Direct Entry Grid Navigation",
     items: [
       { key: "Enter", desc: "Accept item from Direct Entry Grid into Item Details Grid" },
+      { key: "F3 / Ctrl + D", desc: "Focus Quantity input / Delete selected cart row" },
       { key: "Tab", desc: "Advance focus between Stock No, Qty, Rate, and Disc cells" }
     ]
   }

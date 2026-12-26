@@ -94,6 +94,8 @@ const CommissionWorkspaceTab = lazy(() => import("../hr/CommissionWorkspaceTab.t
 const PriceRevisionStudioWorkspace = lazy(() => import("../pricing/PriceRevisionStudioWorkspace.tsx").then(m => ({ default: m.PriceRevisionStudioWorkspace })));
 const SalesFactorsStudioTab = lazy(() => import("../pricing/SalesFactorsStudioTab.tsx").then(m => ({ default: m.SalesFactorsStudioTab })));
 const CostTruthDashboardTab = lazy(() => import("../finance/CostTruthDashboardTab.tsx").then(m => ({ default: m.CostTruthDashboardTab })));
+const CardClearingWorkspace = lazy(() => import("../finance/CardClearingWorkspace.tsx").then(m => ({ default: m.CardClearingWorkspace })));
+const CreditSaleSettlementWorkspace = lazy(() => import("../finance/CreditSaleSettlementWorkspace.tsx").then(m => ({ default: m.CreditSaleSettlementWorkspace })));
 const GstTaxMappingStudio = lazy(() => import("../catalogue/GstTaxMappingStudio.tsx").then(m => ({ default: m.GstTaxMappingStudio })));
 const PaymentModesStudio = lazy(() => import("../catalogue/PaymentModesStudio.tsx").then(m => ({ default: m.PaymentModesStudio })));
 const MerchandiseHierarchyTab = lazy(() => import("../catalogue/MerchandiseHierarchyTab.tsx").then(m => ({ default: m.MerchandiseHierarchyTab })));
@@ -944,6 +946,81 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
         <CorporateCustomer360
           onBack={() => setActiveTab("customer-master")}
         />
+      );
+    case "till-open-drawer":
+      return (
+        <BillingWorkspace
+          products={products}
+          profiles={profiles}
+          shifts={shifts}
+          currentUser={currentUser}
+          onRefreshData={fetchSystemState}
+          onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
+          initialMode="RETAIL_POS"
+          initialOpenModal="OPEN_DRAWER"
+        />
+      );
+    case "till-reprint":
+      return (
+        <BillingWorkspace
+          products={products}
+          profiles={profiles}
+          shifts={shifts}
+          currentUser={currentUser}
+          onRefreshData={fetchSystemState}
+          onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
+          initialMode="RETAIL_POS"
+          initialOpenModal="TILL_REPRINT"
+        />
+      );
+    case "change-payment-mode":
+      return (
+        <BillingWorkspace
+          products={products}
+          profiles={profiles}
+          shifts={shifts}
+          currentUser={currentUser}
+          onRefreshData={fetchSystemState}
+          onNotification={addNotification}
+          isStandaloneTab={Boolean(isStandaloneTab)}
+          initialMode="RETAIL_POS"
+          initialOpenModal="AMEND_TENDER"
+        />
+      );
+    case "cc-submission":
+      return <CardClearingWorkspace key="cc-sub" initialTab="SUBMISSION" onNotification={addNotification} />;
+    case "cc-realisation":
+      return <CardClearingWorkspace key="cc-real" initialTab="REALISATION" onNotification={addNotification} />;
+    case "credit-sale-opening":
+      return <CreditSaleSettlementWorkspace key="cs-open" initialTab="OPENING_BALANCE" onNotification={addNotification} />;
+    case "credit-sale-clear-cn":
+      return <CreditSaleSettlementWorkspace key="cs-cn" initialTab="CLEAR_CN" onNotification={addNotification} />;
+    case "fran-payments-ho":
+    case "fran-outstanding":
+    case "fran-payin-slip":
+    case "service-order":
+    case "walkin-entry":
+    case "sales-advice-slips":
+    case "item-tracker":
+    case "remote-item-search":
+    case "sup-data-rebuild":
+    case "sup-cost-variance":
+    case "sup-year-end":
+    case "sup-reopen-day":
+    case "sup-db-archival":
+    case "sup-item-reclass":
+    case "sup-tax-recompute":
+      return (
+        <div className="p-6 max-w-xl mx-auto mt-10 bg-white dark:bg-[#191c1e] border border-[#c4c5d5] dark:border-[#444653] rounded-xl text-xs space-y-2">
+          <div className="font-bold text-sm text-[#191c1d] dark:text-white">
+            Module Disabled by Feature Flag ({tabId})
+          </div>
+          <p className="text-[#565e74] dark:text-[#bec6e0]">
+            This workflow is scheduled for a later phase and is disabled in the current release.
+          </p>
+        </div>
       );
     default:
       return <div className="p-4 text-theme-muted font-mono text-xs">Tab {tabId} not found.</div>;

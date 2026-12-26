@@ -43,6 +43,11 @@ interface SmritiInvoiceSettlementModalProps {
   netAmount: number;
   transaction?: "Credit" | "Cash";
   defaultPaymentMode?: PaymentMode;
+  activeExchangeCreditNote?: {
+    creditNoteNo: string;
+    amount: number;
+    reuseAllowed?: boolean;
+  } | null;
   onCompleteSettlement: (payments: SettlementPaymentRow[], totalTendered: number, changeDue: number, denominations?: CashDenominationState) => void;
   onSuspendBill?: () => void;
   onClose: () => void;
@@ -56,6 +61,7 @@ export const SmritiInvoiceSettlementModal: React.FC<SmritiInvoiceSettlementModal
   netAmount,
   transaction = "Cash",
   defaultPaymentMode = "Cash",
+  activeExchangeCreditNote = null,
   onCompleteSettlement,
   onSuspendBill,
   onClose
@@ -128,15 +134,39 @@ export const SmritiInvoiceSettlementModal: React.FC<SmritiInvoiceSettlementModal
           defaultPaymentMode && defaultPaymentMode !== "Credit" && defaultPaymentMode !== "On Account"
             ? defaultPaymentMode
             : "Cash";
-        setPayments([
-          {
-            id: "pay-" + Date.now(),
-            mode: initialMode,
-            refNo: "",
-            amount: netAmount,
-            bankDetails: ""
+        if (activeExchangeCreditNote && activeExchangeCreditNote.amount > 0) {
+          const cnApplied = Math.min(netAmount, activeExchangeCreditNote.amount);
+          const balanceDue = Math.max(0, Math.round((netAmount - cnApplied) * 100) / 100);
+          const rows: SettlementPaymentRow[] = [
+            {
+              id: "pay-cn-" + Date.now(),
+              mode: "Credit Note",
+              refNo: activeExchangeCreditNote.creditNoteNo,
+              amount: cnApplied,
+              bankDetails: "Exchange Credit Note",
+            },
+          ];
+          if (balanceDue > 0) {
+            rows.push({
+              id: "pay-bal-" + Date.now(),
+              mode: initialMode,
+              refNo: "",
+              amount: balanceDue,
+              bankDetails: "",
+            });
           }
-        ]);
+          setPayments(rows);
+        } else {
+          setPayments([
+            {
+              id: "pay-" + Date.now(),
+              mode: initialMode,
+              refNo: "",
+              amount: netAmount,
+              bankDetails: ""
+            }
+          ]);
+        }
       }
       setDenominations({
         d2000: 0,

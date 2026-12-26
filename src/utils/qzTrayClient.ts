@@ -355,3 +355,53 @@ export async function dispatchToQzTray(
     };
   }
 }
+
+/**
+ * Track 1D: Fast zero-PDF ESC/POS raw thermal receipt dispatch over QZ Tray.
+ * Accepts either a pre-built base64 ESC/POS byte stream (from backend thermal DSL)
+ * or a plain ESC/POS command string.
+ */
+export async function dispatchRawEscPosReceiptViaQz(options: {
+  escposBase64?: string;
+  plainEscPos?: string;
+  printerName?: string;
+}): Promise<QzDispatchResult> {
+  if (!isQzTrayEnabled()) {
+    return {
+      success: false,
+      message: "QZ Tray printing is disabled in frontend environment.",
+      error: "QZ_DISABLED",
+    };
+  }
+  const conn = await connectQzTray();
+  if (!conn.connected) {
+    return {
+      success: false,
+      message: `QZ Tray not running (${conn.error || "Offline"}).`,
+      error: conn.error || "QZ_OFFLINE",
+    };
+  }
+  try {
+    const printer = options.printerName || (await qz.printers.getDefault());
+    if (!printer) {
+      throw new Error("No thermal printer found or configured as OS default.");
+    }
+    const config = qz.configs.create(printer, { encoding: "UTF-8" });
+    const rawItem = options.escposBase64
+      ? { type: "raw", format: "command", flavor: "base64", data: options.escposBase64 }
+      : { type: "raw", format: "command", flavor: "plain", data: options.plainEscPos || "" };
+    await qz.print(config, [rawItem]);
+    return {
+      success: true,
+      message: `Thermal receipt dispatched to "${printer}" via fast ESC/POS.`,
+      printerName: printer,
+    };
+  } catch (err: any) {
+    const detail = err?.message || String(err);
+    return {
+      success: false,
+      message: `Fast thermal print failed: ${detail}`,
+      error: detail,
+    };
+  }
+}

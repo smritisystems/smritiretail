@@ -45,6 +45,7 @@ from . import (
     metadata,
     numbering,
     pos,
+    pos_tills,
     physical_stock,
     product_identity,
     product_resolution,
@@ -69,5 +70,7 @@ from . import (
     gift_cards,
     einvoice,
     store_day,
+    clearing,
+    credit_settlement,
 )
 

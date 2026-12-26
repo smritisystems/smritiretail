@@ -42,6 +42,8 @@ class ProductBase(BaseModel):
     style_code: Optional[str] = Field(None, max_length=100)
     buying_price: Optional[Decimal] = None
     cost_price: Optional[Decimal] = None
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     sku: Optional[str] = Field(None, max_length=100)
     hsn_code: Optional[str] = Field("0000", max_length=15, description="HSN Code")
     pricing_mode: Optional[str] = "Fixed"
@@ -259,6 +261,8 @@ class ProductUpdate(BaseModel):
     style_code: Optional[str] = None
     buying_price: Optional[Decimal] = None
     cost_price: Optional[Decimal] = None
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     sku: Optional[str] = None
     hsn_code: Optional[str] = None
     pricing_mode: Optional[str] = None
@@ -470,6 +474,8 @@ class StockMovementResponse(BaseModel):
     selling_price: Optional[Decimal] = None
     buying_price: Optional[Decimal] = None
     cost_price: Optional[Decimal] = None
+    cost_code: Optional[str] = None
+    cost_masked: bool = False
     total_value: Optional[Decimal] = None
     in_qty: Optional[Decimal] = None
     out_qty: Optional[Decimal] = None

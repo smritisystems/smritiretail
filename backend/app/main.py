@@ -100,9 +100,12 @@ from .api.v1 import (
     payments,
     payment_modes,
     chain_stores,
+    clearing,
+    credit_settlement,
     pdt,
     physical_stock,
     pos,
+    pos_tills,
     pricing,
     procurement_phase2,
     product_identity,
@@ -465,6 +468,9 @@ _ROUTER_REGISTRY = [
 
     # --- POS ---
     (pos,                   "",                      ["POS Shift"]),
+    (pos_tills,             "/pos/tills",            ["POS Till Accountability"]),
+    (clearing,              "/clearing",             ["Card Acquirer Clearing"]),
+    (credit_settlement,     "/credit-settlements",   ["Credit Sale & CN Settlement"]),
 
     # --- Masters & Configuration ---
     (localization,                          "",                      ["Control Plane Reference Data & Localization"]),
