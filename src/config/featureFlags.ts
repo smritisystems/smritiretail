@@ -22,11 +22,11 @@ export const FEATURE_FLAGS = {
   ENABLE_TILL_CASH_CONTROLS: true,
   ENABLE_CHANGE_PAYMENT_MODE: true,
 
-  // Phase 2 (Planned — hidden by default)
-  ENABLE_CC_BATCH_CLEARING: false,
+  // Phase 2 & 3 (Active Clearing & Credit Settlement Workflows)
+  ENABLE_CC_BATCH_CLEARING: true,
   ENABLE_FRANCHISEE_REMITTANCE: false,
-  ENABLE_CREDIT_SALE_CLEAR_CN: false,
-  ENABLE_CREDIT_SALE_OPENING: false,
+  ENABLE_CREDIT_SALE_CLEAR_CN: true,
+  ENABLE_CREDIT_SALE_OPENING: true,
   ENABLE_SERVICE_ORDER: false,
   ENABLE_WALKIN_REGISTER: false,
   ENABLE_SALES_ADVICE_SLIPS: false,

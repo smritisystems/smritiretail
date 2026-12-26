@@ -70,5 +70,7 @@ from . import (
     gift_cards,
     einvoice,
     store_day,
+    clearing,
+    credit_settlement,
 )
 

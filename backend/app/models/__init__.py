@@ -43,7 +43,12 @@ from .purchase import (
     SupplierQuotation, SupplierQuotationItem,
 )
 from .pos import CashRegister, Shift, ShiftCashTransaction, TillDrawerEvent
-from .payment_ledger import PaymentTransaction, InvoicePaymentAmendment
+from .payment_ledger import (
+    PaymentTransaction,
+    InvoicePaymentAmendment,
+    CardClearingBatch,
+    CardClearingBatchItem,
+)
 from .product_identity import BarcodeProvider, IdentityRule, ProductIdentity
 from .user_assignment import UserCompanyAssignment, UserBranchAssignment
 from .workflow import WorkflowEvent

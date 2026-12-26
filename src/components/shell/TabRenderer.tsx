@@ -94,6 +94,8 @@ const CommissionWorkspaceTab = lazy(() => import("../hr/CommissionWorkspaceTab.t
 const PriceRevisionStudioWorkspace = lazy(() => import("../pricing/PriceRevisionStudioWorkspace.tsx").then(m => ({ default: m.PriceRevisionStudioWorkspace })));
 const SalesFactorsStudioTab = lazy(() => import("../pricing/SalesFactorsStudioTab.tsx").then(m => ({ default: m.SalesFactorsStudioTab })));
 const CostTruthDashboardTab = lazy(() => import("../finance/CostTruthDashboardTab.tsx").then(m => ({ default: m.CostTruthDashboardTab })));
+const CardClearingWorkspace = lazy(() => import("../finance/CardClearingWorkspace.tsx").then(m => ({ default: m.CardClearingWorkspace })));
+const CreditSaleSettlementWorkspace = lazy(() => import("../finance/CreditSaleSettlementWorkspace.tsx").then(m => ({ default: m.CreditSaleSettlementWorkspace })));
 const GstTaxMappingStudio = lazy(() => import("../catalogue/GstTaxMappingStudio.tsx").then(m => ({ default: m.GstTaxMappingStudio })));
 const PaymentModesStudio = lazy(() => import("../catalogue/PaymentModesStudio.tsx").then(m => ({ default: m.PaymentModesStudio })));
 const MerchandiseHierarchyTab = lazy(() => import("../catalogue/MerchandiseHierarchyTab.tsx").then(m => ({ default: m.MerchandiseHierarchyTab })));
@@ -988,12 +990,16 @@ export const renderTabNode = (tabId: string, ctx: TabRendererContextProps): Reac
         />
       );
     case "cc-submission":
+      return <CardClearingWorkspace key="cc-sub" initialTab="SUBMISSION" onNotification={addNotification} />;
     case "cc-realisation":
+      return <CardClearingWorkspace key="cc-real" initialTab="REALISATION" onNotification={addNotification} />;
+    case "credit-sale-opening":
+      return <CreditSaleSettlementWorkspace key="cs-open" initialTab="OPENING_BALANCE" onNotification={addNotification} />;
+    case "credit-sale-clear-cn":
+      return <CreditSaleSettlementWorkspace key="cs-cn" initialTab="CLEAR_CN" onNotification={addNotification} />;
     case "fran-payments-ho":
     case "fran-outstanding":
     case "fran-payin-slip":
-    case "credit-sale-opening":
-    case "credit-sale-clear-cn":
     case "service-order":
     case "walkin-entry":
     case "sales-advice-slips":

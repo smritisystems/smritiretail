@@ -220,21 +220,24 @@ describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () 
     const visibleEntries = flattenMenuSearchCatalog(filtered);
     const visibleIds = new Set(visibleEntries.map((e) => e.moduleId));
 
-    // Active Track 1B/1C items MUST be visible and routed to canonical IDs
+    // Active Track 1B/1C and Phase 3 items MUST be visible and routed to canonical IDs
     expect(FEATURE_FLAGS.ENABLE_TILL_CASH_CONTROLS).toBe(true);
     expect(FEATURE_FLAGS.ENABLE_CHANGE_PAYMENT_MODE).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_CC_BATCH_CLEARING).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_CREDIT_SALE_CLEAR_CN).toBe(true);
+    expect(FEATURE_FLAGS.ENABLE_CREDIT_SALE_OPENING).toBe(true);
     expect(visibleIds.has('till-open-drawer')).toBe(true);
     expect(visibleIds.has('till-reprint')).toBe(true);
     expect(visibleIds.has('change-payment-mode')).toBe(true);
+    expect(visibleIds.has('cc-submission')).toBe(true);
+    expect(visibleIds.has('cc-realisation')).toBe(true);
+    expect(visibleIds.has('credit-sale-clear-cn')).toBe(true);
 
-    // Unimplemented Phase 2/3 items MUST be hidden by default
+    // Unimplemented Phase 3+ items MUST still be hidden by default
     const hiddenModules = [
-      'cc-submission',
-      'cc-realisation',
       'fran-payments-ho',
       'fran-payin-slip',
       'fran-outstanding',
-      'credit-sale-clear-cn',
       'service-order',
       'walkin-entry',
       'sup-item-reclass',

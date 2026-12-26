@@ -13,7 +13,7 @@ Classification: Internal
 """
 
 from datetime import datetime, timezone
-from sqlalchemy import CheckConstraint, Column, String, Numeric, ForeignKey, DateTime, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Column, Date, String, Numeric, ForeignKey, DateTime, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from ..db.base import Base, BaseEntity
 
@@ -86,3 +86,66 @@ class InvoicePaymentAmendment(Base):
     amended_by             = Column(String(50), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     supervisor_auth_id     = Column(String(50), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     created_at             = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class CardClearingBatch(BaseEntity):
+    """
+    Acquirer clearing batch tracking POS Card / Digital tender submission and bank realisation.
+    Transitions PaymentTransaction.status from SUCCESS -> SUBMITTED -> REALISED so
+    ChangePaymentMode automatically locks submitted slips against post-submission tampering.
+    """
+    __tablename__ = "card_clearing_batches"
+    __table_args__ = (
+        UniqueConstraint("company_id", "batch_no", name="uq_cc_batches_comp_no"),
+        CheckConstraint(
+            "total_gross_amount > 0 AND expected_mdr_amount >= 0 AND expected_net_amount >= 0",
+            name="ck_cc_batches_non_neg_amounts",
+        ),
+        CheckConstraint(
+            "status IN ('SUBMITTED', 'REALISED', 'DISPUTED', 'CANCELLED')",
+            name="ck_cc_batches_status",
+        ),
+    )
+
+    batch_no             = Column(String(80), nullable=False, index=True)
+    acquirer_name        = Column(String(120), nullable=False)
+    payment_mode_id      = Column(String(50), ForeignKey("payment_modes.id", ondelete="SET NULL"), nullable=True)
+    submission_date      = Column(Date, nullable=False, default=lambda: datetime.now(timezone.utc).date())
+    submitted_by         = Column(String(50), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    total_gross_amount   = Column(Numeric(15, 2), nullable=False)
+    expected_mdr_amount  = Column(Numeric(15, 2), nullable=False, default=0.00)
+    expected_net_amount  = Column(Numeric(15, 2), nullable=False)
+    realised_amount      = Column(Numeric(15, 2), nullable=True)
+    mdr_variance_amount  = Column(Numeric(15, 2), nullable=False, default=0.00)
+    bank_reference_no    = Column(String(100), nullable=True)
+    realisation_date     = Column(Date, nullable=True)
+    realised_by          = Column(String(50), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    status               = Column(String(30), nullable=False, default="SUBMITTED")
+    remarks              = Column(Text, nullable=True)
+
+    items = relationship("CardClearingBatchItem", back_populates="batch", cascade="all, delete-orphan")
+
+
+class CardClearingBatchItem(BaseEntity):
+    """Individual card slip / payment transaction line inside an acquirer clearing batch."""
+    __tablename__ = "card_clearing_batch_items"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "payment_tx_id", name="uq_cc_batch_items_tx"),
+        CheckConstraint(
+            "line_status IN ('SUBMITTED', 'REALISED', 'SHORT_PAID', 'HOLD')",
+            name="ck_cc_batch_items_status",
+        ),
+    )
+
+    batch_id        = Column(String(50), ForeignKey("card_clearing_batches.id", ondelete="CASCADE"), nullable=False, index=True)
+    payment_tx_id   = Column(String(50), ForeignKey("payment_transactions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    invoice_id      = Column(String(50), ForeignKey("sales_invoices.id", ondelete="SET NULL"), nullable=True)
+    gross_amount    = Column(Numeric(15, 2), nullable=False)
+    mdr_pct         = Column(Numeric(6, 4), nullable=False, default=0.0000)
+    mdr_amount      = Column(Numeric(15, 2), nullable=False, default=0.00)
+    net_expected    = Column(Numeric(15, 2), nullable=False)
+    realised_amount = Column(Numeric(15, 2), nullable=True)
+    line_status     = Column(String(25), nullable=False, default="SUBMITTED")
+    remarks         = Column(Text, nullable=True)
+
+    batch = relationship("CardClearingBatch", back_populates="items")
