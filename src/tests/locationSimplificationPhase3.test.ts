@@ -99,6 +99,8 @@ describe("Phase 3 — Unified Stores & Godowns Setup + Multi-Godown Stock Matrix
     );
     expect(invViewSrc).not.toContain("Single-Location Canonical");
     expect(invViewSrc).toContain("toggle-rpt-godown-matrix");
+    expect(invViewSrc).toContain("PAGE_SIZE = 50");
+    expect(invViewSrc).toContain(".slice(0, 10)");
 
     const navSrc = fs.readFileSync(
       path.resolve("src/components/shell/navigationAccess.ts"),

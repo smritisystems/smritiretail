@@ -38,12 +38,41 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
 }) => {
   const locationUi = useLocationUiConfig();
   const caption = locationUi.locationCaption || "Godown";
-  const reportWarehouses: Array<{ id: string; code: string; name: string }> = Array.isArray(
+  const allReportWarehouses: Array<{ id: string; code: string; name: string; is_default_for_branch?: boolean }> = Array.isArray(
     genericReportData?.warehouses
   )
     ? genericReportData.warehouses
     : [];
   const [showGodownMatrix, setShowGodownMatrix] = useState<boolean>(true);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const PAGE_SIZE = 50;
+
+  // Keep matrix columns focused & fast: prefer godowns holding stock or marked default (max 10 columns)
+  const reportWarehouses = React.useMemo(() => {
+    if (allReportWarehouses.length <= 10) return allReportWarehouses;
+    const activeStockByWh = new Map<string, number>();
+    for (const s of filteredStockLines) {
+      for (const [whId, qty] of Object.entries(s.warehouseQtys || {})) {
+        const n = Number(qty || 0);
+        if (n > 0) activeStockByWh.set(whId, (activeStockByWh.get(whId) || 0) + n);
+      }
+    }
+    return [...allReportWarehouses]
+      .sort((a, b) => {
+        const defDiff = Number(Boolean(b.is_default_for_branch)) - Number(Boolean(a.is_default_for_branch));
+        if (defDiff !== 0) return defDiff;
+        return (activeStockByWh.get(b.id) || 0) - (activeStockByWh.get(a.id) || 0);
+      })
+      .slice(0, 10);
+  }, [allReportWarehouses, filteredStockLines]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredStockLines.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedStockLines = React.useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredStockLines.slice(start, start + PAGE_SIZE);
+  }, [filteredStockLines, safePage]);
+
   const matrixActive = showGodownMatrix && reportWarehouses.length > 0;
 
   return (
@@ -114,7 +143,10 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
                     {reportSearchQuery && (
                       <button
                         type="button"
-                        onClick={() => setReportSearchQuery("")}
+                        onClick={() => {
+                          setReportSearchQuery("");
+                          setCurrentPage(1);
+                        }}
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-theme-muted hover:text-theme-body text-xs"
                       >
                         ×
@@ -146,14 +178,14 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-theme-divider/40">
-                      {filteredStockLines.length === 0 ? (
+                      {paginatedStockLines.length === 0 ? (
                         <tr>
                           <td colSpan={8 + (matrixActive ? reportWarehouses.length + 1 : 0)} className="p-8 text-center text-theme-muted">
                             No inventory items found matching search criteria.
                           </td>
                         </tr>
                       ) : (
-                        filteredStockLines.map((s: any) => (
+                        paginatedStockLines.map((s: any) => (
                           <tr key={s.key} className="hover:bg-theme-surface-hover transition-colors">
                             <td className="p-3 font-mono font-bold text-purple-400 whitespace-nowrap">{s.articleNo}</td>
                             <td className="p-3 text-theme-body font-medium">{s.productName}</td>
@@ -230,6 +262,37 @@ export const InventoryAndMatrixViews: React.FC<InventoryAndMatrixViewsProps> = (
                     )}
                   </table>
                 </div>
+                {filteredStockLines.length > PAGE_SIZE && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-theme-surface-2 border border-theme-divider rounded-xl text-xs">
+                    <span className="text-theme-muted font-mono">
+                      Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredStockLines.length)} of {filteredStockLines.length} items
+                      {allReportWarehouses.length > reportWarehouses.length && matrixActive
+                        ? ` · Top ${reportWarehouses.length} active ${caption.toLowerCase()}s of ${allReportWarehouses.length}`
+                        : ""}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                        className="px-2.5 py-1 rounded-lg border border-theme-divider bg-theme-surface-1 font-semibold disabled:opacity-40 cursor-pointer"
+                      >
+                        Prev
+                      </button>
+                      <span className="px-2 font-mono font-bold">
+                        Page {safePage} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                        className="px-2.5 py-1 rounded-lg border border-theme-divider bg-theme-surface-1 font-semibold disabled:opacity-40 cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
