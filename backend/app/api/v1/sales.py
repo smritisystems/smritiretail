@@ -29,6 +29,11 @@ from ...schemas.sales import (
     SalesReturnPreviewResponse,
     EWayBillCreate, EWayBillResponse,
 )
+from ...services.payment_amendment_svc import (
+    ChangePaymentModeRequest,
+    ChangePaymentModeResponse,
+    PaymentAmendmentService,
+)
 
 from ...repositories.sales import SalesInvoiceRepository
 from ...repositories.customer import CustomerRepository
@@ -1162,6 +1167,24 @@ async def list_eway_bills(
 ):
     """List all registered E-Way Bills / dispatch records."""
     return await SalesRouterService.list_eway_bills(db, tenant_ctx)
+
+
+@router.post(
+    "/invoices/{invoice_id}/change-payment-mode",
+    response_model=ChangePaymentModeResponse,
+    summary="Supervised Post-Bill Change Payment Mode",
+)
+async def change_invoice_payment_mode(
+    invoice_id: str,
+    req: ChangePaymentModeRequest,
+    db: AsyncSession = Depends(get_company_db),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    current_user: User = Depends(require_role(UserRole.CASHIER, UserRole.MANAGER, UserRole.SYSADMIN)),
+):
+    """Amend invoice tender post-billing with StoreDay/GL/Clearing locks and supervisor override."""
+    return await PaymentAmendmentService(db, tenant_ctx).change_payment_mode(
+        invoice_id, req, user_id=current_user.id
+    )
 
 
 @router.get("/channel-capabilities", summary="Get Sales Channel Capabilities")

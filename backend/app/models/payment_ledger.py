@@ -13,10 +13,9 @@ Classification: Internal
 """
 
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Numeric, Boolean, Integer, ForeignKey, DateTime, Text, text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Column, String, Numeric, ForeignKey, DateTime, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
-from sqlalchemy.dialects.postgresql import JSONB
-from ..db.base import BaseEntity
+from ..db.base import Base, BaseEntity
 
 
 class PaymentTransaction(BaseEntity):
@@ -58,3 +57,32 @@ class PaymentAllocation(BaseEntity):
 
     # Relationships
     payment = relationship("PaymentTransaction", back_populates="allocations")
+
+
+class InvoicePaymentAmendment(Base):
+    """
+    Immutable audit log for supervised post-bill invoice payment mode amendments.
+    Preserves original PaymentTransaction alongside compensating reversal and new tender rows.
+    """
+    __tablename__ = "invoice_payment_amendments"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_inv_pmt_amend_positive_amount"),
+        CheckConstraint("length(trim(reason)) > 0", name="ck_inv_pmt_amend_nonempty_reason"),
+    )
+
+    id                     = Column(String(50), primary_key=True)
+    company_id             = Column(String(50), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True)
+    branch_id              = Column(String(50), ForeignKey("branches.id", ondelete="RESTRICT"), nullable=True)
+    invoice_id             = Column(String(50), ForeignKey("sales_invoices.id", ondelete="RESTRICT"), nullable=False, index=True)
+    original_payment_tx_id = Column(String(50), ForeignKey("payment_transactions.id", ondelete="RESTRICT"), nullable=False)
+    reversal_payment_tx_id = Column(String(50), ForeignKey("payment_transactions.id", ondelete="RESTRICT"), nullable=False)
+    new_payment_tx_id      = Column(String(50), ForeignKey("payment_transactions.id", ondelete="RESTRICT"), nullable=False)
+    old_payment_mode_id    = Column(String(50), ForeignKey("payment_modes.id", ondelete="RESTRICT"), nullable=True)
+    new_payment_mode_id    = Column(String(50), ForeignKey("payment_modes.id", ondelete="RESTRICT"), nullable=True)
+    old_payment_mode       = Column(String(40), nullable=False)
+    new_payment_mode       = Column(String(40), nullable=False)
+    amount                 = Column(Numeric(15, 2), nullable=False)
+    reason                 = Column(Text, nullable=False)
+    amended_by             = Column(String(50), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    supervisor_auth_id     = Column(String(50), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at             = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))

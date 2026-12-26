@@ -61,6 +61,9 @@ const SmritiProPosCashMovementsModal = React.lazy(() =>
 const SmritiProPosReprintDlg = React.lazy(() =>
   import("./propos/ProPosReprintDlg.tsx").then((m) => ({ default: m.SmritiProPosReprintDlg }))
 );
+const ProPosAmendTenderModal = React.lazy(() =>
+  import("./propos/ProPosAmendTenderModal.tsx").then((m) => ({ default: m.ProPosAmendTenderModal }))
+);
 import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
 import {
   Receipt,
@@ -179,6 +182,8 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   const [reprintInitialDocType, setReprintInitialDocType] = useState<"BILL" | "RETURN" | "TILL">(
     initialOpenModal === "TILL_REPRINT" ? "TILL" : "BILL",
   );
+  const [showAmendTenderModal, setShowAmendTenderModal] = useState<boolean>(initialOpenModal === "AMEND_TENDER");
+  const [amendInvoiceTarget, setAmendInvoiceTarget] = useState<any>(null);
   // REC-07: Secondary toolbar overflow menu
   const [showOverflowMenu, setShowOverflowMenu] = useState<boolean>(false);
 
@@ -189,6 +194,7 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
       setReprintInitialDocType("TILL");
       setShowTillReprintModal(true);
     }
+    if (initialOpenModal === "AMEND_TENDER") setShowAmendTenderModal(true);
   }, [initialOpenModal]);
 
   // Clock ticker
@@ -483,6 +489,10 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                 setReprintInitialDocType("TILL");
                 setShowTillReprintModal(true);
               }}
+              onOpenAmendTender={() => {
+                setAmendInvoiceTarget(null);
+                setShowAmendTenderModal(true);
+              }}
             />
           </div>
         )}
@@ -646,7 +656,27 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
             onReprintBill={(docType, docNo) => {
               showToast("Reprint Dispatched", `${docType} slip ${docNo} prepared for thermal/A4 output.`, "info");
             }}
+            onAmendTender={(inv) => {
+              setAmendInvoiceTarget(inv);
+              setShowAmendTenderModal(true);
+            }}
             onClose={() => setShowTillReprintModal(false)}
+          />
+        )}
+
+        {showAmendTenderModal && (
+          <ProPosAmendTenderModal
+            isOpen={showAmendTenderModal}
+            invoice={amendInvoiceTarget}
+            onClose={() => {
+              setShowAmendTenderModal(false);
+              setAmendInvoiceTarget(null);
+            }}
+            onAmended={() => {
+              window.dispatchEvent(new CustomEvent("smriti:till-cash-updated"));
+              onRefreshData?.();
+            }}
+            onNotification={(t, m, ty) => showToast(t, m, ty)}
           />
         )}
       </Suspense>
