@@ -20,9 +20,19 @@ import { motion } from "motion/react";
 import {
   MessageCircle, Mail, Printer, FileBarChart, Clock, Download, Database,
   ChevronDown, Share2, TableProperties, Hash, RefreshCw, ArrowLeft, Code,
-  Terminal, FileSpreadsheet, SlidersHorizontal,
+  Terminal, FileSpreadsheet, SlidersHorizontal, Calendar, Store, Play,
 } from "lucide-react";
 import { recordAuditAction } from "../../../lib/apiFetchV1";
+import { useLocationUiConfig } from "../../../utils/locationPreferences";
+import { getSmritiReportSpec, SMRITI_REPORT_SPECS } from "../smritiReportRegistry";
+
+export interface ReportCriteriaState {
+  viewMode: "detail" | "summary";
+  stockFilter: "all" | "positive" | "zero" | "negative";
+  valuationBasis: "cost" | "selling";
+  includeVoid: boolean;
+  warehouseId: string;
+}
 
 export interface ReportViewerToolbarProps {
   selectedReport: any;
@@ -45,6 +55,14 @@ export interface ReportViewerToolbarProps {
   genericReportData: any;
   filters: any;
   setFilters: React.Dispatch<React.SetStateAction<any>>;
+  activeDatePreset?: "today" | "yesterday" | "week" | "month" | "all" | "custom";
+  setDatePreset?: (p: "today" | "yesterday" | "week" | "month" | "all") => void;
+  setActiveDatePreset?: (p: "today" | "yesterday" | "week" | "month" | "all" | "custom") => void;
+  activeStoreName?: string;
+  availableWarehouses?: Array<{ id: string; code?: string; name: string }>;
+  criteriaState?: ReportCriteriaState;
+  setCriteriaState?: React.Dispatch<React.SetStateAction<ReportCriteriaState>>;
+  onSwitchReport?: (reportId: string) => void;
   showNotification: (type: "success" | "error" | "info", text: string) => void;
 }
 
@@ -69,13 +87,28 @@ export const ReportViewerToolbar: React.FC<ReportViewerToolbarProps> = ({
   genericReportData,
   filters,
   setFilters,
+  activeDatePreset = "all",
+  setDatePreset,
+  setActiveDatePreset,
+  activeStoreName = "Main Store",
+  availableWarehouses = [],
+  criteriaState,
+  setCriteriaState,
+  onSwitchReport,
   showNotification,
 }) => {
+  const locationUi = useLocationUiConfig();
+  const caption = locationUi.locationCaption || "Godown";
+  const reportSpec = getSmritiReportSpec(selectedReport?.id);
+  const siblingReports = reportSpec
+    ? Object.values(SMRITI_REPORT_SPECS).filter((s) => s.reportGroup === reportSpec.reportGroup)
+    : [];
+
   return (
     <>
           {/* Enhanced Action Toolbar */}
-          <div className="bg-theme-surface-1 border border-theme-divider rounded-2xl p-4 shadow-xl flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-3">
+          <div className="bg-theme-surface-1 border border-theme-divider rounded-2xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-3 flex-wrap">
               <button
                 id="report-viewer-back-to-hub-btn"
                 onClick={() => {
@@ -87,16 +120,38 @@ export const ReportViewerToolbar: React.FC<ReportViewerToolbarProps> = ({
                 title="Return to Reporting Center Hub"
               >
                 <ArrowLeft size={14} />
-                <span>← Back to Reporting Center</span>
+                <span>Back to Hub</span>
               </button>
               <div>
-                <h3 className="text-sm font-bold text-theme-body flex items-center gap-2">
-                  {selectedReport.title}
-                </h3>
-                <p className="text-[10px] text-theme-muted">
-                  Interactive transaction matrices with multi-stage drilling
+                <div className="flex items-center gap-2 flex-wrap">
+                  {reportSpec?.menuPath && (
+                    <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                      {reportSpec.menuPath}
+                    </span>
+                  )}
+                  <h3 className="text-sm font-bold text-theme-body">
+                    {selectedReport.title}
+                  </h3>
+                  <span className="text-[10px] font-mono text-theme-muted">#{selectedReport.id}</span>
+                </div>
+                <p className="text-[11px] text-theme-muted mt-0.5">
+                  {reportSpec?.description || selectedReport?.description || "Live transactional register with totals & export"}
                 </p>
               </div>
+              {onSwitchReport && siblingReports.length > 1 && (
+                <select
+                  aria-label="Switch Report in Group"
+                  value={selectedReport.id}
+                  onChange={(e) => onSwitchReport(e.target.value)}
+                  className="ml-1 px-2.5 py-1.5 rounded-lg border border-theme-divider bg-theme-surface-2 text-xs font-semibold text-theme-body focus:outline-none focus:border-blue-500 cursor-pointer"
+                >
+                  {siblingReports.map((s) => (
+                    <option key={s.reportId} value={s.reportId}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             {/* Universal Controls */}
@@ -104,13 +159,14 @@ export const ReportViewerToolbar: React.FC<ReportViewerToolbarProps> = ({
 
               <button
                 type="button"
+                id="report-viewer-run-f8-btn"
                 onClick={() => setReportRefreshKey((key) => key + 1)}
                 disabled={loadingReports}
-                className="px-3 py-2 bg-theme-primary/10 border border-theme-primary/30 hover:bg-theme-primary/20 text-theme-primary rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Reload this report from the database"
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                title="View / Refresh live data from PostgreSQL (F8)"
               >
-                <RefreshCw size={13} className={loadingReports ? "animate-spin" : ""} />
-                Refresh Data
+                {loadingReports ? <RefreshCw size={13} className="animate-spin" /> : <Play size={13} />}
+                <span>{loadingReports ? "Loading..." : "View / Run (F8)"}</span>
               </button>
 
               {/* Customize in Report Builder Button */}
@@ -284,52 +340,215 @@ export const ReportViewerToolbar: React.FC<ReportViewerToolbarProps> = ({
             </motion.div>
           )}
 
-          {/* Table Filters for detailed views */}
-          <div className="bg-theme-surface-1 border border-theme-divider rounded-2xl p-4 shadow-md grid grid-cols-1 md:grid-cols-4 gap-3 shrink-0 text-xs">
-            <div className="space-y-1">
-              <label className="text-theme-muted font-bold">START DATE</label>
-              <input
-                type="date"
-                value={filters.startDate}
-                onChange={(e) => setFilters({...filters, startDate: e.target.value})}
-                className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg px-2.5 py-1.5 text-theme-body focus:outline-none focus:border-blue-500"
-              />
+          {/* SMRITI Retail OS Selection Criteria Bar */}
+          <div className="bg-theme-surface-1 border border-theme-divider rounded-2xl p-4 shadow-xs space-y-3 shrink-0 text-xs">
+            {/* Row 1: Date Presets & Location Scope */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {(!reportSpec || reportSpec.criteria.supportsDateRange) ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-theme-muted uppercase flex items-center gap-1 mr-1">
+                    <Calendar size={13} className="text-blue-600" /> Period:
+                  </span>
+                  {setDatePreset && (
+                    <div className="inline-flex items-center gap-1 bg-theme-surface-2 p-0.5 rounded-lg border border-theme-divider">
+                      {(["today", "yesterday", "week", "month", "all"] as const).map((preset) => {
+                        const labels = {
+                          today: "Today",
+                          yesterday: "Yesterday",
+                          week: "7 Days",
+                          month: "This Month",
+                          all: "FY 2026-27",
+                        };
+                        const active = activeDatePreset === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setDatePreset(preset)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                              active
+                                ? "bg-blue-600 text-white shadow-2xs font-bold"
+                                : "text-theme-muted hover:text-theme-body"
+                            }`}
+                          >
+                            {labels[preset]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-1.5 ml-1">
+                    <input
+                      type="date"
+                      aria-label="From Date"
+                      value={filters.startDate}
+                      onChange={(e) => {
+                        setActiveDatePreset?.("custom");
+                        setFilters({ ...filters, startDate: e.target.value });
+                      }}
+                      className="bg-theme-surface-2 border border-theme-divider rounded-lg px-2 py-1 text-theme-body font-mono text-[11px] focus:outline-none focus:border-blue-500"
+                    />
+                    <span className="text-theme-muted">to</span>
+                    <input
+                      type="date"
+                      aria-label="To Date"
+                      value={filters.endDate}
+                      onChange={(e) => {
+                        setActiveDatePreset?.("custom");
+                        setFilters({ ...filters, endDate: e.target.value });
+                      }}
+                      className="bg-theme-surface-2 border border-theme-divider rounded-lg px-2 py-1 text-theme-body font-mono text-[11px] focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 text-xs text-theme-muted font-mono">
+                  <Calendar size={13} className="text-blue-600" />
+                  <span>As on Current Business State ({new Date().toLocaleDateString("en-IN")})</span>
+                </div>
+              )}
+
+              {/* Location / Godown Scope */}
+              <div className="flex items-center gap-2">
+                {locationUi.locationApplicable ? (
+                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-theme-muted">
+                    <Store size={13} className="text-blue-600" />
+                    <span>{caption}:</span>
+                    <select
+                      value={criteriaState?.warehouseId || "ALL"}
+                      onChange={(e) =>
+                        setCriteriaState?.((prev) => ({ ...prev, warehouseId: e.target.value }))
+                      }
+                      className="bg-theme-surface-2 border border-theme-divider rounded-lg px-2.5 py-1 text-xs font-semibold text-theme-body focus:outline-none focus:border-blue-500 cursor-pointer"
+                    >
+                      <option value="ALL">All {caption}s</option>
+                      {availableWarehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} {w.code ? `(${w.code})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-theme-surface-2 border border-theme-divider text-[11px] font-semibold text-theme-body">
+                    <Store size={12} className="text-blue-600" />
+                    <span>{activeStoreName}</span>
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="space-y-1">
-              <label className="text-theme-muted font-bold">END DATE</label>
-              <input
-                type="date"
-                value={filters.endDate}
-                onChange={(e) => setFilters({...filters, endDate: e.target.value})}
-                className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg px-2.5 py-1.5 text-theme-body focus:outline-none focus:border-blue-500"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-theme-muted font-bold">PRODUCT GROUP</label>
-              <select
-                value={filters.productGroup}
-                onChange={(e) => setFilters({...filters, productGroup: e.target.value})}
-                className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg px-2.5 py-1.5 text-theme-body focus:outline-none focus:border-blue-500 cursor-pointer"
-              >
-                <option value="All">All Categories</option>
-                <option value="Apparel">Apparel only</option>
-                <option value="Footwear">Footwear only</option>
-                <option value="Accessories">Accessories only</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="text-theme-muted font-bold">PAYMENT TYPE</label>
-              <select
-                value={filters.paymentMode}
-                onChange={(e) => setFilters({...filters, paymentMode: e.target.value})}
-                className="w-full bg-theme-surface-2 border border-theme-divider rounded-lg px-2.5 py-1.5 text-theme-body focus:outline-none focus:border-blue-500 cursor-pointer"
-              >
-                <option value="All">All Modes (Cash/UPI/Card)</option>
-                <option value="Cash">Cash Only</option>
-                <option value="UPI">UPI Only</option>
-                <option value="Card">Card Only</option>
-              </select>
-            </div>
+
+            {/* Row 2: Dynamic SMRITI Retail OS Domain Options */}
+            {(reportSpec?.criteria.supportsViewMode ||
+              reportSpec?.criteria.supportsStockFilter ||
+              reportSpec?.criteria.supportsValuationBasis ||
+              reportSpec?.criteria.supportsIncludeVoid ||
+              reportSpec?.criteria.supportsPaymentMode) &&
+              criteriaState &&
+              setCriteriaState && (
+                <div className="flex flex-wrap items-center gap-4 pt-2.5 border-t border-theme-divider/60">
+                  {reportSpec.criteria.supportsViewMode && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-theme-muted uppercase">Report By:</span>
+                      <div className="inline-flex rounded-lg border border-theme-divider bg-theme-surface-2 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setCriteriaState((p) => ({ ...p, viewMode: "detail" }))}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                            criteriaState.viewMode === "detail"
+                              ? "bg-theme-surface-1 text-blue-700 font-bold shadow-2xs"
+                              : "text-theme-muted"
+                          }`}
+                        >
+                          {reportSpec.criteria.viewModeLabels?.detail || "Detailed"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCriteriaState((p) => ({ ...p, viewMode: "summary" }))}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                            criteriaState.viewMode === "summary"
+                              ? "bg-theme-surface-1 text-blue-700 font-bold shadow-2xs"
+                              : "text-theme-muted"
+                          }`}
+                        >
+                          {reportSpec.criteria.viewModeLabels?.summary || "Summary"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {reportSpec.criteria.supportsStockFilter && (
+                    <label className="flex items-center gap-1.5 text-[11px] font-bold text-theme-muted uppercase">
+                      <span>Stock:</span>
+                      <select
+                        value={criteriaState.stockFilter}
+                        onChange={(e) =>
+                          setCriteriaState((p) => ({
+                            ...p,
+                            stockFilter: e.target.value as ReportCriteriaState["stockFilter"],
+                          }))
+                        }
+                        className="bg-theme-surface-2 border border-theme-divider rounded-lg px-2 py-1 text-xs font-semibold text-theme-body cursor-pointer"
+                      >
+                        <option value="all">All Items</option>
+                        <option value="positive">Positive Stock (&gt; 0)</option>
+                        <option value="zero">Zero Balance (= 0)</option>
+                        <option value="negative">Negative Balance (&lt; 0)</option>
+                      </select>
+                    </label>
+                  )}
+
+                  {reportSpec.criteria.supportsValuationBasis && (
+                    <label className="flex items-center gap-1.5 text-[11px] font-bold text-theme-muted uppercase">
+                      <span>Value Based:</span>
+                      <select
+                        value={criteriaState.valuationBasis}
+                        onChange={(e) =>
+                          setCriteriaState((p) => ({
+                            ...p,
+                            valuationBasis: e.target.value as "cost" | "selling",
+                          }))
+                        }
+                        className="bg-theme-surface-2 border border-theme-divider rounded-lg px-2 py-1 text-xs font-semibold text-theme-body cursor-pointer"
+                      >
+                        <option value="cost">By Cost Price</option>
+                        <option value="selling">By Selling Price</option>
+                      </select>
+                    </label>
+                  )}
+
+                  {reportSpec.criteria.supportsPaymentMode && (
+                    <label className="flex items-center gap-1.5 text-[11px] font-bold text-theme-muted uppercase">
+                      <span>Tender:</span>
+                      <select
+                        value={filters.paymentMode}
+                        onChange={(e) => setFilters({ ...filters, paymentMode: e.target.value })}
+                        className="bg-theme-surface-2 border border-theme-divider rounded-lg px-2 py-1 text-xs font-semibold text-theme-body cursor-pointer"
+                      >
+                        <option value="All">All Tenders</option>
+                        <option value="CASH">Cash Only</option>
+                        <option value="UPI">UPI / QR</option>
+                        <option value="CARD">Card</option>
+                        <option value="CREDIT">Credit</option>
+                      </select>
+                    </label>
+                  )}
+
+                  {reportSpec.criteria.supportsIncludeVoid && (
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-theme-body cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={criteriaState.includeVoid}
+                        onChange={(e) =>
+                          setCriteriaState((p) => ({ ...p, includeVoid: e.target.checked }))
+                        }
+                        className="rounded border-theme-divider"
+                      />
+                      <span>Include Void / Cancelled</span>
+                    </label>
+                  )}
+                </div>
+              )}
           </div>
     </>
   );

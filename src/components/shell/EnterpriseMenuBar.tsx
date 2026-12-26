@@ -15,6 +15,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { filterNavigationTree } from "./navigationAccess";
+import { dispatchSmritiReportLaunch } from "../reports/smritiReportRegistry";
 import type { CommandSearchEntry } from "./TopBarCommandSearch";
 
 export interface MenuItemDef {
@@ -862,6 +863,11 @@ export const EnterpriseMenuBar: React.FC<EnterpriseMenuBarProps> = ({
       }
       if (item.moduleId === "dashboard" || item.moduleId === "launchpad") {
         onNavigateHome();
+        return;
+      }
+      const launchedReportId = dispatchSmritiReportLaunch(item.id, item.label);
+      if (launchedReportId) {
+        onSelectModule?.("report-designer");
         return;
       }
       if (item.moduleId && onSelectModule) {

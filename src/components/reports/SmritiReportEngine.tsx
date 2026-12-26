@@ -122,11 +122,13 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
   const [sortColumn, setSortColumn] = useState<string>("");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
-  // Column Visibility Chooser
+  // Column Visibility Chooser & Pagination
   const [showColumnChooser, setShowColumnChooser] = useState<boolean>(false);
   const [visibleColumnKeys, setVisibleColumnKeys] = useState<Record<string, boolean>>({});
   const [showInspector, setShowInspector] = useState<boolean>(true);
   const [isViewSaved, setIsViewSaved] = useState<boolean>(false);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const PAGE_SIZE = 50;
 
   // Asynchronous Prepared Report State (Frappe / ERPNext Pattern)
   const [preparedTaskId, setPreparedTaskId] = useState<string | null>(null);
@@ -291,6 +293,17 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
 
     return list;
   }, [data, searchTerm, selectedStore, selectedStatus, sortColumn, sortDirection]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredData.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedData = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredData.slice(start, start + PAGE_SIZE);
+  }, [filteredData, safePage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedStore, selectedStatus, reportId]);
 
   // Grouped Data Map
   const groupedData = useMemo(() => {
@@ -533,22 +546,22 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
     }
 
     if (col.datatype === "currency") {
-      return <span className="font-semibold text-emerald-400">{formatCurrency(val)}</span>;
+      return <span className="font-semibold text-emerald-600 tabular-nums">{formatCurrency(val)}</span>;
     }
     if (col.datatype === "number") {
-      return <span className="font-semibold text-slate-200">{formatNumber(val)}</span>;
+      return <span className="font-semibold text-theme-body tabular-nums">{formatNumber(val)}</span>;
     }
     if (col.datatype === "date") {
-      return <span className="text-slate-400 font-mono">{formatDate(val)}</span>;
+      return <span className="text-theme-muted font-mono">{formatDate(val)}</span>;
     }
     if (col.datatype === "badge") {
       return (
-        <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase bg-indigo-950 text-indigo-300 border border-indigo-800">
+        <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase bg-indigo-50 text-indigo-700 border border-indigo-200">
           {String(val || "ACTIVE")}
         </span>
       );
     }
-    return <span className="text-slate-300">{String(val)}</span>;
+    return <span className="text-theme-body">{String(val)}</span>;
   };
 
 
@@ -839,8 +852,10 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
           <div>
             <select
               value={selectedStore}
+              onChange={(e) => setSelectedStore(e.target.value)}
+              className="w-full px-3 py-1.5 bg-theme-surface-2 border border-theme-border rounded-lg text-xs text-theme-body focus:outline-none focus:border-theme-primary"
             >
-              <option value="ALL">🏢 All Stores / Sites</option>
+              <option value="ALL">All Stores / Sites</option>
               {uniqueStores.map((st) => (
                 <option key={st} value={st}>
                   Store: {st}
@@ -848,7 +863,6 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
               ))}
             </select>
           </div>
-            <div className={`grid grid-cols-1 ${showInspector ? "xl:grid-cols-[minmax(0,1fr)_248px]" : ""} gap-4 items-start`}>
 
           {/* Status Filter */}
           <div>
@@ -975,6 +989,7 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
       </div>
 
       {/* 3. REPORT DATA GRID & ACCORDION GROUP VIEW */}
+      <div className={`grid grid-cols-1 ${showInspector ? "xl:grid-cols-[minmax(0,1fr)_248px]" : ""} gap-4 items-start`}>
       <div className="bg-theme-surface-1 border border-theme-border rounded-xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           {viewMode === "chart" ? (
@@ -1104,24 +1119,24 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
             /* FLAT TABULAR DATA GRID WITH STICKY GRAND TOTAL */
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-950 text-slate-400 font-mono text-[10px] uppercase border-b border-slate-800 sticky top-0 z-10">
+                <tr className="bg-theme-surface-2 text-theme-muted font-mono text-[10px] uppercase border-b border-theme-divider sticky top-0 z-10">
                   {activeColumns.map((col) => (
                     <th
                       key={col.key}
                       onClick={() => toggleSort(col.key)}
-                      className={`p-3 select-none cursor-pointer hover:text-white transition-colors ${
+                      className={`p-3 select-none cursor-pointer hover:text-theme-body transition-colors ${
                         col.align === "right" ? "text-right" : "text-left"
                       }`}
                     >
                       <div className={`inline-flex items-center gap-1 ${col.align === "right" ? "justify-end" : ""}`}>
                         <span>{col.label}</span>
-                        <ArrowUpDown size={11} className={sortColumn === col.key ? "text-indigo-400" : "text-slate-600"} />
+                        <ArrowUpDown size={11} className={sortColumn === col.key ? "text-theme-primary" : "text-theme-muted/50"} />
                       </div>
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-theme-divider/50">
                 {data.length === 0 ? (
                   <tr>
                     <td colSpan={activeColumns.length} className="p-8 text-center font-sans">
@@ -1129,19 +1144,19 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
                       <div className="mt-1 text-xs text-theme-muted">This report has no records for the selected period.</div>
                     </td>
                   </tr>
-                ) : filteredData.length === 0 ? (
+                ) : paginatedData.length === 0 ? (
                   <tr>
-                    <td colSpan={activeColumns.length} className="p-8 text-center text-slate-500 font-mono text-xs">
+                    <td colSpan={activeColumns.length} className="p-8 text-center text-theme-muted font-mono text-xs">
                       No matching records found for the selected range and filters.
                     </td>
                   </tr>
                 ) : (
-                  filteredData.map((row, idx) => (
-                    <tr key={idx} className="hover:bg-slate-800/50 transition-colors">
+                  paginatedData.map((row, idx) => (
+                    <tr key={idx} className="hover:bg-theme-surface-hover transition-colors">
                       {activeColumns.map((col) => {
                         const val = row[col.key];
                         return (
-                          <td key={col.key} className={`p-3 ${col.align === "right" ? "text-right font-mono" : ""}`}>
+                          <td key={col.key} className={`p-3 ${col.align === "right" ? "text-right font-mono tabular-nums" : ""}`}>
                             {renderCellContent(col, val, row)}
                           </td>
                         );
@@ -1153,10 +1168,10 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
 
               {/* STICKY GRAND TOTAL FOOTER ROW */}
               {showGrandTotal && filteredData.length > 0 && (
-                <tfoot className="sticky bottom-0 z-10 bg-slate-950 border-t-2 border-emerald-500/60 shadow-2xl">
-                  <tr className="font-mono font-bold text-xs text-white">
+                <tfoot className="sticky bottom-0 z-10 bg-theme-surface-2 border-t-2 border-emerald-500/50 shadow-sm">
+                  <tr className="font-mono font-bold text-xs text-theme-body">
                     {activeColumns.map((col, cIdx) => (
-                      <td key={col.key} className={`p-3.5 ${col.align === "right" ? "text-right text-emerald-400 text-sm font-black" : "text-emerald-300"}`}>
+                      <td key={col.key} className={`p-3.5 ${col.align === "right" ? "text-right text-emerald-700 text-sm font-black tabular-nums" : "text-theme-body"}`}>
                         {calculateSummaryCell(filteredData, col, cIdx === 0, "GRAND TOTAL")}
                       </td>
                     ))}
@@ -1167,15 +1182,40 @@ export const SmritiReportEngine: React.FC<SmritiReportEngineProps> = ({
           )}
         </div>
 
-        {/* Table Footer Bar with Entry Count */}
-        <div className="p-3 bg-slate-950 border-t border-slate-800 flex flex-col md:flex-row justify-between items-center text-xs text-slate-400 font-mono">
+        {/* Table Footer Bar with Pagination & Entry Count */}
+        <div className="p-3 bg-theme-surface-2 border-t border-theme-divider flex flex-col md:flex-row justify-between items-center gap-2 text-xs text-theme-muted font-mono">
           <div>
-            Showing <span className="font-bold text-white">{filteredData.length}</span> of{" "}
-            <span className="font-bold text-white">{data.length}</span> total entries
+            Showing{" "}
+            <span className="font-bold text-theme-body">
+              {filteredData.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredData.length)}
+            </span>{" "}
+            of <span className="font-bold text-theme-body">{filteredData.length}</span> filtered ({data.length} total)
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-slate-500">SMRITI Universal Engine v3.30.0 • Totals Configured</span>
-          </div>
+          {filteredData.length > PAGE_SIZE ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded border border-theme-border bg-theme-surface-1 text-theme-body font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                Prev
+              </button>
+              <span className="px-2 font-bold text-theme-body">
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-2.5 py-1 rounded border border-theme-border bg-theme-surface-1 text-theme-body font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          ) : (
+            <span className="text-[10px] text-theme-muted">SMRITI Retail OS Report Engine • Live Totals</span>
+          )}
         </div>
       </div>
 

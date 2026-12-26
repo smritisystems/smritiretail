@@ -6,6 +6,7 @@ export const REPORT_BUSINESS_AREAS = [
     studioIds: [
       'sales_studio',
       'inventory_studio',
+      'cash_studio',
       'purchase_studio',
       'finance_studio',
       'profitability_studio',
@@ -22,6 +23,12 @@ export const REPORT_BUSINESS_AREAS = [
     label: 'Sales',
     icon: 'point_of_sale',
     studioIds: ['sales_studio'],
+  },
+  {
+    id: 'cash_studio',
+    label: 'Cash & Till',
+    icon: 'payments',
+    studioIds: ['cash_studio'],
   },
   {
     id: 'inventory_studio',

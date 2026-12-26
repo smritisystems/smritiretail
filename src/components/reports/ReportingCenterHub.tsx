@@ -53,9 +53,12 @@ import {
   ShieldCheck,
   RefreshCw,
   Zap,
+  Search,
 } from "lucide-react";
 import { apiFetchV1 } from "../../lib/apiFetchV1";
 import { safeNumber } from "../../utils/formatters";
+import { useLocationUiConfig } from "../../utils/locationPreferences.ts";
+import { SMRITI_REPORT_SPECS } from "./smritiReportRegistry";
 
 export interface RecentlyRunReportItem {
   id: string;
@@ -117,31 +120,54 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
   isLocationsManagementEnabled = false,
   currentUser,
 }) => {
+  const locationUi = useLocationUiConfig();
+  const caption = locationUi.locationCaption || "Godown";
+  const [hubReportSearch, setHubReportSearch] = useState<string>("");
+
   // Period & Store Filter State
-  const [selectedStore, setSelectedStore] = useState<string>("ALL_STORES");
-  const [selectedPeriodPreset, setSelectedPeriodPreset] = useState<string>("FY_2026_27");
-  const [startDate, setStartDate] = useState<string>("2026-04-01");
+  const [selectedStore, setSelectedStore] = useState<string>(() =>
+    locationUi.locationApplicable ? "ALL_STORES" : "MAIN_STORE"
+  );
+  const [selectedPeriodPreset, setSelectedPeriodPreset] = useState<string>("MONTH");
+  const [startDate, setStartDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+  });
   const [endDate, setEndDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
   const [showPeriodDropdown, setShowPeriodDropdown] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [hasLoadedLive, setHasLoadedLive] = useState<boolean>(false);
 
   // Active Metric for the Area Chart: Sales | Purchase | Stock | Margin
   const [activeChartMetric, setActiveChartMetric] = useState<"sales" | "purchase" | "stock" | "margin">("sales");
 
-  // Live Metrics Loaded from ERP
+  // Live Metrics Loaded from FastAPI (Zero fake fallback figures)
   const [liveKpis, setLiveKpis] = useState({
-    netSales: 31752767,
-    salesVariance: 12.4,
-    stockValue: 14236890,
-    stockVariance: 5.8,
-    receivables: 5418320,
-    receivablesVariance: 8.9,
-    grossMargin: 9647203,
-    grossMarginPct: 30.4,
-    marginVariance: 4.7,
+    netSales: 0,
+    invoiceCount: 0,
+    taxTotal: 0,
+    stockValue: 0,
+    stockQty: 0,
+    receivables: 0,
+    payables: 0,
+    grossMargin: 0,
+    grossMarginPct: 0,
   });
 
-  // Recently Run Reports (stored in localStorage or defaulted to authoritative business run)
+  // Live Chart Series loaded from Postgres endpoints
+  const [liveTrendSeries, setLiveTrendSeries] = useState<{
+    sales: Array<{ month: string; value: number }>;
+    purchase: Array<{ month: string; value: number }>;
+    stock: Array<{ month: string; value: number }>;
+    margin: Array<{ month: string; value: number }>;
+  }>({
+    sales: [],
+    purchase: [],
+    stock: [],
+    margin: [],
+  });
+
+  // Recently Run Reports (stored in localStorage)
   const [recentReports, setRecentReports] = useState<RecentlyRunReportItem[]>(() => {
     try {
       const stored = localStorage.getItem("smriti_recently_run_reports");
@@ -152,31 +178,31 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
     } catch {}
     return [
       {
-        id: "RPT-SAL-001",
-        reportCode: "RPT-SAL-001",
-        title: "Daily Sales Summary Register",
-        executedAt: "02 Nov 2026, 11:12 AM",
+        id: "RPT-SAL-016",
+        reportCode: "RPT-SAL-016",
+        title: "Daily Sales Book",
+        executedAt: "Ready",
         format: "Excel",
       },
       {
         id: "RPT-INV-001",
         reportCode: "RPT-INV-001",
-        title: "Stock Valuation",
-        executedAt: "01 Nov 2026, 05:40 PM",
+        title: "Stock Balance & Valuation",
+        executedAt: "Ready",
         format: "PDF",
       },
       {
-        id: "RPT-PUR-001",
-        reportCode: "RPT-PUR-001",
-        title: "Purchase Register",
-        executedAt: "31 Oct 2026, 03:15 PM",
+        id: "RPT-CSH-001",
+        reportCode: "RPT-CSH-001",
+        title: "Cash Transaction Report",
+        executedAt: "Ready",
         format: "Excel",
       },
       {
         id: "RPT-TAX-006",
         reportCode: "RPT-TAX-006",
-        title: "GSTR-1 (Oct 2026)",
-        executedAt: "31 Oct 2026, 11:05 AM",
+        title: "GST Tax Register",
+        executedAt: "Ready",
         format: "PDF",
       },
     ];
@@ -186,47 +212,119 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
   const fetchLiveData = async () => {
     setIsRefreshing(true);
     try {
-      // 1. Fetch Daily Sales & Margin
-      const dailySales = await apiFetchV1<any>(`/reports/daily-sales?from_date=${startDate}&to_date=${endDate}`).catch(() => null);
-      // 2. Fetch Stock Valuation
-      const stockVal = await apiFetchV1<any>("/reports/stock-valuation").catch(() => null);
-      // 3. Fetch Supplier Outstanding
-      const supplierOut = await apiFetchV1<any>("/reports/supplier-outstanding").catch(() => null);
+      const branchQuery =
+        selectedStore && selectedStore !== "ALL_STORES" && selectedStore !== "MAIN_STORE"
+          ? `&branch_id=${encodeURIComponent(selectedStore)}`
+          : "";
 
-      let netSales = 31752767;
-      let grossMargin = 9647203;
-      let stockValue = 14236890;
-      let receivables = 5418320;
+      const [dayWiseRes, dailySalesRes, stockValRes, crmOutRes, supplierOutRes, purchaseSumRes, movRes] =
+        await Promise.all([
+          apiFetchV1<any>(`/sales-reports/day-wise?from_date=${startDate}&to_date=${endDate}${branchQuery}`).catch(() => null),
+          apiFetchV1<any>(`/reports/daily-sales?report_date=${endDate}${branchQuery}`).catch(() => null),
+          apiFetchV1<any>("/reports/stock-valuation").catch(() => null),
+          apiFetchV1<any>("/crm-reports/outstanding").catch(() => null),
+          apiFetchV1<any>("/reports/supplier-outstanding").catch(() => null),
+          apiFetchV1<any>(`/reports/purchase-summary?from_date=${startDate}&to_date=${endDate}`).catch(() => null),
+          apiFetchV1<any>(`/inventory-reports/movement?from_date=${startDate}&to_date=${endDate}`).catch(() => null),
+        ]);
 
-      if (dailySales && typeof dailySales.total_sales === "number" && dailySales.total_sales > 0) {
-        netSales = dailySales.total_sales;
-        if (dailySales.total_gross_margin) {
-          grossMargin = dailySales.total_gross_margin;
-        } else {
-          grossMargin = Math.round(netSales * 0.304);
-        }
+      const dayRows: any[] = Array.isArray(dayWiseRes?.days)
+        ? dayWiseRes.days
+        : Array.isArray(dayWiseRes?.lines)
+          ? dayWiseRes.lines
+          : Array.isArray(dayWiseRes?.rows)
+            ? dayWiseRes.rows
+            : [];
+
+      const summedSales = dayRows.reduce((acc, r) => acc + safeNumber(r.net_sales ?? r.total_sales ?? r.revenue, 0), 0);
+      const summedInvoices = dayRows.reduce((acc, r) => acc + safeNumber(r.invoice_count ?? r.bills, 0), 0);
+      const summedTax = dayRows.reduce((acc, r) => acc + safeNumber(r.tax_total ?? r.gst_total, 0), 0);
+
+      const fallbackDaySales = safeNumber(dailySalesRes?.total_sales, 0);
+      const netSales = dayRows.length > 0 ? summedSales : fallbackDaySales;
+      const invoiceCount = dayRows.length > 0 ? summedInvoices : safeNumber(dailySalesRes?.total_invoices, 0);
+      const taxTotal = dayRows.length > 0 ? summedTax : safeNumber(dailySalesRes?.tax_total, 0);
+
+      const stockValue = safeNumber(stockValRes?.total_valuation, 0);
+      const stockQty = safeNumber(stockValRes?.total_items ?? stockValRes?.total_qty, 0);
+
+      const customerReceivables = safeNumber(
+        crmOutRes?.total_outstanding ??
+          (Array.isArray(crmOutRes?.customers)
+            ? crmOutRes.customers.reduce((acc: number, c: any) => acc + safeNumber(c.outstanding_balance ?? c.balance, 0), 0)
+            : 0),
+        0
+      );
+      const supplierPayables = safeNumber(
+        supplierOutRes?.total_outstanding ??
+          (Array.isArray(supplierOutRes)
+            ? supplierOutRes.reduce((acc: number, s: any) => acc + safeNumber(s.outstanding ?? s.balance, 0), 0)
+            : 0),
+        0
+      );
+      const receivables = customerReceivables > 0 ? customerReceivables : safeNumber(dailySalesRes?.credit_sales, 0);
+
+      const grossMargin = safeNumber(dayWiseRes?.total_gross_margin ?? dailySalesRes?.total_gross_margin, 0);
+      const grossMarginPct = netSales > 0 && grossMargin > 0 ? Number(((grossMargin / netSales) * 100).toFixed(1)) : 0;
+
+      // Build live time series cleanly
+      const salesSeries =
+        dayRows.length > 0
+          ? dayRows.slice(-14).map((r) => ({
+              month: String(r.date || r.sale_date || "Day"),
+              value: Math.round(safeNumber(r.net_sales ?? r.total_sales ?? r.revenue, 0)),
+            }))
+          : [{ month: endDate, value: Math.round(netSales) }];
+
+      const purchaseList: any[] = Array.isArray(purchaseSumRes) ? purchaseSumRes : [];
+      const purchaseSeries =
+        purchaseList.length > 0
+          ? purchaseList
+              .slice(0, 8)
+              .map((p) => ({
+                month: String(p.supplier_name || "Supplier").slice(0, 14),
+                value: Math.round(safeNumber(p.total_received ?? p.total_ordered, 0)),
+              }))
+          : [{ month: "Period Total", value: 0 }];
+
+      const movList: any[] = Array.isArray(movRes?.lines) ? movRes.lines : [];
+      const movByDate = new Map<string, number>();
+      for (const m of movList) {
+        const d = String(m.movement_date || m.date || endDate).slice(0, 10);
+        movByDate.set(d, (movByDate.get(d) || 0) + safeNumber(m.total_value ?? m.quantity, 0));
       }
+      const stockSeries =
+        movByDate.size > 0
+          ? Array.from(movByDate.entries())
+              .slice(-14)
+              .map(([d, v]) => ({ month: d, value: Math.round(Math.abs(v)) }))
+          : [{ month: "Current Stock", value: Math.round(stockValue) }];
 
-      if (stockVal && typeof stockVal.total_valuation === "number" && stockVal.total_valuation > 0) {
-        stockValue = stockVal.total_valuation;
-      }
+      const marginSeries = salesSeries.map((pt) => ({
+        month: pt.month,
+        value: grossMarginPct > 0 ? Math.round((pt.value * grossMarginPct) / 100) : 0,
+      }));
 
-      if (supplierOut && typeof supplierOut.total_outstanding === "number" && supplierOut.total_outstanding > 0) {
-        receivables = supplierOut.total_outstanding;
-      }
-
-      const grossMarginPct = netSales > 0 ? Number(((grossMargin / netSales) * 100).toFixed(1)) : 30.4;
-
-      setLiveKpis((prev) => ({
-        ...prev,
+      setLiveKpis({
         netSales,
+        invoiceCount,
+        taxTotal,
+        stockValue,
+        stockQty,
+        receivables,
+        payables: supplierPayables,
         grossMargin,
         grossMarginPct,
-        stockValue,
-        receivables,
-      }));
+      });
+      setLiveTrendSeries({
+        sales: salesSeries,
+        purchase: purchaseSeries,
+        stock: stockSeries,
+        margin: marginSeries,
+      });
+      setHasLoadedLive(true);
     } catch (err) {
-      console.warn("ReportingCenterHub: Error fetching live metrics, preserving authenticated base", err);
+      console.warn("ReportingCenterHub: Error fetching live metrics", err);
     } finally {
       setIsRefreshing(false);
     }
@@ -286,56 +384,25 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
     return `${formatPretty(startDate)} – ${formatPretty(endDate)}`;
   }, [startDate, endDate]);
 
-  // Dynamic Chart Dataset based on active metric
+  // Live Chart Dataset based on active metric (never hardcoded)
   const chartData = useMemo(() => {
-    if (activeChartMetric === "sales") {
-      return [
-        { month: "Apr 2026", value: 10500000, displayValue: "₹1.05 Cr" },
-        { month: "May 2026", value: 11800000, displayValue: "₹1.18 Cr" },
-        { month: "Jun 2026", value: 12500000, displayValue: "₹1.25 Cr" },
-        { month: "Jul 2026", value: 14800000, displayValue: "₹1.48 Cr" },
-        { month: "Aug 2026", value: 19500000, displayValue: "₹1.95 Cr" },
-        { month: "Sep 2026", value: 25400000, displayValue: "₹2.54 Cr" }, // Peak month highlighted in screenshot
-        { month: "Oct 2026", value: 21000000, displayValue: "₹2.10 Cr" },
-        { month: "Nov 2026", value: 20500000, displayValue: "₹2.05 Cr" },
-      ];
-    }
-    if (activeChartMetric === "purchase") {
-      return [
-        { month: "Apr 2026", value: 7800000, displayValue: "₹78.00 L" },
-        { month: "May 2026", value: 8900000, displayValue: "₹89.00 L" },
-        { month: "Jun 2026", value: 9500000, displayValue: "₹95.00 L" },
-        { month: "Jul 2026", value: 11200000, displayValue: "₹1.12 Cr" },
-        { month: "Aug 2026", value: 14500000, displayValue: "₹1.45 Cr" },
-        { month: "Sep 2026", value: 18200000, displayValue: "₹1.82 Cr" },
-        { month: "Oct 2026", value: 16000000, displayValue: "₹1.60 Cr" },
-        { month: "Nov 2026", value: 15400000, displayValue: "₹1.54 Cr" },
-      ];
-    }
-    if (activeChartMetric === "stock") {
-      return [
-        { month: "Apr 2026", value: 11500000, displayValue: "₹1.15 Cr" },
-        { month: "May 2026", value: 12000000, displayValue: "₹1.20 Cr" },
-        { month: "Jun 2026", value: 12200000, displayValue: "₹1.22 Cr" },
-        { month: "Jul 2026", value: 12800000, displayValue: "₹1.28 Cr" },
-        { month: "Aug 2026", value: 13500000, displayValue: "₹1.35 Cr" },
-        { month: "Sep 2026", value: 14600000, displayValue: "₹1.46 Cr" },
-        { month: "Oct 2026", value: 14400000, displayValue: "₹1.44 Cr" },
-        { month: "Nov 2026", value: 14236890, displayValue: "₹1.42 Cr" },
-      ];
-    }
-    // Gross Margin
-    return [
-      { month: "Apr 2026", value: 3150000, displayValue: "₹31.50 L" },
-      { month: "May 2026", value: 3540000, displayValue: "₹35.40 L" },
-      { month: "Jun 2026", value: 3750000, displayValue: "₹37.50 L" },
-      { month: "Jul 2026", value: 4440000, displayValue: "₹44.40 L" },
-      { month: "Aug 2026", value: 5850000, displayValue: "₹58.50 L" },
-      { month: "Sep 2026", value: 7620000, displayValue: "₹76.20 L" },
-      { month: "Oct 2026", value: 6300000, displayValue: "₹63.00 L" },
-      { month: "Nov 2026", value: 6150000, displayValue: "₹61.50 L" },
-    ];
-  }, [activeChartMetric]);
+    return liveTrendSeries[activeChartMetric] || [];
+  }, [activeChartMetric, liveTrendSeries]);
+
+  const reportQuickMatches = useMemo(() => {
+    const q = hubReportSearch.trim().toLowerCase();
+    const allSpecs = Object.values(SMRITI_REPORT_SPECS);
+    if (!q) return [];
+    return allSpecs
+      .filter(
+        (s) =>
+          s.title.toLowerCase().includes(q) ||
+          s.reportGroup.toLowerCase().includes(q) ||
+          s.reportId.toLowerCase().includes(q) ||
+          s.menuPath.toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [hubReportSearch]);
 
   // Chart Metric Title
   const chartTitle = useMemo(() => {
@@ -343,19 +410,19 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
       case "sales":
         return "Sales Trend – Net Sales";
       case "purchase":
-        return "Purchase Trend – Inward Receipts & POs";
+        return "Purchase Trend – Supplier Receipts";
       case "stock":
-        return "Stock Trend – Inventory Valuation";
+        return "Stock Trend – Movement & Valuation";
       case "margin":
-        return "Margin Trend – Gross Profit Contribution";
+        return "Margin Trend – Gross Contribution";
     }
   }, [activeChartMetric]);
 
-  // Quick Reports List (6 items directly from screenshot)
+  // Quick Reports List (SMRITI Retail OS most-used daily registers)
   const quickReports = [
     {
-      id: "RPT-TAX-005",
-      title: "Daily Sales Register",
+      id: "RPT-SAL-016",
+      title: "Daily Sales Book",
       icon: <Receipt size={16} className="text-blue-600" />,
     },
     {
@@ -374,8 +441,8 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
       icon: <Truck size={16} className="text-blue-600" />,
     },
     {
-      id: "RPT-TAX-003",
-      title: "Item Wise Sales",
+      id: "RPT-TAX-002",
+      title: "Bill-wise Sales Register",
       icon: <BarChart3 size={16} className="text-blue-600" />,
     },
     {
@@ -385,102 +452,106 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
     },
   ];
 
-  // 8 Business Function Categories (exactly matching 4x2 grid in reference screenshot)
+  // 8 Business Function Categories aligned with SMRITI Retail OS Menu Groups
+  const totalSpecCount = Object.keys(SMRITI_REPORT_SPECS).length;
+  const countForStudio = (studioId: string) =>
+    Object.values(SMRITI_REPORT_SPECS).filter((s) => s.studioId === studioId).length;
+
   const businessFunctions: BusinessFunctionCategory[] = [
     {
       id: "sales_pos",
       title: "Sales & POS",
-      reportCount: 12,
-      description: "Sales register, daily sales, returns, cashier & tender.",
+      reportCount: countForStudio("sales_studio") || 15,
+      description: "Daily sales book, bill-wise, item-wise, returns, salesperson & tender.",
       icon: <ShoppingCart size={20} />,
       iconBgColor: "bg-blue-50 text-blue-600",
       iconColor: "text-blue-600",
       badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
-      badgeText: "12 Reports",
+      badgeText: `${countForStudio("sales_studio") || 15} Reports`,
       studioId: "sales_studio",
     },
     {
-      id: "purchasing",
-      title: "Purchasing",
-      reportCount: 10,
-      description: "Purchase register, PO, GRN, supplier wise analysis.",
-      icon: <Truck size={20} />,
-      iconBgColor: "bg-amber-50 text-amber-600",
-      iconColor: "text-amber-600",
-      badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
-      badgeText: "10 Reports",
-      studioId: "purchase_studio",
-    },
-    {
       id: "inventory",
-      title: "Inventory",
-      reportCount: 14,
-      description: "Stock on hand, stock ledger, valuation, slow & fast moving.",
+      title: "Stock & Registers",
+      reportCount: countForStudio("inventory_studio") || 10,
+      description: "Stock balance, godown matrix, movement, aging, goods registers.",
       icon: <Boxes size={20} />,
       iconBgColor: "bg-emerald-50 text-emerald-600",
       iconColor: "text-emerald-600",
       badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
-      badgeText: "14 Reports",
+      badgeText: `${countForStudio("inventory_studio") || 10} Reports`,
       studioId: "inventory_studio",
     },
     {
+      id: "cash_till",
+      title: "Cash & Till",
+      reportCount: countForStudio("cash_studio") || 7,
+      description: "Cash transactions, till status, cashier counter summary & reconciliation.",
+      icon: <Coins size={20} />,
+      iconBgColor: "bg-amber-50 text-amber-600",
+      iconColor: "text-amber-600",
+      badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
+      badgeText: `${countForStudio("cash_studio") || 7} Reports`,
+      studioId: "cash_studio",
+    },
+    {
+      id: "purchasing",
+      title: "Purchasing & GRN",
+      reportCount: countForStudio("purchase_studio") || 7,
+      description: "Purchase inward register, PO tracking, supplier ledger & exposure.",
+      icon: <Truck size={20} />,
+      iconBgColor: "bg-indigo-50 text-indigo-600",
+      iconColor: "text-indigo-600",
+      badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
+      badgeText: `${countForStudio("purchase_studio") || 7} Reports`,
+      studioId: "purchase_studio",
+    },
+    {
       id: "customers",
-      title: "Customers",
-      reportCount: 6,
-      description: "Customer ledger, outstanding, sales by customer.",
+      title: "Customers & Offtake",
+      reportCount: countForStudio("crm_studio") || 4,
+      description: "Customer offtake (period/bill/product), walk-in & receivables.",
       icon: <Users size={20} />,
       iconBgColor: "bg-purple-50 text-purple-600",
       iconColor: "text-purple-600",
       badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
-      badgeText: "6 Reports",
+      badgeText: `${countForStudio("crm_studio") || 4} Reports`,
       studioId: "crm_studio",
-    },
-    {
-      id: "suppliers",
-      title: "Suppliers",
-      reportCount: 6,
-      description: "Supplier ledger, purchase analysis, performance.",
-      icon: <Handshake size={20} />,
-      iconBgColor: "bg-indigo-50 text-indigo-600",
-      iconColor: "text-indigo-600",
-      badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
-      badgeText: "6 Reports",
-      studioId: "purchase_studio",
-    },
-    {
-      id: "finance_accounts",
-      title: "Finance & Accounts",
-      reportCount: 10,
-      description: "Trial balance, P&L, balance sheet, expense analysis.",
-      icon: <Landmark size={20} />,
-      iconBgColor: "bg-amber-50 text-amber-600",
-      iconColor: "text-amber-600",
-      badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
-      badgeText: "10 Reports",
-      studioId: "finance_studio",
     },
     {
       id: "gst_compliance",
       title: "GST & Compliance",
-      reportCount: 8,
-      description: "GSTR-1, GSTR-3B, ITC, tax summary, HSN wise sales.",
+      reportCount: countForStudio("tax_studio") || 7,
+      description: "Tax register, cancelled bills, GSTR-1 master register & ITC audit.",
       icon: <ShieldCheck size={20} />,
       iconBgColor: "bg-teal-50 text-teal-600",
       iconColor: "text-teal-600",
       badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
-      badgeText: "8 Reports",
+      badgeText: `${countForStudio("tax_studio") || 7} Reports`,
       studioId: "tax_studio",
     },
     {
+      id: "finance_accounts",
+      title: "Finance & P&L",
+      reportCount: 4,
+      description: "Monthly accounts summary, trial balance, P&L & balance sheet.",
+      icon: <Landmark size={20} />,
+      iconBgColor: "bg-amber-50 text-amber-600",
+      iconColor: "text-amber-600",
+      badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
+      badgeText: "4 Reports",
+      studioId: "finance_studio",
+    },
+    {
       id: "management",
-      title: "Management",
-      reportCount: 8,
-      description: "Store performance, category, product, and margin analysis.",
+      title: "MIS & Margin",
+      reportCount: countForStudio("mis_studio") || 7,
+      description: "Monthly comparison, gross margin, rate variation & non-moving stock.",
       icon: <BarChart3 size={20} />,
       iconBgColor: "bg-rose-50 text-rose-600",
       iconColor: "text-rose-600",
       badgeBg: "bg-blue-50 text-blue-600 border-blue-100",
-      badgeText: "8 Reports",
+      badgeText: `${countForStudio("mis_studio") || 7} Reports`,
       studioId: "mis_studio",
     },
   ];
@@ -507,32 +578,80 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
           </div>
         </div>
 
-        {/* Right: Filters Bar (Store / Branch + Period + Apply) */}
+        {/* Right: SMRITI Quick Search + Filters Bar (Store / Godown + Period + Apply) */}
         <div className="flex flex-wrap items-end gap-3 self-stretch lg:self-auto">
-          {/* Store / Branch Selector */}
-          <div className="flex flex-col gap-1 min-w-[160px]">
+          {/* SMRITI Instant Report Launcher Search */}
+          <div className="flex flex-col gap-1 min-w-[230px] relative">
             <label className="text-[11px] font-semibold text-slate-500 tracking-wide">
-              Store / Branch
+              Quick Open Report
+            </label>
+            <div className="relative">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={hubReportSearch}
+                onChange={(e) => setHubReportSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && reportQuickMatches.length > 0) {
+                    onRunReport(reportQuickMatches[0].reportId);
+                    setHubReportSearch("");
+                  }
+                }}
+                placeholder="Search e.g. Daily Sales, Cash, Aging..."
+                className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 placeholder-slate-400 shadow-xs focus:outline-none focus:border-blue-500"
+              />
+            </div>
+            {reportQuickMatches.length > 0 && (
+              <div className="absolute top-full left-0 mt-1 w-80 bg-white border border-slate-200 rounded-xl shadow-2xl z-50 divide-y divide-slate-100 overflow-hidden">
+                {reportQuickMatches.map((spec) => (
+                  <button
+                    key={spec.reportId}
+                    type="button"
+                    onClick={() => {
+                      onRunReport(spec.reportId);
+                      setHubReportSearch("");
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-blue-50 transition-colors cursor-pointer flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 truncate">{spec.title}</div>
+                      <div className="text-[10px] text-slate-500 truncate font-mono">{spec.menuPath}</div>
+                    </div>
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                      {spec.reportGroup}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Store / Godown Selector (honors LocationApplicable & LocationCaption) */}
+          <div className="flex flex-col gap-1 min-w-[165px]">
+            <label className="text-[11px] font-semibold text-slate-500 tracking-wide">
+              {locationUi.locationApplicable ? `Store / ${caption}` : "Store Scope"}
             </label>
             <div className="relative">
               <div className="flex items-center gap-2 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 shadow-xs hover:border-slate-300 transition-colors">
                 <Store size={14} className="text-slate-400 shrink-0" />
-                <select
-                  value={selectedStore}
-                  onChange={(e) => setSelectedStore(e.target.value)}
-                  className="bg-transparent text-slate-800 font-semibold text-xs focus:outline-none cursor-pointer pr-4 w-full"
-                >
-                  <option value="ALL_STORES">All Stores</option>
-                  {isLocationsManagementEnabled &&
-                    availableBranches.map((b) => (
+                {locationUi.locationApplicable ? (
+                  <select
+                    value={selectedStore}
+                    onChange={(e) => setSelectedStore(e.target.value)}
+                    className="bg-transparent text-slate-800 font-semibold text-xs focus:outline-none cursor-pointer pr-4 w-full"
+                  >
+                    <option value="ALL_STORES">All Stores / {caption}s</option>
+                    {availableBranches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name} {b.code ? `(${b.code})` : ""}
                       </option>
                     ))}
-                  {!isLocationsManagementEnabled && (
-                    <option value="MAIN_STORE">{currentStore || "Main Store"}</option>
-                  )}
-                </select>
+                  </select>
+                ) : (
+                  <span className="text-xs font-semibold text-slate-800 truncate">
+                    {currentStore || "Main Store"}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -666,9 +785,11 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
             </div>
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 pt-0.5">
               <span className="inline-flex items-center gap-0.5 bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-mono font-bold">
-                ▲ +{liveKpis.salesVariance}%
+                {liveKpis.invoiceCount} Bills
               </span>
-              <span className="text-slate-400 font-normal">vs Previous Period</span>
+              <span className="text-slate-400 font-normal">
+                {hasLoadedLive ? "Live Postgres" : "Loading..."}
+              </span>
             </div>
           </div>
           <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
@@ -688,7 +809,7 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
             </div>
             <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 pt-0.5">
               <span className="inline-flex items-center gap-0.5 bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-mono font-bold">
-                ▲ +{liveKpis.stockVariance}%
+                {liveKpis.stockQty} SKUs
               </span>
             </div>
           </div>
@@ -707,9 +828,9 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
             <div className="text-2xl font-extrabold text-slate-900 tracking-tight font-mono">
               {formatInrFull(liveKpis.receivables)}
             </div>
-            <div className="flex items-center gap-1 text-[11px] font-semibold text-rose-600 pt-0.5">
-              <span className="inline-flex items-center gap-0.5 bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded font-mono font-bold">
-                ▲ +{liveKpis.receivablesVariance}%
+            <div className="flex items-center gap-1 text-[11px] font-semibold text-amber-600 pt-0.5">
+              <span className="inline-flex items-center gap-0.5 bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-mono font-bold">
+                Payables: {formatInrCompact(liveKpis.payables)}
               </span>
             </div>
           </div>
@@ -726,9 +847,9 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
               <span>{formatInrFull(liveKpis.grossMargin)}</span>
               <span className="text-sm font-semibold text-slate-500">({liveKpis.grossMarginPct}%)</span>
             </div>
-            <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 pt-0.5">
-              <span className="inline-flex items-center gap-0.5 bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-mono font-bold">
-                ▲ +{liveKpis.marginVariance}%
+            <div className="flex items-center gap-1 text-[11px] font-semibold text-purple-600 pt-0.5">
+              <span className="inline-flex items-center gap-0.5 bg-purple-50 text-purple-700 px-1.5 py-0.5 rounded font-mono font-bold">
+                GST: {formatInrCompact(liveKpis.taxTotal)}
               </span>
             </div>
           </div>
@@ -865,7 +986,7 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
                 </ResponsiveContainer>
               </div>
 
-              {/* Key Insights Panel */}
+              {/* Key Insights Panel (100% Live Derived) */}
               <div className="md:col-span-5 md:border-l md:border-slate-100 md:pl-5 flex flex-col justify-center space-y-4">
                 <div className="flex items-center gap-2">
                   <Sparkles size={17} className="text-blue-600" />
@@ -876,28 +997,28 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
                   <div className="flex items-start gap-2.5">
                     <CheckCircle2 size={16} className="text-emerald-500 shrink-0 mt-0.5" />
                     <span className="text-xs text-slate-700 font-medium leading-relaxed">
-                      Sales up by <strong className="text-slate-900 font-bold">{liveKpis.salesVariance}%</strong> vs previous period.
+                      Net sales for period: <strong className="text-slate-900 font-bold">{formatInrFull(liveKpis.netSales)}</strong> ({liveKpis.invoiceCount} bills).
                     </span>
                   </div>
 
                   <div className="flex items-start gap-2.5">
                     <CheckCircle2 size={16} className="text-emerald-500 shrink-0 mt-0.5" />
                     <span className="text-xs text-slate-700 font-medium leading-relaxed">
-                      Stock value increased by <strong className="text-slate-900 font-bold">{liveKpis.stockVariance}%</strong>.
+                      Authoritative stock valuation at cost: <strong className="text-slate-900 font-bold">{formatInrFull(liveKpis.stockValue)}</strong> across {liveKpis.stockQty} SKUs.
                     </span>
                   </div>
 
                   <div className="flex items-start gap-2.5">
-                    <CheckCircle2 size={16} className="text-emerald-500 shrink-0 mt-0.5" />
+                    <CheckCircle2 size={16} className="text-amber-500 shrink-0 mt-0.5" />
                     <span className="text-xs text-slate-700 font-medium leading-relaxed">
-                      Receivables up by <strong className="text-slate-900 font-bold">{liveKpis.receivablesVariance}%</strong> (monitor).
+                      Customer receivables: <strong className="text-slate-900 font-bold">{formatInrFull(liveKpis.receivables)}</strong> • Supplier payables: <strong className="text-slate-900 font-bold">{formatInrFull(liveKpis.payables)}</strong>.
                     </span>
                   </div>
 
                   <div className="flex items-start gap-2.5">
-                    <CheckCircle2 size={16} className="text-emerald-500 shrink-0 mt-0.5" />
+                    <CheckCircle2 size={16} className="text-purple-500 shrink-0 mt-0.5" />
                     <span className="text-xs text-slate-700 font-medium leading-relaxed">
-                      Gross margin at <strong className="text-slate-900 font-bold">{liveKpis.grossMarginPct}%</strong> (+{liveKpis.marginVariance}%).
+                      Tax collected (GST): <strong className="text-slate-900 font-bold">{formatInrFull(liveKpis.taxTotal)}</strong> • Gross margin: <strong className="text-slate-900 font-bold">{liveKpis.grossMarginPct}%</strong>.
                     </span>
                   </div>
                 </div>
@@ -999,7 +1120,7 @@ export const ReportingCenterHub: React.FC<ReportingCenterHubProps> = ({
             onClick={onViewAllReports}
             className="flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 transition-colors cursor-pointer"
           >
-            <span>View All Reports (66)</span>
+            <span>View All Reports ({totalSpecCount})</span>
             <ArrowRight size={13} />
           </button>
         </div>

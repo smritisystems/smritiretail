@@ -159,7 +159,14 @@ export const MonthlyAccountsAndFallbackView: React.FC<MonthlyAccountsAndFallback
                   data={
                     Array.isArray(genericReportData)
                       ? genericReportData
-                      : genericReportData?.lines || genericReportData?.items || genericReportData?.orders || []
+                      : genericReportData?.lines ||
+                        genericReportData?.items ||
+                        genericReportData?.orders ||
+                        genericReportData?.summary ||
+                        genericReportData?.counters ||
+                        genericReportData?.days ||
+                        genericReportData?.rows ||
+                        []
                   }
                   activeRole={activeRole}
                   isLoading={loadingReports}

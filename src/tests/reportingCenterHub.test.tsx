@@ -42,7 +42,7 @@ describe("ReportingCenterHub & Reporting Center UX Redesign Suite", () => {
     expect(formatInrFull(9647203)).toBe("₹96,47,203");
   });
 
-  it("3. ReportingCenterHub component defines all 4 primary KPI cards matching reference architecture", () => {
+  it("3. ReportingCenterHub renders live metrics and avoids hardcoded placeholder figures", () => {
     const hubCode = ReportingCenterHub.toString();
     expect(hubCode).toContain("Net Sales");
     expect(hubCode).toContain("Stock Value");
@@ -50,50 +50,51 @@ describe("ReportingCenterHub & Reporting Center UX Redesign Suite", () => {
     expect(hubCode).toContain("Receivables");
     expect(hubCode).toContain("Outstanding");
     expect(hubCode).toContain("Gross Margin");
+    expect(hubCode).not.toContain("31752767");
+    expect(hubCode).not.toContain("14236890");
+    expect(hubCode).not.toContain("5418320");
   });
 
-  it("4. ReportingCenterHub defines 4 chart metrics: Sales, Purchase, Stock, Margin and Key Insights", () => {
+  it("4. ReportingCenterHub defines 4 chart metrics and Key Insights derived from live KPI state", () => {
     const hubCode = ReportingCenterHub.toString();
     expect(hubCode).toContain("Sales Trend – Net Sales");
     expect(hubCode).toContain("Purchase Trend");
     expect(hubCode).toContain("Stock Trend");
     expect(hubCode).toContain("Margin Trend");
     expect(hubCode).toContain("Key Insights");
-    expect(hubCode).toContain("Sales up by");
-    expect(hubCode).toContain("Stock value increased by");
-    expect(hubCode).toContain("Receivables up by");
-    expect(hubCode).toContain("Gross margin at");
+    expect(hubCode).toContain("Net sales for period:");
+    expect(hubCode).toContain("Authoritative stock valuation at cost:");
   });
 
-  it("5. ReportingCenterHub includes 6 standard Quick Reports shortcuts matching reference UX", () => {
+  it("5. ReportingCenterHub includes SMRITI Retail OS Quick Reports shortcuts", () => {
     const hubCode = ReportingCenterHub.toString();
-    expect(hubCode).toContain("Daily Sales Register");
+    expect(hubCode).toContain("Daily Sales Book");
     expect(hubCode).toContain("Current Stock on Hand");
     expect(hubCode).toContain("Cashier & Tender Summary");
     expect(hubCode).toContain("Purchase Inward Register");
-    expect(hubCode).toContain("Item Wise Sales");
+    expect(hubCode).toContain("Bill-wise Sales Register");
     expect(hubCode).toContain("GST Sales Summary");
   });
 
-  it("6. ReportingCenterHub defines the 4x2 grid of 8 Business Functions with exact report counts", () => {
+  it("6. ReportingCenterHub defines 8 Business Functions aligned with SMRITI Retail OS and dynamic View All count", () => {
     const hubCode = ReportingCenterHub.toString();
     expect(hubCode).toContain("Reports by Business Function");
     expect(hubCode).toContain("Sales & POS");
-    expect(hubCode).toContain("Purchasing");
-    expect(hubCode).toContain("Inventory");
-    expect(hubCode).toContain("Customers");
-    expect(hubCode).toContain("Suppliers");
-    expect(hubCode).toContain("Finance & Accounts");
+    expect(hubCode).toContain("Stock & Registers");
+    expect(hubCode).toContain("Cash & Till");
+    expect(hubCode).toContain("Purchasing & GRN");
+    expect(hubCode).toContain("Customers & Offtake");
     expect(hubCode).toContain("GST & Compliance");
-    expect(hubCode).toContain("Management");
-    expect(hubCode).toContain("View All Reports (66)");
+    expect(hubCode).toContain("Finance & P&L");
+    expect(hubCode).toContain("MIS & Margin");
+    expect(hubCode).toContain("View All Reports (");
   });
 
-  it("7. ReportDesignerTab mounts ReportingCenterHub and wires seamless Back to Reporting Center navigation", () => {
+  it("7. ReportDesignerTab mounts ReportingCenterHub and wires governed deep-link navigation", () => {
     const designerCode = ReportDesignerTab.toString();
     expect(designerCode).toContain("ReportingCenterHub");
     expect(designerCode).toContain("findAndRunReport");
     expect(designerCode).toContain("showFullCatalogTable");
-    expect(designerCode).toContain("Back to Reporting Center");
+    expect(designerCode).toContain("smriti_open_governed_report");
   });
 });

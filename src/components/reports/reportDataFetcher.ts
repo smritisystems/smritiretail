@@ -19,7 +19,14 @@ import { apiFetchV1 } from "../../lib/apiFetchV1";
 
 export interface ReportDataFetchContext {
   selectedReport: any;
-  filters: { startDate: string; endDate: string };
+  filters: { startDate: string; endDate: string; paymentMode?: string };
+  criteria?: {
+    viewMode?: "detail" | "summary";
+    stockFilter?: "all" | "positive" | "zero" | "negative";
+    valuationBasis?: "cost" | "selling";
+    includeVoid?: boolean;
+    warehouseId?: string;
+  };
   drillLevel: number;
   drillFilter: string;
   acctYear: number | "";
@@ -37,6 +44,7 @@ export async function fetchSelectedReportData(ctx: ReportDataFetchContext): Prom
   const {
     selectedReport,
     filters,
+    criteria,
     drillLevel,
     drillFilter,
     acctYear,
@@ -50,6 +58,19 @@ export async function fetchSelectedReportData(ctx: ReportDataFetchContext): Prom
     setAcctEnvelope,
   } = ctx;
   const params = `?from_date=${filters.startDate}&to_date=${filters.endDate}`;
+  const whParam =
+    criteria?.warehouseId && criteria.warehouseId !== "ALL"
+      ? `&warehouse=${encodeURIComponent(criteria.warehouseId)}`
+      : "";
+  const whIdParam =
+    criteria?.warehouseId && criteria.warehouseId !== "ALL"
+      ? `&warehouse_id=${encodeURIComponent(criteria.warehouseId)}`
+      : "";
+  const payParam =
+    filters.paymentMode && filters.paymentMode !== "All"
+      ? `&payment_mode=${encodeURIComponent(filters.paymentMode)}`
+      : "";
+
   if (selectedReport.id === "RPT-SAL-001") {
     const reportDateParam = filters.startDate === filters.endDate ? `?report_date=${filters.startDate}` : "";
     const data = await apiFetchV1(`/reports/daily-sales${reportDateParam}`);
@@ -57,6 +78,10 @@ export async function fetchSelectedReportData(ctx: ReportDataFetchContext): Prom
   
     const valData = await apiFetchV1("/reports/stock-valuation");
     setStockValuationData(valData);
+  } else if (selectedReport.id === "RPT-SAL-016") {
+    const viewMode = criteria?.viewMode || "detail";
+    const data = await apiFetchV1(`/sales-reports/daily-sales-book${params}&view_mode=${viewMode}${payParam}${whIdParam}`);
+    setGenericReportData(data);
   } else if (selectedReport.id === "RPT-PUR-001") {
     const data = await apiFetchV1(`/reports/purchase-inward-register${params}`);
     setPurchaseInwardData(data);
@@ -84,7 +109,11 @@ export async function fetchSelectedReportData(ctx: ReportDataFetchContext): Prom
     const data = await apiFetchV1("/reports/rfq-quotation-register");
     setGenericReportData(Array.isArray(data) ? data : []);
   } else if (selectedReport.id === "RPT-INV-001") {
-    const data = await apiFetchV1("/inventory-reports/balance?zero_stock=true&include_locations=true");
+    const sf = criteria?.stockFilter || "all";
+    const vb = criteria?.valuationBasis || "cost";
+    const data = await apiFetchV1(
+      `/inventory-reports/balance?zero_stock=true&include_locations=true&stock_filter=${sf}&valuation_basis=${vb}${whParam}`
+    );
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-INV-002") {
     const data = await apiFetchV1(`/inventory-reports/movement${params}`);
@@ -209,6 +238,57 @@ export async function fetchSelectedReportData(ctx: ReportDataFetchContext): Prom
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-SAL-015") {
     const data = await apiFetchV1(`/sales-reports/item-returns-live${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-CSH-001") {
+    const data = await apiFetchV1(`/finance/cash-transactions${params}${payParam}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-CSH-002") {
+    const data = await apiFetchV1(`/finance/till-status?as_on_date=${filters.endDate}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-CSH-003") {
+    const data = await apiFetchV1(`/finance/counter-summary${params}`);
+    setGenericReportData({ ...data, lines: data?.lines ?? data?.summary ?? [] });
+  } else if (selectedReport.id === "RPT-CSH-004") {
+    const data = await apiFetchV1(`/finance/reconciliation${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-CSH-005") {
+    const data = await apiFetchV1(`/finance/credit-note-status${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-CSH-006") {
+    const data = await apiFetchV1(`/finance/credit-sale${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-MIS-001") {
+    const data = await apiFetchV1(`/sales-reports/monthly-comparison${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-MIS-002") {
+    const data = await apiFetchV1(`/sales-reports/sales-analysis${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-MIS-003") {
+    const data = await apiFetchV1(`/sales-reports/pending-transactions${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-MIS-004") {
+    const data = await apiFetchV1(`/sales-reports/category-sales-stock${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-MIS-006") {
+    const data = await apiFetchV1(`/sales-reports/gross-margin${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-MIS-007") {
+    const data = await apiFetchV1(`/inventory-reports/non-moving${params}${whParam}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-MRC-002") {
+    const data = await apiFetchV1(`/sales-reports/rate-variation${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-CRM-001") {
+    const data = await apiFetchV1("/crm-reports/outstanding");
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-CRM-002") {
+    const data = await apiFetchV1(`/crm-reports/bill-items${params}`);
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-CRM-003") {
+    const data = await apiFetchV1("/crm-reports/loyalty");
+    setGenericReportData(data);
+  } else if (selectedReport.id === "RPT-CRM-004") {
+    const data = await apiFetchV1(`/crm-reports/walk-in${params}`);
     setGenericReportData(data);
   } else if (selectedReport.id === "RPT-ACCT-001") {
     // Phase 1E — Universal envelope endpoint; pass year/month only when both are set

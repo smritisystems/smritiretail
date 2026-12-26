@@ -32,8 +32,13 @@ import { resolveReportBusinessArea } from "./reports/reportBusinessAreas.ts";
 import { ReportingCenterHub } from "./reports/ReportingCenterHub.tsx";
 import { fetchSelectedReportData } from "./reports/reportDataFetcher";
 import { openReportInGoogleSheets, triggerReportDatasetExport } from "./reports/reportDesignerExport";
+import {
+  consumePendingSmritiReportLaunch,
+  getSmritiReportSpec,
+  type SmritiReportLaunchPayload,
+} from "./reports/smritiReportRegistry";
 import { ReportCatalogGridView } from "./reports/views/ReportCatalogGridView";
-import { ReportViewerToolbar } from "./reports/views/ReportViewerToolbar";
+import { ReportViewerToolbar, type ReportCriteriaState } from "./reports/views/ReportViewerToolbar";
 import { PurchaseInwardReportViews } from "./reports/views/PurchaseInwardReportViews";
 import { TaxAndSalesRegisterViews } from "./reports/views/TaxAndSalesRegisterViews";
 import { InventoryAndMatrixViews } from "./reports/views/InventoryAndMatrixViews";
@@ -138,6 +143,14 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
   });
   const [selectedStoreScope, setSelectedStoreScope] = useState<string>("CURRENT_STORE");
   const [availableBranches, setAvailableBranches] = useState<any[]>([]);
+  const [availableWarehouses, setAvailableWarehouses] = useState<any[]>([]);
+  const [criteriaState, setCriteriaState] = useState<ReportCriteriaState>({
+    viewMode: "detail",
+    stockFilter: "all",
+    valuationBasis: "cost",
+    includeVoid: false,
+    warehouseId: "ALL",
+  });
 
   useEffect(() => {
     const syncLocationScope = () => {
@@ -152,6 +165,15 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
               setAvailableBranches(res);
             } else if (res && Array.isArray(res.branches)) {
               setAvailableBranches(res.branches);
+            }
+          })
+          .catch(() => {});
+        apiFetchV1<any>("/wms/warehouses")
+          .then((res: any) => {
+            if (Array.isArray(res)) {
+              setAvailableWarehouses(res);
+            } else if (res && Array.isArray(res.warehouses)) {
+              setAvailableWarehouses(res.warehouses);
             }
           })
           .catch(() => {});
@@ -644,6 +666,7 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
         await fetchSelectedReportData({
           selectedReport,
           filters,
+          criteria: criteriaState,
           drillLevel,
           drillFilter,
           acctYear,
@@ -669,7 +692,41 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
       }
     }
     loadReportsData();
-  }, [selectedReport, drillLevel, drillFilter, filters.startDate, filters.endDate, reportRefreshKey, acctYear, acctMonth]);
+  }, [
+    selectedReport,
+    drillLevel,
+    drillFilter,
+    filters.startDate,
+    filters.endDate,
+    filters.paymentMode,
+    criteriaState.includeVoid,
+    criteriaState.warehouseId,
+    criteriaState.stockFilter,
+    criteriaState.valuationBasis,
+    reportRefreshKey,
+    acctYear,
+    acctMonth,
+  ]);
+
+  // F8 keyboard shortcut inside Report Viewer (SMRITI Retail OS Run / Refresh convention)
+  useEffect(() => {
+    if (activeView !== "viewer" || !selectedReport) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F8" && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setReportRefreshKey((k) => k + 1);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeView, selectedReport]);
+
+  // Keep sales register view mode synced with SMRITI criteria Detail vs Summary toggle
+  useEffect(() => {
+    if (selectedReport?.id === "RPT-TAX-005" || selectedReport?.id === "RPT-SAL-013") {
+      setSalesViewMode(criteriaState.viewMode === "summary" ? "bill_summary" : "detailed");
+    }
+  }, [criteriaState.viewMode, selectedReport?.id]);
   // Debounced search query audit logging
   useEffect(() => {
     if (!searchQuery) return;
@@ -713,6 +770,38 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
 
     window.addEventListener("smriti_report_studio_select", handleStudioSelect);
     return () => window.removeEventListener("smriti_report_studio_select", handleStudioSelect);
+  }, []);
+
+  // Consume deep-linked SMRITI Retail OS report launch from EnterpriseMenuBar (both on cold mount and while mounted)
+  useEffect(() => {
+    const launchFromPayload = (payload: SmritiReportLaunchPayload | null | undefined) => {
+      if (!payload) return;
+      if (payload.reportId === "__HUB__") {
+        setSelectedReport(null);
+        setActiveView("bi_center");
+        setShowFullCatalogTable(false);
+        if (payload.menuItemId === "hk-schedule-reports") {
+          setShowScheduleModal(true);
+        }
+        return;
+      }
+      const spec = getSmritiReportSpec(payload.reportId);
+      if (spec?.criteria?.defaultPreset) {
+        setDatePreset(spec.criteria.defaultPreset);
+      }
+      findAndRunReport(payload.reportId, payload.label);
+    };
+
+    const pending = consumePendingSmritiReportLaunch();
+    if (pending) launchFromPayload(pending);
+
+    const handleGovernedReportOpen = (event: Event) => {
+      const detail = (event as CustomEvent<SmritiReportLaunchPayload>).detail;
+      consumePendingSmritiReportLaunch();
+      launchFromPayload(detail);
+    };
+    window.addEventListener("smriti_open_governed_report", handleGovernedReportOpen);
+    return () => window.removeEventListener("smriti_open_governed_report", handleGovernedReportOpen);
   }, []);
 
   const showNotification = (type: "success" | "error" | "info", text: string) => {
@@ -875,18 +964,38 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
     } catch {}
   };
 
-  const findAndRunReport = (reportIdentifier: string | any) => {
+  const findAndRunReport = (reportIdentifier: string | any, overrideTitle?: string) => {
     if (typeof reportIdentifier === "object" && reportIdentifier !== null) {
       runReport(reportIdentifier);
       return;
     }
     const id = String(reportIdentifier);
+    const spec = getSmritiReportSpec(id);
+    if (spec?.criteria?.defaultPreset) {
+      setDatePreset(spec.criteria.defaultPreset);
+    }
     for (const studio of Object.values(studios)) {
       const r = (studio as any)?.reports?.find((x: any) => x.id === id || x.code === id);
       if (r) {
-        runReport(r);
+        runReport({
+          ...r,
+          title: spec?.title || r.title,
+          description: spec?.description || r.description,
+        });
         return;
       }
+    }
+    if (spec) {
+      runReport({
+        id: spec.reportId,
+        code: spec.reportId,
+        title: spec.title,
+        category: spec.category,
+        format: spec.format,
+        drillDownEnabled: Boolean(spec.drillDownEnabled),
+        description: spec.description,
+      });
+      return;
     }
     if (id === "RPT-TAX-005") {
       handleLaunchStandardReport("sales_register");
@@ -904,46 +1013,10 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
       handleLaunchStandardReport("stock_on_hand");
       return;
     }
-    if (id === "RPT-TAX-003") {
-      runReport({
-        id: "RPT-TAX-003",
-        code: "RPT-TAX-003",
-        title: "Item-wise Sales",
-        category: "Product",
-        format: "Pivot",
-        drillDownEnabled: true,
-        description: "Consolidated sales quantity and value per item across all invoices in the period.",
-      });
-      return;
-    }
-    if (id === "RPT-TAX-001") {
-      runReport({
-        id: "RPT-TAX-001",
-        code: "RPT-TAX-001",
-        title: "Tax Register (GST Sales Summary)",
-        category: "Tax",
-        format: "Grid",
-        drillDownEnabled: false,
-        description: "Bill-wise GST/IGST/CGST/SGST breakdowns for a date range — statutory audit register.",
-      });
-      return;
-    }
-    if (id === "RPT-TAX-006") {
-      runReport({
-        id: "RPT-TAX-006",
-        code: "RPT-TAX-006",
-        title: "Statutory GST Tax Invoices Master Register (GSTR-1)",
-        category: "Tax & Compliance",
-        format: "Grid",
-        drillDownEnabled: true,
-        description: "Complete statutory audit ledger of all tax invoices with buyer & seller GSTINs, Place of Supply, RCM, E-Way Bill.",
-      });
-      return;
-    }
     runReport({
       id: id,
       code: id,
-      title: id,
+      title: overrideTitle || id,
       category: "General",
       format: "Grid",
       drillDownEnabled: true,
@@ -1174,6 +1247,14 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
             genericReportData={genericReportData}
             filters={filters}
             setFilters={setFilters}
+            activeDatePreset={activeDatePreset}
+            setDatePreset={setDatePreset}
+            setActiveDatePreset={setActiveDatePreset}
+            activeStoreName={activeStoreName}
+            availableWarehouses={availableWarehouses}
+            criteriaState={criteriaState}
+            setCriteriaState={setCriteriaState}
+            onSwitchReport={(id) => findAndRunReport(id)}
             showNotification={showNotification}
           />
           {/* Render Actual Data Table with Drill-down responses */}

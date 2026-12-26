@@ -81,6 +81,7 @@ SMRITI_STUDIOS = {
         "description": "Gross revenue, ticket size, payment modes, sales returns & salesperson indices.",
         "icon": "bar_chart",
         "reports": [
+            {"id": "RPT-SAL-016", "code": "RPT-SAL-016", "title": "Daily Sales Book",                  "description": "Category & Brand sales register (plus optional Date-wise breakup) with gross, discount, tax & net.", "category": "Sales Summary", "format": "Grid", "owner": "System", "drillDownEnabled": True, "sh9_exe": "SR201100"},
             {"id": "RPT-SAL-001", "code": "RPT-SAL-001", "title": "Daily Sales Summary Register",     "description": "All completed cash, card, and UPI invoice records with aggregate revenue and average tickets.", "category": "Sales Summary",    "format": "Matrix", "owner": "System", "drillDownEnabled": True},
             {"id": "RPT-SAL-007", "code": "RPT-SAL-007", "title": "Day-wise Sales Register",          "description": "Day-by-day breakdown of invoices, quantities, amounts, and discount totals.",                "category": "Sales Summary",   "format": "Grid",   "owner": "System", "drillDownEnabled": True},
             {"id": "RPT-SAL-003", "code": "RPT-SAL-003", "title": "Top Selling Products Ledger",      "description": "Top performing items ranked by volume, revenue contributions, and margins.",                  "category": "Product Analysis","format": "Pivot",  "owner": "System", "drillDownEnabled": True},
@@ -102,6 +103,19 @@ SMRITI_STUDIOS = {
             {"id": "RPT-SO-005", "code": "RPT-SO-005", "title": "Product-wise Ordered Quantity",       "description": "Ordered quantity, billed quantity, and pending quantity aggregated per product style and article.", "category": "Wholesale Orders (B2B)", "format": "Grid", "owner": "System", "drillDownEnabled": True},
             {"id": "RPT-SO-006", "code": "RPT-SO-006", "title": "Order Fulfillment Status",           "description": "Detailed fulfillment status tracking: Fully Billed, Partially Billed, and Unfulfilled orders.", "category": "Wholesale Orders (B2B)", "format": "Grid", "owner": "System", "drillDownEnabled": True},
             {"id": "RPT-SO-007", "code": "RPT-SO-007", "title": "Invoice Allocation Report",           "description": "Traceability link map between Sales Orders (Reliance POs) and Tax Invoices with billed vs pending quantities.", "category": "Wholesale Orders (B2B)", "format": "Grid", "owner": "System", "drillDownEnabled": True},
+        ],
+    },
+    "cash_studio": {
+        "name": "Cash & Till Studio",
+        "description": "Cash drawer transactions, till shift status, counter cashier summary, reconciliation, and credit notes.",
+        "icon": "payments",
+        "reports": [
+            {"id": "RPT-CSH-001", "code": "RPT-CSH-001", "title": "Cash Transaction Report",          "description": "All cash & tender transactions across sales, payouts, receipts, and drawers.", "category": "Cash & Till", "format": "Grid", "owner": "System", "drillDownEnabled": True, "sh9_exe": "SR203100"},
+            {"id": "RPT-CSH-002", "code": "RPT-CSH-002", "title": "Till Status Report",               "description": "Open and closed shift drawer balances and live till cash estimates.", "category": "Cash & Till", "format": "Grid", "owner": "System", "drillDownEnabled": False, "sh9_exe": "SR239600"},
+            {"id": "RPT-CSH-003", "code": "RPT-CSH-003", "title": "Counter Summary across Cashiers",  "description": "Per-cashier / counter collections split by Cash, UPI, Card & Credit.", "category": "Cash & Till", "format": "Matrix", "owner": "System", "drillDownEnabled": True, "sh9_exe": "SR212900"},
+            {"id": "RPT-CSH-004", "code": "RPT-CSH-004", "title": "Shift Reconciliation Report",      "description": "Expected vs declared cash drawer variance per shift.", "category": "Cash & Till", "format": "Grid", "owner": "Admin", "drillDownEnabled": False, "sh9_exe": "SR239600"},
+            {"id": "RPT-CSH-005", "code": "RPT-CSH-005", "title": "Credit Note Status",               "description": "Sales returns and credit notes issued, settled, and open balance.", "category": "Cash & Till", "format": "Grid", "owner": "System", "drillDownEnabled": True, "sh9_exe": "SR212700"},
+            {"id": "RPT-CSH-006", "code": "RPT-CSH-006", "title": "Credit Sale & Outstanding",        "description": "Unpaid credit invoices, due tracking, and overdue flags.", "category": "Cash & Till", "format": "Grid", "owner": "System", "drillDownEnabled": True, "sh9_exe": "SR242900"},
         ],
     },
     "finance_studio": {
@@ -175,6 +189,8 @@ SMRITI_STUDIOS = {
             {"id": "RPT-MIS-003", "code": "RPT-MIS-003", "title": "Pending Transactions",        "description": "Invoices in draft, on-hold, or incomplete payment states.",                                  "category": "Operations",     "format": "Grid",   "owner": "System", "drillDownEnabled": True,  "sh9_exe": "SR215600"},
             {"id": "RPT-MIS-004", "code": "RPT-MIS-004", "title": "Category-wise Sales & Stock", "description": "Superclass/category breakdown of sales revenue and current stock value side-by-side.",        "category": "Merchandise",    "format": "Grid",   "owner": "System", "drillDownEnabled": True,  "sh9_exe": "SR216000"},
             {"id": "RPT-MIS-005", "code": "RPT-MIS-005", "title": "Salesperson-wise Discount",   "description": "Total discount authorised per salesperson — fraud-detection and margin-leakage report.",     "category": "Staff Analysis", "format": "Grid",   "owner": "Admin",  "drillDownEnabled": False, "sh9_exe": "SR238400"},
+            {"id": "RPT-MIS-006", "code": "RPT-MIS-006", "title": "Gross Margin Report",         "description": "COGS vs Net Sales, Gross Profit ₹, and Margin % on Cost & Selling Price.",                  "category": "Profitability",  "format": "Matrix", "owner": "Admin",  "drillDownEnabled": False},
+            {"id": "RPT-MIS-007", "code": "RPT-MIS-007", "title": "Non-Moving Items",            "description": "Positive-stock SKUs with zero sales in period and blocked inventory value.",                "category": "Stock Aging",    "format": "Grid",   "owner": "System", "drillDownEnabled": False},
         ],
     },
     # ── P2 Sprint 8a: Customer Analytics ── SR208400/SR208500/SR208600/SR222800

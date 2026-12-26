@@ -38,6 +38,7 @@ from ...models.inventory import (
     TransferStatus,
     Warehouse,
 )
+from ...models.sales import SalesInvoice, SalesInvoiceItem
 from ...services.stock_ledger_query import (
     compute_signed_movement_quantity,
     get_authoritative_stock_by_product,
@@ -80,6 +81,8 @@ async def stock_balance(
     category:          Optional[str] = Query(default=None, description="Filter by category"),
     warehouse:         Optional[str] = Query(default=None, description="Filter by warehouse"),
     zero_stock:        bool = Query(default=False, description="Include zero-stock items"),
+    stock_filter:      str = Query(default="all", description="all | positive | zero | negative"),
+    valuation_basis:   str = Query(default="cost", description="cost | selling"),
     include_locations: bool = Query(default=False, description="Include per-godown breakdown and in-transit totals"),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
@@ -225,11 +228,23 @@ async def stock_balance(
     lines = []
     total_items = 0
     total_value = Decimal(0)
+    sf = stock_filter.lower() if isinstance(stock_filter, str) and stock_filter else "all"
+    vb = valuation_basis.lower() if isinstance(valuation_basis, str) and valuation_basis else "cost"
     for prod in products:
         on_hand = balances.get(prod.id, Decimal(0))
-        if not zero_stock and on_hand <= 0:
+        if sf == "positive" and on_hand <= 0:
             continue
-        if prod.id in batch_values:
+        elif sf == "zero" and on_hand != 0:
+            continue
+        elif sf == "negative" and on_hand >= 0:
+            continue
+        elif sf == "all" and not zero_stock and on_hand <= 0:
+            continue
+        if vb == "selling":
+            sell_price = Decimal(str(getattr(prod, "price", None) or getattr(prod, "mrp", None) or 0))
+            avg_cost = sell_price
+            value = on_hand * sell_price
+        elif prod.id in batch_values:
             value = batch_values[prod.id]
             avg_cost = value / on_hand if on_hand > 0 else Decimal(0)
         else:
@@ -927,5 +942,76 @@ async def stock_adjustments_report(
         "total_qty_adjusted": round(total_qty, 2),
         "total_value_adjusted": round(total_value, 2),
         "by_status":    by_status,
+        "lines":        lines,
+    }
+
+
+# ---------------------------------------------------------------------------
+# RPT-MIS-007: Non-Moving & Slow-Moving Items (SMRITI Retail OS MIS > Non-Moving Items)
+# GET /api/v1/inventory-reports/non-moving
+# ---------------------------------------------------------------------------
+
+@router.get("/non-moving")
+async def non_moving_items(
+    from_date: Optional[date] = Query(default=None),
+    to_date:   Optional[date] = Query(default=None),
+    warehouse: Optional[str]  = Query(default=None),
+    tenant: TenantContext     = Depends(get_tenant_context),
+    db: AsyncSession          = Depends(get_company_db),
+    current_user              = Depends(get_current_user),
+):
+    """RPT-MIS-007 -- Items holding positive stock with zero sales in period."""
+    p_stmt = select(Product).where(Product.is_deleted == False, Product.is_active == True)
+    p_stmt = _tenant_inv(p_stmt, Product, tenant)
+    products = (await db.execute(p_stmt)).scalars().all()
+
+    balances = await get_authoritative_stock_by_product(
+        db,
+        tenant.company_id,
+        branch_id=tenant.branch_id,
+        warehouse=warehouse,
+    ) if tenant and tenant.company_id else {}
+
+    sold_stmt = (
+        select(SalesInvoiceItem.product_id)
+        .join(SalesInvoice, SalesInvoiceItem.invoice_id == SalesInvoice.id)
+        .where(
+            SalesInvoice.is_deleted == False,
+            SalesInvoice.status.notin_(["CANCELLED", "DRAFT"]),
+        )
+    )
+    if tenant and tenant.company_id:
+        sold_stmt = sold_stmt.where(SalesInvoice.company_id == tenant.company_id)
+    if from_date:
+        sold_stmt = sold_stmt.where(SalesInvoice.date >= from_date)
+    if to_date:
+        sold_stmt = sold_stmt.where(SalesInvoice.date <= to_date)
+    sold_product_ids = {r[0] for r in (await db.execute(sold_stmt.distinct())).all() if r[0]}
+
+    lines = []
+    for prod in products:
+        qty = balances.get(prod.id, Decimal(0))
+        if qty <= 0 or prod.id in sold_product_ids:
+            continue
+        unit_cost = Decimal(str(getattr(prod, "cost_price", None) or getattr(prod, "buying_price", None) or 0))
+        lines.append({
+            "product_id":   prod.id,
+            "product_code": getattr(prod, "sku", None) or getattr(prod, "code", prod.id),
+            "product_name": prod.name,
+            "category":     getattr(prod, "category", None) or "General",
+            "brand":        getattr(prod, "brand", None) or "—",
+            "on_hand":      float(qty),
+            "unit_cost":    float(unit_cost),
+            "blocked_value": round(float(qty * unit_cost), 2),
+        })
+    lines.sort(key=lambda x: -x["blocked_value"])
+    return {
+        "report_id":    "RPT-MIS-007",
+        "sh9_exe":      "NONMOVING",
+        "from_date":    str(from_date or ""),
+        "to_date":      str(to_date or ""),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "total_items":  len(lines),
+        "total_blocked_value": round(sum(l["blocked_value"] for l in lines), 2),
         "lines":        lines,
     }

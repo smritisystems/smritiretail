@@ -25,7 +25,8 @@ from sqlalchemy import func, distinct, desc, or_
 
 from ...api.deps import get_company_db, get_tenant_context, get_current_user, TenantContext
 from ...models.sales import SalesInvoice, SalesInvoiceItem, SalesReturn, SalesReturnItem
-from ...models.inventory import Product
+from ...models.inventory import Product, ProductBatchStock
+from ...models.pos import POSParkedCart
 from ...models.item_master import ItemVariant, Item
 
 router = APIRouter(prefix="/sales-reports")
@@ -793,3 +794,483 @@ async def item_wise_returns(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to generate item-wise returns report: {str(e)}"
         )
+
+
+# ---------------------------------------------------------------------------
+# RPT-SAL-016: Daily Sales Book  (SMRITI Retail OS: Reports > Sales > Daily Sales Book)
+# GET /api/v1/sales-reports/daily-sales-book
+# ---------------------------------------------------------------------------
+
+@router.get("/daily-sales-book")
+async def daily_sales_book(
+    from_date:    Optional[date] = Query(default=None),
+    to_date:      Optional[date] = Query(default=None),
+    view_mode:    str            = Query(default="detail", description="summary (category/brand) | detail (date+category/brand)"),
+    payment_mode: Optional[str]  = Query(default=None),
+    warehouse_id: Optional[str]  = Query(default=None),
+    tenant: TenantContext        = Depends(get_tenant_context),
+    db: AsyncSession             = Depends(get_company_db),
+    current_user                 = Depends(get_current_user),
+):
+    """
+    RPT-SAL-016 -- Daily Sales Book (SMRITI Retail OS Reports > Sales > Daily Sales Book).
+    Sales grouped by Category and Brand (plus Date when view_mode='detail').
+    """
+    group_cols = [
+        func.coalesce(Product.category, "General").label("category"),
+        func.coalesce(Product.brand, "Unbranded").label("brand"),
+    ]
+    if view_mode == "detail":
+        group_cols.insert(0, SalesInvoice.date.label("sale_date"))
+
+    cols = [
+        *group_cols,
+        func.count(distinct(SalesInvoice.id)).label("bill_count"),
+        func.sum(SalesInvoiceItem.quantity).label("qty"),
+        func.sum(SalesInvoiceItem.quantity * SalesInvoiceItem.price).label("gross_amount"),
+        func.sum(SalesInvoiceItem.tax_amount).label("tax_amount"),
+        func.sum(SalesInvoiceItem.total_amount).label("net_amount"),
+    ]
+    stmt = (
+        select(*cols)
+        .join(SalesInvoice, SalesInvoiceItem.invoice_id == SalesInvoice.id)
+        .outerjoin(Product, SalesInvoiceItem.product_id == Product.id)
+        .where(
+            SalesInvoice.is_deleted == False,
+            SalesInvoice.status.notin_(["CANCELLED", "DRAFT"]),
+        )
+    )
+    stmt = _t(stmt, SalesInvoice, tenant)
+    stmt = _d(stmt, SalesInvoice, from_date, to_date)
+    if payment_mode and payment_mode.upper() != "ALL":
+        stmt = stmt.where(SalesInvoice.payment_mode.ilike(f"%{payment_mode}%"))
+    if warehouse_id and warehouse_id.upper() != "ALL":
+        stmt = stmt.where(
+            (SalesInvoice.dispatch_from_location_id == warehouse_id)
+            | (SalesInvoice.warehouse_id == warehouse_id)
+        )
+    stmt = stmt.group_by(*group_cols).order_by(desc("net_amount")).limit(500)
+    rows = (await db.execute(stmt)).all()
+
+    lines = []
+    for r in rows:
+        if view_mode == "detail":
+            sale_dt, cat, brand, bills, qty, gross, tax, net = r
+        else:
+            sale_dt = None
+            cat, brand, bills, qty, gross, tax, net = r
+        gross_f = float(gross or 0)
+        net_f = float(net or 0)
+        disc_f = round(max(0.0, gross_f - net_f), 2)
+        entry: Dict[str, Any] = {
+            "category":     cat,
+            "brand":        brand,
+            "bills":        int(bills or 0),
+            "quantity":     float(qty or 0),
+            "gross_value":  round(gross_f, 2),
+            "discount":     disc_f,
+            "tax_amount":   round(float(tax or 0), 2),
+            "net_value":    round(net_f, 2),
+        }
+        if sale_dt is not None:
+            entry = {"date": str(sale_dt), **entry}
+        lines.append(entry)
+
+    return {
+        "report_id":    "RPT-SAL-016",
+        "sh9_exe":      "SR201100",
+        "from_date":    str(from_date or ""),
+        "to_date":      str(to_date or ""),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "total_rows":   len(lines),
+        "grand_qty":    round(sum(l["quantity"] for l in lines), 2),
+        "grand_total":  round(sum(l["net_value"] for l in lines), 2),
+        "lines":        lines,
+    }
+
+
+# ---------------------------------------------------------------------------
+# RPT-MIS-001: Monthly Sales Comparison
+# GET /api/v1/sales-reports/monthly-comparison
+# ---------------------------------------------------------------------------
+
+@router.get("/monthly-comparison")
+async def monthly_sales_comparison(
+    from_date: Optional[date] = Query(default=None),
+    to_date:   Optional[date] = Query(default=None),
+    tenant: TenantContext     = Depends(get_tenant_context),
+    db: AsyncSession          = Depends(get_company_db),
+    current_user              = Depends(get_current_user),
+):
+    """RPT-MIS-001 -- Monthly Sales Comparison (SMRITI Retail OS)."""
+    month_expr = func.to_char(SalesInvoice.date, "YYYY-MM").label("month")
+    stmt = (
+        select(
+            month_expr,
+            func.count(distinct(SalesInvoice.id)).label("bills"),
+            func.sum(SalesInvoice.discount_amount).label("discount"),
+            func.sum(SalesInvoice.tax_total).label("tax"),
+            func.sum(SalesInvoice.grand_total).label("gross_sales"),
+            func.sum(SalesInvoice.net_amount).label("net_sales"),
+        )
+        .where(
+            SalesInvoice.is_deleted == False,
+            SalesInvoice.status.notin_(["CANCELLED", "DRAFT"]),
+        )
+    )
+    stmt = _t(stmt, SalesInvoice, tenant)
+    stmt = _d(stmt, SalesInvoice, from_date, to_date)
+    stmt = stmt.group_by(month_expr).order_by(month_expr.asc())
+    rows = (await db.execute(stmt)).all()
+
+    lines = []
+    for month_str, bills, disc, tax, gross, net in rows:
+        bill_count = int(bills or 0)
+        net_val = float(net or gross or 0)
+        lines.append({
+            "month":       month_str or "",
+            "bills":       bill_count,
+            "gross_sales": round(float(gross or 0), 2),
+            "discount":    round(float(disc or 0), 2),
+            "tax_total":   round(float(tax or 0), 2),
+            "net_sales":   round(net_val, 2),
+            "avg_ticket":  round(net_val / bill_count, 2) if bill_count > 0 else 0.0,
+        })
+    return {
+        "report_id":    "RPT-MIS-001",
+        "sh9_exe":      "SR203700",
+        "from_date":    str(from_date or ""),
+        "to_date":      str(to_date or ""),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "lines":        lines,
+    }
+
+
+# ---------------------------------------------------------------------------
+# RPT-MIS-002: Sales Analysis
+# GET /api/v1/sales-reports/sales-analysis
+# ---------------------------------------------------------------------------
+
+@router.get("/sales-analysis")
+async def sales_analysis_crosstab(
+    from_date: Optional[date] = Query(default=None),
+    to_date:   Optional[date] = Query(default=None),
+    tenant: TenantContext     = Depends(get_tenant_context),
+    db: AsyncSession          = Depends(get_company_db),
+    current_user              = Depends(get_current_user),
+):
+    """RPT-MIS-002 -- Category x Payment Mode Sales Analysis (SMRITI Retail OS)."""
+    stmt = (
+        select(
+            func.coalesce(Product.category, "General").label("category"),
+            func.coalesce(SalesInvoice.payment_mode, "CASH").label("payment_mode"),
+            func.coalesce(SalesInvoice.sales_channel, "POS").label("sales_channel"),
+            func.count(distinct(SalesInvoice.id)).label("bills"),
+            func.sum(SalesInvoiceItem.quantity).label("quantity"),
+            func.sum(SalesInvoiceItem.total_amount).label("revenue"),
+        )
+        .join(SalesInvoice, SalesInvoiceItem.invoice_id == SalesInvoice.id)
+        .outerjoin(Product, SalesInvoiceItem.product_id == Product.id)
+        .where(
+            SalesInvoice.is_deleted == False,
+            SalesInvoice.status.notin_(["CANCELLED", "DRAFT"]),
+        )
+    )
+    stmt = _t(stmt, SalesInvoice, tenant)
+    stmt = _d(stmt, SalesInvoice, from_date, to_date)
+    stmt = stmt.group_by(Product.category, SalesInvoice.payment_mode, SalesInvoice.sales_channel).order_by(desc("revenue"))
+    rows = (await db.execute(stmt)).all()
+
+    total_rev = sum(float(r[5] or 0) for r in rows)
+    lines = [
+        {
+            "category":      r[0] or "General",
+            "payment_mode":  r[1] or "CASH",
+            "sales_channel": r[2] or "POS",
+            "bills":         int(r[3] or 0),
+            "quantity":      float(r[4] or 0),
+            "revenue":       round(float(r[5] or 0), 2),
+            "share_pct":     round((float(r[5] or 0) / total_rev) * 100, 1) if total_rev > 0 else 0.0,
+        }
+        for r in rows
+    ]
+    return {
+        "report_id":    "RPT-MIS-002",
+        "sh9_exe":      "SR203900",
+        "from_date":    str(from_date or ""),
+        "to_date":      str(to_date or ""),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "total_revenue": round(total_rev, 2),
+        "lines":        lines,
+    }
+
+
+# ---------------------------------------------------------------------------
+# RPT-MIS-003: Pending Transactions (Drafts & Parked Bills)
+# GET /api/v1/sales-reports/pending-transactions
+# ---------------------------------------------------------------------------
+
+@router.get("/pending-transactions")
+async def pending_transactions(
+    from_date: Optional[date] = Query(default=None),
+    to_date:   Optional[date] = Query(default=None),
+    tenant: TenantContext     = Depends(get_tenant_context),
+    db: AsyncSession          = Depends(get_company_db),
+    current_user              = Depends(get_current_user),
+):
+    """RPT-MIS-003 -- Pending Draft Invoices & Parked POS Carts (SMRITI Retail OS)."""
+    inv_stmt = select(SalesInvoice).where(
+        SalesInvoice.is_deleted == False,
+        SalesInvoice.status.in_(["Draft", "DRAFT", "PENDING", "OPEN"]),
+    )
+    inv_stmt = _t(inv_stmt, SalesInvoice, tenant)
+    inv_stmt = _d(inv_stmt, SalesInvoice, from_date, to_date)
+    draft_invoices = (await db.execute(inv_stmt.order_by(desc(SalesInvoice.date)).limit(200))).scalars().all()
+
+    park_stmt = select(POSParkedCart).where(
+        POSParkedCart.is_deleted == False,
+        POSParkedCart.status == "PARKED",
+    )
+    if tenant and tenant.company_id:
+        park_stmt = park_stmt.where(POSParkedCart.company_id == tenant.company_id)
+    parked = (await db.execute(park_stmt.order_by(desc(POSParkedCart.parked_at)).limit(200))).scalars().all()
+
+    lines = [
+        {
+            "doc_type":      "DRAFT_INVOICE",
+            "reference_no":  inv.invoice_no or inv.id,
+            "date":          str(inv.date or ""),
+            "customer":      inv.customer_name or "Walk-in",
+            "cashier":       inv.salesperson_name or inv.created_by or "—",
+            "amount":        float(inv.grand_total or 0),
+            "status":        inv.status or "DRAFT",
+        }
+        for inv in draft_invoices
+    ] + [
+        {
+            "doc_type":      "PARKED_CART",
+            "reference_no":  p.hold_slip_number,
+            "date":          str(p.parked_at)[:10] if p.parked_at else "",
+            "customer":      p.customer_name or "Walk-in",
+            "cashier":       p.cashier_id or "—",
+            "amount":        float(p.total_amount or 0),
+            "status":        p.status or "PARKED",
+        }
+        for p in parked
+    ]
+    return {
+        "report_id":    "RPT-MIS-003",
+        "sh9_exe":      "SR215600",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "total_pending": len(lines),
+        "lines":        lines,
+    }
+
+
+# ---------------------------------------------------------------------------
+# RPT-MIS-004: Superclass / Category-wise Sales & Stock
+# GET /api/v1/sales-reports/category-sales-stock
+# ---------------------------------------------------------------------------
+
+@router.get("/category-sales-stock")
+async def category_sales_and_stock(
+    from_date: Optional[date] = Query(default=None),
+    to_date:   Optional[date] = Query(default=None),
+    tenant: TenantContext     = Depends(get_tenant_context),
+    db: AsyncSession          = Depends(get_company_db),
+    current_user              = Depends(get_current_user),
+):
+    """RPT-MIS-004 -- Superclass / Category Sales & Stock (SMRITI Retail OS)."""
+    sales_stmt = (
+        select(
+            func.coalesce(Product.category, "General").label("category"),
+            func.sum(SalesInvoiceItem.quantity).label("sold_qty"),
+            func.sum(SalesInvoiceItem.total_amount).label("sales_value"),
+        )
+        .join(SalesInvoice, SalesInvoiceItem.invoice_id == SalesInvoice.id)
+        .outerjoin(Product, SalesInvoiceItem.product_id == Product.id)
+        .where(SalesInvoice.is_deleted == False, SalesInvoice.status.notin_(["CANCELLED", "DRAFT"]))
+    )
+    sales_stmt = _t(sales_stmt, SalesInvoice, tenant)
+    sales_stmt = _d(sales_stmt, SalesInvoice, from_date, to_date)
+    sales_rows = (await db.execute(sales_stmt.group_by(Product.category))).all()
+    sales_map = {r[0] or "General": (float(r[1] or 0), float(r[2] or 0)) for r in sales_rows}
+
+    stock_stmt = (
+        select(
+            func.coalesce(Product.category, "General").label("category"),
+            func.count(distinct(Product.id)).label("sku_count"),
+            func.sum(ProductBatchStock.quantity - func.coalesce(ProductBatchStock.damaged_quantity, 0)).label("stock_qty"),
+            func.sum(
+                (ProductBatchStock.quantity - func.coalesce(ProductBatchStock.damaged_quantity, 0))
+                * func.coalesce(ProductBatchStock.purchase_rate, Product.cost_price, 0)
+            ).label("stock_value"),
+        )
+        .select_from(Product)
+        .outerjoin(
+            ProductBatchStock,
+            (ProductBatchStock.product_id == Product.id) & (ProductBatchStock.is_deleted == False),
+        )
+        .where(Product.is_deleted == False, Product.is_active == True)
+    )
+    if tenant and tenant.company_id:
+        stock_stmt = stock_stmt.where(Product.company_id == tenant.company_id)
+    stock_rows = (await db.execute(stock_stmt.group_by(Product.category))).all()
+    stock_map = {r[0] or "General": (int(r[1] or 0), float(r[2] or 0), float(r[3] or 0)) for r in stock_rows}
+
+    categories = sorted(set(sales_map.keys()) | set(stock_map.keys()))
+    lines = []
+    for cat in categories:
+        sold_qty, sales_val = sales_map.get(cat, (0.0, 0.0))
+        sku_cnt, stk_qty, stk_val = stock_map.get(cat, (0, 0.0, 0.0))
+        lines.append({
+            "category":    cat,
+            "sku_count":   sku_cnt,
+            "sold_qty":    round(sold_qty, 2),
+            "sales_value": round(sales_val, 2),
+            "stock_qty":   round(stk_qty, 2),
+            "stock_value": round(stk_val, 2),
+        })
+    lines.sort(key=lambda x: -x["sales_value"])
+    return {
+        "report_id":    "RPT-MIS-004",
+        "sh9_exe":      "SR216000",
+        "from_date":    str(from_date or ""),
+        "to_date":      str(to_date or ""),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "lines":        lines,
+    }
+
+
+# ---------------------------------------------------------------------------
+# RPT-MIS-006: Gross Margin Report  (SMRITI Retail OS Reports > MIS > Gross Margin)
+# GET /api/v1/sales-reports/gross-margin
+# ---------------------------------------------------------------------------
+
+@router.get("/gross-margin")
+async def gross_margin_report(
+    from_date: Optional[date] = Query(default=None),
+    to_date:   Optional[date] = Query(default=None),
+    tenant: TenantContext     = Depends(get_tenant_context),
+    db: AsyncSession          = Depends(get_company_db),
+    current_user              = Depends(get_current_user),
+):
+    """RPT-MIS-006 -- Gross Margin Report (Cost vs Selling Price, Profit & %)."""
+    cost_expr = func.coalesce(Product.cost_price, Product.buying_price, 0)
+    stmt = (
+        select(
+            SalesInvoiceItem.product_id,
+            func.coalesce(Product.sku, SalesInvoiceItem.code).label("sku"),
+            SalesInvoiceItem.name.label("product_name"),
+            func.coalesce(Product.category, "General").label("category"),
+            func.sum(SalesInvoiceItem.quantity).label("sold_qty"),
+            func.sum(SalesInvoiceItem.total_amount).label("net_sales"),
+            func.sum(SalesInvoiceItem.quantity * cost_expr).label("total_cost"),
+        )
+        .join(SalesInvoice, SalesInvoiceItem.invoice_id == SalesInvoice.id)
+        .outerjoin(Product, SalesInvoiceItem.product_id == Product.id)
+        .where(SalesInvoice.is_deleted == False, SalesInvoice.status.notin_(["CANCELLED", "DRAFT"]))
+    )
+    stmt = _t(stmt, SalesInvoice, tenant)
+    stmt = _d(stmt, SalesInvoice, from_date, to_date)
+    stmt = stmt.group_by(
+        SalesInvoiceItem.product_id, Product.sku, SalesInvoiceItem.code, SalesInvoiceItem.name, Product.category
+    ).order_by(desc("net_sales")).limit(500)
+    rows = (await db.execute(stmt)).all()
+
+    lines = []
+    for pid, sku, name, cat, qty, net_s, cost_tot in rows:
+        sales_f = float(net_s or 0)
+        cost_f = float(cost_tot or 0)
+        gp = sales_f - cost_f
+        margin_sell = (gp / sales_f * 100) if sales_f > 0 else 0.0
+        margin_cost = (gp / cost_f * 100) if cost_f > 0 else 0.0
+        lines.append({
+            "product_id":        pid or "",
+            "sku":               sku or "",
+            "product_name":      name or "",
+            "category":          cat or "General",
+            "sold_qty":          float(qty or 0),
+            "cost_value":        round(cost_f, 2),
+            "sales_value":       round(sales_f, 2),
+            "gross_profit":      round(gp, 2),
+            "margin_selling_pct": round(margin_sell, 1),
+            "markup_cost_pct":   round(margin_cost, 1),
+        })
+    return {
+        "report_id":    "RPT-MIS-006",
+        "sh9_exe":      "GRMARGIN",
+        "from_date":    str(from_date or ""),
+        "to_date":      str(to_date or ""),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "total_sales":  round(sum(l["sales_value"] for l in lines), 2),
+        "total_cost":   round(sum(l["cost_value"] for l in lines), 2),
+        "total_profit": round(sum(l["gross_profit"] for l in lines), 2),
+        "lines":        lines,
+    }
+
+
+# ---------------------------------------------------------------------------
+# RPT-MRC-002: Rate Variation Report
+# GET /api/v1/sales-reports/rate-variation
+# ---------------------------------------------------------------------------
+
+@router.get("/rate-variation")
+async def rate_variation_report(
+    from_date: Optional[date] = Query(default=None),
+    to_date:   Optional[date] = Query(default=None),
+    tenant: TenantContext     = Depends(get_tenant_context),
+    db: AsyncSession          = Depends(get_company_db),
+    current_user              = Depends(get_current_user),
+):
+    """RPT-MRC-002 -- Rate Variation Report (Billed rate vs MRP / standard price)."""
+    stmt = (
+        select(
+            SalesInvoice.invoice_no,
+            SalesInvoice.date,
+            func.coalesce(Product.sku, SalesInvoiceItem.code).label("sku"),
+            SalesInvoiceItem.name.label("product_name"),
+            SalesInvoiceItem.quantity,
+            func.coalesce(SalesInvoiceItem.mrp, Product.mrp, Product.price, 0).label("standard_mrp"),
+            SalesInvoiceItem.price.label("billed_rate"),
+            SalesInvoiceItem.total_amount,
+        )
+        .join(SalesInvoice, SalesInvoiceItem.invoice_id == SalesInvoice.id)
+        .outerjoin(Product, SalesInvoiceItem.product_id == Product.id)
+        .where(
+            SalesInvoice.is_deleted == False,
+            SalesInvoice.status.notin_(["CANCELLED", "DRAFT"]),
+            func.coalesce(SalesInvoiceItem.mrp, Product.mrp, Product.price, 0) != SalesInvoiceItem.price,
+        )
+    )
+    stmt = _t(stmt, SalesInvoice, tenant)
+    stmt = _d(stmt, SalesInvoice, from_date, to_date)
+    rows = (await db.execute(stmt.order_by(desc(SalesInvoice.date)).limit(500))).all()
+
+    lines = []
+    for inv_no, dt, sku, name, qty, mrp, billed, total in rows:
+        mrp_f = float(mrp or 0)
+        billed_f = float(billed or 0)
+        qty_f = float(qty or 0)
+        diff = round((billed_f - mrp_f) * qty_f, 2)
+        lines.append({
+            "invoice_no":    inv_no or "",
+            "date":          str(dt or ""),
+            "sku":           sku or "",
+            "product_name":  name or "",
+            "quantity":      qty_f,
+            "standard_mrp":  round(mrp_f, 2),
+            "billed_rate":   round(billed_f, 2),
+            "rate_variance": round(billed_f - mrp_f, 2),
+            "value_impact":  diff,
+            "net_amount":    round(float(total or 0), 2),
+        })
+    return {
+        "report_id":    "RPT-MRC-002",
+        "sh9_exe":      "SR203800",
+        "from_date":    str(from_date or ""),
+        "to_date":      str(to_date or ""),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "total_lines":  len(lines),
+        "lines":        lines,
+    }

@@ -23,16 +23,17 @@ Shoper9 EXE refs: SR203100, SR210600, SR212700, SR212900, SR234400,
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, Depends, Query, HTTPException, status
+from typing import Optional, Dict
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import func, and_, text
+from sqlalchemy import desc
 
 from ...api.deps import get_company_db, get_tenant_context, get_current_user, TenantContext
-from ...models.sales import SalesInvoice
+from ...models.sales import SalesInvoice, SalesReturn
+from ...models.pos import CashRegister, Shift, ShiftCashTransaction
 
-router = APIRouter(prefix="/finance")
+router = APIRouter()
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -104,11 +105,11 @@ async def cash_transactions(
         by_mode[pm] = by_mode.get(pm, Decimal(0)) + net
         lines.append({
             "invoice_id":     inv.id,
-            "invoice_number": getattr(inv, "invoice_number", None) or inv.id,
+            "invoice_number": getattr(inv, "invoice_no", None) or inv.id,
             "date":           str(getattr(inv, "date", "") or ""),
             "payment_mode":   pm,
-            "cashier":        getattr(inv, "salesperson_name", None) or getattr(inv, "cashier_name", ""),
-            "customer":       getattr(inv, "customer_name", None) or "",
+            "cashier":        getattr(inv, "salesperson_name", None) or getattr(inv, "cashier_name", "") or "Counter",
+            "customer":       getattr(inv, "customer_name", None) or "Walk-in",
             "net_amount":     float(net),
         })
 
@@ -190,6 +191,7 @@ async def counter_wise_details(
         "to_date":      str(to_date or ""),
         "total_counters": len(counters),
         "counters":     counters,
+        "lines":        counters,
     }
 
 
@@ -208,49 +210,44 @@ async def credit_note_status(
 ):
     """
     RPT-FIN-003 -- Credit Note Status (Shoper9: SR212700.EXE).
-    All open and utilised credit notes in the period.
+    All sales returns / credit notes issued in the period.
     MnuNo 460/465.
     """
-    # Credit notes are return invoices or credit_note status invoices
-    clauses = [SalesInvoice.is_deleted == False]
-    clauses += _tenant_clauses(SalesInvoice, tenant)
-
-    # Filter for return/credit note type
-    type_col = (
-        getattr(SalesInvoice, "invoice_type", None) or
-        getattr(SalesInvoice, "transaction_type", None)
-    )
-    # Safely build type filter
-    try:
-        clauses.append(SalesInvoice.invoice_type.in_(["CREDIT_NOTE", "RETURN", "CN"]))
-    except AttributeError:
-        pass  # invoice_type column may not exist; return all
-
+    clauses = [SalesReturn.is_deleted == False, SalesReturn.status != "CANCELLED"]
+    clauses += _tenant_clauses(SalesReturn, tenant)
     if from_date:
-        clauses.append(SalesInvoice.date >= from_date)
+        clauses.append(SalesReturn.date >= from_date)
     if to_date:
-        clauses.append(SalesInvoice.date <= to_date)
+        clauses.append(SalesReturn.date <= to_date)
 
-    res = await db.execute(select(SalesInvoice).where(*clauses).order_by(SalesInvoice.date))
-    notes = res.scalars().all()
+    res = await db.execute(
+        select(SalesReturn, SalesInvoice.customer_name)
+        .outerjoin(SalesInvoice, SalesReturn.original_invoice_id == SalesInvoice.id)
+        .where(*clauses)
+        .order_by(desc(SalesReturn.date))
+    )
+    notes = res.all()
 
     total_issued = Decimal(0)
     total_utilised = Decimal(0)
     lines = []
-    for n in notes:
-        amt  = Decimal(str(getattr(n, "grand_total", None) or getattr(n, "total_amount", "0") or "0"))
-        used = Decimal(str(getattr(n, "amount_utilised", None) or getattr(n, "utilized_amount", "0") or "0"))
-        bal  = amt - used
+    for n, inv_customer_name in notes:
+        amt = Decimal(str(getattr(n, "grand_total", 0) or 0))
+        st_upper = str(getattr(n, "status", "") or "").upper()
+        refunded = amt if st_upper in ("COMPLETED", "SETTLED", "APPROVED", "SUBMITTED") else Decimal(0)
+        bal = max(Decimal(0), amt - refunded)
         total_issued += amt
-        total_utilised += used
+        total_utilised += refunded
         lines.append({
-            "credit_note_number": getattr(n, "invoice_number", None) or n.id,
+            "credit_note_number": getattr(n, "credit_note_number", None) or getattr(n, "return_no", None) or n.id,
+            "return_no":          getattr(n, "return_no", None) or n.id,
             "date":               str(getattr(n, "date", "") or ""),
-            "customer":           getattr(n, "customer_name", None) or "",
+            "customer":           inv_customer_name or "Walk-in",
+            "reason":             getattr(n, "reason", None) or "",
             "amount_issued":      float(amt),
-            "amount_utilised":    float(used),
+            "amount_utilised":    float(refunded),
             "balance":            float(bal),
-            "status":             "OPEN" if bal > 0 else "FULLY_USED",
+            "status":             "OPEN" if bal > 0 else "SETTLED",
         })
 
     return {
@@ -274,19 +271,26 @@ async def credit_note_status(
 @router.get("/counter-summary")
 async def counter_summary(
     report_date: Optional[date] = Query(default=None, description="Report date YYYY-MM-DD"),
+    from_date:   Optional[date] = Query(default=None),
+    to_date:     Optional[date] = Query(default=None),
     tenant: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_company_db),
     current_user=Depends(get_current_user),
 ):
     """
     RPT-FIN-004 -- Counter Summary across Cashiers (Shoper9: SR212900.EXE).
-    Per-cashier/salesperson aggregated sales for a single day.
+    Per-cashier/salesperson aggregated sales.
     MnuNo 460/466.
     """
     clauses = [SalesInvoice.is_deleted == False, SalesInvoice.status != "CANCELLED"]
     clauses += _tenant_clauses(SalesInvoice, tenant)
     if report_date:
         clauses.append(SalesInvoice.date == report_date)
+    else:
+        if from_date:
+            clauses.append(SalesInvoice.date >= from_date)
+        if to_date:
+            clauses.append(SalesInvoice.date <= to_date)
 
     res = await db.execute(select(SalesInvoice).where(*clauses))
     invoices = res.scalars().all()
@@ -295,32 +299,46 @@ async def counter_summary(
     for inv in invoices:
         cashier = (
             getattr(inv, "salesperson_name", None) or
-            getattr(inv, "cashier_name", None) or "Unknown"
+            getattr(inv, "created_by", None) or "Counter Staff"
         )
-        counter = getattr(inv, "register_id", None) or "MAIN"
+        counter = getattr(inv, "counter_id", None) or getattr(inv, "terminal_id", None) or "MAIN"
         key = f"{counter}:{cashier}"
         net = Decimal(str(
             getattr(inv, "net_amount", None) or
             getattr(inv, "grand_total", "0") or "0"
         ))
-        disc = Decimal(str(getattr(inv, "discount_amount", None) or getattr(inv, "discount", "0") or "0"))
+        disc = Decimal(str(getattr(inv, "discount_amount", None) or "0"))
+        pm = (getattr(inv, "payment_mode", None) or "CASH").upper()
         if key not in by_cashier:
             by_cashier[key] = {
                 "cashier": cashier, "counter": counter,
                 "bills": 0, "total": Decimal(0), "discount": Decimal(0),
+                "cash": Decimal(0), "card": Decimal(0), "upi": Decimal(0), "credit": Decimal(0),
             }
         by_cashier[key]["bills"] += 1
         by_cashier[key]["total"] += net
         by_cashier[key]["discount"] += disc
+        if "CARD" in pm:
+            by_cashier[key]["card"] += net
+        elif "UPI" in pm:
+            by_cashier[key]["upi"] += net
+        elif "CREDIT" in pm:
+            by_cashier[key]["credit"] += net
+        else:
+            by_cashier[key]["cash"] += net
 
     summary = [
         {
             "counter_id":     d["counter"],
             "cashier_name":   d["cashier"],
             "bills_handled":  d["bills"],
-            "total_sales":    float(d["total"]),
+            "cash_sales":     float(d["cash"]),
+            "card_sales":     float(d["card"]),
+            "upi_sales":      float(d["upi"]),
+            "credit_sales":   float(d["credit"]),
             "total_discount": float(d["discount"]),
-            "avg_ticket":     float(d["total"] / d["bills"]) if d["bills"] > 0 else 0.0,
+            "total_sales":    float(d["total"]),
+            "avg_ticket":     round(float(d["total"] / d["bills"]), 2) if d["bills"] > 0 else 0.0,
         }
         for d in sorted(by_cashier.values(), key=lambda x: -x["total"])
     ]
@@ -329,9 +347,12 @@ async def counter_summary(
         "report_id":      "RPT-FIN-004",
         "sh9_exe":        "SR212900",
         "report_date":    str(report_date or ""),
+        "from_date":      str(from_date or ""),
+        "to_date":        str(to_date or ""),
         "total_cashiers": len(summary),
         "grand_total":    float(sum(Decimal(str(s["total_sales"])) for s in summary)),
         "summary":        summary,
+        "lines":          summary,
     }
 
 
@@ -422,43 +443,45 @@ async def reconciliation_report(
 ):
     """
     RPT-FIN-006 -- Reconciliation Report (Shoper9: SR239600.EXE MnuNo 460/469).
-    Compares expected cash (from sales) vs actual declared cash per shift/counter.
+    Compares expected cash vs actual declared cash per POS shift & counter.
     """
-    date_clause = _build_date_clause(from_date, to_date)
-    _, params = _tenant_clauses(tenant)
-    sql = f"""
-        SELECT id,
-               COALESCE(counter_id, 'MAIN') AS counter,
-               opening_balance,
-               COALESCE(cash_in_hand, 0)    AS declared_cash,
-               COALESCE(total_sales, 0)     AS total_sales,
-               COALESCE(total_returns, 0)   AS total_returns,
-               status, created_at
-        FROM pos_shifts
-        WHERE is_deleted = false
-          {(' AND company_id = :company_id' if tenant and tenant.company_id else '')}
-          {date_clause}
-        ORDER BY created_at DESC LIMIT 200
-    """
-    try:
-        rows = (await db.execute(text(sql), params)).fetchall()
-        lines = [
-            {
-                "shift_id":        r[0],
-                "counter":         r[1],
-                "opening_balance": float(r[2] or 0),
-                "declared_cash":   float(r[3] or 0),
-                "total_sales":     float(r[4] or 0),
-                "total_returns":   float(r[5] or 0),
-                "expected_cash":   float((r[2] or 0) + (r[4] or 0) - (r[5] or 0)),
-                "variance":        float((r[3] or 0) - ((r[2] or 0) + (r[4] or 0) - (r[5] or 0))),
-                "status":          r[6] or "",
-                "date":            str(r[7])[:10] if r[7] else "",
-            }
-            for r in rows
-        ]
-    except Exception:
-        lines = []
+    clauses = [Shift.is_deleted == False]
+    clauses += _tenant_clauses(Shift, tenant)
+    if from_date:
+        clauses.append(Shift.opened_at >= datetime.combine(from_date, datetime.min.time()).replace(tzinfo=timezone.utc))
+    if to_date:
+        clauses.append(Shift.opened_at <= datetime.combine(to_date, datetime.max.time()).replace(tzinfo=timezone.utc))
+
+    stmt = (
+        select(Shift, CashRegister.code, CashRegister.name)
+        .outerjoin(CashRegister, Shift.register_id == CashRegister.id)
+        .where(*clauses)
+        .order_by(desc(Shift.opened_at))
+        .limit(200)
+    )
+    rows = (await db.execute(stmt)).all()
+    lines = []
+    for sh, reg_code, reg_name in rows:
+        opening = float(sh.opening_balance or 0)
+        cash_sales = float(sh.cash_sales_total or 0)
+        cash_in = float(sh.cash_in_total or 0)
+        drops = float(sh.cash_drops_total or 0)
+        expenses = float(sh.till_expenses_total or 0)
+        expected = float(sh.expected_cash) if sh.expected_cash is not None else round(opening + cash_sales + cash_in - drops - expenses, 2)
+        declared = float(sh.closing_balance) if sh.closing_balance is not None else expected
+        variance = float(sh.variance) if sh.variance is not None else round(declared - expected, 2)
+        lines.append({
+            "shift_id":        sh.id,
+            "counter":         reg_code or reg_name or sh.register_id,
+            "cashier_id":      sh.cashier_id,
+            "opening_balance": opening,
+            "cash_sales":      cash_sales,
+            "expected_cash":   expected,
+            "declared_cash":   declared,
+            "variance":        variance,
+            "status":          sh.status or "",
+            "date":            str(sh.opened_at)[:10] if sh.opened_at else "",
+        })
     return {
         "report_id":      "RPT-FIN-006",
         "sh9_exe":        "SR239600",
@@ -485,49 +508,49 @@ async def till_status(
 ):
     """
     RPT-FIN-007 -- Till Status Report (Shoper9: SR239600.EXE MnuNo 460/470).
-    Current open-shift status per till/counter.
+    Current shift & drawer status per POS register.
     """
-    params: Dict[str, Any] = {}
-    cmp_clause = ""
-    if tenant and tenant.company_id:
-        cmp_clause = "AND company_id = :company_id"
-        params["company_id"] = tenant.company_id
-    as_on = as_on_date or date.today()
-    params["as_on"] = as_on
-    sql = f"""
-        SELECT id, COALESCE(counter_id, 'MAIN') AS counter,
-               COALESCE(cashier_name, cashier_id, 'Unknown') AS cashier,
-               opening_balance,
-               COALESCE(cash_in_hand, opening_balance, 0) AS cash_in_hand,
-               status, created_at
-        FROM pos_shifts
-        WHERE is_deleted = false AND status IN ('OPEN', 'ACTIVE')
-          {cmp_clause}
-          AND DATE(created_at) = :as_on
-        ORDER BY created_at DESC
-    """
-    try:
-        rows = (await db.execute(text(sql), params)).fetchall()
-        lines = [
-            {
-                "shift_id":        r[0],
-                "counter":         r[1],
-                "cashier":         r[2],
-                "opening_balance": float(r[3] or 0),
-                "cash_in_hand":    float(r[4] or 0),
-                "status":          r[5] or "",
-                "opened_at":       str(r[6])[:19] if r[6] else "",
-            }
-            for r in rows
-        ]
-    except Exception:
-        lines = []
+    clauses = [Shift.is_deleted == False]
+    clauses += _tenant_clauses(Shift, tenant)
+    if as_on_date:
+        clauses.append(Shift.opened_at <= datetime.combine(as_on_date, datetime.max.time()).replace(tzinfo=timezone.utc))
+
+    stmt = (
+        select(Shift, CashRegister.code, CashRegister.name)
+        .outerjoin(CashRegister, Shift.register_id == CashRegister.id)
+        .where(*clauses)
+        .order_by(desc(Shift.opened_at))
+        .limit(100)
+    )
+    rows = (await db.execute(stmt)).all()
+    lines = []
+    for sh, reg_code, reg_name in rows:
+        cash_est = float(sh.closing_balance) if sh.closing_balance is not None else float(
+            Decimal(str(sh.opening_balance or 0))
+            + Decimal(str(sh.cash_sales_total or 0))
+            + Decimal(str(sh.cash_in_total or 0))
+            - Decimal(str(sh.cash_drops_total or 0))
+            - Decimal(str(sh.till_expenses_total or 0))
+        )
+        lines.append({
+            "shift_id":        sh.id,
+            "counter":         reg_code or reg_name or sh.register_id,
+            "cashier":         sh.cashier_id,
+            "opening_balance": float(sh.opening_balance or 0),
+            "cash_sales":      float(sh.cash_sales_total or 0),
+            "upi_sales":       float(sh.upi_sales_total or 0),
+            "card_sales":      float(sh.card_sales_total or 0),
+            "cash_in_hand":    round(cash_est, 2),
+            "status":          sh.status or "",
+            "opened_at":       str(sh.opened_at)[:19] if sh.opened_at else "",
+        })
+    open_tills = sum(1 for l in lines if str(l["status"]).upper() in ("OPEN", "ACTIVE"))
     return {
         "report_id":          "RPT-FIN-007",
         "sh9_exe":            "SR239600",
-        "as_on_date":         str(as_on),
+        "as_on_date":         str(as_on_date or date.today()),
         "generated_at":       datetime.now(timezone.utc).isoformat(),
-        "open_tills":         len(lines),
+        "open_tills":         open_tills,
         "total_cash_in_hand": round(sum(l["cash_in_hand"] for l in lines), 2),
         "lines":              lines,
     }
@@ -549,45 +572,38 @@ async def till_activity_log(
 ):
     """
     RPT-FIN-008 -- Till Activity Log (Shoper9: SR240400.EXE MnuNo 460/471).
-    Chronological log of all till shift events.
+    Chronological log of all till cash drops, expenses, cash-ins, and shifts.
     """
-    date_clause = _build_date_clause(from_date, to_date)
-    _, params = _tenant_clauses(tenant)
-    counter_clause = ""
-    if counter_id:
-        counter_clause = "AND counter_id = :counter_id"
-        params["counter_id"] = counter_id
-    sql = f"""
-        SELECT id, COALESCE(counter_id,'MAIN') AS counter,
-               COALESCE(cashier_name, cashier_id) AS cashier,
-               status, opening_balance,
-               COALESCE(cash_in_hand, 0) AS cash_in_hand,
-               COALESCE(total_sales, 0)  AS total_sales,
-               created_at, modified_at
-        FROM pos_shifts
-        WHERE is_deleted = false
-          {(' AND company_id = :company_id' if tenant and tenant.company_id else '')}
-          {date_clause} {counter_clause}
-        ORDER BY created_at DESC LIMIT 500
-    """
-    try:
-        rows = (await db.execute(text(sql), params)).fetchall()
-        lines = [
-            {
-                "shift_id":        r[0],
-                "counter":         r[1],
-                "cashier":         r[2] or "",
-                "event":           r[3] or "",
-                "opening_balance": float(r[4] or 0),
-                "cash_in_hand":    float(r[5] or 0),
-                "total_sales":     float(r[6] or 0),
-                "opened_at":       str(r[7])[:19] if r[7] else "",
-                "closed_at":       str(r[8])[:19] if r[8] else "",
-            }
-            for r in rows
-        ]
-    except Exception:
-        lines = []
+    clauses = [ShiftCashTransaction.is_deleted == False]
+    clauses += _tenant_clauses(ShiftCashTransaction, tenant)
+    if from_date:
+        clauses.append(ShiftCashTransaction.created_at >= datetime.combine(from_date, datetime.min.time()).replace(tzinfo=timezone.utc))
+    if to_date:
+        clauses.append(ShiftCashTransaction.created_at <= datetime.combine(to_date, datetime.max.time()).replace(tzinfo=timezone.utc))
+
+    stmt = (
+        select(ShiftCashTransaction, Shift.register_id)
+        .join(Shift, ShiftCashTransaction.shift_id == Shift.id)
+        .where(*clauses)
+        .order_by(desc(ShiftCashTransaction.created_at))
+        .limit(500)
+    )
+    rows = (await db.execute(stmt)).all()
+    lines = [
+        {
+            "transaction_id":   tx.id,
+            "shift_id":         tx.shift_id,
+            "counter":          reg_id or "MAIN",
+            "event_type":       tx.transaction_type,
+            "amount":           float(tx.amount or 0),
+            "reason":           tx.reason or "",
+            "performed_by":     tx.performed_by or "",
+            "voucher_no":       tx.gl_voucher_no or "",
+            "timestamp":        str(tx.created_at)[:19] if tx.created_at else "",
+        }
+        for tx, reg_id in rows
+        if not counter_id or reg_id == counter_id
+    ]
     return {
         "report_id":    "RPT-FIN-008",
         "sh9_exe":      "SR240400",
@@ -615,49 +631,37 @@ async def credit_sale_report(
 ):
     """
     RPT-FIN-009 -- Credit Sale Report (Shoper9: SR242900.EXE MnuNo 460/4702).
-    SalesInvoices with payment_mode=CREDIT — outstanding balances and due dates.
+    SalesInvoices with payment_mode=CREDIT or positive unpaid balance.
     """
-    date_clause = _build_date_clause(from_date, to_date)
-    _, params = _tenant_clauses(tenant)
-    sql = f"""
-        SELECT id, invoice_number,
-               COALESCE(customer_name, 'Walk-in') AS customer,
-               customer_id,
-               COALESCE(net_amount, 0)            AS net_amount,
-               COALESCE(paid_amount, 0)           AS paid_amount,
-               COALESCE(net_amount, 0) - COALESCE(paid_amount, 0) AS balance,
-               COALESCE(due_date, created_at + INTERVAL '30 days') AS due_date,
-               created_at, status
-        FROM sales_invoices
-        WHERE is_deleted = false AND payment_mode = 'CREDIT'
-          AND status NOT IN ('CANCELLED')
-          {(' AND company_id = :company_id' if tenant and tenant.company_id else '')}
-          {date_clause}
-        ORDER BY due_date ASC LIMIT 500
-    """
-    try:
-        rows = (await db.execute(text(sql), params)).fetchall()
-        today = date.today()
-        lines = []
-        for r in rows:
-            is_overdue = (hasattr(r[7], 'date') and r[7].date() < today)
-            if overdue_only and not is_overdue:
-                continue
-            lines.append({
-                "invoice_id":     r[0],
-                "invoice_number": r[1] or r[0],
-                "customer":       r[2],
-                "customer_id":    r[3] or "",
-                "net_amount":     float(r[4] or 0),
-                "paid_amount":    float(r[5] or 0),
-                "balance":        float(r[6] or 0),
-                "due_date":       str(r[7])[:10] if r[7] else "",
-                "invoice_date":   str(r[8])[:10] if r[8] else "",
-                "status":         r[9] or "",
-                "overdue":        is_overdue,
-            })
-    except Exception:
-        lines = []
+    clauses = _build_date_clause(SalesInvoice, from_date, to_date)
+    clauses += _tenant_clauses(SalesInvoice, tenant)
+    clauses.append(SalesInvoice.status != "CANCELLED")
+    clauses.append((SalesInvoice.payment_mode == "CREDIT") | (SalesInvoice.balance_amount > 0))
+
+    res = await db.execute(select(SalesInvoice).where(*clauses).order_by(desc(SalesInvoice.date)).limit(500))
+    rows = res.scalars().all()
+    today = date.today()
+    lines = []
+    for inv in rows:
+        net = float(inv.net_amount or inv.grand_total or 0)
+        paid = float(inv.paid_amount or 0)
+        bal = float(inv.balance_amount if inv.balance_amount is not None else max(0.0, net - paid))
+        inv_date = inv.date
+        is_overdue = bool(inv_date and (today - inv_date).days > 30 and bal > 0)
+        if overdue_only and not is_overdue:
+            continue
+        lines.append({
+            "invoice_id":     inv.id,
+            "invoice_number": inv.invoice_no or inv.id,
+            "invoice_date":   str(inv_date or ""),
+            "customer":       inv.customer_name or "Walk-in",
+            "customer_id":    inv.customer_id or "",
+            "net_amount":     net,
+            "paid_amount":    paid,
+            "balance":        bal,
+            "status":         inv.status or "",
+            "overdue":        is_overdue,
+        })
     return {
         "report_id":         "RPT-FIN-009",
         "sh9_exe":           "SR242900",
