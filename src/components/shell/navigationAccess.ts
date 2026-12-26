@@ -73,6 +73,11 @@ const MODULE_ALIASES: Record<string, string[]> = {
   "communicator": ["crm", "masters"],
   "sales-factors": ["price-revision", "terms-engine", "billing-workspace", "item-master"],
   "customer-price-group": ["customer-master", "corporate-customer-360", "crm", "price-revision", "masters"],
+  wms: ["stock-ledger", "inventory", "grn-studio", "physical-stock"],
+  "goods-outwards": ["wms", "stock-ledger", "inventory", "grn-studio"],
+  "goods-outwards-sizewise": ["wms", "stock-ledger", "inventory", "grn-studio"],
+  "stock-shifting": ["wms", "stock-ledger", "inventory", "grn-studio"],
+  "stock-transfers": ["wms", "stock-ledger", "inventory", "grn-studio"],
 };
 
 export function normalizeNavigationId(value: string): string {

@@ -118,5 +118,10 @@ describe("Phase 2 — Shoper 9 Stock Shifting & Size-wise Goods Outwards", () =>
     const modalSrc = fs.readFileSync(path.resolve("src/components/inventory/StockTransferStudioModal.tsx"), "utf8");
     expect(modalSrc).toContain("allocateBatchesForTransfer");
     expect(modalSrc).toContain('t.status === "IN_TRANSIT"');
+
+    const navSrc = fs.readFileSync(path.resolve("src/components/shell/navigationAccess.ts"), "utf8");
+    expect(navSrc).toContain('"stock-shifting":');
+    expect(navSrc).toContain('"goods-outwards":');
+    expect(navSrc).toContain('"goods-outwards-sizewise":');
   });
 });
