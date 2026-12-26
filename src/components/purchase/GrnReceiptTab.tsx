@@ -17,8 +17,10 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
-import { apiFetchV1 } from "../../lib/apiFetchV1.ts";
+import { apiFetchV1, getTenantCompanyContext } from "../../lib/apiFetchV1.ts";
 import { toFriendlyError } from "../../utils/userMessages.ts";
+import { pickDefaultDispatchWarehouse } from "../../utils/dispatchWarehouse.ts";
+import { useLocationUiConfig } from "../../utils/locationPreferences.ts";
 import { ScrollableGridShell } from "../ui/index.ts";
 import {
   Package,
@@ -192,8 +194,9 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
   const [grnDate, setGrnDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [supplierName, setSupplierName] = useState("");
   const [supplierId, setSupplierId] = useState("");
-  const [availableWarehouses, setAvailableWarehouses] = useState<Array<{ id: string; code: string; name: string; is_central_godown?: boolean }>>([]);
+  const [availableWarehouses, setAvailableWarehouses] = useState<Array<{ id: string; code: string; name: string; branch_id?: string | null; is_default_for_branch?: boolean; is_central_godown?: boolean; is_transit?: boolean; is_active?: boolean }>>([]);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>("");
+  const locationUi = useLocationUiConfig();
   const [warehouseLoadError, setWarehouseLoadError] = useState<string | null>(null);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split("T")[0]);
@@ -368,9 +371,13 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
     try {
       const res: any = await apiFetchV1("/wms/warehouses");
       const list = Array.isArray(res) ? res : res?.items || [];
-      const active = list.filter((w: any) => w.is_active !== false);
+      const active = list.filter((w: any) => w.is_active !== false && w.is_deleted !== true);
       setAvailableWarehouses(active);
-      setSelectedWarehouseId((prev) => prev && active.some((w: any) => w.id === prev) ? prev : "");
+      const preferredBranchId = getTenantCompanyContext()?.branchId;
+      const defaultWh = pickDefaultDispatchWarehouse(active, preferredBranchId);
+      setSelectedWarehouseId((prev) =>
+        prev && active.some((w: any) => w.id === prev) ? prev : defaultWh?.id || ""
+      );
     } catch (error) {
       setAvailableWarehouses([]);
       setSelectedWarehouseId("");
@@ -3700,7 +3707,7 @@ export const GrnReceiptTab: React.FC<GrnReceiptTabProps> = ({
               </div>
               <div>
                 <label className="block text-slate-500 font-medium mb-1">
-                  Receiving warehouse <span className="text-rose-500">*</span>
+                  Receiving {locationUi.locationCaption} <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={selectedWarehouseId}

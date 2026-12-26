@@ -32,6 +32,10 @@ import {
   pickDefaultDispatchWarehouse,
   type DispatchWarehouseOption,
 } from "../../utils/dispatchWarehouse.ts";
+import {
+  shouldAllowDispatchOverride,
+  useLocationUiConfig,
+} from "../../utils/locationPreferences.ts";
 import { recordAuditAction } from "../../lib/apiFetch";
 import { SmritiF2AdvancedItemSearch, SmritiF2SelectedItem } from "./SmritiF2AdvancedItemSearch.tsx";
 import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
@@ -485,6 +489,23 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
   const [pendingRepeatItem, setPendingRepeatItem] = useState<{ product: any; qty: number } | null>(null);
   const [dispatchWarehouses, setDispatchWarehouses] = useState<DispatchWarehouseOption[]>([]);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>("");
+  const locationUi = useLocationUiConfig();
+
+  const activeDispatchWarehouse = useMemo(
+    () => dispatchWarehouses.find((w) => w.id === selectedWarehouseId) || null,
+    [dispatchWarehouses, selectedWarehouseId]
+  );
+
+  const activeBranchDisplay = useMemo(() => {
+    if (activeDispatchWarehouse) {
+      return `${activeDispatchWarehouse.name} (${activeDispatchWarehouse.code})`;
+    }
+    const u: any = currentUser;
+    return u?.branchName || u?.branchId || "Main Store";
+  }, [activeDispatchWarehouse, currentUser]);
+
+  const showOutletSelector = currentMode === "B2B_DISTRIBUTOR" || customer.id !== WALK_IN_CUSTOMER.id;
+  const showDispatchOverrideSelect = shouldAllowDispatchOverride(dispatchWarehouses.length, locationUi);
 
   // DOM Refs
   const barcodeInputRef = useRef<HTMLInputElement>(null);
@@ -1512,7 +1533,7 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
                   Billing Studio
                 </span>
                 <div className="text-[11px] text-blue-200 flex items-center gap-1 font-medium">
-                  <span>Main Branch (MAIN)</span>
+                  <span>{activeBranchDisplay}</span>
                 </div>
               </div>
 
@@ -1730,32 +1751,47 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
                       GST: {customer.gstin}
                     </span>
                   )}
-                  <select
-                    value={selectedOutlet}
-                    onChange={(e) => setSelectedOutlet(e.target.value)}
-                    className="px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium cursor-pointer shadow-2xs"
-                  >
-                    {DEMO_STORES.map((s) => (
-                      <option key={s.id} value={s.name}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                  {dispatchWarehouses.length > 0 && (
+                  {showOutletSelector && (
                     <select
-                      aria-label="Dispatch Warehouse"
-                      data-testid="studio-dispatch-warehouse-select"
-                      value={selectedWarehouseId}
-                      onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                      aria-label="Customer Outlet"
+                      value={selectedOutlet}
+                      onChange={(e) => setSelectedOutlet(e.target.value)}
                       className="px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium cursor-pointer shadow-2xs"
-                      title="Dispatch From Physical Warehouse"
                     >
-                      {dispatchWarehouses.map((wh) => (
-                        <option key={wh.id} value={wh.id}>
-                          [{wh.code}] {wh.name}
+                      {DEMO_STORES.map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name}
                         </option>
                       ))}
                     </select>
+                  )}
+                  {dispatchWarehouses.length > 0 && (
+                    showDispatchOverrideSelect ? (
+                      <select
+                        aria-label="Dispatch Warehouse"
+                        data-testid="studio-dispatch-warehouse-select"
+                        value={selectedWarehouseId}
+                        onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                        className="px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium cursor-pointer shadow-2xs"
+                        title={`Dispatch From ${locationUi.locationCaption}`}
+                      >
+                        {dispatchWarehouses.map((wh) => (
+                          <option key={wh.id} value={wh.id}>
+                            {locationUi.locationCaption}: [{wh.code}] {wh.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      activeDispatchWarehouse && (
+                        <span
+                          data-testid="studio-dispatch-warehouse-badge"
+                          title={`Stock auto-deducts from default ${locationUi.locationCaption}. Enable LocationApplicable or EnableServiceLocation in System Parameters to switch during billing.`}
+                          className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700"
+                        >
+                          {locationUi.locationCaption}: [{activeDispatchWarehouse.code}] {activeDispatchWarehouse.name}
+                        </span>
+                      )
+                    )
                   )}
                 </div>
 
@@ -2444,42 +2480,55 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
                 </select>
               </div>
 
-              {/* Billing Store (Issuing Warehouse) */}
-              <div>
-                <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
-                  Billing Store / Issuing Branch
-                </label>
-                <select
-                  value={billingStore}
-                  onChange={(e) => setBillingStore(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs cursor-pointer"
-                >
-                  {DEMO_STORES.map((s) => (
-                    <option key={s.id} value={s.name}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {showOutletSelector ? (
+                <>
+                  {/* Billing Store (Customer Outlet) */}
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
+                      Billing Store / Issuing Branch
+                    </label>
+                    <select
+                      value={billingStore}
+                      onChange={(e) => setBillingStore(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs cursor-pointer"
+                    >
+                      {DEMO_STORES.map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-              {/* Delivery Store */}
-              <div>
-                <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
-                  Delivery Store / Destination
-                </label>
-                <select
-                  value={deliveryStore}
-                  onChange={(e) => setDeliveryStore(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs cursor-pointer"
-                >
-                  <option value="Same as Billing Store">Same as Billing Store</option>
-                  {DEMO_STORES.map((s) => (
-                    <option key={s.id} value={s.name}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  {/* Delivery Store */}
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
+                      Delivery Store / Destination
+                    </label>
+                    <select
+                      value={deliveryStore}
+                      onChange={(e) => setDeliveryStore(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs cursor-pointer"
+                    >
+                      <option value="Same as Billing Store">Same as Billing Store</option>
+                      {DEMO_STORES.map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1">
+                    Active Store &amp; {locationUi.locationCaption}
+                  </label>
+                  <div className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200">
+                    {activeBranchDisplay}
+                  </div>
+                </div>
+              )}
 
               {/* Place of Supply State */}
               <div>

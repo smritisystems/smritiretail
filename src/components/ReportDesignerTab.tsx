@@ -17,6 +17,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { apiFetchV1, recordAuditAction } from "../lib/apiFetchV1";
+import { getLocationUiConfig } from "../utils/locationPreferences.ts";
 import { sortTableData } from "../utils/tableSort";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -133,27 +134,32 @@ export const ReportDesignerTab: React.FC<ReportDesignerTabProps> = ({ currentUse
     return localStorage.getItem("smriti_branch_name") || "Main Store";
   });
   const [isLocationsManagementEnabled, setIsLocationsManagementEnabled] = useState<boolean>(() => {
-    return localStorage.getItem("smriti_locations_management_enabled") === "true";
+    return getLocationUiConfig().locationApplicable;
   });
   const [selectedStoreScope, setSelectedStoreScope] = useState<string>("CURRENT_STORE");
   const [availableBranches, setAvailableBranches] = useState<any[]>([]);
 
   useEffect(() => {
-    const bName = localStorage.getItem("smriti_branch_name");
-    if (bName) setActiveStoreName(bName);
-    const locMgmt = localStorage.getItem("smriti_locations_management_enabled");
-    if (locMgmt === "true") {
-      setIsLocationsManagementEnabled(true);
-      apiFetchV1<any>("/branches")
-        .then((res: any) => {
-          if (Array.isArray(res)) {
-            setAvailableBranches(res);
-          } else if (res && Array.isArray(res.branches)) {
-            setAvailableBranches(res.branches);
-          }
-        })
-        .catch(() => {});
-    }
+    const syncLocationScope = () => {
+      const bName = localStorage.getItem("smriti_branch_name");
+      if (bName) setActiveStoreName(bName);
+      const locMgmt = getLocationUiConfig().locationApplicable;
+      setIsLocationsManagementEnabled(locMgmt);
+      if (locMgmt) {
+        apiFetchV1<any>("/branches")
+          .then((res: any) => {
+            if (Array.isArray(res)) {
+              setAvailableBranches(res);
+            } else if (res && Array.isArray(res.branches)) {
+              setAvailableBranches(res.branches);
+            }
+          })
+          .catch(() => {});
+      }
+    };
+    syncLocationScope();
+    window.addEventListener("smriti:sysparams-updated", syncLocationScope);
+    return () => window.removeEventListener("smriti:sysparams-updated", syncLocationScope);
   }, []);
 
   const setDatePreset = (preset: "today" | "yesterday" | "week" | "month" | "all") => {

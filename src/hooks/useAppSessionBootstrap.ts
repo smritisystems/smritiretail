@@ -24,6 +24,7 @@ import {
 } from "../lib/apiFetchV1.ts";
 import { persistCachedBillingWindowMode } from "../lib/billingWindowMode.ts";
 import { clearCustomerSessionCache } from "../services/customerStore.ts";
+import { smritiSystemParameterService } from "../services/smritiSystemParameterService.ts";
 import type { FieldInfo, Formula, POSProfile, PSVParty, Shift } from "../types.js";
 
 export interface AuthenticatedAppUser {
@@ -195,6 +196,7 @@ export async function bootstrapSystemState(params: {
       apiFetchV1("/pos/profiles/"),
       apiFetchV1("/pos/shifts/").catch(() => []),
       apiFetchV1<any>("/billing/profile").catch(() => null),
+      smritiSystemParameterService.load().catch(() => undefined),
     ]);
 
     if (billingProfileData?.effective_configuration?.billing_window_mode) {

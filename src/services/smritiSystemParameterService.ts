@@ -92,6 +92,9 @@ class SmritiSystemParameterService {
             });
           }
           this.isLoaded = true;
+          if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+            window.dispatchEvent(new CustomEvent("smriti:sysparams-updated"));
+          }
         }
       } catch (err) {
         // In offline / fallback scenarios, preserve existing cache

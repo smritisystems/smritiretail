@@ -47,6 +47,79 @@ class SystemParameterService:
     _canonical_map_cache: Optional[Dict[str, str]] = None  # param_code -> canonical_code
     _lookups_map_cache: Optional[Dict[str, List[Dict[str, Any]]]] = None  # param_code -> options list
 
+    _SUPPLEMENTAL_LOCATION_PARAMS: list[dict[str, Any]] = [
+        {
+            "paramCode": "LocationApplicable",
+            "canonicalCode": "SMRITI.STOCK.LOCATION.LOCATION_APPLICABLE",
+            "category": "20. Batch / Grade / Location",
+            "categoryDescription": "Batch / Grade / Location",
+            "description": (
+                "Enable multi-location / godown stock tracking within each branch "
+                "(Shoper9 BATCH-0921-003)"
+            ),
+            "type": "B",
+            "displayOrder": 1,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "0"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "1"},
+        },
+        {
+            "paramCode": "LocationCaption",
+            "canonicalCode": "SMRITI.STOCK.LOCATION.LOCATION_CAPTION",
+            "category": "20. Batch / Grade / Location",
+            "categoryDescription": "Batch / Grade / Location",
+            "description": (
+                "Display caption for storage locations across Billing, GRN, Shifting & Stock "
+                "reports (e.g. Godown, Floor, Rack)"
+            ),
+            "type": "T",
+            "displayOrder": 2,
+            "retailDefaults": {"Fixed": "Variable", "Txt": "Godown"},
+            "distributorDefaults": {"Fixed": "Variable", "Txt": "Godown"},
+        },
+        {
+            "paramCode": "AllowCurrStockEditinShifting",
+            "canonicalCode": "SMRITI.STOCK.SHIFTING.ALLOW_CURR_STOCK_EDIT",
+            "category": "20. Batch / Grade / Location",
+            "categoryDescription": "Batch / Grade / Location",
+            "description": (
+                "Allow live current-stock display and adjustment checks during Stock Shifting "
+                "(Shoper9 SR3-0923-0000489)"
+            ),
+            "type": "B",
+            "displayOrder": 3,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "0"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "0"},
+        },
+        {
+            "paramCode": "WmsAdvancedMode",
+            "canonicalCode": "SMRITI.STOCK.WMS.ADVANCED_MODE",
+            "category": "20. Batch / Grade / Location",
+            "categoryDescription": "Batch / Grade / Location",
+            "description": (
+                "Show enterprise WMS tools (Wave Picking, Bin Slotting, Dock Doors, RF Terminal). "
+                "Keep OFF for simple Shoper-style retail operations."
+            ),
+            "type": "B",
+            "displayOrder": 4,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "0"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "0"},
+        },
+        {
+            "paramCode": "EnableServiceLocation",
+            "canonicalCode": "SMRITI.DELIVERY.ENABLE_SERVICE_LOCATION",
+            "category": "22. Delivery Process",
+            "categoryDescription": "Delivery Process",
+            "description": (
+                "Allow cashier at billing counter to dispatch/deliver from another godown or "
+                "remote location (Shoper9 REL27-0927-016)"
+            ),
+            "type": "B",
+            "displayOrder": 1,
+            "retailDefaults": {"Fixed": "Variable", "Boolean": "0"},
+            "distributorDefaults": {"Fixed": "Variable", "Boolean": "1"},
+        },
+    ]
+
     _BUILTIN_LOOKUPS_FALLBACK: Dict[str, List[Dict[str, Any]]] = {
         "StockOutActionInBill": [
             {"value": 1, "label": "Allow Billing With Warning"},
@@ -146,10 +219,18 @@ class SystemParameterService:
         if cls._canonical_map_cache is not None:
             return cls._canonical_map_cache
 
+        supplemental_map = {
+            p["paramCode"]: p["canonicalCode"]
+            for p in cls._SUPPLEMENTAL_LOCATION_PARAMS
+            if p.get("canonicalCode")
+        }
+
         mapping_file = cls._get_blueprint_dir() / "canonical_mapping.json"
         if mapping_file.exists():
             with open(mapping_file, "r", encoding="utf-8") as f:
-                cls._canonical_map_cache = json.load(f)
+                loaded = json.load(f)
+            loaded.update(supplemental_map)
+            cls._canonical_map_cache = loaded
             return cls._canonical_map_cache
 
         # Fallback: derive at runtime from parameters.json
@@ -163,7 +244,8 @@ class SystemParameterService:
             "13. POS Device": "TERMINAL", "14. Bill - Printing": "BILLING.PRINT",
             "15. Reports": "REPORTS", "16. Browse": "UI.BROWSE",
             "17. House Keeping": "HOUSEKEEPING", "18. Walkin": "CUSTOMER.WALKIN",
-            "19. Misc": "MISC", "21. Data Sync.": "SYNC",
+            "19. Misc": "MISC", "20. Batch / Grade / Location": "STOCK.LOCATION",
+            "21. Data Sync.": "SYNC", "22. Delivery Process": "DELIVERY",
         }
 
         def _to_upper_snake(name: str) -> str:
@@ -181,9 +263,10 @@ class SystemParameterService:
                 cat = p.get("category", "01. Setup")
                 domain = domain_map.get(cat, "MISC")
                 mapping[code] = f"SMRITI.{domain}.{_to_upper_snake(code)}"
+            mapping.update(supplemental_map)
             cls._canonical_map_cache = mapping
         else:
-            cls._canonical_map_cache = {}
+            cls._canonical_map_cache = dict(supplemental_map)
 
         return cls._canonical_map_cache
 
@@ -221,7 +304,7 @@ class SystemParameterService:
 
         profile_normalized = (profile or "RETAIL").upper()
         variances = {v["paramCode"]: v for v in data.get("profileVariances", [])}
-        params_data = data.get("parameters", [])
+        params_data = list(data.get("parameters", [])) + list(cls._SUPPLEMENTAL_LOCATION_PARAMS)
 
         # Validate target company existence if provided to prevent foreign key constraint violations
         target_company_id = company_id
