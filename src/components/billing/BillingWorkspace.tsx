@@ -530,6 +530,10 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                   setReprintInitialDocType("BILL");
                   setShowTillReprintModal(true);
                 }}
+                onOpenReferencedReturn={() => {
+                  setSalesReturnInitialMode("WITH_REFERENCE");
+                  setShowSalesReturnModal(true);
+                }}
                 onOpenBlindReturn={() => {
                   setSalesReturnInitialMode("BLIND_RETURN");
                   setShowSalesReturnModal(true);

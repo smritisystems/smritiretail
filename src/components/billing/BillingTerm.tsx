@@ -210,6 +210,7 @@ interface SmritiBillingTerminalProps {
   onOpenCashLift?: () => void;
   onOpenTillReprint?: () => void;
   onOpenReprint?: () => void;
+  onOpenReferencedReturn?: () => void;
   onOpenBlindReturn?: () => void;
   onOpenAmendTender?: () => void;
   activeExchangeCreditNote?: ExchangeCreditNoteHandoff | null;
@@ -294,6 +295,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
   onOpenCashLift,
   onOpenTillReprint,
   onOpenReprint,
+  onOpenReferencedReturn,
   onOpenBlindReturn,
   onOpenAmendTender,
   activeExchangeCreditNote = null,
@@ -2342,7 +2344,11 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         handleVoidInvoice();
       } else if ((e.ctrlKey && (e.key === "r" || e.key === "R")) || (e.altKey && e.key === "3")) {
         e.preventDefault();
-        handleReturnInvoice();
+        if (onOpenReferencedReturn) {
+          onOpenReferencedReturn();
+        } else {
+          handleReturnInvoice();
+        }
       } else if (e.altKey && e.key === "5") {
         e.preventDefault();
         e.stopPropagation();
@@ -2388,6 +2394,7 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     showTotalsSummaryOverlay,
     showLocalHotkeysDlg,
     onOpenReprint,
+    onOpenReferencedReturn,
     onOpenBlindReturn,
     onOpenCashDrawer,
   ]);
@@ -5282,10 +5289,10 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
             <span>Recall{suspendedBills.length > 0 ? ` (${suspendedBills.length})` : ""}</span>
           </button>
 
-          {/* Direct 1-Click Return */}
+          {/* Direct 1-Click Sales Return (With Bill Ref [Alt+3] / Blind [Alt+5]) */}
           <button
             type="button"
-            onClick={handleReturnInvoice}
+            onClick={() => (onOpenReferencedReturn ? onOpenReferencedReturn() : handleReturnInvoice())}
             className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer shadow-2xs"
             title="Sales Return / Credit Note (Alt+3)"
           >
@@ -5418,9 +5425,29 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                       <span>Close Cashier Shift (EOD)</span>
                     </button>
                   )}
-                  {(onOpenCashDrawer || onOpenCashLift || onOpenTillReprint || onOpenAmendTender) && (
+                  {(onOpenReferencedReturn || onOpenBlindReturn || onOpenCashDrawer || onOpenCashLift || onOpenTillReprint || onOpenAmendTender) && (
                     <>
                       <div className="h-px bg-slate-200 dark:bg-slate-700 my-1" />
+                      {onOpenReferencedReturn && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenReferencedReturn(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <RotateCcw size={14} className="text-amber-600" />
+                          <span>Sales Return — With Bill (Alt+3)</span>
+                        </button>
+                      )}
+                      {onOpenBlindReturn && (
+                        <button
+                          type="button"
+                          onClick={() => { onOpenBlindReturn(); setShowMoreMenu(false); }}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-left w-full cursor-pointer"
+                        >
+                          <RotateCcw size={14} className="text-rose-600" />
+                          <span>Sales Return — Without Bill (Alt+5)</span>
+                        </button>
+                      )}
                       {onOpenCashDrawer && (
                         <button
                           type="button"

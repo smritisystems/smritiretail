@@ -85,6 +85,10 @@ const MODULE_ALIASES: Record<string, string[]> = {
   "till-open-drawer": ["day-close", "pos", "billing-workspace"],
   "till-reprint": ["print-history", "day-close", "pos", "billing-workspace"],
   "change-payment-mode": ["sales", "billing-workspace", "pos"],
+  "cc-submission": ["day-close", "business-ledger", "billing-workspace"],
+  "cc-realisation": ["day-close", "business-ledger", "billing-workspace"],
+  "credit-sale-opening": ["business-ledger", "billing-workspace"],
+  "credit-sale-clear-cn": ["business-ledger", "billing-workspace"],
 };
 
 export function normalizeNavigationId(value: string): string {

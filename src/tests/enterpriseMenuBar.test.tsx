@@ -233,6 +233,19 @@ describe('SMRITI Retail OS — Progressive Disclosure Top-Bar Architecture', () 
     expect(visibleIds.has('cc-realisation')).toBe(true);
     expect(visibleIds.has('credit-sale-clear-cn')).toBe(true);
 
+    // Simulate live resolved menu IDs from /api/v1/menus/resolved (without dedicated Phase 3 rows)
+    const baselineResolved = filterNavigationTree(ENTERPRISE_MENU_ITEMS, [
+      'billing-workspace',
+      'day-close',
+      'business-ledger',
+      'sales',
+    ]);
+    const baselineVisibleIds = new Set(flattenMenuSearchCatalog(baselineResolved).map((e) => e.moduleId));
+    expect(baselineVisibleIds.has('cc-submission')).toBe(true);
+    expect(baselineVisibleIds.has('cc-realisation')).toBe(true);
+    expect(baselineVisibleIds.has('credit-sale-clear-cn')).toBe(true);
+    expect(baselineVisibleIds.has('credit-sale-opening')).toBe(true);
+
     // Unimplemented Phase 3+ items MUST still be hidden by default
     const hiddenModules = [
       'fran-payments-ho',
