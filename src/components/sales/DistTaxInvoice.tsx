@@ -20,6 +20,13 @@ import { TaxFooterTabs } from "./components/TaxFooterTabs.tsx";
 import { TaxStatusBar } from "./components/TaxStatusBar.tsx";
 import { TaxInvoiceDocumentState, TaxInvoiceItemRow } from "./types.ts";
 import { apiFetchV1, getTenantCompanyContext } from "../../lib/apiFetchV1.ts";
+import { toFriendlyError } from "../../utils/userMessages.ts";
+import {
+  buildDispatchFromPayload,
+  fetchActiveDispatchWarehouses,
+  pickDefaultDispatchWarehouse,
+  type DispatchWarehouseOption,
+} from "../../utils/dispatchWarehouse.ts";
 import { getCustomers, refreshCustomerCache } from "../../services/customerStore.ts";
 import { ExportColumnDefinition } from "../export/types.ts";
 import { X, Search, Zap, CheckCircle2, AlertCircle, Printer, FileText } from "lucide-react";
@@ -215,6 +222,33 @@ export const DistTaxInvoice: React.FC<SmritiDistributorTaxInvoiceWorkspaceProps>
   const [customerDeliveryLocations, setCustomerDeliveryLocations] = useState<any[]>([]);
   const [customerBillingLocations, setCustomerBillingLocations] = useState<any[]>([]);
   const [isLoadingB2BData, setIsLoadingB2BData] = useState<boolean>(false);
+  const [dispatchWarehouses, setDispatchWarehouses] = useState<DispatchWarehouseOption[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchActiveDispatchWarehouses().then((warehouses) => {
+      if (!active) return;
+      setDispatchWarehouses(warehouses);
+      const defaultWh = pickDefaultDispatchWarehouse(warehouses);
+      if (defaultWh) {
+        const built = buildDispatchFromPayload(defaultWh, tenantContext);
+        setDocState((prev) =>
+          prev.dispatchFromLocationId
+            ? prev
+            : {
+                ...prev,
+                dispatchFromLocationId: built.locationId,
+                dispatchFromName: built.locationName,
+                dispatchFromAddress: built.formattedAddress,
+                dispatchFromSnapshot: built.snapshot,
+              }
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [tenantContext]);
 
   // Load customer directory from the live CRM cache/backend, never from the legacy sample fallback.
   const loadCustomers = useCallback(async () => {
@@ -525,6 +559,9 @@ export const DistTaxInvoice: React.FC<SmritiDistributorTaxInvoiceWorkspaceProps>
         delivery_location_snapshot: docState.deliveryLocationSnapshot || null,
         shipping_address: docState.shippingAddress || null,
         billed_party_gstin_id: docState.billedPartyGstinId || null,
+        dispatch_from_location_id: docState.dispatchFromLocationId || undefined,
+        warehouse_id: docState.dispatchFromLocationId || undefined,
+        dispatch_from_snapshot: docState.dispatchFromSnapshot || undefined,
         place_of_supply_code: docState.placeOfSupplyCode || null,
         po_reference: docState.poReference || null,
         items: docState.items.map((it) => ({
@@ -588,7 +625,8 @@ export const DistTaxInvoice: React.FC<SmritiDistributorTaxInvoiceWorkspaceProps>
       }));
       setIsSettlementModalOpen(false);
     } catch (err: any) {
-      onNotification?.("Save Error", err?.message || "Failed to commit Tax Invoice to database ledger.", "error");
+      console.error("[DistTaxInvoice] Failed to save invoice:", err);
+      onNotification?.("Save Error", toFriendlyError(err, "We couldn't save the tax invoice. Please try again."), "error");
     } finally {
       setIsSaving(false);
     }
@@ -725,12 +763,18 @@ export const DistTaxInvoice: React.FC<SmritiDistributorTaxInvoiceWorkspaceProps>
     <div className="bg-[#f4f7fb] text-slate-800 h-screen flex flex-col font-sans antialiased select-none overflow-hidden">
       {/* ── 1. Top Enterprise App Shell Header ── */}
       <TaxHeaderBar
-        onNew={() =>
+        onNew={() => {
+          const defaultWh = pickDefaultDispatchWarehouse(dispatchWarehouses);
+          const built = defaultWh ? buildDispatchFromPayload(defaultWh, tenantContext) : null;
           setDocState((prev) => ({
             ...DEFAULT_DOC_STATE,
             docNo: String(Number(prev.docNo) + 1),
-          }))
-        }
+            dispatchFromLocationId: built?.locationId || "",
+            dispatchFromName: built?.locationName || "",
+            dispatchFromAddress: built?.formattedAddress || "",
+            dispatchFromSnapshot: built?.snapshot || null,
+          }));
+        }}
         onSave={() => setIsSettlementModalOpen(true)}
         onDelete={() => {
           setDocState((prev) => ({ ...prev, items: [] }));
@@ -761,9 +805,15 @@ export const DistTaxInvoice: React.FC<SmritiDistributorTaxInvoiceWorkspaceProps>
           setCustomerGstRegistrations([]);
           setCustomerDeliveryLocations([]);
           setCustomerBillingLocations([]);
+          const defaultWh = pickDefaultDispatchWarehouse(dispatchWarehouses);
+          const built = defaultWh ? buildDispatchFromPayload(defaultWh, tenantContext) : null;
           setDocState((prev) => ({
             ...DEFAULT_DOC_STATE,
             docNo: String(Number(prev.docNo) + 1),
+            dispatchFromLocationId: built?.locationId || "",
+            dispatchFromName: built?.locationName || "",
+            dispatchFromAddress: built?.formattedAddress || "",
+            dispatchFromSnapshot: built?.snapshot || null,
           }));
         }}
         onPrintClick={() => setIsPrintModalOpen(true)}
@@ -772,6 +822,7 @@ export const DistTaxInvoice: React.FC<SmritiDistributorTaxInvoiceWorkspaceProps>
         customerDeliveryLocations={customerDeliveryLocations}
         customerBillingLocations={customerBillingLocations}
         isLoadingB2BData={isLoadingB2BData}
+        dispatchWarehouses={dispatchWarehouses}
       />
 
       {/* ── 3. Main Data Grid / Auxiliary Area ── */}

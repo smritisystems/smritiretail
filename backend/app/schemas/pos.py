@@ -14,7 +14,7 @@ License      : Proprietary Commercial Software
 from decimal import Decimal
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 
 class CashRegisterCreate(BaseModel):
@@ -390,6 +390,12 @@ class POSCheckoutRequest(BaseModel):
     sales_channel:        Optional[str] = None
     source_document_type: Optional[str] = None
     source_document_id:   Optional[str] = None
+    warehouse_id:         Optional[str] = Field(None, max_length=50, validation_alias=AliasChoices("warehouse_id", "warehouseId"))
+    dispatch_from_location_id: Optional[str] = Field(
+        None,
+        max_length=50,
+        validation_alias=AliasChoices("dispatch_from_location_id", "dispatchFromLocationId"),
+    )
 
 
 class POSCheckoutResponse(BaseModel):

@@ -19,6 +19,12 @@ import { Product, Customer, POSProfile, Shift } from "../../types.ts";
 import { apiFetchV1, getTenantCompanyContext, normalizeBranchId, normalizeCompanyId } from "../../lib/apiFetchV1.ts";
 import { toBusinessErrorMessage } from "../../lib/businessError.ts";
 import { toFriendlyError } from "../../utils/userMessages.ts";
+import {
+  buildDispatchFromPayload,
+  fetchActiveDispatchWarehouses,
+  pickDefaultDispatchWarehouse,
+  type DispatchWarehouseOption,
+} from "../../utils/dispatchWarehouse.ts";
 import { ConfirmDialog } from "../ui/index.ts";
 import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
 import type { LookupResult } from "../../context/F2DispatcherContext.tsx";
@@ -419,8 +425,12 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
     billingSource: "DIRECT",
     customerPoId: null,
     salesChannel: initialSalesChannel,
-    psvPartyId: null
+    psvPartyId: null,
+    dispatchFromLocationId: null,
+    dispatchFromName: null,
+    dispatchFromSnapshot: null
   });
+  const [dispatchWarehouses, setDispatchWarehouses] = useState<DispatchWarehouseOption[]>([]);
   const [billingTransactionPolicy, setBillingTransactionPolicy] = useState<ResolvedBillingTransactionPolicy | null>(null);
   const [billingPolicyLoading, setBillingPolicyLoading] = useState(false);
   const [billingPolicyError, setBillingPolicyError] = useState<string | null>(null);
@@ -522,6 +532,31 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    void fetchActiveDispatchWarehouses().then(warehouses => {
+      if (!isMounted) return;
+      setDispatchWarehouses(warehouses);
+      const defaultWh = pickDefaultDispatchWarehouse(warehouses, currentUser?.branchId);
+      if (defaultWh) {
+        const built = buildDispatchFromPayload(defaultWh);
+        setHeaderState(prev =>
+          prev.dispatchFromLocationId
+            ? prev
+            : {
+                ...prev,
+                dispatchFromLocationId: built.locationId,
+                dispatchFromName: `${defaultWh.code} · ${built.locationName}`,
+                dispatchFromSnapshot: built.snapshot,
+              }
+        );
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [currentUser?.branchId]);
 
   const isStoreLocationRequired = useMemo(() => {
     const channelKey = (headerState.salesChannel || "B2B_WHOLESALE").toUpperCase();
@@ -1745,7 +1780,19 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       customerPoId: null,
       billingSource: "DIRECT",
       salesChannel: "B2B_WHOLESALE",
-      psvPartyId: null
+      psvPartyId: null,
+      dispatchFromLocationId: (() => {
+        const defaultWh = pickDefaultDispatchWarehouse(dispatchWarehouses, currentUser?.branchId);
+        return defaultWh ? defaultWh.id : null;
+      })(),
+      dispatchFromName: (() => {
+        const defaultWh = pickDefaultDispatchWarehouse(dispatchWarehouses, currentUser?.branchId);
+        return defaultWh ? `${defaultWh.code} · ${defaultWh.name}` : null;
+      })(),
+      dispatchFromSnapshot: (() => {
+        const defaultWh = pickDefaultDispatchWarehouse(dispatchWarehouses, currentUser?.branchId);
+        return defaultWh ? buildDispatchFromPayload(defaultWh).snapshot : null;
+      })()
     }));
     setTransporterRows(DEFAULT_TRANSPORTER_ROWS.map(r => ({ ...r })));
     setAddonRows(DEFAULT_ADDON_ROWS.map(r => ({ ...r })));
@@ -3896,6 +3943,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       delivery_gstin: headerState.deliveryGstin || null,
       delivery_location_snapshot: headerState.deliveryLocationSnapshot || null,
       shipping_address: headerState.shippingAddress || null,
+      warehouse_id: headerState.dispatchFromLocationId || null,
+      dispatch_from_location_id: headerState.dispatchFromLocationId || null,
+      dispatch_from_snapshot: headerState.dispatchFromSnapshot || null,
       place_of_supply_code: headerState.placeOfSupplyCode || null,
       po_reference: headerState.poReference || null,
       customer_po_id: headerState.customerPoId || null,
@@ -4231,6 +4281,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
         deliveryStoreCode: fullDoc.delivery_store_code || null,
         deliveryGstin: fullDoc.delivery_gstin || null,
         deliveryLocationSnapshot: fullDoc.delivery_location_snapshot || null,
+        dispatchFromLocationId: fullDoc.dispatch_from_location_id || fullDoc.warehouse_id || prev.dispatchFromLocationId || null,
+        dispatchFromName: fullDoc.dispatch_from_snapshot?.location_name || fullDoc.dispatch_from_snapshot?.name || prev.dispatchFromName || null,
+        dispatchFromSnapshot: fullDoc.dispatch_from_snapshot || prev.dispatchFromSnapshot || null,
         placeOfSupplyCode: fullDoc.place_of_supply_code || null,
         poReference: fullDoc.po_reference || fullDoc.po_number || null,
         remarks: fullDoc.remarks || `Audit View: ${fullDoc.status || "Finalized"}`,
@@ -4542,6 +4595,9 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
       delivery_gstin: headerState.deliveryGstin || null,
       delivery_location_snapshot: headerState.deliveryLocationSnapshot || null,
       shipping_address: headerState.shippingAddress || null,
+      warehouse_id: headerState.dispatchFromLocationId || null,
+      dispatch_from_location_id: headerState.dispatchFromLocationId || null,
+      dispatch_from_snapshot: headerState.dispatchFromSnapshot || null,
       place_of_supply_code: headerState.placeOfSupplyCode || null,
       po_reference: headerState.poReference || null,
       customer_po_id: headerState.customerPoId || null,
@@ -5914,6 +5970,45 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                           className="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg h-8 px-2 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                         />
                       </div>
+                      {dispatchWarehouses.length > 0 && (
+                        <div className="flex flex-col gap-0.5 flex-1 min-w-[190px]">
+                          <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                            Dispatch Godown
+                          </span>
+                          <select
+                            aria-label="Dispatch Warehouse"
+                            data-testid="dispatch-warehouse-select"
+                            value={headerState.dispatchFromLocationId || ""}
+                            disabled={isReadOnlyView}
+                            onChange={e => {
+                              const selected = dispatchWarehouses.find(w => w.id === e.target.value);
+                              if (!selected) {
+                                setHeaderState(prev => ({
+                                  ...prev,
+                                  dispatchFromLocationId: null,
+                                  dispatchFromName: null,
+                                  dispatchFromSnapshot: null,
+                                }));
+                                return;
+                              }
+                              const built = buildDispatchFromPayload(selected);
+                              setHeaderState(prev => ({
+                                ...prev,
+                                dispatchFromLocationId: built.locationId,
+                                dispatchFromName: `${selected.code} · ${built.locationName}`,
+                                dispatchFromSnapshot: built.snapshot,
+                              }));
+                            }}
+                            className="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg h-8 px-2 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          >
+                            {dispatchWarehouses.map(wh => (
+                              <option key={wh.id} value={wh.id}>
+                                [{wh.code}] {wh.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -6150,6 +6245,13 @@ export const BillingTerm: React.FC<SmritiBillingTerminalProps> = ({
                   <span>
                     Delivery store: <strong className="text-slate-800 dark:text-slate-100">
                       {headerState.deliveryStoreCode || customerDeliveryLocations.find(location => location.id === headerState.deliveryLocationId)?.store_code || "Not selected"}
+                    </strong>
+                  </span>
+                )}
+                {(dispatchWarehouses.length > 0 || headerState.dispatchFromLocationId) && (
+                  <span>
+                    Dispatch godown: <strong className="text-slate-800 dark:text-slate-100">
+                      {headerState.dispatchFromName || headerState.dispatchFromLocationId || "Not configured"}
                     </strong>
                   </span>
                 )}

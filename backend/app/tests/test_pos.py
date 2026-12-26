@@ -1083,3 +1083,81 @@ async def test_pos_offline_sync_push_and_idempotent_deduplication(db_session):
     # Verify stock was NOT double-deducted (still exactly 8)
     p_row2 = (await db_session.execute(select(_Product).where(_Product.id == prod_id))).scalars().first()
     assert p_row2.stock == 8
+
+
+async def test_pos_checkout_honors_explicit_dispatch_from_location_id(db_session):
+    """
+    Explicit warehouse_id / dispatch_from_location_id on POS checkout overrides
+    the tenant/branch default warehouse and is persisted on SalesInvoice.
+    """
+    from app.services.stock_ledger import InternalCost, MovementRequest, StockLedger
+
+    s = uuid.uuid4().hex[:6]
+    comp, br = await _make_tenant(db_session, f"whovr{s}")
+    sec_wh = Warehouse(
+        id=f"wh-sec-{s}",
+        company_id=comp.id,
+        branch_id=br.id,
+        code=f"WH-SEC-{s}",
+        name="Secondary Dispatch Depot",
+        is_active=True,
+        is_deleted=False,
+        address="Plot 99, Express Highway",
+        city="Pune",
+        state="Maharashtra",
+        pincode="411001",
+    )
+    db_session.add(sec_wh)
+    await db_session.flush()
+
+    cashier = await _make_user(db_session, f"whovr{s}", comp.id, br.id)
+    reg = await _make_register(db_session, f"whovr{s}", comp.id, br.id)
+    product = await _make_product(db_session, f"whovr{s}", comp.id, br.id, stock=0)
+    await StockLedger.post(
+        db_session,
+        MovementRequest(
+            company_id=comp.id,
+            branch_id=br.id,
+            product_id=product.id,
+            movement_type="OPENING_STOCK",
+            quantity=Decimal("10.00"),
+            reference_doc_type="OPENING_STOCK",
+            reference_doc_id=f"OPEN-POS-{s}",
+            warehouse_id=sec_wh.id,
+            batch_no="DEFAULT",
+            internal_cost=InternalCost(unit_cost=Decimal("60.00"), cost_source="PRODUCT_COST"),
+            remarks="Secondary depot opening stock for POS test",
+            source_module="TestFixture",
+            user="SYSTEM",
+        ),
+    )
+    shift = await _make_open_shift(db_session, f"whovr{s}", comp.id, br.id, cashier.id, reg.id)
+    _set_tenant(db_session, comp.id, br.id)
+
+    payload = {
+        "invoice_no": f"POS-WH-{s}",
+        "shift_id": shift.id,
+        "payment_mode": "CASH",
+        "grand_total": "100.00",
+        "warehouse_id": sec_wh.id,
+        "dispatch_from_location_id": sec_wh.id,
+        "items": [{
+            "product_id": product.id,
+            "code": product.code,
+            "name": product.name,
+            "quantity": "1",
+            "price": "100.00",
+            "gst_rate": "0.00",
+        }],
+    }
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        res = await c.post("/api/v1/pos/checkout", json=payload, headers=_bearer(cashier, comp.id, br.id))
+
+    assert res.status_code == 200, res.text
+    inv_id = res.json()["invoice_id"]
+    inv = (await db_session.execute(select(SalesInvoice).where(SalesInvoice.id == inv_id))).scalars().first()
+    assert inv is not None
+    assert inv.dispatch_from_location_id == sec_wh.id
+    assert inv.warehouse_id == sec_wh.id
+

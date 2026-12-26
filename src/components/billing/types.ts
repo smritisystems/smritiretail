@@ -264,6 +264,11 @@ export interface BillingHeaderState {
   billingStoreCode?: string | null;
   billingAddress?: string | null;
   shippingAddress?: string | null;
+
+  // Physical Origin / Dispatch From Warehouse
+  dispatchFromLocationId?: string | null;
+  dispatchFromName?: string | null;
+  dispatchFromSnapshot?: Record<string, any> | null;
 }
 
 export const SALES_CHANNELS = [

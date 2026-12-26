@@ -27,6 +27,11 @@ import { SmritiPosParkedCartService, ParkedCartRecord } from "../../services/smr
 import { ProPosOfflineSyncEngine } from "../../sync/ProPosOfflineSyncEngine.ts";
 import { apiFetchV1, getTenantCompanyContext } from "../../lib/apiFetchV1.ts";
 import { toFriendlyError } from "../../utils/userMessages.ts";
+import {
+  fetchActiveDispatchWarehouses,
+  pickDefaultDispatchWarehouse,
+  type DispatchWarehouseOption,
+} from "../../utils/dispatchWarehouse.ts";
 import { recordAuditAction } from "../../lib/apiFetch";
 import { SmritiF2AdvancedItemSearch, SmritiF2SelectedItem } from "./SmritiF2AdvancedItemSearch.tsx";
 import { useF2Screen } from "../../context/F2DispatcherContext.tsx";
@@ -478,6 +483,8 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
   const [showBulkAddModal, setShowBulkAddModal] = useState<boolean>(false);
   const [showAskUserRepeatModal, setShowAskUserRepeatModal] = useState<boolean>(false);
   const [pendingRepeatItem, setPendingRepeatItem] = useState<{ product: any; qty: number } | null>(null);
+  const [dispatchWarehouses, setDispatchWarehouses] = useState<DispatchWarehouseOption[]>([]);
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>("");
 
   // DOM Refs
   const barcodeInputRef = useRef<HTMLInputElement>(null);
@@ -574,6 +581,24 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
   useEffect(() => {
     fetchBillingProfile();
   }, [fetchBillingProfile]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchActiveDispatchWarehouses().then((warehouses) => {
+      if (!active) return;
+      setDispatchWarehouses(warehouses);
+      const defaultWh = pickDefaultDispatchWarehouse(
+        warehouses,
+        (currentUser as any)?.branchId || effectiveProfileConfig?.branch_id,
+      );
+      if (defaultWh) {
+        setSelectedWarehouseId((prev) => prev || defaultWh.id);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser, effectiveProfileConfig?.branch_id]);
 
   // ── Live Calculation Engine ──────────────────────────────────────────────
   const calculations = useMemo(() => {
@@ -1156,6 +1181,8 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
       store_code: resolvedStoreCode,
       billing_store_code: resolvedStoreCode,
       delivery_store_code: resolvedStoreCode,
+      warehouse_id: selectedWarehouseId || undefined,
+      dispatch_from_location_id: selectedWarehouseId || undefined,
       place_of_supply_code: customer.stateCode || "27",
       bill_discount_val: calculations.billDiscount,
       bill_discount_type: billDiscountType === "PERCENT" ? "percent" : "flat",
@@ -1714,6 +1741,22 @@ export const SmritiBillingStudio: React.FC<SmritiBillingStudioProps> = ({
                       </option>
                     ))}
                   </select>
+                  {dispatchWarehouses.length > 0 && (
+                    <select
+                      aria-label="Dispatch Warehouse"
+                      data-testid="studio-dispatch-warehouse-select"
+                      value={selectedWarehouseId}
+                      onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                      className="px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium cursor-pointer shadow-2xs"
+                      title="Dispatch From Physical Warehouse"
+                    >
+                      {dispatchWarehouses.map((wh) => (
+                        <option key={wh.id} value={wh.id}>
+                          [{wh.code}] {wh.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 {/* Right Action Buttons */}

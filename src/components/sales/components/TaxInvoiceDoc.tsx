@@ -33,6 +33,10 @@ import {
 import { TaxInvoiceDocumentState } from "../types.ts";
 import { GST_STATE_MAP } from "../../../utils/gstEngine.ts";
 import { getTenantCompanyContext } from "../../../lib/apiFetchV1.ts";
+import {
+  buildDispatchFromPayload,
+  type DispatchWarehouseOption,
+} from "../../../utils/dispatchWarehouse.ts";
 
 export interface TaxInvoiceDocumentPanelProps {
   docState: TaxInvoiceDocumentState;
@@ -51,6 +55,7 @@ export interface TaxInvoiceDocumentPanelProps {
   customerBillingLocations?: any[];
   isLoadingB2BData?: boolean;
   initialActivePopover?: string | null;
+  dispatchWarehouses?: DispatchWarehouseOption[];
 }
 
 export const TaxInvoiceDoc: React.FC<TaxInvoiceDocumentPanelProps> = ({
@@ -74,6 +79,7 @@ export const TaxInvoiceDoc: React.FC<TaxInvoiceDocumentPanelProps> = ({
   customerBillingLocations = [],
   isLoadingB2BData = false,
   initialActivePopover = null,
+  dispatchWarehouses = [],
 }) => {
   const [activePopover, setActivePopover] = useState<string | null>(initialActivePopover);
 
@@ -253,10 +259,15 @@ export const TaxInvoiceDoc: React.FC<TaxInvoiceDocumentPanelProps> = ({
                 Dispatch From
               </div>
               <div className="text-xs font-bold text-slate-900 truncate mt-0.5 leading-tight font-mono">
-                {docState.dispatchFromLocationId === "wh-central-001" ? "WH-MAIN" : (docState.dispatchFromLocationId === "wh-shop-001" ? "WH-SHOP" : "WH-NGP")}
+                {dispatchWarehouses.find(
+                  (w) => w.id === docState.dispatchFromLocationId || w.code === docState.dispatchFromLocationId
+                )?.code ||
+                  docState.dispatchFromSnapshot?.code ||
+                  docState.dispatchFromLocationId ||
+                  "Select Depot"}
               </div>
               <div className="text-[11px] text-slate-500 leading-none mt-0.5 truncate">
-                {docState.dispatchFromName || "Nagpur Depot"}
+                {docState.dispatchFromName || "Configured Dispatch Godown"}
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 flex-none" />
@@ -585,42 +596,42 @@ export const TaxInvoiceDoc: React.FC<TaxInvoiceDocumentPanelProps> = ({
                     <select
                       aria-label="Dispatch From Location"
                       data-testid="dist-dispatch-from-select"
-                      value={docState.dispatchFromLocationId || "wh-ngp-001"}
+                      value={docState.dispatchFromLocationId || ""}
                       onChange={(e) => {
                         const val = e.target.value;
-                        const tenantCtx = typeof window !== "undefined" ? getTenantCompanyContext() : null;
-                        const companyName = tenantCtx?.companyName || "";
-                        const companyGstin = tenantCtx?.companyGstin || "";
-                        const whList = [
-                          { id: "wh-ngp-001", code: "WH-NGP", name: companyName ? `${companyName} Nagpur Depot` : "Nagpur Depot", address: "Om Sai Nagar, Kalamana", city: "Nagpur", state: "Maharashtra", state_code: "27", pincode: "440029" },
-                          { id: "wh-central-001", code: "WH-MAIN", name: companyName ? `${companyName} Central Godown` : "Central Distribution Godown", address: "Plot 12, Industrial Estate", city: "Mumbai", state: "Maharashtra", state_code: "27", pincode: "400001" },
-                          { id: "wh-shop-001", code: "WH-SHOP", name: companyName ? `${companyName} Retail Floor` : "Retail Floor & Display Shelf", address: "Office No. 81, Ibrahim Rehmatullah Road", city: "Mumbai", state: "Maharashtra", state_code: "27", pincode: "400003" },
-                        ];
-                        const sel = whList.find(w => w.id === val || w.code === val) || whList[0];
+                        if (!val) {
+                          onChange({
+                            dispatchFromLocationId: "",
+                            dispatchFromName: "",
+                            dispatchFromAddress: "",
+                            dispatchFromSnapshot: null,
+                          });
+                          return;
+                        }
+                        const sel = dispatchWarehouses.find((w) => w.id === val || w.code === val);
+                        if (!sel) return;
+                        const built = buildDispatchFromPayload(sel);
                         onChange({
-                          dispatchFromLocationId: sel.id,
-                          dispatchFromName: sel.name,
-                          dispatchFromAddress: `${sel.address}, ${sel.city}, ${sel.state} - ${sel.pincode}`,
-                          dispatchFromSnapshot: {
-                            location_id: sel.id,
-                            code: sel.code,
-                            name: companyName,
-                            location_name: sel.name,
-                            address_line1: sel.address,
-                            city: sel.city,
-                            district: sel.city,
-                            state: sel.state,
-                            state_code: sel.state_code,
-                            pincode: sel.pincode,
-                            gstin: companyGstin,
-                          }
+                          dispatchFromLocationId: built.locationId,
+                          dispatchFromName: built.locationName,
+                          dispatchFromAddress: built.formattedAddress,
+                          dispatchFromSnapshot: built.snapshot,
                         });
                       }}
                       className="mt-1 w-full text-xs font-medium border border-slate-300 rounded px-2 py-1.5 bg-slate-50"
                     >
-                      <option value="wh-ngp-001">[WH-NGP] Nagpur Depot — Nagpur (440029)</option>
-                      <option value="wh-central-001">[WH-MAIN] Central Distribution Godown — Mumbai (400001)</option>
-                      <option value="wh-shop-001">[WH-SHOP] Retail Floor &amp; Display Shelf — Mumbai (400003)</option>
+                      <option value="">
+                        {dispatchWarehouses.length === 0
+                          ? "-- No active dispatch warehouses found --"
+                          : "-- Select dispatch godown --"}
+                      </option>
+                      {dispatchWarehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          [{w.code}] {w.name}
+                          {w.city ? ` — ${w.city}` : ""}
+                          {w.pincode ? ` (${w.pincode})` : ""}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="space-y-1.5 text-[11px]">

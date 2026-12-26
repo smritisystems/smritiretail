@@ -1477,11 +1477,16 @@ class POSService:
         effective_sales_channel = getattr(req, "sales_channel", None) or "POS_RETAIL"
         effective_source_channel = "CUSTOMER_PO" if getattr(req, "customer_po_id", None) else effective_sales_channel
 
+        resolved_warehouse_id = (
+            getattr(req, "dispatch_from_location_id", None)
+            or getattr(req, "warehouse_id", None)
+        )
         canon_req = CanonicalPostingRequest(
             context=CanonicalPostingContext(
                 company_id=self.tenant.company_id,
                 branch_id=self.tenant.branch_id,
-                warehouse_id=getattr(self.tenant, "warehouse_id", None),
+                warehouse_id=getattr(req, "warehouse_id", None) or resolved_warehouse_id or getattr(self.tenant, "warehouse_id", None),
+                dispatch_from_location_id=resolved_warehouse_id,
                 shift_id=req.shift_id,
                 cashier_id=getattr(self.tenant, "user_id", None) or shift.cashier_id,
                 source_channel=effective_source_channel,
@@ -1500,6 +1505,7 @@ class POSService:
             delivery_gstin=req.delivery_gstin,
             delivery_location_snapshot=req.delivery_location_snapshot,
             shipping_address=req.shipping_address,
+            dispatch_from_location_id=resolved_warehouse_id,
             place_of_supply=req.place_of_supply_code,
             payment_mode=pm,
             items=canon_items,
